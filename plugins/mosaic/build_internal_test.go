@@ -85,15 +85,6 @@ func testMapCut(t *testing.T) Map {
 	return m
 }
 
-// whole has every part of the ground stand at a state, here and now
-func whole(g *ground, s state) {
-	for i := range g.parts {
-		g.parts[i].want = s
-	}
-	g.order(true)
-	g.turn(math.MaxInt)
-}
-
 func TestTheGroundIsWholeAtEveryTolerance(t *testing.T) {
 	for name, m := range map[string]Map{"in one piece": testMap(t), "in tiles": testMapCut(t)} {
 		g := newGround(m, testSide, testSide, Config{}.filled())

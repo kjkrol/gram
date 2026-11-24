@@ -277,15 +277,15 @@ What is left to do. Take an item out when it lands.
   (`weathering.Overhead`); a rule about the rain over a unit (taking shelter) needs it too.
 - **The mosaic, what is left** — the ground laid as a mosaic (`plugins/mosaic`) is drawn and
   nothing more: its baked shade, its height image for the other plugins' shaders and the air's
-  haze; settings (the cells' lines, the sectors' levels); what is worked out of a tile kept
-  between runs (a part's points, its cells), and a part laid by the rungs it is looked at
-  with; the level's other features on the mosaic (areas, buildings, what stands); smooth
-  shading across cells; the close scale's own detail. Then the third grid itself: the grid's
-  contract without shared directions (`grid.Grid`: a cell's i-th neighbour, wider `Links`), the
-  board on the mosaic (cells entities from the standard scale, born and gone while the game
-  runs, the tables by ordinal on a pool's indices, a save refused across geometry versions), and
-  roads laid and removed with the tool, HPA* without a rectangle, clearance in place of
-  footprints.
+  haze; settings (the cells' lines, the sectors' levels); the ground's own points of a tile
+  kept between runs (the board's are kept in the level's tiles), and a part laid by the rungs
+  it is looked at with; the level's other features on the mosaic (areas, buildings, what
+  stands); smooth shading across cells; the close scale's own detail. Then the third grid
+  itself: the grid's contract without shared directions (`grid.Grid`: a cell's i-th neighbour,
+  wider `Links`), the board on the mosaic (cells entities from the standard scale, born and
+  gone while the game runs, the tables by ordinal on a pool's indices, a save refused across
+  geometry versions), and roads laid and removed with the tool, HPA* without a rectangle,
+  clearance in place of footprints.
 
 ## Open questions
 

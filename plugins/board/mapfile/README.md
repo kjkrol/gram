@@ -2,7 +2,8 @@
 
 A level is a folder: a manifest, the ground's heights as an image and what lies on the ground
 as GeoJSON. It is the map a person or a tool writes; what a game derives from it (a ground's
-points, a board's cells) is worked out as it loads and never stored in it.
+points, a board's cells) is worked out as it loads, but for a board a map maker lays ahead and
+keeps in the level's tiles ([A board in the tiles](#a-board-in-the-tiles)).
 
 ```
 level/
@@ -128,7 +129,8 @@ What a feature becomes is its reader's:
 
 The mosaic refuses a road the manifest names no section for, never skips it: a road missing
 from the picture is harder to find than a message. It lays a road of every section the table
-has, by its tags as `roads/site` reads them, and no way to walk, square or car park yet.
+has, by its tags as `roads/site` reads them, and no way to walk, square or car park yet. A
+level whose tiles carry a board it lays from them, working out nothing of its roads.
 
 ### Where roads meet
 
@@ -184,6 +186,64 @@ tiles: {side: 1024, margin: 32, tiers: [0, 3]}
 
 A reader takes a level in tiles as it needs it: `File.Tiled` and `File.Tier` say what there
 is, `Within` and `HeightAtTier` read the tiles a place asks for, `NetworkAt` the roads of a
-tier, and `File.Hold` bounds how many tiles' heights stay read. The mosaic lays its ground so,
-a tile at a time as the cameras move. Not there yet (`doc/roadmap.md`): what is derived from a
-tile kept beside it.
+tier, `BoardWithin` the board, and `File.Hold` bounds how many tiles' heights stay read. The
+mosaic lays its ground so, a tile at a time as the cameras move.
+
+## A board in the tiles
+
+A board is worked out of a level by rules that take long (the mosaic's: `roads/site` and
+`mosaic/site`), so a map maker lays it once and keeps it in the level's tiles; a game reads it
+a tile at a time and works none of it out. What is kept is the board's points, never its cells'
+shapes: a reader puts the points on its plane and the plane makes the same cells of the same
+points. `mapfile.CutBoard(dir, "level.yaml", board)` writes one into a level in tiles,
+`File.Boarded(rules)` says whether a level has one, `File.BoardWithin(box, rules)` reads it.
+
+```
+out/
+  level.yaml                      tiles: {..., board: {rules: 1}}
+  0/<column>_<row>/board.bin      the board's points lying in the tile
+```
+
+- `board.rules` is the version of the rules that laid the board. A reader names the version of
+  its own and refuses a board of another, plainly: a board laid by older rules is laid anew,
+  never used as it is.
+- Only the finest tier carries a board. A point lies in the one tile its place falls in (a
+  place on a seam in the tile past it, one past the level's edges in the nearest); a mask in
+  every tile its box reaches, edges counted; each tile holds what the groups of its points are.
+- A **group** is a cell: its number is the level's, the same in every tile the cell's points
+  lie in, so a cell spread over several tiles is one. Group 0 is none.
+- A tile with nothing of the board has no file. `BoardWithin` reads the tiles whose squares a
+  box overlaps (not those it only touches along an edge, so a tile's square reads that tile
+  alone), each point once, each mask and each group once.
+
+`board.bin`, little-endian:
+
+| bytes | what |
+|---|---|
+| 4 | `GRBD` |
+| 4 | the format's version, `1`; a reader refuses another |
+| 4 | the rules' version, the manifest's |
+| the rest | a zlib stream of the body below |
+
+The body: four counts (`uint32`): points, points told plainly, masks, cells; then the points,
+then the points told plainly, each as columns of their count, then the masks, then the cells.
+
+| column | what |
+|---|---|
+| x, y | the place, metres east and south of the north-west corner, as the world has them (`float32`) |
+| height | metres (`float32`) |
+| keep, from | the coarsest tolerance the point still stands at and the finest it stands from (`float32`; keep may be infinite) |
+| step | what sets its cell apart in height from neighbours of another step (`uint32`) |
+| group | its cell, 0 none (`uint32`) |
+| flags | its kind in the low seven bits, the rules' number; the high bit set where the game's diagram leaves it out and the picture alone shows it (`uint8`) |
+
+A column of 32-bit values (a float by its bits) is written as differences: the first value as
+it is, each next as its difference from the one before, modulo 2³². A mask is its number in the
+level's board and its outline's count (`uint32` each), then its corners' x and its corners' y as
+two such columns. A cell is its group (`uint32`), its kind (`uint8`), and the stretch, strip,
+junction and piece of the level's roads it is of (`int32` each, -1 none), as the rules number
+them.
+
+The kinds of the mosaic's rules (`mosaic/site`, rules 1): `0` a lane, `1` a pavement, `2` a
+verge, `3` a junction's middle, `4` a roundabout's sector, `5` an island, `6` the bank beside a
+verge, drawn alone.

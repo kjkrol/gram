@@ -4,6 +4,7 @@ import (
 	"image/color"
 
 	"github.com/kjkrol/aabbworld/geom"
+	"github.com/kjkrol/gram/plugins/board/mapfile"
 	roads "github.com/kjkrol/gram/plugins/roads/site"
 )
 
@@ -23,6 +24,8 @@ type Map struct {
 	Seed  uint64
 	// Roads is the ground's roads in metres, laid as the mosaic's board; nil, none.
 	Roads *roads.Network
+	// the level whose tiles carry the board laid already, read a part at a time
+	level *mapfile.File
 }
 
 func (m Map) filled() Map {

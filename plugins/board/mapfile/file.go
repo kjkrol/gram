@@ -57,6 +57,9 @@ type manifest struct {
 		Side   float32 `yaml:"side"`
 		Margin float32 `yaml:"margin"`
 		Tiers  []int   `yaml:"tiers"`
+		Board  *struct {
+			Rules uint32 `yaml:"rules"`
+		} `yaml:"board"`
 	} `yaml:"tiles"`
 	Parts map[string]yaml.Node `yaml:",inline"`
 }
@@ -194,4 +197,30 @@ func (l *File) Whole() error {
 	}
 	l.Features = all
 	return l.tiles.heightsOf(0, l.Width, l.Height)
+}
+
+// Boarded reports whether a level's tiles carry a board, refusing one laid by rules other
+// than those of the version rules.
+func (l *File) Boarded(rules uint32) (bool, error) {
+	if l.tiles == nil || !l.tiles.boarded {
+		return false, nil
+	}
+	if l.tiles.rules != rules {
+		return true, rulesRefused(l.tiles.rules, rules)
+	}
+	return true, nil
+}
+
+// BoardWithin is the board the tiles a box overlaps carry, laid by the rules of the version
+// rules: their points, the masks reaching them and what the points' groups are, each mask and
+// group once. A level with no board is refused, as is one laid by other rules.
+func (l *File) BoardWithin(box geom.AABB, rules uint32) (*Board, error) {
+	ok, err := l.Boarded(rules)
+	if err != nil {
+		return nil, err
+	}
+	if !ok {
+		return nil, fmt.Errorf("board: the level carries no board")
+	}
+	return l.tiles.board(box, l.Width, l.Height)
 }

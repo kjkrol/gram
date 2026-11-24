@@ -1313,11 +1313,25 @@ the board on the mosaic, roads and navigation).
 - **A level is files** (the user's word, 2026-11-21), read by `board/mapfile` (the user's
   choice of place: the mosaic is the board's third grid, so a map's format is the board's; no
   package of its own in gram's root). `Load` and `Cut` are thin entries over it: the network
-  by `roads/site` from the level's road table, the manifest's `mosaic:` part. The mosaic's
-  points are worked out from the level, never stored in it yet (stage 4 writes the board in
-  the tiles). The tests load their map from a level's files (`board/mapfile/testdata/level`,
-  `roads/site/testdata/funchal`), never a `Map` built in Go (the user's word); a network of
-  one road built in Go serves the count of cells a kilometre.
+  by `roads/site` from the level's road table, the manifest's `mosaic:` part. The ground's own
+  points are worked out from the level, never stored in it; the board's are, where a map
+  maker laid it (below). The tests load their map from a level's files
+  (`board/mapfile/testdata/level`, `roads/site/testdata/funchal`), never a `Map` built in Go
+  (the user's word); a network of one road built in Go serves the count of cells a kilometre.
+- **The board is laid by the map maker, never by the engine** (the user's word, 2026-11-24:
+  worked out live it would run very slowly; the island's takes 40 minutes): gramap lays it with
+  `Map.Lay`, keeps it in the level's tiles (`mapfile.CutBoard`) and holds it to `CensusOf`; a
+  level whose tiles carry it is laid from them, `Map.Roads` nil, no network built. A tile keeps
+  points with their groups, never cells' shapes: the plane makes the same cells of the same
+  points (`TestABoardReadFromTheTilesIsTheBoardWorkedOut`, its seams `networkOf` and `layOf`
+  panicking). It holds only while a part reads its own tile's points in the board's order
+  (`BoardWithin` leaves out a tile a box only touches; the part keeps those `partAt` gives it)
+  and the masks as the computing path gives them (a box's overlap, edges counted). Whatever
+  moves a point of a board (`mosaic/site`'s constants, `roads/site`'s network, `Map.Lay`'s
+  terrain) is a new `site.Rules`: a board of other rules is refused, never laid. The census
+  lays the whole level in full on one plane; its memory grows with the level's relief. A group
+  whose points are all the view's (`Census.Bare`: four on the proof's 2 km at the level's edge)
+  is in the table and on no cell of the game's.
 - A triangle is an instance of six vec4 (its corners with its colour's channels, the ways up
   off the ground), a sector a `render.Instances` of its own: `render` has no vertex buffers.
 - **A level in tiles** (`Cut`, the layout in the README): two tiers, `0` and the overview `3`

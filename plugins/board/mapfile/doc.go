@@ -14,4 +14,10 @@
 // [Cut] writes a map as tiles of two tiers, the map as it is and its [Overview], each kind
 // where it belongs, which Load reads alike: heights as a place is asked for, features by
 // [File.Within].
+//
+// # Board
+//
+// A [Board] laid over a level ahead by a map maker is kept in its tiles by [CutBoard]: its
+// points, each of a group the level's, and what each group is, with the version of the rules
+// that laid it. [File.BoardWithin] reads it a tile at a time, refusing a board of other rules.
 package mapfile

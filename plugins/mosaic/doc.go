@@ -14,6 +14,11 @@
 // tagged highway as its road table lays them. [Cut] writes such a level as tiles, which Load
 // reads alike, a tile at a time as the ground is laid.
 //
+// A map maker lays the board ahead ([Map.Lay]), keeps it in the level's tiles
+// (board/mapfile's CutBoard) and holds it to its [Census] first; a level whose tiles carry its
+// board is laid from them, nothing of its roads worked out, the ground's own points alone
+// worked out as each part is laid.
+//
 // # Config
 //
 // [Config] says how far the ground drawn may lie from the map's at each level of the ladder,

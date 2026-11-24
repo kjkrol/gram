@@ -14,5 +14,6 @@
 // counted, never cut for.
 //
 // A [Board] is plain values: its [Point]s, its [Cell]s and its masks are written and read back
-// as they are.
+// as they are, and kept in a level's tiles as board/mapfile keeps a board ([Board.Kept]) with
+// the version of the rules that laid it ([Rules]).
 package site

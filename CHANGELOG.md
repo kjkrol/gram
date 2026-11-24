@@ -33,6 +33,16 @@
   mirrored in it; a point of one road giving way to another's by their rank; a cell left in
   pieces mended; every cell's neighbours counted. A `Board` is plain values, written and read
   back as it is.
+- `board/mapfile`: a board laid ahead and kept in a level's tiles (`CutBoard`): each tile of
+  the finest tier with the points lying in it, the masks reaching it and what their groups
+  are, the groups the level's, in a compact file of its own (`board.bin`, the README's), the
+  manifest saying the version of the rules that laid it. `File.Boarded` and
+  `File.BoardWithin` read it, refusing a board of other rules.
+- `mosaic`: a level whose tiles carry its board is laid from them a part at a time, nothing of
+  its roads worked out: the ground's own points alone are, as each part is laid. `Map.Lay` is
+  the board a map maker keeps, `CensusOf` counts it on the ground's own diagram (junctions not
+  laid, roundabouts open, cells in pieces or of more than 32 neighbours, lanes astray, cells by
+  kind). `mosaic/site`: `Rules`, the version of the rules, and `Board.Kept`.
 
 **Changed**
 - **`mosaic.Map.Roads` is a network of roads in metres (`roads/site`), laid as the board by

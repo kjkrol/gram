@@ -80,7 +80,7 @@ func (g *ground) make(i int, s state) *laying {
 			l.terrain[i].Drawn = l.terrain[i].Keep < g.within
 		}
 	}
-	l.steps = g.roads(p, s)
+	l.steps = g.roads(i, s)
 	return l
 }
 

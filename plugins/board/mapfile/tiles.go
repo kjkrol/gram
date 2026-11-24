@@ -31,6 +31,9 @@ type tiling struct {
 	asked map[tileKey]uint64
 	asks  uint64
 	held  int
+	// whether the finest tier's tiles carry a board, and the version of the rules it was laid by
+	boarded bool
+	rules   uint32
 }
 
 func newTiling(fsys fs.FS, dir, name string, m *manifest) (*tiling, error) {
@@ -39,6 +42,9 @@ func newTiling(fsys fs.FS, dir, name string, m *manifest) (*tiling, error) {
 		pixel: m.Heights.Pixel, lowest: m.Heights.Lowest, step: m.Heights.Step,
 		heights: map[tileKey]*Heights{}, features: map[tileKey][]Feature{},
 		asked: map[tileKey]uint64{},
+	}
+	if b := m.Tiles.Board; b != nil {
+		t.boarded, t.rules = true, b.Rules
 	}
 	if t.side <= 0 || len(t.tiers) == 0 {
 		return nil, fmt.Errorf("board: %s: its tiles have no side or no tier", name)
@@ -195,6 +201,89 @@ func (t *tiling) within(box geom.AABB, tier int, width, height float32) ([]Featu
 					seen[f.ID] = true
 				}
 				out = append(out, f)
+			}
+		}
+	}
+	return out, nil
+}
+
+// tileAt is the tile of a tier a place lies in, one past the level's edges the nearest
+func (t *tiling) tileAt(at geom.Vec, tier int, width, height float32) tileKey {
+	side := t.sideOf(tier)
+	cols, rows := t.across(tier, width, height)
+	return tileKey{tier, min(max(int(at.X/side), 0), cols-1), min(max(int(at.Y/side), 0), rows-1)}
+}
+
+// boxOf is a tile's square, cut where the level ends
+func (t *tiling) boxOf(k tileKey, width, height float32) geom.AABB {
+	side := t.sideOf(k.tier)
+	x, y := float32(k.col)*side, float32(k.row)*side
+	return geom.NewAABB(geom.NewVec(x, y), geom.NewVec(min(x+side, width), min(y+side, height)))
+}
+
+// boardOf is the board a tile of the finest tier keeps, nil where it keeps none
+func (t *tiling) boardOf(k tileKey) (*tileBoard, error) {
+	file := t.file(k, boardFile)
+	raw, err := fs.ReadFile(t.fsys, file)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	b, err := decodeBoard(raw)
+	if err != nil {
+		return nil, fmt.Errorf("board: %s: %w", file, err)
+	}
+	if b.rules != t.rules {
+		return nil, fmt.Errorf("board: %s: laid by the rules of version %d, the level's board "+
+			"by those of %d", file, b.rules, t.rules)
+	}
+	return b, nil
+}
+
+// board is the board of the tiles of the finest tier whose squares a box overlaps, those it
+// only touches along an edge left out, so a tile's own square reads that tile alone
+func (t *tiling) board(box geom.AABB, width, height float32) (*Board, error) {
+	side := t.side
+	cols, rows := t.across(0, width, height)
+	span := func(lo, hi float32, n int) (int, int) {
+		first := min(max(int(lo/side), 0), n-1)
+		last := min(max(int(math.Ceil(float64(hi/side)))-1, first), n-1)
+		return first, last
+	}
+	c0, c1 := span(box.TopLeft.X, box.BottomRight.X, cols)
+	r0, r1 := span(box.TopLeft.Y, box.BottomRight.Y, rows)
+	out := &Board{Rules: t.rules}
+	masks := map[int]bool{}
+	cells := map[uint32]BoardCell{}
+	for row := r0; row <= r1; row++ {
+		for col := c0; col <= c1; col++ {
+			b, err := t.boardOf(tileKey{0, col, row})
+			if err != nil {
+				return nil, err
+			}
+			if b == nil {
+				continue
+			}
+			out.Points = append(out.Points, b.points...)
+			out.Plain = append(out.Plain, b.plain...)
+			for k, id := range b.masks {
+				if !masks[id] {
+					masks[id] = true
+					out.Masks = append(out.Masks, b.shapes[k])
+				}
+			}
+			for _, c := range b.cells {
+				was, ok := cells[c.Group]
+				switch {
+				case !ok:
+					cells[c.Group] = c
+					out.Cells = append(out.Cells, c)
+				case was != c:
+					return nil, fmt.Errorf("board: the group %d is a %+v in one tile, a %+v in "+
+						"another", c.Group, was, c)
+				}
 			}
 		}
 	}

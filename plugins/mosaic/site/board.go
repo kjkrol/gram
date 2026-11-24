@@ -5,9 +5,14 @@ import (
 	"slices"
 
 	"github.com/kjkrol/aabbworld/geom"
+	"github.com/kjkrol/gram/plugins/board/mapfile"
 	roads "github.com/kjkrol/gram/plugins/roads/site"
 	"github.com/kjkrol/mosaic/plane"
 )
+
+// Rules is the version of the rules a board is laid by: a change that moves a point of a board
+// is a new version, and a board kept in a level's tiles by other rules is refused.
+const Rules = 1
 
 // Kind is what a cell of the board is, or what a point laid for the picture alone shows.
 type Kind uint8
@@ -206,4 +211,24 @@ func (b *Board) bounds(grow float32) geom.AABB {
 		return geom.NewAABB(geom.NewVec(0, 0), geom.NewVec(1, 1))
 	}
 	return geom.NewAABB(lo.Sub(geom.NewVec(grow, grow)), hi.Add(geom.NewVec(grow, grow)))
+}
+
+// Kept is the board as a level's tiles keep it (board/mapfile), its groups the level's.
+func (b *Board) Kept() *mapfile.Board {
+	kept := func(ps []Point) []mapfile.BoardPoint {
+		out := make([]mapfile.BoardPoint, len(ps))
+		for i, p := range ps {
+			out[i] = mapfile.BoardPoint{At: p.At, Height: p.Height, Keep: p.Keep, From: p.From,
+				Drawn: p.Drawn, Step: p.Step, Group: uint32(p.Group), Kind: uint8(p.Kind)}
+		}
+		return out
+	}
+	out := &mapfile.Board{Rules: Rules, Points: kept(b.Points), Plain: kept(b.Plain),
+		Masks: b.Masks, Cells: make([]mapfile.BoardCell, len(b.Cells))}
+	for k, c := range b.Cells {
+		out.Cells[k] = mapfile.BoardCell{Group: uint32(k + 1), Kind: uint8(c.Kind),
+			Stretch: int32(c.Stretch), Strip: int32(c.Strip), Junction: int32(c.Junction),
+			Piece: int32(c.Piece)}
+	}
+	return out
 }
