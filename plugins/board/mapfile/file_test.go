@@ -2,11 +2,13 @@ package mapfile_test
 
 import (
 	"bytes"
+	"fmt"
 	"image"
 	"image/color"
 	"image/png"
 	"math"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -277,5 +279,99 @@ func TestAHeightOnAPixelIsThePixelsOwn(t *testing.T) {
 		if got := l.HeightAt(float32(i)*pixel, 0); got != want {
 			t.Fatalf("the height on the pixel %d is %v, want its own %v", i, got, want)
 		}
+	}
+}
+
+func TestAFeatureIsOfTheKindItsTagsAndShapeSay(t *testing.T) {
+	line, area := `[[10,10],[40,10]]`, `[[[10,10],[40,10],[40,40],[10,10]]]`
+	for _, c := range []struct {
+		tags, shape, at string
+		want            mapfile.Kind
+	}{
+		{`"highway":"residential","lanes":"2"`, "LineString", line, mapfile.Roadway},
+		{`"highway":"track","tracktype":"grade1"`, "LineString", line, mapfile.Roadway},
+		{`"highway":"footway"`, "LineString", line, mapfile.Roadway},
+		{`"highway":"pedestrian"`, "LineString", line, mapfile.Pedestrian},
+		{`"highway":"footway","footway":"sidewalk"`, "LineString", line, mapfile.Pavement},
+		{`"highway":"footway","footway":"crossing"`, "LineString", line, mapfile.Crossing},
+		{`"highway":"crossing"`, "Point", `[20,10]`, mapfile.Crossing},
+		{`"highway":"steps"`, "LineString", line, mapfile.Steps},
+		{`"highway":"pedestrian","area":"yes"`, "Polygon", area, mapfile.Square},
+		{`"amenity":"parking","parking":"surface"`, "Polygon", area, mapfile.Parking},
+		{`"amenity":"parking"`, "LineString", line, mapfile.Other},
+		{`"waterway":"river"`, "LineString", line, mapfile.Other},
+		{`"landcover":"forest"`, "Polygon", area, mapfile.Other},
+		{`"highway":"bus_stop"`, "Point", `[20,10]`, mapfile.Other},
+	} {
+		l := load(t, feature(c.tags, c.shape, c.at))
+		if got := l.Features[0].Kind(); got != c.want {
+			t.Errorf("a %s of %s is a %v, want a %v", c.shape, c.tags, got, c.want)
+		}
+	}
+}
+
+func TestARoadCarriesTheTagsTheRulesRead(t *testing.T) {
+	l := load(t, feature(`"highway":"secondary","lanes":"3","oneway":"yes",`+
+		`"sidewalk:left":"separate","layer":"1","name":"Rua Nova","surface":"asphalt"`,
+		"LineString", `[[0,50],[100,50]]`))
+	roads, _ := l.Network()
+	if len(roads) != 1 {
+		t.Fatalf("%d roads, want 1", len(roads))
+	}
+	want := map[string]string{
+		"highway":       "secondary",
+		"lanes":         "3",
+		"oneway":        "yes",
+		"sidewalk:left": "separate",
+		"layer":         "1",
+	}
+	if r := roads[0]; r.Highway != "secondary" || fmt.Sprint(r.Tags) != fmt.Sprint(want) {
+		t.Errorf("the road is of %s with %v, want %v", r.Highway, r.Tags, want)
+	}
+	for k := range roads[0].Tags {
+		if !slices.Contains(mapfile.Keys(), k) {
+			t.Errorf("the road carries %s, no key of the rules'", k)
+		}
+	}
+}
+
+func TestRoadsOfOtherTagsAreNotJoined(t *testing.T) {
+	l := load(t,
+		feature(`"highway":"tertiary","lanes":"2","name":"West"`, "LineString",
+			`[[0,50],[50,50]]`),
+		feature(`"highway":"tertiary","lanes":"2","name":"East"`, "LineString",
+			`[[50,50],[70,50]]`),
+		feature(`"highway":"tertiary","lanes":"1"`, "LineString", `[[70,50],[100,50]]`),
+	)
+	roads, meetings := l.Network()
+	if len(roads) != 2 || len(meetings) != 0 {
+		t.Errorf("%d roads and %d meetings, want the two of two lanes joined, the one apart",
+			len(roads), len(meetings))
+	}
+}
+
+func TestWaysToWalkAreNoRoadsAndPedestrianStreetsAre(t *testing.T) {
+	// a road crossed on a point of its own, a pavement and steps ending on it, and a
+	// pedestrian street leaving it
+	l := load(t,
+		road(`[[0,50],[50,50],[100,50]]`),
+		feature(`"highway":"footway","footway":"crossing"`, "LineString",
+			`[[50,40],[50,50],[50,60]]`),
+		feature(`"highway":"footway","footway":"sidewalk"`, "LineString",
+			`[[0,40],[50,40]]`),
+		feature(`"highway":"steps"`, "LineString", `[[50,60],[50,90]]`),
+		feature(`"highway":"crossing"`, "Point", `[20,50]`),
+	)
+	roads, meetings := l.Network()
+	if len(roads) != 1 || len(roads[0].Path) != 3 || len(meetings) != 0 {
+		t.Errorf("%d roads and %d meetings, want the road whole", len(roads), len(meetings))
+	}
+	l = load(t,
+		road(`[[0,50],[50,50],[100,50]]`),
+		feature(`"highway":"pedestrian"`, "LineString", `[[50,50],[50,100]]`),
+	)
+	if roads, meetings = l.Network(); len(roads) != 3 || len(meetings) != 1 {
+		t.Errorf("%d roads and %d meetings, want the street meeting the road", len(roads),
+			len(meetings))
 	}
 }

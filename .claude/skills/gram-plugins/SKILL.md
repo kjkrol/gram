@@ -317,6 +317,12 @@ Madeira at 100 m a cell, gram's own examples till v0.22.0.
   it unchanged; the board still knows no bridge. A square board asks the map's heights at its
   corners alone, as a relief in numbers answers: bilinear between them, a cell graded level
   was level to a float's last bit only by luck, and a deck at its head's level sank under it.
+- **A map in files is OpenStreetMap's as it is** (2026-11-24): a feature's `Kind` comes of its
+  tags and shape, the roads of the network are the roadways and the pedestrian streets, and a
+  way to walk is no road: pavement lines and crossings share the roads' points, and laid as
+  roads they cut them at every crossing and broke the junctions (the mosaic's proof, its
+  first try). A road carries its lines' tags of the closed list (`mapfile.Keys`), and two
+  lines are joined only of the same tags, as two sections of a road are two roads.
 - What draws reads the cells as published (`Read.Drawn`, `Read.DrawnHeights`), a cell copied
   where its version differs.
 - `grid.Grid` knows its own directions; nobody else writes a table, a bit or a vector of them.
@@ -1285,9 +1291,10 @@ the board on the mosaic, roads and navigation).
 - A triangle is an instance of six vec4 (its corners with its colour's channels, the ways up
   off the ground), a sector a `render.Instances` of its own: `render` has no vertex buffers.
 - **A level in tiles** (`Cut`, the layout in the README): two tiers, `0` and the overview `3`
-  (eight times the side, every eighth pixel, what `Cutting.Overview` says is seen from far
-  off). A feature whole in every tile it touches within the margin, read once by its id; an
-  area wider than a tile clipped; a tile absent the sea, so a level's land lies over zero.
+  (eight times the side, every eighth pixel, the roads, no way to walk, and what
+  `Cutting.Overview` says is seen from far off). A feature whole in every tile it touches
+  within the margin, read once by its id; an area wider than a tile clipped; a tile absent the
+  sea, so a level's land lies over zero.
 - **The ground is laid part by part** (`parts.go`, 2026-11-22): one plane for the whole world,
   which is what leaves no seam, its points put and taken as the cameras move. A part is a
   square of `Map.Tile` (a level's tile; 512 for a map made in Go) in one of three states:

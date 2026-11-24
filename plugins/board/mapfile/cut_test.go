@@ -378,3 +378,58 @@ func TestHeightsLetGoAreReadAgain(t *testing.T) {
 		}
 	}
 }
+
+func TestTheOverviewHoldsTheRoadsAndNoWayToWalk(t *testing.T) {
+	source := written(t, nil,
+		`{"type":"Feature","id":"road","properties":{"highway":"service"},`+
+			`"geometry":{"type":"LineString","coordinates":[[10,10],[300,10]]}}`,
+		`{"type":"Feature","id":"street","properties":{"highway":"pedestrian"},`+
+			`"geometry":{"type":"LineString","coordinates":[[100,10],[100,30]]}}`,
+		`{"type":"Feature","id":"pavement","properties":{"highway":"footway",`+
+			`"footway":"sidewalk"},"geometry":{"type":"LineString",`+
+			`"coordinates":[[10,20],[300,20]]}}`,
+		`{"type":"Feature","id":"crossing","properties":{"highway":"crossing"},`+
+			`"geometry":{"type":"Point","coordinates":[150,10]}}`,
+		`{"type":"Feature","id":"steps","properties":{"highway":"steps"},`+
+			`"geometry":{"type":"LineString","coordinates":[[200,10],[200,200]]}}`,
+		`{"type":"Feature","id":"lot","properties":{"amenity":"parking"},"geometry":`+
+			`{"type":"Polygon","coordinates":[[[10,100],[110,100],[110,200],[10,100]]]}}`,
+	)
+	for _, c := range []struct {
+		overview func(map[string]string, float32) bool
+		want     string
+	}{
+		{nil, "[road street]"},
+		{roadsAndBig, "[lot road street]"},
+		{func(map[string]string, float32) bool { return true }, "[lot road street]"},
+	} {
+		dir := t.TempDir()
+		cutting := mapfile.Cutting{Tile: 128, Margin: 32, Overview: c.overview}
+		if err := mapfile.Cut(os.DirFS(source), "level.yaml", dir, cutting); err != nil {
+			t.Fatal(err)
+		}
+		tiled, err := mapfile.Load(os.DirFS(dir), "level.yaml")
+		if err != nil {
+			t.Fatal(err)
+		}
+		far, err := tiled.Within(everywhere(), mapfile.Overview)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var ids []string
+		for _, f := range far {
+			ids = append(ids, f.ID)
+		}
+		sort.Strings(ids)
+		if fmt.Sprint(ids) != c.want {
+			t.Errorf("the overview holds %v, want %s", ids, c.want)
+		}
+		near, err := tiled.Within(everywhere(), 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(near) != 6 {
+			t.Errorf("%d features in the level as it is, want all 6", len(near))
+		}
+	}
+}

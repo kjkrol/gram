@@ -71,27 +71,67 @@ A GeoJSON `FeatureCollection`. A feature's properties are named as OpenStreetMap
 so a map drawn there, in QGIS or in JOSM is a level's features with its places turned to
 metres. Every feature is read as it is, a `Point`, a `LineString` or a `Polygon`
 (its first ring the outline, the rest holes) with its `id` and its properties as tags; another
-geometry is refused. What a feature becomes is its reader's:
+geometry is refused.
+
+### Kinds
+
+What a feature is to a board's rules is its **kind** (`Feature.Kind`), told by its tags and
+its shape as OpenStreetMap tells it:
+
+| Kind | Tags | Geometry | What it is |
+|---|---|---|---|
+| `Roadway` | `highway=<class>`, any but the ways below | `LineString` | a road's middle line, of its class: OpenStreetMap's `motorway` to `residential`, `living_street`, `service` and `track`, a link (`secondary_link`) as it is, or a word of the level's own |
+| `Pedestrian` | `highway=pedestrian` | `LineString` | a pedestrian street |
+| `Pavement` | `highway=footway`, `footway=sidewalk` | `LineString` | a pavement the map draws as a line of its own, beside its road |
+| `Crossing` | `highway=footway`, `footway=crossing` | `LineString` | a pedestrian crossing, from one side of the road to the other |
+| `Crossing` | `highway=crossing` | `Point` | a pedestrian crossing on a road's line |
+| `Steps` | `highway=steps` | `LineString` | a flight of steps |
+| `Square` | `highway=pedestrian` | `Polygon` | a square (`area=yes` in OpenStreetMap) |
+| `Parking` | `amenity=parking` | `Polygon` | a car park; `parking` says of what kind |
+| `Other` | anything else | any | land, water, a place, a ford: its reader's by its tags |
+
+The roadways and the pedestrian streets are the level's **roads** (`File.Network`); a pavement,
+a crossing and steps are ways to walk, roads of none. Of a feature of a kind but `Other` the
+rules read these tags alone (`mapfile.Keys`), so a map maker writes it with these and no more:
+
+| Tags | What they tell |
+|---|---|
+| `highway`, `footway`, `amenity` | the kind, and a road's class |
+| `lanes`, `width`, `est_width` | how wide: lanes, metres, metres guessed |
+| `oneway`, `junction` | one way; `junction=roundabout` or `circular`, a ring |
+| `service`, `tracktype` | a service road's use (`driveway`, `parking_aisle`, `alley`), a track's grade |
+| `area` | `yes`: an area, not a line |
+| `sidewalk`, `sidewalk:both`, `sidewalk:left`, `sidewalk:right` | a pavement beside the road: `yes`, `both`, `left`, `right`, `no`, `none`, or `separate`, drawn as a line of its own |
+| `bridge`, `tunnel`, `layer` | over or under: a bridge, a tunnel, and the layer it lies on |
+| `location`, `indoor` | `location=underground` or `indoor`: under the ground or within, with no tunnel |
+| `parking` | a car park's: `surface`, `underground`, `multi-storey`, `rooftop` |
+
+### Readers
+
+What a feature becomes is its reader's:
 
 | Feature | Geometry | Reader | What it becomes |
 |---|---|---|---|
-| `highway=<kind>` | `LineString` | the mosaic | a road's middle line, laid across as `roads.<kind>` says |
+| a road, `highway=<kind>` | `LineString` | the mosaic | a road's middle line, laid across as `roads.<kind>` says |
 | `highway=<kind>` | `LineString` | a square or hex board | a road of the kind the level's table names, over the cells the line's points lie in |
 | `waterway=<kind>` | `LineString` | a square or hex board | a river, its last point where the water goes; `width`, metres, is how wide it runs: one number for the line, or one a point between semicolons (`"4;4.5;6"`), even from point to point; without it as wide as the level's table says |
 | `highway` with `bridge`, `tunnel` or `ford` | `LineString` | a square or hex board | a bridge, a tunnel or fords of the kind the level's table names, from the cell before what it crosses to the cell after; the roads lead onto it |
 | `ford=yes` | `Point` | a square or hex board | a ford of the river it lies on |
 | any tag the level's table names | `Polygon` | a square or hex board | the kind of the cells whose middles it holds |
 
-The mosaic refuses a `highway` the manifest names no road for, never skips it: a road missing
-from the picture is harder to find than a message. Every road it lays is of one section yet.
+The mosaic refuses a road the manifest names no section for, never skips it: a road missing
+from the picture is harder to find than a message. Every road it lays is of one section yet,
+and it lays no way to walk, square or car park yet.
 
 ### Where roads meet
 
-Junctions are never written. Lines that share a point (to a centimetre) meet there:
+Junctions are never written. The roads' lines that share a point (to a centimetre) meet
+there; a way to walk meets none and cuts none:
 
 - a line passing through a point another line has is **cut** there;
-- where exactly two ends of one highway meet, they are **joined** into one road, so a road may
-  be drawn in as many lines as is handy;
+- where exactly two ends of one highway and the same tags meet, they are **joined** into one
+  road, so a road may be drawn in as many lines as is handy; a road's `Tags` are its lines'
+  of the list above;
 - where three or more meet, there is a **meeting**: a junction, its corners rounded at
   `corner`.
 
@@ -121,10 +161,9 @@ tiles: {side: 1024, margin: 32, tiers: [0, 3]}
   picks a multiple of its world's sector side. Tiles count from the north-west corner, as an
   image's rows do; one at the level's edge is as small as the level leaves it.
 - Two tiers. `0` is the level as it is. `3`, the overview, has tiles eight times the side,
-  heights every eighth pixel (taken, not averaged) and only what the cutter is told is drawn
-  from far off (`Cutting.Overview`; the mosaic's, unset: the roads and whatever is 64 m or
-  more across). A
-  line is never simplified, in either.
+  heights every eighth pixel (taken, not averaged), the roads, never a way to walk, and of the
+  rest only what the cutter is told is drawn from far off (`Cutting.Overview`; the mosaic's,
+  unset: whatever is 64 m or more across). A line is never simplified, in either.
 - A tile with no height over zero and nothing on it is not written, and a tile absent is the
   sea: level zero, nothing on it.
 - A tile's heights reach one pixel into the next tile, the edge both share, and every tile is

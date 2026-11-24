@@ -5,11 +5,13 @@
 // # File
 //
 // [Load] reads a [File]: its [Heights], its [Feature]s with their places turned to the
-// world's, y down, the parts of the manifest that are a reader's own ([File.Part]) and its
-// lines tagged highway as [Road]s from [Meeting] to meeting ([File.Network]).
+// world's, y down, each of a [Kind] by its tags, the parts of the manifest that are a reader's
+// own ([File.Part]) and its roads as [Road]s from [Meeting] to meeting ([File.Network]), with
+// the tags the board's rules read of them ([Keys]).
 //
 // # Tiles
 //
-// [Cut] writes a map as tiles of two tiers, the map as it is and its [Overview], which Load
-// reads alike: heights as a place is asked for, features by [File.Within].
+// [Cut] writes a map as tiles of two tiers, the map as it is and its [Overview], each kind
+// where it belongs, which Load reads alike: heights as a place is asked for, features by
+// [File.Within].
 package mapfile

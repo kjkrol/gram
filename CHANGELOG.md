@@ -10,6 +10,11 @@
   `Config.Points`, `Config.Full` and `Config.Linger`, `Read.Parts` and `Read.Reporter`.
 - `board/mapfile`: `File.Tiled`, `File.Tier`, `File.NetworkAt` and `File.Hold`, which bounds
   the heights of the tiles kept read.
+- `board/mapfile`: a feature's kind by its tags and shape, as OpenStreetMap tells it
+  (`Feature.Kind`): a roadway, a pedestrian street, a pavement, a crossing (a line or a
+  point), steps, a square, a car park; `Keys`, the closed list of the tags the board's rules
+  read of them, and a road's own of them (`Road.Tags`): lanes, widths, one way, a ring, its
+  pavements, bridge, tunnel and layer, a service road's use, a track's grade.
 
 **Changed**
 - `mosaic`: a road's cells of the game's are as long as it runs straight, 96 m at the most
@@ -18,6 +23,10 @@
   outline has no cells of the game's.
 - `mosaic.Cut` gives every road to the overview, whatever `Cutting.Overview` says: the ground
   reads its roads from there.
+- `board/mapfile`: the network is the roadways and the pedestrian streets: a pavement, a
+  crossing and steps cut, join and meet no road, and two lines are joined only of the same
+  tags. `Cut` gives every road to the overview and no way to walk, whatever
+  `Cutting.Overview` says.
 - `examples/look/ground` is eight kilometres a side, cut into tiles in the user's cache the
   first time it runs.
 - mosaic v0.2.0: the ground's points differ from before, scattered rung by rung so a part of

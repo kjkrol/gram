@@ -24,8 +24,19 @@ type Cutting struct {
 	Tile   float32
 	Margin float32
 	// Overview says whether a feature of these tags, extent metres across, is drawn from far
-	// off: it lies in the overview tier too.
+	// off, so lies in the overview tier too, where its kind does not say: the roads and the
+	// pedestrian streets lie there always, a way to walk never.
 	Overview func(tags map[string]string, extent float32) bool
+}
+
+func (c Cutting) far(f Feature, extent float32) bool {
+	switch f.Kind() {
+	case Roadway, Pedestrian:
+		return true
+	case Pavement, Crossing, Steps:
+		return false
+	}
+	return c.Overview != nil && c.Overview(f.Tags, extent)
 }
 
 // Cut writes the level whose manifest is name in fsys, one in one piece, into the folder out
@@ -88,7 +99,7 @@ func (l *File) cutTile(t *tiling, k tileKey, out string, c Cutting) error {
 	var lying []Feature
 	for _, f := range l.Features {
 		extent := extentOf(f.Path)
-		if k.tier > 0 && (c.Overview == nil || !c.Overview(f.Tags, extent)) {
+		if k.tier > 0 && !c.far(f, extent) {
 			continue
 		}
 		if piece, ok := pieceIn(f, extent, side, grown); ok {
