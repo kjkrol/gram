@@ -108,7 +108,7 @@ func (n *Network) settle(level int, t Table) {
 	for _, si := range mine {
 		sets[si] = n.Stretches[si].Set
 	}
-	// a stretch the shaped junctions at its ends leave no room take them into one
+	// a stretch the shaped junctions at its ends leave less than bodyShaped of take it in
 	for base := len(n.Junctions); ; {
 		n.gather(level, mine, inner, sets, base)
 		// a place goes as far into the rounding and the lead as its tightest arm lets it
@@ -130,7 +130,8 @@ func (n *Network) settle(level int, t Table) {
 		full := false
 		for _, si := range mine {
 			s := n.Stretches[si]
-			if s.Inner < 0 && level == 0 && s.Set[0]+s.Set[1] > s.Length {
+			if set := s.Set[0] + s.Set[1]; s.Inner < 0 && level == 0 && set > 0 &&
+				set > s.Length-bodyShaped {
 				inner[si], full = true, true
 			}
 		}

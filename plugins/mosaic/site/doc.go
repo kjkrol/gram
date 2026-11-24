@@ -3,12 +3,22 @@
 // no game, so the mosaic plugin and a map maker (gramap) keep one set of rules.
 //
 // [Lay] lays every stretch of the ground's level and every junction of it. A strip across a
-// road (a lane, a pavement by the kerb, the verge closing it) is rows of points standing as
-// far either side of each of its edges, so the cells' edges lie on them, and is one cell from
-// junction to junction, cut across every 400 m at most; every cut across, a junction's end
-// line, a change of the cross-section or a cut of its length, is a straight line held by a
-// pair of rows mirrored in it. A junction's middle is one cell within its outline, a
-// roundabout's ring its sectors round its island. A pedestrian street is one strip.
+// road (a lane, a track's way, a pavement by the kerb, the verge closing it) is rows of points
+// standing as far either side of each of its edges, so the cells' edges lie on them, and is one
+// cell from junction to junction, cut across every 400 m at most; every cut across, a
+// junction's end line, a change of the cross-section or a cut of its length, is a straight
+// line held by a pair of rows mirrored in it. A junction's middle is one cell within its
+// outline, a roundabout's ring its sectors round its island. A pedestrian street is one strip.
+//
+// A footway, a pavement the map draws as a line of its own, is one cell from end to end, cut
+// every 400 m at most and where another ends on it, its verge beyond each edge but where a
+// kerb's reach meets it: there the land between is a green strip, one cell along the kerbs of
+// its land, cut where a footway's end comes onto a kerb. A footway's end on what it meets
+// stands on a line across held by a pair of rows, its own and what it meets, over its width
+// and its verges', a road it meets standing its carriageway's rows there; what of the land
+// lies within its way gives way to it; a loose end is closed by its verge. A footway's
+// cross-section stands whole wherever a kerb's rows across a green strip stand on it, and a
+// road with a footway near its rows stands its points as close as beside another road.
 //
 // A junction's outline holds its cells: a point of its middle near it has its mirror across
 // it, of the land beyond a kerb or of an arm's lane, and a point of the land near a kerb its
@@ -16,8 +26,8 @@
 // from, and no other point of the middle stands nearer it than they do; a kerb's row folding
 // on a tight bend is led in nearer the kerb, paired; against a road across with no land
 // between, the junction's kerb is the line. Nothing of the middle stands past the outline and
-// nothing of the land within it; a junction no road leaves is closed round by a verge of its
-// own.
+// nothing of the land within it, its own or another road's; a junction no road leaves is
+// closed round by a verge of its own.
 //
 // What stands beyond a kerb is told at each of its places by the network's reaches: its
 // pavement and its verge where the land has room for them, else the land between roads, a
@@ -27,10 +37,13 @@
 // kerbs are one line amid it. An islet, an island between roads, is one cell of its own; a
 // small block, no ground's point standing in it, one verge's. A square is a cell within the
 // map's outline, held by pairs of rows either side of it, its kerb the edge where a road runs
-// through it. A point of one thing that would lie in another's gives way by the roads' rank,
+// through it, no ground's point standing in it. A point of one thing that would lie in
+// another's gives way by the roads' rank, but a verge's point standing in the verge of a road
+// with the say is that verge's, its kerb held still, and no bank stands within another road's;
 // a row folding back over its road on a bend is none; a cell the diagram leaves in pieces has
-// its small pieces given to the neighbour they share the most edge with; a cell's neighbours
-// are counted, never cut for.
+// its small pieces given to the neighbour they share the most edge with; a junction's middle of
+// more than 32 neighbours is cut in two straight along the axis of its widest opposite arms,
+// held by a pair of rows mirrored in the cut, where both halves come under and stay whole.
 //
 // A [Board] is plain values: its [Point]s, its [Cell]s and its masks are written and read back
 // as they are, and kept in a level's tiles as board/mapfile keeps a board ([Board.Kept]) with

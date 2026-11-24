@@ -34,6 +34,10 @@ func across(a site.Across) string {
 			out = append(out, fmt.Sprintf("p%g", s.Width))
 		case site.Pedestrian:
 			out = append(out, fmt.Sprintf("w%g", s.Width))
+		case site.Track:
+			out = append(out, fmt.Sprintf("t%g", s.Width))
+		case site.Walkway:
+			out = append(out, fmt.Sprintf("f%g", s.Width))
 		default:
 			out = append(out, fmt.Sprintf("v%g", s.Width))
 		}
@@ -77,7 +81,7 @@ func TestAcross_ReadsTheLanesWidthsWaysAndPavementsOfTheTags(t *testing.T) {
 		{"a ring one way, no pavement of its highway", "residential",
 			map[string]string{"junction": "roundabout"}, "v1.5 >3 v1.5"},
 		{"a highway with no walk has none", "track", map[string]string{"sidewalk": "both"},
-			"v1 =2.5 v1"},
+			"v1 t2.5 v1"},
 		{"a pedestrian street one strip as wide as its lanes", "pedestrian",
 			map[string]string{"sidewalk": "both"}, "v1.5 w4 v1.5"},
 		{"a pedestrian street as wide as its width says", "pedestrian",

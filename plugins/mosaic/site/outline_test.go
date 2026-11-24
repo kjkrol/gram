@@ -122,3 +122,35 @@ func TestAJunctionNoRoadLeavesIsHeldOnItsOutline(t *testing.T) {
 		t.Errorf("the junction's cells stray %.2f m from its outline", d)
 	}
 }
+
+func TestNothingOfARoadsLandStandsInAJunctionNotItsOwn(t *testing.T) {
+	// a one-way road begins in a junction's ground by one of its arms, running alongside it
+	one := map[string]string{"oneway": "yes"}
+	n, b, p := board(t,
+		line{"service", one, vecs(49.4, 46.5, 50.1, 42.4, 69.9, 7.9, 72.4, 7.2, 77.5, 5.8)},
+		line{"service", one, vecs(49.5, 51.1, 68.6, 16.5)},
+		line{"service", nil, vecs(49.5, 51.1, 65, 50.4)},
+		line{"service", one, vecs(70.9, 60.9, 58.3, 82.6, 52.2, 88.2, 42.3, 86.8, 34.3, 79.2, 49.5,
+			51.1)},
+	)
+	for ji, j := range n.Junctions {
+		if j.Level != 0 || len(j.Outline) < 3 {
+			continue
+		}
+		land := 0
+		for x := float32(30); x < 80; x += 0.25 {
+			for y := float32(30); y < 70; y += 0.25 {
+				at := vec(x, y)
+				if d, in := depth(j.Outline, at); !in || d < 0.5 {
+					continue
+				}
+				if c, ok := cellAt(b, p, at); ok && c.Junction != ji && c.Kind != site.Lane {
+					land++
+				}
+			}
+		}
+		if land > 0 {
+			t.Errorf("%d places within the junction %d of a road's land", land, ji)
+		}
+	}
+}

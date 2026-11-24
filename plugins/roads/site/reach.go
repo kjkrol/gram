@@ -2,6 +2,7 @@ package site
 
 import (
 	"math"
+	"slices"
 )
 
 // The rules of the reaches, from the mosaic's proof, lengths in metres.
@@ -33,6 +34,11 @@ type Facing struct {
 	// one of no stretch and no junction where a square does.
 	Kerb   Kerb
 	Square int
+	// Footway is the footway whose edge lies across instead, -1 where none: its left edge as the
+	// world lies where FootwayLeft, met Along its path so far.
+	Footway     int
+	FootwayLeft bool
+	Along       float32
 	// Beside reports whether the two run side by side, within 30°; else the land narrows to a
 	// tip between them.
 	Beside bool
@@ -74,12 +80,15 @@ func (r Reach) At(s float32) Facing {
 	return r.Across[max(0, min(len(r.Across)-1, k))]
 }
 
-// seg is a piece of a kerb's or a square's outline, indexed by place
+// seg is a piece of a kerb's, a square's outline or a footway's edge, indexed by place: the
+// footway lies on its left
 type seg struct {
-	a, b   xy
-	kerb   *kerbLine
-	square int
-	// the places along the kerb's path its ends stand at
+	a, b     xy
+	kerb     *kerbLine
+	square   int
+	footway  int
+	leftEdge bool
+	// the places along the kerb's or the footway's path its ends stand at
 	s0, s1 float64
 }
 
@@ -150,14 +159,32 @@ func (n *Network) reach(kerbs []*kerbLine) {
 	ix := kerbIndex{}
 	for _, kl := range kerbs {
 		for i := 1; i < len(kl.pts); i++ {
-			ix.add(seg{a: kl.pts[i-1], b: kl.pts[i], kerb: kl, square: -1, s0: kl.at[i-1],
-				s1: kl.at[i]})
+			ix.add(seg{a: kl.pts[i-1], b: kl.pts[i], kerb: kl, square: -1, footway: -1,
+				s0: kl.at[i-1], s1: kl.at[i]})
 		}
 	}
 	for q, sq := range n.Squares {
 		o := xys(sq.Outline)
 		for i := range o {
-			ix.add(seg{a: o[i], b: o[(i+1)%len(o)], square: q})
+			ix.add(seg{a: o[i], b: o[(i+1)%len(o)], square: q, footway: -1})
+		}
+	}
+	for f, fw := range n.Footways {
+		l := lineOf(xys(fw.Path))
+		half := float64(fw.Across.Half())
+		var at []float64
+		at = append(at, l.at...)
+		for x := kerbApart; x < l.total; x += kerbApart {
+			at = append(at, x)
+		}
+		slices.Sort(at)
+		at = slices.CompactFunc(at, func(a, b float64) bool { return math.Abs(b-a) < 0.05 })
+		for i := 1; i < len(at); i++ {
+			r0, r1 := l.edge(-1, half, at[i-1]), l.edge(-1, half, at[i])
+			ix.add(seg{a: r0, b: r1, square: -1, footway: f, s0: at[i-1], s1: at[i]})
+			l0, l1 := l.edge(1, half, at[i-1]), l.edge(1, half, at[i])
+			ix.add(seg{a: l1, b: l0, square: -1, footway: f, leftEdge: true, s0: at[i],
+				s1: at[i-1]})
 		}
 	}
 	for _, kl := range kerbs {
@@ -204,7 +231,8 @@ func (n *Network) reach(kerbs []*kerbLine) {
 // narrower there than the kerb's room and the room of what lies across together
 func (n *Network) facing(ix kerbIndex, kl *kerbLine, s float64) (Facing, bool) {
 	at, out := kl.base(s)
-	f := Facing{Kerb: Kerb{Stretch: -1, Junction: -1, Corner: -1}, Square: -1, Width: lookMost}
+	f := Facing{Kerb: Kerb{Stretch: -1, Junction: -1, Corner: -1}, Square: -1, Footway: -1,
+		Width: lookMost}
 	// a kerb whose land is a square's is that square's edge
 	beyond := at.add(out.mul(0.3))
 	for q, sq := range n.Squares {
@@ -216,6 +244,9 @@ func (n *Network) facing(ix kerbIndex, kl *kerbLine, s float64) (Facing, bool) {
 	d, hit, u := ix.cast(kl, s, at, out)
 	if hit == nil {
 		return f, false
+	}
+	if hit.footway >= 0 {
+		return n.facingFootway(f, kl, s, d, hit, u, out)
 	}
 	room, walk := float64(LandLeast/2), 0.0
 	way := hit.b.sub(hit.a).unit()
@@ -243,6 +274,30 @@ func (n *Network) facing(ix kerbIndex, kl *kerbLine, s float64) (Facing, bool) {
 	f.Walk, f.WalkAcross, f.walks = kl.walk > 0 && fits, walk > 0 && fits, [2]float64{kl.walk, walk}
 	f.left()
 	return f, d < kl.room+room
+}
+
+// facingFootway is what lies across a kerb's land where a ray from s along it meets a
+// footway's edge d away: running beside the kerb within besideMost of it, the land between is
+// all a green strip, narrow whatever its width, and the kerb keeps its pavement only where it
+// has room for it and the least land before the footway
+func (n *Network) facingFootway(
+	f Facing, kl *kerbLine, s, d float64, hit *seg, u float64, out xy,
+) (Facing, bool) {
+	if !hit.entering(out) {
+		// the ray came in by the footway's end: its end lies across, no land beside it
+		return f, false
+	}
+	f.Footway, f.FootwayLeft = hit.footway, hit.leftEdge
+	f.Along = float32(hit.s0 + u*(hit.s1-hit.s0))
+	l := lineOf(xys(n.Footways[hit.footway].Path))
+	_, way := l.frame(float64(f.Along))
+	_, mine := kl.path.frame(s)
+	f.Width = float32(d)
+	f.Beside = math.Abs(mine.dot(way)) >= sideBy
+	f.Walk = kl.walk > 0 && d >= kl.walk+LandLeast
+	f.walks = [2]float64{kl.walk, 0}
+	f.left()
+	return f, f.Beside && d <= besideMost
 }
 
 // evened fills the runs of false shorter than least between two of true, then drops the runs

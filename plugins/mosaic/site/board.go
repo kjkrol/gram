@@ -12,7 +12,7 @@ import (
 
 // Rules is the version of the rules a board is laid by: a change that moves a point of a board
 // is a new version, and a board kept in a level's tiles by other rules is refused.
-const Rules = 2
+const Rules = 3
 
 // Kind is what a cell of the board is, or what a point laid for the picture alone shows.
 type Kind uint8
@@ -20,7 +20,9 @@ type Kind uint8
 // The kinds: a road's lane, its pavement by the kerb and the verge closing it, a junction's
 // middle, a roundabout's sector and an island within a junction; the bank, the ground a road
 // keeps beside its verge, in the picture alone; the separator, land between kerbs too narrow
-// for their verges, the islet, an island between roads, a square and a pedestrian street.
+// for their verges, the islet, an island between roads, a square and a pedestrian street; a
+// footway, a pavement the map draws as a line of its own, the green strip between it and a
+// carriageway beside it, and a track's way.
 const (
 	Lane Kind = iota
 	Pavement
@@ -33,12 +35,16 @@ const (
 	Islet
 	Square
 	Pedestrian
+	Footway
+	Green
+	Track
 	Kinds
 )
 
 func (k Kind) String() string {
 	return [...]string{"lane", "pavement", "verge", "middle", "sector", "island", "bank",
-		"separator", "islet", "square", "pedestrian street"}[k]
+		"separator", "islet", "square", "pedestrian street", "footway", "green strip",
+		"track"}[k]
 }
 
 // Cell is what a group of the board's points is: its kind and whose it is, -1 where none.
@@ -50,7 +56,8 @@ type Cell struct {
 	Strip    int
 	Junction int
 	// Piece is which of a strip's pieces the cell is from its path's start, a junction's
-	// sector or island, or, of a cell of land no road's, its number among those of its kind.
+	// sector or island, or, of a cell of land no road's, a footway's or a green strip's, its
+	// number among those of its kind.
 	Piece int
 }
 
@@ -79,9 +86,10 @@ type Report struct {
 	Junctions int
 	Off       int
 	// Stopgaps are the junctions with no shape, laid as their ground alone; Cut the roads
-	// that end inside another, cut back to clear it.
+	// that end inside another, cut back to clear it; Footways the footways laid.
 	Stopgaps int
 	Cut      int
+	Footways int
 	// Dropped counts the points that gave way to another thing's, by why.
 	Dropped map[string]int
 	// Pieces counts the cells the diagram left in pieces, by kind; of their pieces, Given went
@@ -91,6 +99,8 @@ type Report struct {
 	Given  int
 	Apart  int
 	Merged int
+	// Split counts the junctions' middles cut in two to bring their neighbours under 33.
+	Split int
 	// Most is the most neighbours a cell has, Over16 and Over32 the cells with more.
 	Most   int
 	Over16 int
@@ -139,7 +149,8 @@ func (c Config) filled() Config {
 // Lay lays a network's roads of the ground's level as a board: each strip of a stretch one
 // cell from junction to junction, cut across every 400 m at most, each junction's middle one
 // cell, a roundabout's ring its sectors round its island, the land too narrow for the kerbs'
-// verges one cell of its own, a square within its outline, a cell left in pieces mended.
+// verges one cell of its own, a square within its outline, a footway one cell from end to end
+// and the green strip between it and a kerb one, a cell left in pieces mended.
 func Lay(n *roads.Network, cfg Config) *Board {
 	b := newBuilder(n, cfg.filled())
 	b.plan()
@@ -155,6 +166,11 @@ func Lay(n *roads.Network, cfg Config) *Board {
 	}
 	b.layJoints()
 	b.laySquares()
+	for _, f := range b.foots {
+		if f != nil {
+			b.layFootway(f)
+		}
+	}
 	b.accept()
 	b.mirrors()
 	b.settle()
@@ -173,11 +189,14 @@ func (b *builder) cellOf(c Cell) plane.Group {
 	return g
 }
 
-// compact numbers the groups anew, those left with no point gone
+// compact numbers the groups anew, those left with no point of the game's gone: the picture's
+// own points of such a group are of none
 func (b *builder) compact() {
 	used := make([]bool, len(b.board.Cells)+1)
 	for _, p := range b.board.Points {
-		used[p.Group] = true
+		if !p.Drawn {
+			used[p.Group] = true
+		}
 	}
 	renum := make([]plane.Group, len(b.board.Cells)+1)
 	var cells []Cell

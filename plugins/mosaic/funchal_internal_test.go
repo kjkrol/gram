@@ -15,8 +15,8 @@ import (
 // testdata/funchal (© OpenStreetMap contributors, under the ODbL), as the ground's board, in
 // full in every part: every junction of the ground laid as its shape says and near its
 // outline, every roundabout's sectors closing round its island, no cell in pieces nor with more
-// than 32 neighbours, every lane's own line in that lane's cell, and the squares' edges on the
-// map's lines.
+// than 32 neighbours, every lane's own line in that lane's cell, the squares' edges on the
+// map's lines, the footways' ends on what they meet and the pavement lines walkable.
 func TestTheBoardOfFunchal(t *testing.T) {
 	m, err := Load(os.DirFS("../roads/site/testdata/funchal"), "level.yaml")
 	if err != nil {
@@ -39,9 +39,9 @@ func TestTheBoardOfFunchal(t *testing.T) {
 	if c.Unlaid != 0 {
 		t.Errorf("%d junctions of the ground not laid", c.Unlaid)
 	}
-	want := map[site.Kind]int{site.Lane: 140, site.Pavement: 28, site.Verge: 249,
-		site.Middle: 60, site.Sector: 6, site.Island: 1, site.Separator: 6, site.Islet: 1,
-		site.Square: 6, site.Pedestrian: 9}
+	want := map[site.Kind]int{site.Lane: 144, site.Pavement: 48, site.Verge: 283,
+		site.Middle: 60, site.Sector: 6, site.Island: 1, site.Separator: 7, site.Islet: 1,
+		site.Square: 6, site.Pedestrian: 9, site.Footway: 22, site.Green: 23}
 	for k, n := range want {
 		if c.Kinds[k] != n {
 			t.Errorf("%d cells of %vs, want %d", c.Kinds[k], k, n)
@@ -66,6 +66,19 @@ func TestTheBoardOfFunchal(t *testing.T) {
 	if c.Edges < 1300 || c.Off > 6 {
 		t.Errorf("of %d places along the squares' outlines the edge lies past half a metre "+
 			"of the line at %d", c.Edges, c.Off)
+	}
+	// one end short, where a piece of footway laid in narrow land meets the pavement beyond
+	// it, one at a point; the pavement lines unwalked where they cross a junction's corners or
+	// where crossings meet them
+	if c.Ends != 30 || c.Short > 1 || c.Pointed > 1 || c.Unwalked > 40 {
+		t.Errorf("of %d footways' ends meeting something %d short of it, %d at a point; %.1f m "+
+			"of pavement lines with no walkable cell by them", c.Ends, c.Short, c.Pointed,
+			c.Unwalked)
+	}
+	if b := m.Lay(side, side); b.Report.Pieces[site.Green] != 0 ||
+		b.Report.Pieces[site.Footway] > 1 {
+		t.Errorf("before the rule of the pieces %d green strips and %d footways in pieces",
+			b.Report.Pieces[site.Green], b.Report.Pieces[site.Footway])
 	}
 }
 

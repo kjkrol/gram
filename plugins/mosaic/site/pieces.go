@@ -21,6 +21,10 @@ const (
 	// how many neighbours a cell may have at the most, and at the least that is counted
 	neighboursMost = 32
 	neighboursMany = 16
+	// a middle's cut is held by rows of points this far apart along it, none nearer its
+	// outline than splitClear, either side of it as a road's cut is (cutHalf)
+	splitStep  = 2.0
+	splitClear = 0.6
 	// the squares the ground's own points are asked for in, and how far past the roads'
 	// masks they reach
 	terrainSide  = 512.0
@@ -33,7 +37,7 @@ const (
 // small piece of another land's cell
 func land(k Kind) bool {
 	switch k {
-	case Pavement, Verge, Island, Separator, Islet, Square:
+	case Pavement, Verge, Island, Separator, Islet, Square, Footway, Green:
 		return true
 	}
 	return false
@@ -306,7 +310,200 @@ func (b *builder) settle() {
 		}
 	}
 	b.merge(game, regions)
+	if b.split(game, regions) {
+		game, regions = b.diagram()
+	}
 	b.count(game, regions)
+}
+
+// split cuts a junction's middle of more neighbours than a cell may have in two, straight
+// along the axis of its widest opposite arms through its places (its widest arm where none
+// are opposite, the next pair where the halves would not both come under or be one piece
+// each), the cut held by a pair of rows mirrored in it. It reports whether it cut any.
+func (b *builder) split(game []int, regions []region) bool {
+	pts := b.board.Points
+	members := map[plane.Group][]int{}
+	for k, i := range game {
+		members[pts[i].Group] = append(members[pts[i].Group], k)
+	}
+	groups := make([]plane.Group, 0, len(members))
+	for g := range members {
+		groups = append(groups, g)
+	}
+	slices.Sort(groups)
+	// the neighbours of a group's points on one side of a line, the other side one of them
+	near := func(g plane.Group, ks []int, left func(k int) bool, mine bool) int {
+		seen := map[int]bool{}
+		for _, k := range ks {
+			if left(k) != mine {
+				continue
+			}
+			for _, e := range regions[k].edges {
+				switch {
+				case e.to < 0:
+					seen[e.to] = true
+				case pts[game[e.to]].Group != g:
+					seen[int(pts[game[e.to]].Group)] = true
+				case left(e.to) != mine:
+					seen[0] = true
+				}
+			}
+		}
+		return len(seen)
+	}
+	// whether a group's points on one side of a line are one piece, and some
+	whole := func(g plane.Group, ks []int, left func(k int) bool, mine bool) bool {
+		seen := map[int]bool{}
+		var todo []int
+		for _, k := range ks {
+			if left(k) == mine {
+				if len(todo) == 0 {
+					todo, seen[k] = append(todo, k), true
+				}
+			}
+		}
+		for len(todo) > 0 {
+			k := todo[len(todo)-1]
+			todo = todo[:len(todo)-1]
+			for _, e := range regions[k].edges {
+				if e.to >= 0 && !seen[e.to] && pts[game[e.to]].Group == g && left(e.to) == mine {
+					seen[e.to] = true
+					todo = append(todo, e.to)
+				}
+			}
+		}
+		n := 0
+		for _, k := range ks {
+			if left(k) == mine {
+				n++
+			}
+		}
+		return n > 0 && len(seen) == n
+	}
+	cut := false
+	for _, g := range groups {
+		c := b.board.Cells[g-1]
+		ks := members[g]
+		all := func(int) bool { return true }
+		if c.Kind != Middle || c.Junction < 0 || b.juncs[c.Junction] == nil ||
+			near(g, ks, all, true) <= neighboursMost {
+			continue
+		}
+		j := b.juncs[c.Junction]
+		for _, ax := range b.axes(j) {
+			left := func(k int) bool {
+				return ax.way.cross(xyOf(pts[game[k]].At).sub(ax.at)) > 0
+			}
+			if near(g, ks, left, true) > neighboursMost ||
+				near(g, ks, left, false) > neighboursMost || !whole(g, ks, left, true) ||
+				!whole(g, ks, left, false) {
+				continue
+			}
+			half := c
+			half.Piece = 1
+			b.board.Cells = append(b.board.Cells, half)
+			h := plane.Group(len(b.board.Cells))
+			for _, k := range ks {
+				if !left(k) {
+					b.relabel(game[k], h)
+				}
+			}
+			b.holdCut(j, ax, g, h)
+			b.board.Report.Split++
+			cut = true
+			break
+		}
+	}
+	return cut
+}
+
+// axis is a line across a junction: a place on it and its way
+type axis struct{ at, way xy }
+
+// two arms leave a junction within 45 degrees of straight on where the cosine of the angle
+// between their ways is no more than -oppositeCos
+var oppositeCos = math.Cos(math.Pi / 4)
+
+// axes are the lines a junction's middle may be cut along, the widest first: through the mean
+// of its places, along each pair of its arms leaving within 45 degrees of straight on, else
+// along each arm
+func (b *builder) axes(j *junc) []axis {
+	var c xy
+	for _, p := range j.j.Places {
+		c = c.add(xyOf(b.net.Places[p].At))
+	}
+	c = c.mul(1 / float64(max(1, len(j.j.Places))))
+	type arm struct {
+		way  xy
+		half float64
+	}
+	var arms []arm
+	for _, a := range j.j.Arms {
+		if d := xyOf(a.Line[0]).add(xyOf(a.Line[1])).mul(0.5).sub(c); d.len() > 0.01 {
+			arms = append(arms, arm{d.unit(), float64(a.Half)})
+		}
+	}
+	type pair struct {
+		way  xy
+		wide float64
+	}
+	var ps []pair
+	for i := range arms {
+		for k := i + 1; k < len(arms); k++ {
+			if arms[i].way.dot(arms[k].way) <= -oppositeCos {
+				way := arms[i].way.sub(arms[k].way).unit()
+				ps = append(ps, pair{way, arms[i].half + arms[k].half})
+			}
+		}
+	}
+	if len(ps) == 0 {
+		for _, a := range arms {
+			ps = append(ps, pair{a.way, a.half})
+		}
+	}
+	slices.SortStableFunc(ps, func(x, y pair) int {
+		switch {
+		case x.wide > y.wide:
+			return -1
+		case x.wide < y.wide:
+			return 1
+		}
+		return 0
+	})
+	out := make([]axis, len(ps))
+	for i, p := range ps {
+		out[i] = axis{c, p.way}
+	}
+	return out
+}
+
+// holdCut stands a pair of rows along a middle's cut, the left half's and the right's, each
+// point the other's mirror in it, within the outline and off its islands
+func (b *builder) holdCut(j *junc, ax axis, left, right plane.Group) {
+	reach := 0.0
+	for _, v := range j.outline {
+		reach = math.Max(reach, v.sub(ax.at).len())
+	}
+	side := ax.way.left()
+	for s := -reach; s <= reach; s += splitStep {
+		at := ax.at.add(ax.way.mul(s))
+		if !inside(j.outline, at) || edgeDist(j.outline, at) < splitClear ||
+			slices.ContainsFunc(j.islands, func(is []xy) bool {
+				return inside(is, at) || edgeDist(is, at) < splitClear
+			}) {
+			continue
+		}
+		for _, h := range [2]struct {
+			off float64
+			g   plane.Group
+		}{{cutHalf, left}, {-cutHalf, right}} {
+			q := at.add(side.mul(h.off))
+			p := b.point(q, Middle, 0)
+			p.Height += b.ground(q)
+			p.Group = h.g
+			b.board.Points = append(b.board.Points, Point{Point: p, Kind: Middle})
+		}
+	}
 }
 
 // longestOf is the group with the most edge, the least of those alike
@@ -331,8 +528,8 @@ func (b *builder) relabel(i int, g plane.Group) {
 	p.Step = stepOf(p.Kind)
 }
 
-// merge gives a pavement's, a verge's or a separator's cell too small to stand to the land's
-// cell it shares its longest edge with, whole
+// merge gives a pavement's, a verge's, a separator's or a green strip's cell too small to stand
+// to the land's cell it shares its longest edge with, whole
 func (b *builder) merge(game []int, regions []region) {
 	pts := b.board.Points
 	for range 3 {
@@ -342,8 +539,8 @@ func (b *builder) merge(game []int, regions []region) {
 		}
 		var small []plane.Group
 		for g, a := range areas {
-			if k := b.board.Cells[g-1].Kind; (k == Pavement || k == Verge || k == Separator) &&
-				a < cellLeast {
+			if k := b.board.Cells[g-1].Kind; (k == Pavement || k == Verge || k == Separator ||
+				k == Green) && a < cellLeast {
 				small = append(small, g)
 			}
 		}

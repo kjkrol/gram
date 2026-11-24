@@ -51,7 +51,9 @@ func (m Map) filled() Map {
 type Kind uint8
 
 // The kinds: the ground itself, a road's lanes, its pavement, its verge and a junction's
-// island, the ground a road keeps beside it, and a junction's carriageway.
+// island, the ground a road keeps beside it, and a junction's carriageway; a square's or a
+// pedestrian street's ground, the land between roads, a footway, the green strip between a
+// footway and a carriageway, and a track's way.
 const (
 	Ground Kind = iota
 	Carriageway
@@ -59,6 +61,11 @@ const (
 	Verge
 	Roadside
 	Crossing
+	Square
+	Separator
+	Footway
+	Green
+	Track
 	Kinds
 )
 
@@ -75,4 +82,9 @@ var DefaultLook = Look{Colors: [Kinds]color.RGBA{
 	Verge:       {R: 120, G: 150, B: 84, A: 255},
 	Roadside:    {R: 104, G: 144, B: 80, A: 255},
 	Crossing:    {R: 84, G: 86, B: 90, A: 255},
+	Square:      {R: 188, G: 178, B: 156, A: 255},
+	Separator:   {R: 110, G: 146, B: 80, A: 255},
+	Footway:     {R: 168, G: 162, B: 150, A: 255},
+	Green:       {R: 108, G: 156, B: 74, A: 255},
+	Track:       {R: 138, G: 118, B: 92, A: 255},
 }}

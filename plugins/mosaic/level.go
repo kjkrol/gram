@@ -13,8 +13,9 @@ import (
 const heldTiles = 16
 
 // Load is the ground of the level whose manifest is name in fsys, in one piece or in tiles:
-// its heights from images, its roads the lines tagged highway as its road table lays them, or
-// the board its tiles carry (board/mapfile), read a tile at a time and nothing of it worked out.
+// its heights from images, its roads the lines tagged highway and its pavement lines as its
+// road table lays them, or the board its tiles carry (board/mapfile), read a tile at a time
+// and nothing of it worked out.
 func Load(fsys fs.FS, name string) (Map, error) {
 	l, err := mapfile.Load(fsys, name)
 	if err != nil {
@@ -58,6 +59,18 @@ func Load(fsys fs.FS, name string) (Map, error) {
 	features, err := l.Within(all, tier)
 	if err != nil {
 		return Map{}, err
+	}
+	if tier > 0 {
+		// the pavement lines lie in the level as it is alone, and the network lays them too
+		fine, err := l.Within(all, 0)
+		if err != nil {
+			return Map{}, err
+		}
+		for _, f := range fine {
+			if f.Kind() == mapfile.Pavement {
+				features = append(features, f)
+			}
+		}
 	}
 	if m.Roads, err = networkOf(l, features); err != nil {
 		return Map{}, fmt.Errorf("mosaic: %w", err)

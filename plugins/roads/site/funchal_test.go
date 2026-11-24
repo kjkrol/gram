@@ -1,6 +1,7 @@
 package site_test
 
 import (
+	"math"
 	"os"
 	"testing"
 
@@ -9,9 +10,10 @@ import (
 )
 
 // TestNetwork_FunchalAsItsMapDrawsIt lays the roads of a stretch of Funchal, testdata/funchal
-// (© OpenStreetMap contributors, under the ODbL), its pedestrian streets among them: every
-// junction shaped, every ring one roundabout closed round its island, no arm's end line in
-// another arm's carriageway; the land between the kerbs and the squares told.
+// (© OpenStreetMap contributors, under the ODbL), its pedestrian streets and pavement lines
+// among them: every junction shaped, every ring one roundabout closed round its island, no
+// arm's end line in another arm's carriageway; the land between the kerbs and the squares
+// told; every pavement line laid, stood for by a pavement by the kerb or refused for a reason.
 func TestNetwork_FunchalAsItsMapDrawsIt(t *testing.T) {
 	f, err := mapfile.Load(os.DirFS("testdata/funchal"), "level.yaml")
 	if err != nil {
@@ -58,7 +60,7 @@ func TestNetwork_FunchalAsItsMapDrawsIt(t *testing.T) {
 		len(n.Stretches), inner, places[site.Meeting], places[site.Joint], places[site.DeadEnd],
 		places[site.Edge], places[site.Portal], single, several, roundabouts, arms,
 	}
-	want := []int{136, 16, 76, 3, 37, 2, 0, 52, 8, 1, 195}
+	want := []int{138, 16, 76, 5, 37, 2, 0, 52, 8, 1, 195}
 	for i := range want {
 		if got[i] != want[i] {
 			t.Errorf("stretches, inner, places meeting, joint, dead end, edge, portal, "+
@@ -66,7 +68,7 @@ func TestNetwork_FunchalAsItsMapDrawsIt(t *testing.T) {
 			break
 		}
 	}
-	aside := map[mapfile.Kind]int{mapfile.Pedestrian: 0, mapfile.Pavement: 38,
+	aside := map[mapfile.Kind]int{mapfile.Pedestrian: 0, mapfile.Pavement: 0,
 		mapfile.Crossing: 66, mapfile.Steps: 15, mapfile.Square: 0, mapfile.Parking: 14}
 	for k, c := range aside {
 		if n.Aside.Kinds[k] != c {
@@ -100,13 +102,46 @@ func TestNetwork_FunchalAsItsMapDrawsIt(t *testing.T) {
 		}
 	}
 	got = []int{len(n.Squares), len(n.Lands), closed, islets, len(n.Reaches), beside, tips, lines}
-	want = []int{6, 38, 27, 1, 32, 83, 89, 183}
+	want = []int{6, 38, 27, 1, 80, 1969, 94, 288}
 	for i := range want {
 		if got[i] != want[i] {
 			t.Errorf("squares, lands, closed round, islets, reaches, their places with land "+
 				"beside, to a tip, as one line:\n%v\nwant %v", got, want)
 			break
 		}
+	}
+	pavedOf(t, n)
+}
+
+// pavedOf holds the pavement lines of Funchal's stretch to what became of them: every metre
+// laid, stood for by the kerb or refused for a reason, each line laid or gone for its reason
+func pavedOf(t *testing.T, n *site.Network) {
+	t.Helper()
+	w := n.Walked
+	sum := w.Laid + w.Kerbside
+	for _, l := range w.Refused {
+		sum += l
+	}
+	if len(w.Lines) != 38 || math.Abs(float64(sum-w.Length)) > 0.01*float64(w.Length) {
+		t.Errorf("%d lines of %.1f m: laid %.1f, by the kerb %.1f, refused %v", len(w.Lines),
+			w.Length, w.Laid, w.Kerbside, w.Refused)
+	}
+	gone := 0
+	for _, c := range w.Gone {
+		gone += c
+	}
+	if gone != 17 || w.Gone["by the kerb, the road's pavement"] != 12 {
+		t.Errorf("lines none of which is laid: %v", w.Gone)
+	}
+	meets := map[site.Meets]int{}
+	for _, f := range n.Footways {
+		for _, e := range f.Ends {
+			meets[e.Meets]++
+		}
+	}
+	if len(n.Footways) != 21 || meets[site.OnKerb] != 30 || meets[site.Loose] != 9 ||
+		meets[site.OnEdge] != 3 || w.Cuts != 3 {
+		t.Errorf("%d footways, their ends %v, roads cut %d", len(n.Footways), meets, w.Cuts)
 	}
 }
 

@@ -3,6 +3,7 @@ package site_test
 import (
 	"bytes"
 	"encoding/gob"
+	"maps"
 	"math"
 	"reflect"
 	"testing"
@@ -264,5 +265,89 @@ func TestABoardIsWrittenAndReadBackAsItIs(t *testing.T) {
 	if !reflect.DeepEqual(b.Points, back.Points) || !reflect.DeepEqual(b.Cells, back.Cells) ||
 		!reflect.DeepEqual(b.Masks, back.Masks) || !reflect.DeepEqual(b.Plain, back.Plain) {
 		t.Errorf("the board read back differs")
+	}
+}
+
+func TestARingsSectorsArePartedWhereTheLandBetweenTwoArmsComesNearest(t *testing.T) {
+	// a small roundabout a divided street enters, the land between its carriageways reaching
+	// in to the ring off midway between their places
+	tags := func(width string, more ...string) map[string]string {
+		out := map[string]string{"oneway": "yes", "lanes": "1", "width": width,
+			"sidewalk:left": "no", "sidewalk:right": "separate"}
+		for i := 0; i+1 < len(more); i += 2 {
+			out[more[i]] = more[i+1]
+		}
+		return out
+	}
+	ring := func(xy ...float32) mapfile.Feature {
+		return line{"tertiary", tags("6.5", "junction", "roundabout"), vecs(xy...)}.feature()
+	}
+	way := func(highway, width string, xy ...float32) mapfile.Feature {
+		return line{highway, tags(width), vecs(xy...)}.feature()
+	}
+	tb := table
+	tb.Sections = maps.Clone(table.Sections)
+	tb.Sections["tertiary"] = mapfile.Section{Lanes: 2, Lane: 3, Walk: 2, Kerb: 0.12, Verge: 1.5}
+	n, err := roads.NewNetwork([]mapfile.Feature{
+		ring(58.7, 56.8, 61.4, 55.3, 63.4, 53),
+		ring(51.1, 55.3, 53.4, 56.6, 56, 57.1, 58.7, 56.8),
+		ring(48.3, 46.8, 48.1, 49.1, 48.5, 51.4, 49.5, 53.6, 51.1, 55.3),
+		ring(63.4, 53, 64.4, 50.3, 64.4, 47.4, 63.4, 44.7, 61.5, 42.5, 59, 41.1, 56.1, 40.6, 53.2,
+			41.2, 50.1, 43.4, 48.3, 46.8),
+		way("residential", "3", 61.5, 42.5, 60.5, 36.2, 56.3, 27.2, 46.8, 12.6),
+		way("residential", "3", 46.8, 12.6, 51.8, 29.2, 52.8, 35.2, 53.2, 41.2),
+		line{"residential", map[string]string{"lanes": "2", "sidewalk": "separate"},
+			vecs(46.8, 12.6, 44.1, 7.4, 33.4, -14.9)}.feature(),
+		way("tertiary", "4.5", 48.3, 46.8, 36.4, 50.1),
+		way("tertiary", "4.5", 36.4, 50.1, 17, 56.2, 9.3, 60.8),
+		way("tertiary", "4.5", 9.3, 60.8, 17.9, 61.2, 38.4, 57.6),
+		way("tertiary", "4.5", 38.4, 57.6, 46.7, 55.5, 51.1, 55.3),
+		way("tertiary", "5.5", 87.8, 116, 85.2, 103.5, 81.8, 93.4, 77.6, 81.5, 68, 61.3),
+		way("tertiary", "5.5", 68, 61.3, 63.4, 53),
+		way("tertiary", "5", 58.7, 56.8, 66.1, 71.9),
+		way("tertiary", "5", 66.1, 71.9, 71.5, 83.2, 75.3, 94.1, 78.3, 104.6, 79.6, 112.3),
+	}, tb)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := site.Lay(n, site.Config{})
+	if k := b.Report.Pieces[site.Sector]; k != 0 {
+		t.Errorf("%d of the ring's sectors in pieces", k)
+	}
+}
+
+func TestAMiddleOfMoreNeighboursThanACellMayHaveIsCutInTwoAlongItsArms(t *testing.T) {
+	// eight streets meeting at one place, each with its pavements and verges
+	var ls []line
+	for k := range 8 {
+		a := float64(k) * math.Pi / 4
+		end := geom.NewVec(float32(500+150*math.Cos(a)), float32(500+150*math.Sin(a)))
+		ls = append(ls, line{"residential", nil, []geom.Vec{geom.NewVec(500, 500), end}})
+	}
+	_, b, p := board(t, ls...)
+	if b.Report.Over32 != 0 || b.Report.Split != 1 {
+		t.Fatalf("cells over 32 neighbours %d (the most %d), middles cut %d", b.Report.Over32,
+			b.Report.Most, b.Report.Split)
+	}
+	// the cut runs straight through the place along one pair of opposite arms
+	straight := 0
+	for k := range 4 {
+		a := float64(k) * math.Pi / 4
+		way, side := [2]float64{math.Cos(a), math.Sin(a)}, [2]float64{-math.Sin(a), math.Cos(a)}
+		at := func(s, o float64) geom.Vec {
+			return geom.NewVec(float32(500+way[0]*s+side[0]*o), float32(500+way[1]*s+side[1]*o))
+		}
+		ok := true
+		for s := -4.0; s <= 4; s += 0.5 {
+			l, r := groupAt(b, p, at(s, 0.2)), groupAt(b, p, at(s, -0.2))
+			ok = ok && l != r && l != 0 && r != 0 && b.Cells[l-1].Kind == site.Middle &&
+				b.Cells[r-1].Kind == site.Middle
+		}
+		if ok {
+			straight++
+		}
+	}
+	if straight != 1 {
+		t.Errorf("the middle's halves part straight along %d of the four axes", straight)
 	}
 }

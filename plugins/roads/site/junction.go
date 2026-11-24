@@ -257,9 +257,12 @@ func (n *Network) compose(j int, m met) {
 				acc = corners[c]
 			}
 			if ends(c) {
-				kerb, pockets := pocketed(acc)
-				loops = append(loops, pockets...)
 				k := len(jn.Corners)
+				kerb, pockets := pocketed(acc)
+				if p, ok := amid(jn.Arms[k], jn.Arms[(k+1)%len(jn.Arms)]); ok {
+					kerb, pockets = []xy{p}, nil
+				}
+				loops = append(loops, pockets...)
 				jn.Corners = append(jn.Corners, Corner{From: k, To: (k + 1) % len(jn.Arms),
 					Path: vecs(kerb)})
 				outline = append(outline, kerb...)
@@ -304,6 +307,20 @@ func (n *Network) compose(j int, m met) {
 			jn.Islands = append(jn.Islands, vecs(l))
 		}
 	}
+}
+
+// amid is where two arms of a junction, the second next round it, meet where each one's
+// carriageway reaches into the other's at their end lines: one place amid their lines, the
+// corner between them; none where they part
+func amid(a, b Arm) (xy, bool) {
+	la, lb := lineOf(xys(a.Path)), lineOf(xys(b.Path))
+	ha, hb := float64(a.Half), float64(b.Half)
+	ra, rb := float64(a.Reach), float64(b.Reach)
+	if lb.depth(la.edge(1, ha, ra), hb) <= amidDepth ||
+		la.depth(lb.edge(-1, hb, rb), ha) <= amidDepth {
+		return xy{}, false
+	}
+	return la.point(ra).add(lb.point(rb)).mul(0.5), true
 }
 
 // covered is the hull of the ground a junction's inner roads cover, their ends rounded off
@@ -491,19 +508,19 @@ func (n *Network) joint(a []xy, road cornerOf, b []xy) (keep int, mid []xy, from
 		s, off := v.foot(p)
 		return s, math.Abs(off+half) < 2*onEdge+1e-3
 	}
-	// the run of a's tail and of b's head along the road's right edge
+	// the run of a's tail and of b's head along the road's right edge, unbroken along it: a
+	// road that comes back to its place has its edge there twice
+	runs := func(p, q xy) bool {
+		sp, ok := on(p)
+		sq, _ := on(q)
+		return ok && math.Abs(sp-sq) <= p.sub(q).len()+onEdge
+	}
 	ta := len(a) - 1
-	for ta > 0 {
-		if _, ok := on(a[ta-1]); !ok {
-			break
-		}
+	for ta > 0 && runs(a[ta-1], a[ta]) {
 		ta--
 	}
 	hb := 0
-	for hb < len(b)-1 {
-		if _, ok := on(b[hb+1]); !ok {
-			break
-		}
+	for hb < len(b)-1 && runs(b[hb+1], b[hb]) {
 		hb++
 	}
 	ga, _ := on(a[ta])
@@ -620,24 +637,52 @@ func (n *Network) ring(j int) {
 		}
 	}
 	r.Centre = centre.vec()
-	var angles []float64
-	for _, a := range jn.Arms {
-		at := xyOf(n.Places[a.Place].At).sub(centre)
-		ang := math.Atan2(at.y, at.x)
-		if !slices.ContainsFunc(angles, func(b float64) bool { return math.Abs(b-ang) < 1e-9 }) {
-			angles = append(angles, ang)
-		}
+	angle := func(p xy) float64 {
+		at := p.sub(centre)
+		return math.Atan2(at.y, at.x)
 	}
-	slices.Sort(angles)
-	if len(angles) >= 2 {
-		for k, a := range angles {
-			b := angles[(k+1)%len(angles)]
-			if k == len(angles)-1 {
-				b += 2 * math.Pi
-			}
-			r.Cuts = append(r.Cuts, float32((a+b)/2))
+	// a cut between two arms of two places where the kerb between them comes nearest the
+	// centre, the nose of the land between, so no land parts a sector; midway between the
+	// places where the nose lies past either
+	for _, c := range jn.Corners {
+		from, to := jn.Arms[c.From].Place, jn.Arms[c.To].Place
+		if from == to {
+			continue
 		}
-		slices.Sort(r.Cuts)
+		a := angle(xyOf(n.Places[from].At))
+		span := math.Mod(angle(xyOf(n.Places[to].At))-a+4*math.Pi, 2*math.Pi)
+		cut := a + span/2
+		if d := math.Mod(angle(nose(xys(c.Path), centre))-a+4*math.Pi, 2*math.Pi); d < span {
+			cut = a + d
+		}
+		r.Cuts = append(r.Cuts, float32(math.Remainder(cut, 2*math.Pi)))
 	}
+	if len(r.Cuts) < 2 {
+		r.Cuts = nil
+	}
+	slices.Sort(r.Cuts)
 	jn.Ring = r
+}
+
+// nose is where a kerb comes nearest a place, the middle along it of its run within noseSlack
+// of the nearest; the kerb's own middle where that run reaches either of its ends
+func nose(kerb []xy, from xy) xy {
+	near := math.Inf(1)
+	for _, p := range kerb {
+		near = math.Min(near, p.sub(from).len())
+	}
+	l := lineOf(kerb)
+	first, last := -1.0, 0.0
+	for k, p := range l.pts {
+		if p.sub(from).len() <= near+noseSlack {
+			if first < 0 {
+				first = l.at[k]
+			}
+			last = l.at[k]
+		}
+	}
+	if first <= noseSlack || last >= l.total-noseSlack {
+		return l.point(l.total / 2)
+	}
+	return l.point((first + last) / 2)
 }

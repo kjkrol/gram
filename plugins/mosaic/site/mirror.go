@@ -282,8 +282,8 @@ func (b *builder) inIsland(j *junc, p xy) bool {
 	return false
 }
 
-// overRoad reports whether a place lies on another junction's ground or on a road's
-// carriageway, or nearer either than clear
+// overRoad reports whether a place lies on another junction's ground, on a road's carriageway
+// or on a footway's way, or nearer any of them than clear
 func (b *builder) overRoad(j *junc, p xy, clear float64) bool {
 	for _, o := range b.juncs {
 		if o == nil || o == j || p.x < o.lo.x-clear || p.y < o.lo.y-clear ||
@@ -299,5 +299,5 @@ func (b *builder) overRoad(j *junc, p xy, clear float64) bool {
 		hit = hit || along >= 0 && along <= o.path.total &&
 			math.Abs(off) < float64(o.rows.half)+clear
 	})
-	return hit
+	return hit || b.inFootway(p, -1, clear)
 }

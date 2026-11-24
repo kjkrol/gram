@@ -8,6 +8,7 @@ import (
 	"github.com/kjkrol/gram/plugins/board/mapfile"
 	"github.com/kjkrol/gram/plugins/mosaic/site"
 	"github.com/kjkrol/mosaic/plane"
+	"github.com/kjkrol/uid"
 )
 
 // groupAt is the group of the board's cell a place lies in, 0 for none
@@ -138,6 +139,38 @@ func TestALandNarrowingToATipIsTheSeparatorsWithNoPavement(t *testing.T) {
 	}
 }
 
+func TestAVergeStandingInAnotherRoadsIsThatRoadsAndStillHoldsItsKerb(t *testing.T) {
+	// two service roads side by side, their kerbs 4.5 m apart: room for their verges but not
+	// for their banks, their stations half a spacing apart
+	_, b, p := board(t,
+		line{"service", nil, []geom.Vec{vec(0, 100), vec(200, 100)}},
+		line{"service", nil, []geom.Vec{vec(2, 107.5), vec(202, 107.5)}},
+	)
+	wrong := 0
+	for x := float32(30); x <= 170; x += 0.25 {
+		for _, k := range [][2]float32{{101.5, -0.15}, {106, 0.15}} {
+			in, _ := cellAt(b, p, vec(x, k[0]+k[1]))
+			out, _ := cellAt(b, p, vec(x, k[0]-k[1]))
+			if in.Kind != site.Lane || out.Kind != site.Verge {
+				if wrong++; wrong <= 5 {
+					t.Errorf("at %g either side of the kerb at %g a %v's and a %v's cell", x, k[0],
+						in.Kind, out.Kind)
+				}
+			}
+		}
+	}
+	if wrong > 5 {
+		t.Errorf("and %d more", wrong-5)
+	}
+	for _, pt := range b.Points {
+		if at := pt.At; pt.Kind == site.Bank && at.X > 30 && at.X < 170 && at.Y > 101.5 &&
+			at.Y < 106 {
+			t.Errorf("a bank between the kerbs at %v", at)
+			break
+		}
+	}
+}
+
 // plaza is a square of the map, a pedestrian area, x0, y0 to x1, y1
 func plaza(x0, y0, x1, y1 float32) mapfile.Feature {
 	return mapfile.Feature{Tags: map[string]string{"highway": "pedestrian", "area": "yes"},
@@ -190,5 +223,42 @@ func TestAPedestrianStreetWithinASquareIsTheSquare(t *testing.T) {
 	sq := groupAt(b, p, vec(230, 230))
 	if sq == 0 || b.Cells[sq-1].Kind != site.Square {
 		t.Errorf("on the street's line within the square a %v's cell", b.Cells[sq-1].Kind)
+	}
+}
+
+func TestNothingOfTheGroundStandsWithinASquare(t *testing.T) {
+	_, b, _ := boardOf(t, plaza(200, 200, 240, 240))
+	area := geom.NewAABB(vec(100, 100), vec(340, 340))
+	p := laid{plane.New(area, 10, 1), map[uid.UID64]plane.Group{}}
+	p.Show(area, float32(math.NaN()))
+	for _, pt := range b.Points {
+		if !pt.Drawn {
+			p.group[p.Put(8, pt.Point)[0]] = pt.Group
+		}
+	}
+	for _, m := range b.Masks {
+		p.Mask(16, m)
+	}
+	// the ground's own points every 3 m, as the relief stands them where the ground is not flat
+	var ground []plane.Point
+	for x := float32(101.5); x < 340; x += 3 {
+		for y := float32(101.5); y < 340; y += 3 {
+			ground = append(ground, plane.Point{At: vec(x, y), Keep: 4})
+		}
+	}
+	p.Put(plane.Terrain, ground...)
+	for p.Pending() {
+		p.Update(math.MaxInt)
+	}
+	holes := 0
+	for x := float32(201); x < 240; x++ {
+		for y := float32(201); y < 240; y++ {
+			if g := groupAt(b, p, vec(x, y)); g == 0 || b.Cells[g-1].Kind != site.Square {
+				holes++
+			}
+		}
+	}
+	if holes > 0 {
+		t.Errorf("%d places within the square the ground's or another's", holes)
 	}
 }

@@ -437,3 +437,134 @@ func TestNetwork_TwoStubsCloserThanTheirWidthsLeaveNoLandBetweenTheirEnds(t *tes
 			"the land between the stubs its middle", len(n.Junctions))
 	}
 }
+
+func TestNetwork_AStretchItsJunctionsShapesLeaveNoBodyOfIsTheirs(t *testing.T) {
+	tb := table
+	tb.Sections = maps.Clone(table.Sections)
+	tb.Sections["secondary"] = mapfile.Section{Lanes: 2, Lane: 3, Walk: 2, Kerb: 0.12, Verge: 1.5}
+	tags := func(kv ...string) map[string]string {
+		out := map[string]string{"oneway": "yes"}
+		for i := 0; i+1 < len(kv); i += 2 {
+			out[kv[i]] = kv[i+1]
+		}
+		return out
+	}
+	main := tags("highway", "secondary", "lanes", "2")
+	apart := tags("highway", "secondary", "lanes", "2", "sidewalk:left", "no",
+		"sidewalk:right", "separate")
+	side := tags("lanes", "2", "sidewalk:both", "separate")
+	n, err := site.NewNetwork([]mapfile.Feature{
+		line("in", apart, 138.2, 6.5, 136, 11, 134.1, 15.4, 124.3, 27.1, 86.8, 71.6, 84.3, 74.5,
+			80.7, 78.9, 78.4, 81.8),
+		line("out", apart, 78.4, 81.8, 73.9, 86.6, 40.3, 132, 38.1, 134.8, -2.7, 188.5),
+		line("side", tags("lanes", "1", "sidewalk:both", "separate"), -61.9, 92.3, 7.5, 93.8,
+			49.8, 84, 56.8, 82.6, 62.3, 81.4, 65, 81.2, 65.8, 81.2, 78.4, 81.8),
+		line("link", side, 78.4, 81.8, 81.1, 83.9),
+		line("over", tags("lanes", "2", "bridge", "yes", "layer", "1"), 81.1, 83.9, 86.1, 87.9,
+			88.8, 90.1, 89.6, 90.8),
+		line("on", tags("lanes", "2"), 89.6, 90.8, 92.4, 92.9),
+		line("in2", main, 62.3, 131.3, 86.7, 99.9, 89.1, 97.1, 92.4, 92.9),
+		line("out2", tags("highway", "secondary", "lanes", "2", "sidewalk", "no"), 92.4, 92.9,
+			97.4, 87.5),
+		line("on2", tags("highway", "secondary", "lanes", "2", "sidewalk", "right"), 97.4, 87.5,
+			99.6, 85.3, 109.8, 73.6, 119.1, 62.6, 139.7, 37.5),
+		line("side2", side, 117.8, 113.9, 114.1, 108, 113.8, 107.8, 102.2, 95.8, 99.9, 93.6,
+			98.4, 91.4, 97.7, 89.5, 97.4, 87.5),
+		line("drive", tags("highway", "service"), 92.4, 92.9, 93.2, 98.2, 94.5, 99.4, 97.3,
+			101.9, 103.3, 108.1, 106.4, 110.8, 109.7, 113.6, 112.6, 114.7, 115, 114.6, 117.8,
+			113.9),
+		line("aisle", tags("highway", "service"), 120.9, 24.8, 113.2, 18.6, 106.8, 14.9, 104.6,
+			14.7, 100, 16.4, 91.6, 25.9, 73.5, 46.2, 72.2, 49.4, 74.6, 60, 76.2, 66.5, 78.8, 73.2,
+			80.7, 78.9),
+		line("lot in", tags("highway", "service"), 56.8, 82.6, 56.2, 79.9),
+		line("lot", tags("highway", "service"), 56.2, 79.9, 55.9, 78.7, 55, 74.2, 54.3, 70.7,
+			66.3, 68.3, 60.8, 41.3, 41.8, 42.1, 47.6, 71.8, 48.6, 77.7, 49.3, 81.6),
+		line("lot out", tags("highway", "service"), 49.3, 81.6, 49.8, 84),
+	}, tb)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range n.Stretches {
+		if s.Inner < 0 && s.Level == 0 && s.Length-s.Set[0]-s.Set[1] < 1 {
+			t.Errorf("a stretch of %.1f m set %.2f and %.2f from its places", s.Length, s.Set[0],
+				s.Set[1])
+		}
+	}
+	a, b := -1, -1
+	for _, p := range n.Places {
+		switch p.At {
+		case geom.NewVec(78.4, 81.8):
+			a = p.Junction
+		case geom.NewVec(92.4, 92.9):
+			b = p.Junction
+		}
+	}
+	if a < 0 || a != b {
+		t.Errorf("the link's places are of the junctions %d and %d, want one", a, b)
+	}
+}
+
+func TestNetwork_ARingOfOnePlaceClosesRoundItsIsland(t *testing.T) {
+	// a turning loop at a road's end, drawn as a ring from its place round back to it
+	ring := map[string]string{"highway": "service", "junction": "roundabout"}
+	xy := []float32{207, 200}
+	for k := 1; k < 36; k++ {
+		a := math.Pi - float64(k)*math.Pi/18
+		xy = append(xy, 214+7*float32(math.Cos(a)), 200+7*float32(math.Sin(a)))
+	}
+	xy = append(xy, 207, 200)
+	n, err := site.NewNetwork([]mapfile.Feature{
+		line("loop", ring, xy...),
+		line("stem", map[string]string{"highway": "service"}, 207, 200, 100, 200),
+	}, table)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(n.Junctions) != 1 {
+		t.Fatalf("%d junctions, want the loop alone", len(n.Junctions))
+	}
+	j := n.Junctions[0]
+	if j.Refused != "" || j.Ring == nil || j.Ring.Island == nil {
+		t.Fatalf("refused %q, ring %+v: want one closed round its island", j.Refused, j.Ring)
+	}
+	// the island is the ground within the loop's inner kerb, 1.5 m inside its 7 m line, but
+	// where its corner rounds
+	if a := -area(j.Ring.Island); a < 0.5*math.Pi*5.5*5.5 || a > math.Pi*5.5*5.5 {
+		t.Errorf("an island of %.0f m2", a)
+	}
+}
+
+func TestNetwork_TwoArmsInEachOthersCarriagewaysMeetAmidTheirLines(t *testing.T) {
+	// two service roads leave a street from places 2 m apart and run on side by side, each
+	// 3 m wide
+	service := map[string]string{"highway": "service"}
+	n, err := site.NewNetwork([]mapfile.Feature{
+		line("street", nil, 0, 200, 200, 200, 202, 200, 400, 200),
+		line("a", service, 200, 200, 200, 300),
+		line("b", service, 202, 200, 202, 300),
+	}, table)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(n.Junctions) != 1 {
+		t.Fatalf("%d junctions, want one", len(n.Junctions))
+	}
+	j := n.Junctions[0]
+	if j.Refused != "" || crosses(j.Outline) || area(j.Outline) <= 0 {
+		t.Fatalf("refused %q, an outline of %.0f m2", j.Refused, area(j.Outline))
+	}
+	amid := 0
+	for _, c := range j.Corners {
+		a, b := n.Stretches[j.Arms[c.From].End.Stretch], n.Stretches[j.Arms[c.To].End.Stretch]
+		if a.Highway == "service" && b.Highway == "service" {
+			if len(c.Path) != 1 || math.Abs(float64(c.Path[0].X-201)) > 0.01 {
+				t.Errorf("between the side roads a kerb of %d points from %v", len(c.Path),
+					c.Path[0])
+			}
+			amid++
+		}
+	}
+	if amid != 1 {
+		t.Errorf("%d kerbs between the side roads, want one", amid)
+	}
+}

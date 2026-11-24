@@ -102,7 +102,7 @@ func TestAJunctionsKerbIsTheLineAgainstARoadAcross(t *testing.T) {
 		}
 	}
 	const gap = 0.8
-	f := roads.Facing{Width: gap, Gap: gap, Square: -1, Beside: true, Line: true,
+	f := roads.Facing{Width: gap, Gap: gap, Square: -1, Footway: -1, Beside: true, Line: true,
 		Kerb: roads.Kerb{Stretch: east, Left: true, Junction: -1, Corner: -1}}
 	at, left := xy{90, 104}, xy{0, 1}
 	// a corner of the junction, its land to its right

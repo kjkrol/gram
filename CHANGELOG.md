@@ -55,25 +55,58 @@
 - `mosaic/site`: the land between roads laid: a separator, one cell of a land's from its tips
   and its noses where two roads part, held along both its edges whichever side's points stand
   there, a pavement ending on a line across where it has no room; an islet, one cell; a small
-  block's verges one cell; a square, a cell within the map's outline; a pedestrian street, one
-  strip (`Separator`, `Islet`, `Square`, `Pedestrian`). A road's points stand 2 m apart beside a
-  square; a row folding back over its road on a tight bend is none. `mosaic`: `CensusOf`
-  counts the squares' edges against the map's lines (`Census.Edges`, `Off`).
+  block's verges one cell; a square, a cell within the map's outline, nothing of the ground's
+  own within it; a pedestrian street, one strip (`Separator`, `Islet`, `Square`, `Pedestrian`).
+  A road's points stand 2 m apart beside a square; a row folding back over its road on a
+  tight bend is none; a road's verge standing in the verge of one with the say is that verge's,
+  its kerb held still, with no bank between them. `mosaic`: `CensusOf` counts the squares'
+  edges against the map's lines (`Census.Edges`, `Off`).
 - `roads/site`: the exceptions of real maps met by general rules of geometry and tags: a
   stretch between a junction and a joint where its cross-section changes keeps a body as long as
   its carriageway is wide, or the junction takes it whole; a junction's ground ends at a portal
   on the line across its road, never rounded on over what the bridge or the tunnel passes over
   or under; an arm of a junction on another level ends where its carriageway begins to lie over
-  (under) a road of the ground it crosses, no nearer than its corners need. `mosaic`:
+  (under) a road of the ground it crosses, no nearer than its corners need; a stretch the
+  shaped junctions at its ends leave less than a metre of is theirs; two arms whose
+  carriageways reach into each other at their end lines meet at one place amid their lines; a
+  ring's carriageway is cut between two arms where the land between them comes nearest its
+  middle; a road coming back round to its own place closes round its island. `mosaic`:
   `CensusOf` counts the junctions whose cells stray farther than `StrayMost` from their outline
-  (`Census.Strays`, `Stray`).
+  (`Census.Strays`, `Stray`), and a roundabout of one arm whole where its one sector closes
+  round its island.
 - `mosaic/site`: a junction's cells held on its outline: a point of its middle near it mirrored
   across it, a point of the land near a kerb into the middle; an end line held out to its kerbs,
   nothing else of the middle nearer it than its rows; a kerb's row folding on a tight bend led
-  in nearer the kerb; nothing of the middle past the outline, nothing of the land within it; a
-  junction no road leaves closed round by a verge of its own.
+  in nearer the kerb; nothing of the middle past the outline, nothing of the land within it,
+  its own or another road's; a junction no road leaves closed round by a verge of its own.
+- `roads/site`: the map's pavement lines laid as footways (`Network.Footways`, `Footway`,
+  `FootEnd`) where the level's table has a section for them: along the line, as wide as the map
+  or the section says; a road's side has its pavement by the kerb where such a line lies on the
+  kerb, none where one runs beside it farther off, the land between a green strip, and is cut
+  where that changes; `Walked.Stood` the pieces of lines another pavement stands for. A footway
+  is cut where it lies on what the ground keeps, its end standing on that kerb, footway,
+  pedestrian street or square; of three meeting one runs through, two alike are one.
+  `Network.Walked` tells what became of every metre of the lines.
+- `roads/site`: a section of the table for a highway's kind (`service/driveway`,
+  `track/grade1`, `Table.Section`); a track's way a strip of its own (`Track`).
+- `mosaic/site`: footways laid as the board's cells, one from end to end, cut where another ends
+  on it, with the green strip between them and the carriageways one cell along their land's
+  kerbs, cut where a footway's end comes onto a kerb; a footway's end on what it meets held
+  across its width and its verges', a road it meets standing its carriageway's rows there; a
+  track's way (`Footway`, `Green`, `Track`); a junction's middle of more than 32 neighbours cut
+  in two straight along its widest arms, held by a pair of rows (`Report.Split`). `mosaic`:
+  `CensusOf` counts the footways' ends short of what they meet (`Census.Ends`, `Short`,
+  `Pointed`), how far the pavement lines run with nothing walkable by them, a line another
+  pavement stands for walked by it as far as the rules let it stand (`Census.Unwalked`,
+  `Mouths`), and the middles cut (`Census.Split`); a `Look` colours a square's ground, the land
+  between roads, a footway, a green strip and a track each its own (`Square`, `Separator`,
+  `Footway`, `Green`, `Track`).
 
 **Changed**
+- `mosaic/site.Rules` is 3: a board kept by older rules is laid anew. A group of the board with
+  no point of the game's is none: the picture's own points of it are of no group.
+- `mosaic.Load` of a level in tiles reads the pavement lines of the finest tier beside the
+  overview's roads.
 - **`mosaic.Map.Roads` is a network of roads in metres (`roads/site`), laid as the board by
   `mosaic/site`**; `Section`, `Road` and `Junction` are gone. `Load` lays a level's roads of
   every section its table has, meeting at any angle, a roundabout and a junction of several

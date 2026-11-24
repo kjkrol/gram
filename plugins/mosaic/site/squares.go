@@ -247,7 +247,7 @@ func (sq *square) across(k, in xy) float64 {
 // laySquares lays every square: a pair of rows either side of its outline, the inner the
 // square's, the outer another square's where one lies there, none where a road's kerb holds
 // the land beyond, else its closing row; a pair on the bisector where the outline turns
-// sharply; its inside filled; and its innermost place
+// sharply; its inside filled; its innermost place; and its ground masked
 func (b *builder) laySquares() {
 	for _, sq := range b.squares {
 		if sq == nil {
@@ -344,5 +344,6 @@ func (b *builder) laySquares() {
 			c, _ := b.squareCell(sq.q, sq.inmost)
 			put(sq.inmost, c, 1.0)
 		}
+		b.board.Masks = append(b.board.Masks, vecs(sq.poly))
 	}
 }

@@ -19,9 +19,12 @@ const (
 	smoothStep  = 6 * math.Pi / 180
 	// two stretches end to end turning less than this are a joint, more a junction's place
 	jointTurn = 20 * math.Pi / 180
-	// what must be left of a stretch between two junctions, and of one on another level
+	// what must be left of a stretch between two junctions, and of one on another level; what
+	// must be left of a stretch of the ground once its junctions are shaped, less and they
+	// take it in
 	bodyLeast  = 5.0
 	levelLeast = 1.5
+	bodyShaped = 1.0
 	// a tunnel shorter than this crossing no road of the ground is a passage on the ground
 	passageMost = 12.0
 	// how far a corner's rounding reaches along its edges and how long an arm keeps straight
@@ -34,6 +37,8 @@ const (
 	leadShare = 3.3
 	// an island of a junction smaller than this, square metres, is the junction's middle
 	islandLeast = 30.0
+	// a ring's kerb between two arms is as near its centre as its nearest point within this
+	noseSlack = 0.25
 	// the side of the squares the roads' lines are sought in for crossing another's
 	crossCell = 40.0
 )
@@ -46,8 +51,10 @@ const (
 	folding     = 0.15
 	atEnd       = 0.3
 	loopLand    = 2.0
-	// a corner's point this near a road's edge lies on it
-	onEdge = 0.02
+	// a corner's point this near a road's edge lies on it; two arms whose carriageways reach
+	// so deep into each other at their end lines meet amid them
+	onEdge    = 0.02
+	amidDepth = 0.02
 	// a corner of another place this near an arm's carriageway past its end lies along it: a
 	// straight run past a short inner road strays from an arm bending on so far
 	kerbSlack = 0.5
@@ -66,8 +73,13 @@ type Network struct {
 	// its kerbs where the land across is narrower than both sides' room.
 	Lands   []Land
 	Reaches []Reach
-	Aside   Aside
-	kerbs   map[Kerb]*kerbLine
+	// Footways are the map's pavement lines laid where the table has a section for footways,
+	// Walked what became of each of them.
+	Footways []Footway
+	Walked   Walked
+	Aside    Aside
+	kerbs    map[Kerb]*kerbLine
+	order    []*kerbLine
 	// over are the stretches of the ground each stretch of another level passes over or under
 	over map[int][]int
 }
@@ -145,8 +157,8 @@ func (s Stretch) Laid() []geom.Vec {
 // Aside is what the level holds that the network lays no road of yet.
 type Aside struct {
 	// Kinds counts the features of the kinds of ways to walk and car parks, and the pedestrian
-	// streets and squares of a level whose table has no section for them, none a road of the
-	// network yet.
+	// streets, squares and pavement lines of a level whose table has no section for them, none
+	// a road of the network yet.
 	Kinds map[mapfile.Kind]int
 	// Under counts the roads the map says lie under the ground or within, with no tunnel.
 	Under int
@@ -179,7 +191,8 @@ func pointOf(p xy) point {
 // their places and stretches, its junctions shaped, a junction that cannot be telling why, and
 // the land between its kerbs. A level whose table has a section for pedestrian streets lays
 // them and its squares; a piece of pedestrian street across a square's own ground is the
-// square's.
+// square's. One whose table has a section for footways lays the map's pavement lines as
+// footways, a road's pavements by its kerbs as the footways beside it say.
 func NewNetwork(features []mapfile.Feature, t Table) (*Network, error) {
 	n := &Network{Aside: Aside{Kinds: map[mapfile.Kind]int{}}}
 	_, streets := t.Sections[pedestrian]
@@ -189,10 +202,11 @@ func NewNetwork(features []mapfile.Feature, t Table) (*Network, error) {
 			if !streets {
 				n.Aside.Kinds[k]++
 			}
-		case mapfile.Pavement, mapfile.Crossing, mapfile.Steps, mapfile.Parking:
+		case mapfile.Crossing, mapfile.Steps, mapfile.Parking:
 			n.Aside.Kinds[k]++
 		}
 	}
+	lines := n.pavementLines(features, t)
 	if streets {
 		n.Squares = squaresOf(features)
 	}
@@ -230,6 +244,12 @@ func NewNetwork(features []mapfile.Feature, t Table) (*Network, error) {
 			kept = append(kept, p)
 		}
 	}
+	if len(lines) > 0 {
+		var err error
+		if kept, err = n.besides(kept, lines, t); err != nil {
+			return nil, err
+		}
+	}
 	n.join(kept)
 	n.place(t)
 	n.crossings()
@@ -237,6 +257,13 @@ func NewNetwork(features []mapfile.Feature, t Table) (*Network, error) {
 		n.settle(level, t)
 	}
 	n.land()
+	if len(lines) > 0 {
+		// the footways lie where the roads' pavements by the kerb are not kept, and the land
+		// is told again with them across it
+		n.footways(lines, t)
+		n.Reaches = nil
+		n.reach(n.order)
+	}
 	return n, nil
 }
 

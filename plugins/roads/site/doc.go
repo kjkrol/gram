@@ -29,14 +29,17 @@
 // # Network
 //
 // [NewNetwork] reads a level's roads (board/mapfile) under its [Table], the level's numbers for
-// each highway, into a [Network] in metres: each road's [Across] from its highway and its tags
-// (lanes, width, one way, its sidewalks), the [Place]s its lines meet, end or change their
-// cross-section at, the [Stretch]es between, and the [Junction]s the places gather into with the
-// stretches too short to stand between them, each shaped: its arms' ends, the kerbs round its
-// corners by the mosaic's meetings, composed along its inner roads where it has several places,
-// its outline and islands, a roundabout's ring cut into sectors. A stretch between two junctions
-// is what is left between their end lines ([Stretch.Laid]), so another package lays a road as
-// cells knowing no road.
+// each highway or each kind of one ([Table.Section]: a driveway, a track of a grade), into a
+// [Network] in metres: each road's [Across] from its highway and its tags (lanes, width, one
+// way, its sidewalks; a track's way its own [Track]), the [Place]s its lines meet, end or
+// change their cross-section at, the [Stretch]es between, and the [Junction]s the places
+// gather into with the stretches too short to stand between them, or that their shapes leave
+// less than a metre of, each shaped: its arms' ends, the kerbs round its corners by the
+// mosaic's meetings, composed along its inner roads where it has several places, two arms
+// whose carriageways reach into each other at their end lines meeting at one place amid their
+// lines, its outline and islands, a roundabout's ring cut into sectors where the land between
+// two arms comes nearest its middle. A stretch between two junctions is what is left between
+// their end lines ([Stretch.Laid]), so another package lays a road as cells knowing no road.
 //
 // A road on a bridge over another road runs on a level of its own, one in a tunnel below,
 // each level's junctions its own: such a road is no arm of a junction on the ground, its ends
@@ -48,7 +51,20 @@
 // carriageway is wide, or the junction takes it whole. A level whose table has a section for
 // pedestrian streets lays them, each one strip as wide as the street, and its [Square]s; a
 // piece of pedestrian street across a square's own ground is the square's. What the network
-// lays no road of yet, ways to walk and car parks, it leaves [Aside] and counts.
+// lays no road of yet, crossings, steps and car parks, it leaves [Aside] and counts.
+//
+// A level whose table has a section for footways lays the map's pavement lines as [Footway]s, each
+// along its line and as wide as the map or the section says, and tells [Walked] what became of
+// every metre of them. A road's side has its pavement by the kerb where a footway lies on the kerb,
+// nearer than the least land, which is then laid no second time ([Walked.Stood] the pieces another
+// pavement stands for); none where one runs beside it farther off, within besideMost of the kerb,
+// the land between a green strip; where none runs, as its tags and its highway say, a side tagged
+// separate none. A road is cut into stretches where that changes. A footway is no road: it is cut
+// where it lies on a junction's ground, a carriageway, a road's pavement that stands for it, a
+// pedestrian street or a square, and its end there stands on what it meets ([FootEnd]), as does an
+// end that meets something straight on within a few metres; where three or more meet one runs
+// through and the rest end on its edge, two alike meeting alone are one, two of other widths end on
+// each other.
 //
 // The ground's [Kerb]s close round its [Land]s; a land too narrow anywhere for a pavement and
 // a verge along either side is an islet, an island between roads. Along every kerb the
@@ -56,5 +72,6 @@
 // sides' room for their pavements and verges together, the run is a [Reach], the land there
 // none's verge but land between roads of its own, a pavement kept only where the two run side
 // by side and it has room with the pavement across and the least land between; where the two
-// meet at an angle, at a tip of the land, none.
+// meet at an angle, at a tip of the land, none. A footway running beside a kerb within
+// besideMost of it makes the land between a reach too, whatever its width: a green strip.
 package site

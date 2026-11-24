@@ -51,7 +51,24 @@ metres, split among the lanes), `oneway`, a ring's `junction`, and the `sidewalk
 the table's `sidewalk` (`separate`: drawn as a line of its own, none by the kerb). A highway
 without `walk` has no pavement whatever its tags say; a ring has none its tags do not give. A
 pedestrian street (`pedestrian:`) is one strip as wide as its `lanes` of `lane` together, or
-as its `width` says, with a verge either side.
+as its `width` says, with a verge either side; a track's (`track:`) way is its own.
+
+A section may name a highway's kind as OpenStreetMap tells it, the highway and the value of
+its tag named as the highway (a track's `tracktype`) after a slash; a road of that kind takes
+it over its highway's:
+
+```yaml
+  service: {lanes: 1, lane: 3, verge: 1, sidewalk: no}
+  service/driveway: {lanes: 1, lane: 2.5, verge: 0.5}
+  track/grade1: {lanes: 1, lane: 3, verge: 1}
+  footway: {lane: 2, kerb: 0.12, verge: 0.5}
+```
+
+A level whose table has a section for `footway` lays its pavement lines (`footway=sidewalk`)
+as footways, each as wide as its `width` says or as the section's `lanes` of `lane`, standing
+as high as its `kerb`, with its `verge` either side; a road's side has its pavement by the kerb
+where such a line lies on the kerb, and none where one runs beside it farther off, the land
+between a green strip.
 
 `size` is required. `heights` and `features` are each optional: a level without the first is
 flat at zero, without the second bare.
@@ -128,15 +145,17 @@ What a feature becomes is its reader's:
 | `highway` with `bridge`, `tunnel` or `ford` | `LineString` | a square or hex board | a bridge, a tunnel or fords of the kind the level's table names, from the cell before what it crosses to the cell after; the roads lead onto it |
 | `ford=yes` | `Point` | a square or hex board | a ford of the river it lies on |
 | a square, `highway=pedestrian` | `Polygon` | the mosaic | a square, a cell within its outline, where the table has a section for pedestrian streets |
+| a pavement, `highway=footway`, `footway=sidewalk` | `LineString` | the mosaic | a footway along its line, where the table has a section for footways, or the pavement by the kerb of the road it lies on |
 | any tag the level's table names | `Polygon` | a square or hex board | the kind of the cells whose middles it holds |
 
 The mosaic refuses a road the manifest names no section for, never skips it: a road missing
 from the picture is harder to find than a message. It lays a road of every section the table
-has, by its tags as `roads/site` reads them, and no way to walk or car park yet. The
+has, by its tags as `roads/site` reads them, and no crossing, steps or car park yet. The
 pedestrian streets and the squares it lays where the table has a section for pedestrian
 streets, and leaves aside where not; a piece of pedestrian street lying for half its length
-or more in a square, its whole width within, is the square's. A
-level whose tiles carry a board it lays from them, working out nothing of its roads.
+or more in a square, its whole width within, is the square's. The pavement lines it lays where
+the table has a section for footways, and leaves aside where not. A level whose tiles carry a
+board it lays from them, working out nothing of its roads.
 
 ### Where roads meet
 
@@ -251,8 +270,9 @@ two such columns. A cell is its group (`uint32`), its kind (`uint8`), and the st
 junction and piece of the level's roads it is of (`int32` each, -1 none), as the rules number
 them.
 
-The kinds of the mosaic's rules (`mosaic/site`, rules 2): `0` a lane, `1` a pavement, `2` a
+The kinds of the mosaic's rules (`mosaic/site`, rules 3): `0` a lane, `1` a pavement, `2` a
 verge, `3` a junction's middle, `4` a roundabout's sector, `5` an island, `6` the bank beside a
-verge, drawn alone, `7` a separator, `8` an islet, `9` a square, `10` a pedestrian street. A
-cell of land no road's, a separator's, an islet's, a square's or the verge of a small block or
-of a square, is of no stretch, strip or junction: its piece is its number among its kind's.
+verge, drawn alone, `7` a separator, `8` an islet, `9` a square, `10` a pedestrian street, `11`
+a footway, `12` a green strip, `13` a track's way. A cell of land no road's, a separator's, an
+islet's, a square's, a footway's or its verge's, a green strip's or the verge of a small block
+or of a square, is of no stretch, strip or junction: its piece is its number among its kind's.

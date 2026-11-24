@@ -1287,14 +1287,17 @@ the board on the mosaic, roads and navigation).
   proof's 0.45 m). A corner's pavement and verge rows are the arm's strips (the From's unless
   only the To's has a pavement), so the end line between them needs no pair.
 - **What gives way is the proof's order** (`turn*`): lanes, middles, islets, joints, squares,
-  pavements, the land between roads, verges, caps, islands, banks; a road's point gives way to
-  a road with the say (`rank` by highway,
-  then the network's order) by the proof's distances, a junction's to any road not its own. A
-  verge gives way to the verge of a road with the say too: without it two one-way
-  carriageways side by side chopped each other's verges into dozens of cells (a lane had 94
-  neighbours). The view's own points (every 4 m) count as a row's presence when a point keeps
-  its distance; the game's alone left verges in hundreds of pieces. A road ending inside
-  another at an angle with no place there is cut back to clear it.
+  pavements, the land between roads, verges, caps, islands, banks; a road's point gives way to a
+  road with the say (`rank` by highway, then the network's order) by the proof's distances, a
+  junction's to any road not its own. A verge gives way to the verge of a road with the say too:
+  without it two one-way carriageways side by side chopped each other's verges into dozens of
+  cells (a lane had 94 neighbours). Its points stay, standing as that verge's (`vergeOf`,
+  2026-11-25): dropped, they left the kerb of the road giving way held by nothing past it, its
+  lane's cell bulging ~0.8 m into the land with a tooth at every station (the dual carriageway's
+  teeth); and no bank stands within another road's, where it would stand amid that verge. The
+  view's own points (every 4 m) count as a row's presence when a point keeps its distance; the
+  game's alone left verges in hundreds of pieces. A road ending inside another at an angle with
+  no place there is cut back to clear it.
 - **The pieces' rule needs the ground's own points of the game's**: the far side of a verge
   meets them, and a verge's far reach falls in pieces where they stand. The plugin hands
   `Config.Terrain` the sparser rungs alone (`plane.Coarse` from the outline's rung, `Keep >=
@@ -1407,6 +1410,37 @@ the board on the mosaic, roads and navigation).
   junction's stray of up to half its gap where it faces another junction or a square across no
   land (the line amid) is by design.
 
+- **Footways and green strips** (stage 6, 2026-11-24): a footway is laid by the board as a
+  road is (rows, stations, pieces of 400 m), its sides told by the kerbs' reaches that meet it
+  (green) or its own verge. A cell as narrow as a footway is bitten through by any point of
+  another cell standing near it between its stations: so a footway's cross-section is laid
+  whole wherever a kerb's far pair puts a point on it (`foot.across`, extra stations), footways
+  stand 4 m apart and a road with a footway near its rows too (`space`), the far pair is laid
+  only across a green strip narrower than 4 m, a junction's mirrors keep off footways
+  (`overRoad`), and a ray from a kerb entering a footway by its end faces no land (it once put
+  a lane's point across the footway's far edge, a lane cell reaching 30 m into the ground). A
+  footway's end's own point of what it meets is what lies at the place (`endTarget`), never a
+  road's strip past its ends; past its verges' rows too, and a road it meets stands its
+  carriageway's rows there (`stationAt`): the road's own stations stand 12 m apart, and the
+  targets alone bent its lanes' lines (lanes astray) and the end's verges took the lanes. A
+  green strip's cell goes on along its land's kerbs from a reach ending at a kerb's end into
+  the reach beginning at the next's, a stretch's left kerb running against its path
+  (`greenJoined`), cut only where a footway's end comes onto a kerb and every 400 m: cut at
+  every reach and where the footway it faced changed, it doubled the green cells and crowded
+  the junctions' middles. A footway another ends on is cut there, as a road at its junction
+  (`cutAt`): a long one by many branches ran along dozens of its verges' pieces. A road's land
+  in a junction not its own gives way, as its own's does; a square is a mask. A group no
+  point of the game's is left with is dropped in `compact` (its picture's points of none).
+- **A middle of more than 32 neighbours is cut** (2026-11-25, the coordinator's decision under
+  the user's limit of 32; the proof's `onecut.go`): in `settle`, after the pieces, straight
+  along the axis of its widest opposite arms through its places (`axes`), the next where the
+  halves would not both come under 33 or stay whole (a cut through a junction of several
+  places left halves in pieces), the cut held by a pair of rows (`holdCut`, `cutHalf` either
+  side) and the diagram worked out again; the half is the middle's cell with `Piece` 1, which
+  `CensusOf` counts (`Split`). The board's count and the census's differ at the level's edge
+  (a middle there counts 33 in the census, 32 in `settle`). One cut is the rule: a middle no
+  one cut brings under stays over (Warsaw's biggest).
+
 ## roads, with site
 
 - Made after the board and the topography (it grades through the topography's `Write`), before
@@ -1482,6 +1516,35 @@ the board on the mosaic, roads and navigation).
   (`onward`): on the bare path the foot clamps to its end and keeps them. The proof's C (the
   stretch kept apart) is not built: the stretch it keeps ends open at the portal till the
   levels are laid, and the cases got worse. Judge with `Census.Strays` and `testdata/cases`.
+- **Footways** (stage 6, 2026-11-24): the map's pavement lines, where the table has a section
+  for `footway`. A road's side is told every 5 m by the footway nearest beside it (within 12 m
+  of the kerb, running along within 45°): lying on the kerb (nearer than `LandLeast`) the
+  road's pavement stands for it, beside farther off the road has none and the land between is
+  green, none beside as the tags say; the road is cut into stretches where that changes, never
+  within 25 m of a line's end. A footway is no road: never a junction's arm, never gathered;
+  it is cut where it lies on what the ground keeps and its end stands there, the first reach
+  pass (roads alone) telling where a kerb's pavement is kept, the second laid with the footways
+  across. Traps: an end where the road's pavement begins to stand for it met that pavement only
+  along the overlap, so it is drawn over onto the pavement's line (`ontoPavement`, ends running
+  along the road alone: a footway square to the road drawn so put a pavement's point in the
+  lane); a piece between two pieces a kerb pavement stands for is the corner's only between two
+  roads turning one (in narrow land the board keeps no pavement and the line was lost). The
+  pieces a kerb's pavement or another footway stands for are `Walked.Stood`; the census looks
+  3 m off them for something walkable, not 1.5 m (a kerbside line may lie up to `LandLeast`
+  past the pavement). Tried and dropped (2026-11-25): a line on or over the carriageway's edge
+  keeping the side's pavement however short it runs, past `evenSides` — it left a Warsaw
+  junction unlaid and won 37 m there; most of "on a carriageway" lies deeper in.
+- **Junctions of service roads** (2026-11-25): a driveway or an aisle meets roads at every
+  angle and distance. A stretch the shaped junctions leave less than `bodyShaped` of is taken
+  in: `reachOn` lengthens arms past the settled sets, and the board drops a stretch under a
+  metre, the corners it owned laying no land and the middles flooding it. Two consecutive
+  arms of a composed junction whose carriageways reach into each other meet `amid` (the
+  catalogue's A2, the library's rule for one place): their spliced kerb crossed itself. A
+  ring is cut at the nose of the land between two arms (`nose`), midway only where the nose
+  lies past either place's angle: the mid-angle cut let an islet's or a separator's nose part
+  a sector, and an oblique arm's end line lies past its own place's angle. A road coming back
+  to its place (a turning loop) is its edge twice at the place: the joint's run along the
+  edge must be unbroken along it, else no island.
 
 ## telemetry
 

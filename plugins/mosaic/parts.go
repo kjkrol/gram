@@ -110,7 +110,7 @@ func (g *ground) begin(b built) {
 	}
 	a := &applying{built: b}
 	g.serial++
-	a.ground = plane.TerrainPart(g.serial << 3)
+	a.ground = plane.TerrainPart(g.serial << kindBits)
 	g.serial++
 	a.origins = make([]plane.Origin, Kinds)
 	for k := range Kinds {

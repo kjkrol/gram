@@ -206,6 +206,7 @@ func (n *Network) after(k Kerb) (Kerb, bool) {
 // land works out the ground's land between its kerbs and the reaches along them
 func (n *Network) land() {
 	all := n.kerbsOf()
+	n.order = all
 	n.kerbs = map[Kerb]*kerbLine{}
 	for _, kl := range all {
 		n.kerbs[kl.k] = kl

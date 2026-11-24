@@ -23,22 +23,37 @@ const (
 	bucket = 10
 )
 
-// originOf is the plane's origin of the n-th thing laid, of a kind: the kind in its low bits
-func originOf(n uint64, k Kind) plane.Origin { return plane.Origin(n+1)<<3 | plane.Origin(k) }
+// kindBits are the low bits of an origin the kind of what is laid takes
+const kindBits = 4
 
-func kindOf(tag uint64) Kind { return Kind(tag & 7) }
+// originOf is the plane's origin of the n-th thing laid, of a kind: the kind in its low bits
+func originOf(n uint64, k Kind) plane.Origin {
+	return plane.Origin(n+1)<<kindBits | plane.Origin(k)
+}
+
+func kindOf(tag uint64) Kind { return Kind(tag & (1<<kindBits - 1)) }
 
 // shownAs is the kind of surface a point of the board is drawn as
 func shownAs(k site.Kind) Kind {
 	switch k {
 	case site.Lane:
 		return Carriageway
-	case site.Pavement, site.Square, site.Pedestrian:
+	case site.Pavement:
 		return Pavement
-	case site.Verge, site.Island, site.Separator, site.Islet:
+	case site.Square, site.Pedestrian:
+		return Square
+	case site.Verge, site.Island:
 		return Verge
+	case site.Separator, site.Islet:
+		return Separator
 	case site.Bank:
 		return Roadside
+	case site.Footway:
+		return Footway
+	case site.Green:
+		return Green
+	case site.Track:
+		return Track
 	}
 	return Crossing
 }

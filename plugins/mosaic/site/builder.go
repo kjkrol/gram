@@ -135,7 +135,8 @@ func (j *junc) in(p xy, slack float64) bool {
 // cand is a point waiting to be laid: of which cell, of which thing (a stretch's index or
 // a junction's, -1 less), how near a point of another thing's may stand, and when its turn
 // comes; a road's, how far along its path and on which side of it (left where positive, 0 on
-// it); a square's, which (1 the first); a junction's, whether it is an end line's own row
+// it); a square's, which (1 the first); a junction's, whether it is an end line's own row; a
+// footway's, which (1 the first), and whether it is a point of what its end meets
 type cand struct {
 	p      plane.Point
 	kind   Kind
@@ -149,6 +150,8 @@ type cand struct {
 	side   float64
 	square int
 	end    bool
+	foot   int
+	target bool
 }
 
 // The turns things are laid in: what is laid first keeps its place where another's would
@@ -187,6 +190,15 @@ type builder struct {
 	squares []*square
 	numbers map[numbered]int
 	counts  map[Kind]int
+	// the footways laid and by place, where a green strip's cell is cut along its reach and
+	// the piece of another it goes on as, and where the footways' ends come onto each kerb
+	foots    []*foot
+	footSegs map[[2]int][]int
+	breaks   map[int][]float64
+	joins    map[green]green
+	endsOn   map[roads.Kerb][]float64
+	// the junctions by the squares of segCell their boxes reach, made the first time asked
+	juncSegs map[[2]int][]*junc
 }
 
 // the side of the squares the roads are found by place in
@@ -201,8 +213,27 @@ func newBuilder(n *roads.Network, cfg Config) *builder {
 		ground: graded(cfg.Ground), far: graded(cfg.Far), groups: map[Cell]plane.Group{},
 		roads: make([]*road, len(n.Stretches)), juncs: make([]*junc, len(n.Junctions)),
 		segs: map[[2]int][]int{}, reaches: map[roads.Kerb][]int{}, numbers: map[numbered]int{},
-		counts: map[Kind]int{},
+		counts: map[Kind]int{}, footSegs: map[[2]int][]int{}, breaks: map[int][]float64{},
 	}
+}
+
+// juncsNear are the junctions whose boxes reach the square of segCell a place lies in
+func (b *builder) juncsNear(p xy) []*junc {
+	if b.juncSegs == nil {
+		b.juncSegs = map[[2]int][]*junc{}
+		for _, j := range b.juncs {
+			if j == nil {
+				continue
+			}
+			lo, hi := cellAt(j.lo), cellAt(j.hi)
+			for x := lo[0]; x <= hi[0]; x++ {
+				for y := lo[1]; y <= hi[1]; y++ {
+					b.juncSegs[[2]int{x, y}] = append(b.juncSegs[[2]int{x, y}], j)
+				}
+			}
+		}
+	}
+	return b.juncSegs[cellAt(p)]
 }
 
 // rank is how much a road of a highway has the say over another where both would lie
@@ -342,6 +373,7 @@ func (b *builder) plan() {
 	}
 	b.planLands()
 	b.planSquares()
+	b.planFootways()
 	for _, r := range b.roads {
 		if r != nil {
 			b.space(r)
@@ -415,6 +447,10 @@ func (b *builder) deadEnds() {
 	}
 	for _, c := range cuts {
 		l := c.r.path
+		// a road cut back at both its ends keeps deadLeft of it all the same
+		if c.by = math.Min(c.by, l.total-deadLeft); c.by <= 0 {
+			continue
+		}
 		if c.e == 0 {
 			c.r.path = lineOf(l.between(c.by, l.total))
 			c.r.from = c.by
@@ -507,6 +543,10 @@ func (b *builder) space(r *road) {
 			}
 			hit = hit || math.Abs(off) < float64(o.rows.reach())+reach+1
 		})
+		b.footsNear(at, -1, reach+footNear, func(f *foot, off, along float64) {
+			hit = hit || along > 0 && along < f.path.total &&
+				math.Abs(off) < reach+footNear
+		})
 		for _, j := range b.juncs {
 			if j == nil || j.ji == r.junc[0] || j.ji == r.junc[1] {
 				continue
@@ -572,6 +612,9 @@ func (b *builder) accept() {
 			b.board.Plain = append(b.board.Plain, Point{Point: c.p, Kind: c.kind})
 			continue
 		}
+		if c.test == Verge && c.thing >= 0 && c.foot == 0 && c.square == 0 {
+			c = b.vergeOf(c, at)
+		}
 		if why := b.gives(c, at); why != "" {
 			b.board.Report.Dropped[why]++
 			continue
@@ -621,14 +664,23 @@ func (b *builder) inArea(p xy) bool {
 // gives says why a point gives way to another thing it would lie in, empty where it does not:
 // a road's lane to a carriageway that has the say, its pavement to any carriageway and to a
 // pavement that has the say, its verge and bank to whatever is paved and to a verge that has
-// the say, and none of them in its own junction; a junction's point to another junction and
-// to a road not its own
+// the say, its bank to another road's bank too, none of them in its own junction and nothing
+// of its land in another; a junction's point to another junction and to a road not its own
 func (b *builder) gives(c cand, at xy) string {
+	switch c.test {
+	case Verge, Bank, Separator, Islet, Green:
+		if b.inFootway(at, c.foot-1, footSlack) {
+			return c.test.String() + ": inside a footway"
+		}
+	}
+	if c.foot > 0 {
+		return b.footGives(c, at)
+	}
 	if c.square > 0 {
 		return ""
 	}
 	switch c.test {
-	case Pavement, Verge, Bank, Separator, Islet:
+	case Pavement, Verge, Bank, Separator, Islet, Green:
 		if b.inSquare(at, 0.3) {
 			return c.test.String() + ": inside a square"
 		}
@@ -638,6 +690,13 @@ func (b *builder) gives(c cand, at xy) string {
 		for e := range 2 {
 			if j := r.junc[e]; j >= 0 && b.juncs[j].in(at, 0.3) {
 				return c.test.String() + ": inside its own junction"
+			}
+		}
+		if land(c.test) || c.test == Bank {
+			for _, j := range b.juncsNear(at) {
+				if j.ji != r.junc[0] && j.ji != r.junc[1] && j.in(at, 0.3) {
+					return c.test.String() + ": inside another junction"
+				}
 			}
 		}
 		// what lies across the land from the point's own kerb
@@ -663,21 +722,24 @@ func (b *builder) gives(c cand, at xy) string {
 				// their carriageways where they overlap
 				line := half + math.Min(float64(across.Width), 0)/2
 				switch c.test {
-				case Lane, Pedestrian, Pavement:
+				case Lane, Pedestrian, Track, Pavement:
 					over = d < line-0.05
-				case Separator, Islet:
+				case Separator, Islet, Green:
 					over = d < paved+0.25
 				default:
 					over = d < paved+0.6
 				}
-			case c.test == Lane || c.test == Pedestrian:
+			case c.test == Lane || c.test == Pedestrian || c.test == Track:
 				over = d < half-0.3 && first
 			case c.test == Pavement:
 				over = d < half+0.6 || d < paved-0.3 && first
-			case c.test == Separator || c.test == Islet:
+			case c.test == Separator || c.test == Islet || c.test == Green:
 				// the land between stands close by its own kerb and gives way only to what
 				// another road has paved
 				over = d < paved+0.25
+			case c.test == Bank:
+				// no bank stands within another road's, whichever has the say
+				over = d < paved+0.6 || d < o.bank(off)+0.6 && first || d < o.bank(off)
 			default:
 				// beside another road, its verge is the one that has the say's
 				over = d < paved+0.6 || d < o.bank(off)+0.6 && first
@@ -721,7 +783,7 @@ func (b *builder) gives(c cand, at xy) string {
 			over = d < float64(o.rows.half)+0.6
 		case Verge, Bank:
 			over = d < paved+0.6
-		case Separator, Islet:
+		case Separator, Islet, Green:
 			over = d < paved+0.25
 		default:
 			over = d < paved+0.3
@@ -744,6 +806,53 @@ func (b *builder) pavedAt(o *road, off, along float64) float64 {
 		return float64(o.rows.half)
 	}
 	return o.paved(off)
+}
+
+// vergeOf is a road's verge point standing in the verge of another road that has the say
+// there, made that verge's: it gives way to it no more, holding its own kerb still
+func (b *builder) vergeOf(c cand, at xy) cand {
+	r := b.roads[c.thing]
+	var to *road
+	var off, along float64
+	b.others(at, r.si, 30, func(o *road, of, al float64) {
+		if to != nil || slices.Contains(r.joined[:], o.si) || al < -0.3 ||
+			al > o.path.total+0.3 || !b.before(o, r) {
+			return
+		}
+		if d := math.Abs(of); d >= b.pavedAt(o, of, al)+0.6 && d < o.bank(of)+0.6 {
+			to, off, along = o, of, al
+		}
+	})
+	if to == nil {
+		return c
+	}
+	k := roads.Kerb{Stretch: to.si, Left: off > 0, Junction: -1, Corner: -1}
+	if _, narrow := b.facingAt(k, along+to.from); narrow {
+		return c
+	}
+	strip, far := -1, 0.0
+	for i, st := range to.s.Across.Strips {
+		if o := float64(st.Offset) * math.Copysign(1, off); kindOf(st.Kind) == Verge && o > far {
+			strip, far = i, o
+		}
+	}
+	// between its stations standing far apart, or nearer its line than its verge's own row, it
+	// would take a place of its lanes
+	if strip < 0 || to.spacing[to.pieceAt(along)] > spacingNear {
+		return c
+	}
+	for _, o := range to.rows.strips[strip] {
+		if math.Abs(off) < math.Abs(float64(o)) {
+			return c
+		}
+	}
+	c.thing, c.along, c.side = to.si, along, math.Copysign(1, off)
+	c.cell = Cell{Kind: Verge, Stretch: to.si, Strip: strip, Junction: -1,
+		Piece: to.pieceAt(along)}
+	if li := b.net.Land(k); li >= 0 && b.lands[li].yard {
+		c.cell = b.numberOf(Verge, li, 0)
+	}
+	return c
 }
 
 // point is a point of the board's at a place, of a kind

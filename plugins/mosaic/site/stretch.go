@@ -18,15 +18,19 @@ func kindOf(k roads.StripKind) Kind {
 		return Pavement
 	case roads.Pedestrian:
 		return Pedestrian
+	case roads.Track:
+		return Track
+	case roads.Walkway:
+		return Footway
 	}
 	return Verge
 }
 
 func turnOf(k Kind) int {
 	switch k {
-	case Lane, Pedestrian:
+	case Lane, Pedestrian, Track:
 		return turnLane
-	case Pavement:
+	case Pavement, Footway:
 		return turnPavement
 	}
 	return turnVerge
@@ -35,7 +39,7 @@ func turnOf(k Kind) int {
 // lift is how far over the ground a cell of a kind stands: what stands past a kerb, its height
 func lift(k Kind, kerb float32) float32 {
 	switch k {
-	case Pavement, Verge, Island, Separator, Islet:
+	case Pavement, Verge, Island, Separator, Islet, Footway, Green:
 		return kerb
 	}
 	return 0
@@ -45,7 +49,7 @@ func lift(k Kind, kerb float32) float32 {
 // stands past its kerb
 func stepOf(k Kind) uint32 {
 	switch k {
-	case Lane, Middle, Sector, Pedestrian:
+	case Lane, Middle, Sector, Pedestrian, Track:
 		return 1
 	}
 	return 0
@@ -128,7 +132,8 @@ func (b *builder) layRoad(r *road) {
 
 // row is a row of points laid along a path: its offset, what it is and when it is laid; a
 // row of another thing's than the line's names its road (1 the first) or, below zero, its
-// junction (-1 the first), a square's its square (1 the first)
+// junction (-1 the first), a square's its square (1 the first), a footway's its footway (1 the
+// first)
 type row struct {
 	off    float32
 	kind   Kind
@@ -138,6 +143,7 @@ type row struct {
 	drawn  bool
 	owner  int
 	square int
+	foot   int
 }
 
 // along notes the points of rows laid along one path at its stations, worked out once

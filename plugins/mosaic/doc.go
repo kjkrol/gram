@@ -9,16 +9,19 @@
 //
 // A [Map] is the ground's heights and its roads, a network in metres (roads/site), laid as the
 // mosaic's board by mosaic/site: each strip of a road one cell from junction to junction, each
-// junction's middle one, the land between roads, the islets and the squares each theirs, the
-// cells' points put as the parts they lie in are laid. [Load] reads
-// one from a level kept in files, as board/mapfile's README.md says: heights as an image, lines
-// tagged highway as its road table lays them. [Cut] writes such a level as tiles, which Load
-// reads alike, a tile at a time as the ground is laid.
+// junction's middle one, the land between roads, the islets and the squares each theirs, a
+// footway and the green strip between it and its carriageway each one, the cells' points put
+// as the parts they lie in are laid. [Load] reads one from a level kept in files, as
+// board/mapfile's README.md says: heights as an image, lines tagged highway and pavement lines
+// as its road table lays them. [Cut] writes such a level as tiles, which Load reads alike, a
+// tile at a time as the ground is laid.
 //
 // A map maker lays the board ahead ([Map.Lay]), keeps it in the level's tiles
 // (board/mapfile's CutBoard) and holds it to its [Census] first; a level whose tiles carry its
 // board is laid from them, nothing of its roads worked out, the ground's own points alone
-// worked out as each part is laid.
+// worked out as each part is laid. A [Look] gives each kind of the board's surface its
+// colour: a square's, the land between roads, a footway, a green strip and a track each their
+// own.
 //
 // # Config
 //

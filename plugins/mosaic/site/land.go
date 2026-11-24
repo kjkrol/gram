@@ -18,6 +18,9 @@ const (
 	changeLeast = 1.5
 	// the station's frame is read off a row so far from the path
 	frameRow = 0.5
+	// a green strip as wide as this or wider has each of its edges held by its own side's rows
+	// alone: their stations stand close enough
+	greenWide = 4.0
 	// a kerb's row led in on the inside of a bend: by how much at a time, how near the kerb
 	// at the least, and how much nearer another place of the path it may stand than its own
 	leadStep  = 0.1
@@ -90,13 +93,20 @@ func (b *builder) landCell(k Kind, li int, at xy) Cell {
 // facingAt is what lies across a kerb's land at a place along it, and whether the land there
 // is narrow
 func (b *builder) facingAt(k roads.Kerb, s float64) (roads.Facing, bool) {
+	f, _, ok := b.reachAt(k, s)
+	return f, ok
+}
+
+// reachAt is what lies across a kerb's land at a place along it, the reach that tells it, and
+// whether the land there is narrow
+func (b *builder) reachAt(k roads.Kerb, s float64) (roads.Facing, int, bool) {
 	for _, i := range b.reaches[k] {
 		r := &b.net.Reaches[i]
 		if s >= float64(r.From) && s <= float64(r.To) {
-			return r.At(float32(s)), true
+			return r.At(float32(s)), i, true
 		}
 	}
-	return roads.Facing{}, false
+	return roads.Facing{Footway: -1}, -1, false
 }
 
 // beyond is what stands past a kerb at a place: its own strips, with its verge a small
@@ -113,7 +123,10 @@ type beyond struct {
 // lies across no more
 func (b *builder) beyondAt(k roads.Kerb, s float64, at, out xy) beyond {
 	li := b.net.Land(k)
-	f, narrow := b.facingAt(k, s)
+	f, ri, narrow := b.reachAt(k, s)
+	if narrow && f.Footway >= 0 && b.foots[f.Footway] != nil {
+		return beyond{narrow: true, across: true, walk: f.Walk, f: f, land: b.greenCell(ri, s)}
+	}
 	if narrow && f.Square < 0 && f.Kerb.Stretch >= 0 {
 		o := b.roads[f.Kerb.Stretch]
 		if o == nil {
@@ -125,7 +138,7 @@ func (b *builder) beyondAt(k roads.Kerb, s float64, at, out xy) beyond {
 	}
 	if li >= 0 && b.lands[li].islet {
 		if !narrow {
-			f = roads.Facing{Width: 1e3, Gap: 1e3, Square: -1}
+			f = roads.Facing{Width: 1e3, Gap: 1e3, Square: -1, Footway: -1}
 		}
 		f.Walk = false
 		return beyond{narrow: true, across: narrow, f: f, land: b.landCell(Islet, li, at)}
@@ -218,7 +231,7 @@ func (b *builder) rowsBeyond(sd side, bs beyond, at, left xy) []row {
 	if d < c-0.05 {
 		out = append(out, shift(own, edge-d))
 	}
-	if !bs.across || f.WalkAcross {
+	if !bs.across || f.WalkAcross || bs.land.Kind == Green && g >= greenWide {
 		return out
 	}
 	// the edge across the land held here too by a pair of rows mirrored in it, so both its
@@ -238,6 +251,14 @@ func (b *builder) rowsBeyond(sd side, bs beyond, at, left xy) []row {
 // own thing told
 func (b *builder) facingRow(f roads.Facing, at xy) (row, bool) {
 	switch {
+	case f.Footway >= 0:
+		ft := b.foots[f.Footway]
+		if ft == nil {
+			return row{}, false
+		}
+		s, _ := ft.path.foot(at)
+		return row{kind: Footway, cell: b.footCell(ft, s), turn: turnPavement, foot: ft.fi + 1,
+			lift: ft.f.Across.Kerb}, true
 	case f.Square >= 0:
 		c, ok := b.squareCell(f.Square, at)
 		return row{kind: Square, cell: c, turn: turnSquare, square: f.Square + 1}, ok
@@ -417,13 +438,23 @@ func (b *builder) put(st station, r row, path *line, thing int, along, apart flo
 	p.Step = stepOf(r.kind)
 	c := cand{p: p, kind: r.kind, cell: r.cell, thing: thing, apart: apart, turn: r.turn,
 		test: r.kind, along: along, side: math.Copysign(1, float64(r.off)), square: r.square}
+	if fi := b.footOf(thing); fi >= 0 {
+		c.foot = fi + 1
+	}
 	switch {
+	case r.foot > 0:
+		f := b.foots[r.foot-1]
+		s, off := f.path.foot(xyOf(p.At))
+		if thing != f.thing {
+			f.across = append(f.across, s)
+		}
+		c.thing, c.foot, c.along, c.side = f.thing, r.foot, s, math.Copysign(1, off)
 	case r.owner > 0:
 		o := b.roads[r.owner-1]
 		s, off := o.path.foot(xyOf(p.At))
-		c.thing, c.along, c.side = o.si, s, math.Copysign(1, off)
+		c.thing, c.foot, c.along, c.side = o.si, 0, s, math.Copysign(1, off)
 	case r.owner < 0:
-		c.thing = r.owner
+		c.thing, c.foot = r.owner, 0
 	case r.off == 0:
 		c.side = 0
 	}

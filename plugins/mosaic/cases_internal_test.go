@@ -6,7 +6,9 @@ import (
 	"testing"
 
 	"github.com/kjkrol/aabbworld/geom"
+	"github.com/kjkrol/gram/plugins/board/mapfile"
 	"github.com/kjkrol/gram/plugins/mosaic/site"
+	roads "github.com/kjkrol/gram/plugins/roads/site"
 )
 
 // TestTheExceptionsOfMapsAreLaidWithinTheirOutlines lays the small levels round the cases of
@@ -82,5 +84,32 @@ func TestTheExceptionsOfMapsAreLaidWithinTheirOutlines(t *testing.T) {
 				t.Errorf("a joint among the junction's places: %v, want %v", joint, c.joint)
 			}
 		})
+	}
+}
+
+func TestARingOfOneArmIsWholeWhereItsOneSectorClosesRoundItsIsland(t *testing.T) {
+	// a turning loop at a road's end, drawn as a ring from its place round back to it
+	loop := mapfile.Feature{Tags: map[string]string{"highway": "service",
+		"junction": "roundabout"}, Shape: mapfile.Line, Path: []geom.Vec{geom.NewVec(107, 100)}}
+	for k := 1; k < 36; k++ {
+		a := math.Pi - float64(k)*math.Pi/18
+		loop.Path = append(loop.Path, geom.NewVec(114+7*float32(math.Cos(a)),
+			100+7*float32(math.Sin(a))))
+	}
+	loop.Path = append(loop.Path, geom.NewVec(107, 100))
+	stem := mapfile.Feature{Tags: map[string]string{"highway": "service"}, Shape: mapfile.Line,
+		Path: []geom.Vec{geom.NewVec(107, 100), geom.NewVec(20, 100)}}
+	n, err := roads.NewNetwork([]mapfile.Feature{loop, stem}, roads.Table{
+		Sections: map[string]mapfile.Section{"service": {Lanes: 1, Lane: 3, Verge: 1}},
+		Corner:   5})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := CensusOf(Map{Roads: n}, n, 200, 200)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Rings != 1 || c.Open != 0 {
+		t.Errorf("%d roundabouts, %d open: want one whole", c.Rings, c.Open)
 	}
 }
