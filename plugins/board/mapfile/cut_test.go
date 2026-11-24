@@ -6,6 +6,7 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
@@ -304,5 +305,76 @@ func TestACutSaysWhatItCannotDo(t *testing.T) {
 	}
 	if _, err := mapfile.Load(os.DirFS(dir), "level.yaml"); err == nil {
 		t.Error("a level was read whose manifest names a tier it has not")
+	}
+}
+
+func TestALevelInTilesTellsItsTilesAndItsRoadsFromAfar(t *testing.T) {
+	whole, tiled, _ := cut(t)
+	if _, ok := whole.Tiled(); ok || !whole.Tier(0) || whole.Tier(mapfile.Overview) {
+		t.Error("a level in one piece tells of tiles")
+	}
+	if side, ok := tiled.Tiled(); !ok || side != 128 || !tiled.Tier(0) ||
+		!tiled.Tier(mapfile.Overview) || tiled.Tier(1) {
+		t.Errorf("the tiles are %g a side (%v), want 128 in the tiers 0 and 3", side, ok)
+	}
+	roads, meetings := whole.Network()
+	far, met, err := tiled.NetworkAt(mapfile.Overview)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(roads) == 0 || len(far) != len(roads) || len(met) != len(meetings) {
+		t.Fatalf("%d roads and %d meetings from afar, %d and %d in the level", len(far), len(met),
+			len(roads), len(meetings))
+	}
+	long := func(rs []mapfile.Road) (n int) {
+		for _, r := range rs {
+			n += len(r.Path)
+		}
+		return n
+	}
+	if long(far) != long(roads) {
+		t.Errorf("the roads from afar have %d points, the level's %d", long(far), long(roads))
+	}
+}
+
+// counted counts the files opened whose names end as told
+type counted struct {
+	fs.FS
+	suffix string
+	opened *int
+}
+
+func (c counted) Open(name string) (fs.File, error) {
+	if strings.HasSuffix(name, c.suffix) {
+		*c.opened++
+	}
+	return c.FS.Open(name)
+}
+
+func TestHeightsLetGoAreReadAgain(t *testing.T) {
+	whole, _, dir := cut(t)
+	places := [][2]float32{{10, 10}, {200, 10}, {10, 200}, {200, 200}, {330, 330}}
+	for _, held := range []int{0, 2} {
+		opened := 0
+		fsys := counted{FS: os.DirFS(dir), suffix: "heights.png", opened: &opened}
+		tiled, err := mapfile.Load(fsys, "level.yaml")
+		if err != nil {
+			t.Fatal(err)
+		}
+		tiled.Hold(held)
+		for range 3 {
+			for _, at := range places {
+				if got, want := tiled.HeightAt(at[0], at[1]), whole.HeightAt(at[0], at[1]); got != want {
+					t.Fatalf("holding %d: the height at %v is %g, the level's %g", held, at, got,
+						want)
+				}
+			}
+		}
+		switch {
+		case held == 0 && opened != len(places):
+			t.Errorf("holding all: %d tiles read, want each of the %d once", opened, len(places))
+		case held > 0 && opened != 3*len(places):
+			t.Errorf("holding %d: %d tiles read, want every one anew each round", held, opened)
+		}
 	}
 }

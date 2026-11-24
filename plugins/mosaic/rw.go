@@ -1,6 +1,11 @@
 package mosaic
 
-import "github.com/kjkrol/aabbworld/geom"
+import (
+	"fmt"
+
+	"github.com/kjkrol/aabbworld/geom"
+	"github.com/kjkrol/gram/render"
+)
 
 // Read reads the ground.
 type Read struct{ p *Plugin }
@@ -20,4 +25,29 @@ func (r *Read) Span() (low, high float32) { return r.p.ground.low, r.p.ground.hi
 // Counts is how many cells the ground is drawn in now and how many triangles its sectors hold.
 func (r *Read) Counts() (cells, triangles int) {
 	return r.p.ground.plane.Drawn(), r.p.ground.triangles
+}
+
+// Reporter is the ground's line on the telemetry panel: the squares of the map's tile it is
+// laid in, in full and in outline, and the cells and triangles it is drawn in.
+func (r *Read) Reporter() render.Reporter { return reporter{r} }
+
+type reporter struct{ r *Read }
+
+func (rp reporter) Report(line func(label, value string)) {
+	inFull, inOutline, all := rp.r.Parts()
+	cells, triangles := rp.r.Counts()
+	line("Ground", fmt.Sprintf("full %d\noutlined %d of %d\ncells %d\ntriangles %d", inFull,
+		inOutline, all, cells, triangles))
+}
+
+// Parts is how many squares of the map's tile the ground is laid in: those standing in full,
+// those in outline, and all there are.
+func (r *Read) Parts() (inFull, inOutline, all int) {
+	g := r.p.ground
+	for i := range g.parts {
+		if g.parts[i].state == outlined {
+			inOutline++
+		}
+	}
+	return g.full, inOutline, len(g.parts)
 }

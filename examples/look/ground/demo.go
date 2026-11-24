@@ -1,7 +1,12 @@
 package main
 
 import (
+	"crypto/sha256"
 	"embed"
+	"encoding/hex"
+	"io/fs"
+	"os"
+	"path/filepath"
 	"slices"
 	"time"
 
@@ -22,7 +27,7 @@ import (
 
 const (
 	TPS          = 60
-	WorldSide    = 1536
+	WorldSide    = 8192
 	ScreenWidth  = 1280
 	ScreenHeight = 800
 	StartZoom    = 0.8
@@ -35,6 +40,7 @@ type arena struct {
 	light   *light.Plugin
 	ground  *mosaic.Plugin
 	cameras *cameras.Plugin
+	tele    *telemetry.Plugin
 	players *players.Plugin
 
 	player *players.Player
@@ -43,12 +49,15 @@ type arena struct {
 func main() {
 	props := game.Props{
 		Title: "gram look ground",
-		Description: "Hills and three roads on a ground laid as a mosaic: from far off, the " +
-			"camera all the way out (- and the wheel), the roads are ribbons as on a map and " +
-			"the hills a few large faces; drawn in (=) the ground grows finer sector by " +
-			"sector, the roads get their lanes, their kerbs standing over them, pavements " +
-			"and verges, a crossing and a fork their rounded corners. The cursor in a corner " +
-			"turns the camera, at an edge scrolls it; ~ shows the sectors' levels.",
+		Description: "Hills and roads over eight kilometres of a ground laid as a mosaic, read " +
+			"from its tiles as the camera moves: from far off, the camera all the way out " +
+			"(- and the wheel), the roads are ribbons as on a map and the hills a few large " +
+			"faces; drawn in (=) the ground under the camera is laid in full, square by " +
+			"square of 512 m, and grows finer sector by sector, the roads get their lanes, " +
+			"their kerbs standing over them, pavements and verges, a crossing and the forks " +
+			"their rounded corners; what the camera leaves goes back to an outline. The " +
+			"cursor in a corner turns the camera, at an edge scrolls it; ~ shows the " +
+			"sectors' levels and how much of the ground is laid.",
 		ScreenWidth: ScreenWidth, ScreenHeight: ScreenHeight, Resizable: true,
 		TargetTPS: TPS,
 	}
@@ -76,9 +85,46 @@ func main() {
 //go:embed level
 var levelFiles embed.FS
 
+// tiles is the level cut into tiles 512 m a side, in the user's cache from the first run on,
+// in a folder named after what the level holds: the ground is read from there part by part
+// as the camera moves.
+func tiles() (fs.FS, error) {
+	cache, err := os.UserCacheDir()
+	if err != nil {
+		return nil, err
+	}
+	sum := sha256.New()
+	for _, name := range []string{"level.yaml", "heights.png", "features.geojson"} {
+		data, err := levelFiles.ReadFile("level/" + name)
+		if err != nil {
+			return nil, err
+		}
+		sum.Write(data)
+	}
+	dir := filepath.Join(cache, "gram", "look-ground-"+hex.EncodeToString(sum.Sum(nil)[:6]))
+	if _, err := os.Stat(filepath.Join(dir, "level.yaml")); err != nil {
+		cutting := dir + ".cutting"
+		if err := os.RemoveAll(cutting); err != nil {
+			return nil, err
+		}
+		err := mosaic.Cut(levelFiles, "level/level.yaml", cutting, mosaic.Cutting{Tile: 512})
+		if err != nil {
+			return nil, err
+		}
+		if err := os.Rename(cutting, dir); err != nil {
+			return nil, err
+		}
+	}
+	return os.DirFS(dir), nil
+}
+
 func (a *arena) makePlugins(w *world.Plugin) {
 	a.world = w
-	land, err := mosaic.Load(levelFiles, "level/level.yaml")
+	files, err := tiles()
+	if err != nil {
+		panic(err)
+	}
+	land, err := mosaic.Load(files, "level.yaml")
 	if err != nil {
 		panic(err)
 	}
@@ -92,6 +138,7 @@ func (a *arena) makePlugins(w *world.Plugin) {
 		HeightUnit:  1,
 		Cage:        a.ground.Read(0),
 	})
+	a.tele = telemetry.NewPlugin(a.world).With(a.ground.Read(0).Reporter())
 	a.players = players.NewPlugin(a.world, a.cameras, a.light)
 	a.light.WithDistant(sun)
 }

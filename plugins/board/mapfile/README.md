@@ -136,6 +136,8 @@ tiles: {side: 1024, margin: 32, tiers: [0, 3]}
   `clipped=true` and keeping the area's id.
 - Places stay the level's, metres east and north of its south-west corner, in every tile.
 
-Not there yet (`doc/roadmap.md`): the mosaic builds its whole ground as the game starts, so a
-level in tiles is read whole; the ground built tile by tile as the camera moves, and what is
-derived from a tile kept beside it, come after.
+A reader takes a level in tiles as it needs it: `File.Tiled` and `File.Tier` say what there
+is, `Within` and `HeightAtTier` read the tiles a place asks for, `NetworkAt` the roads of a
+tier, and `File.Hold` bounds how many tiles' heights stay read. The mosaic lays its ground so,
+a tile at a time as the cameras move. Not there yet (`doc/roadmap.md`): what is derived from a
+tile kept beside it.

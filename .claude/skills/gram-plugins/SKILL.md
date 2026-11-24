@@ -1287,11 +1287,41 @@ the board on the mosaic, roads and navigation).
 - **A level in tiles** (`Cut`, the layout in the README): two tiers, `0` and the overview `3`
   (eight times the side, every eighth pixel, what `Cutting.Overview` says is seen from far
   off). A feature whole in every tile it touches within the margin, read once by its id; an
-  area wider than a tile clipped; a tile absent the sea. `Load` reads a level in tiles whole
-  (`mapfile.File.Whole`): the plane is still built at the start. A tile's read failing later
-  panics, so `Whole` is called first.
+  area wider than a tile clipped; a tile absent the sea, so a level's land lies over zero.
+- **The ground is laid part by part** (`parts.go`, 2026-11-22): one plane for the whole world,
+  which is what leaves no seam, its points put and taken as the cameras move. A part is a
+  square of `Map.Tile` (a level's tile; 512 for a map made in Go) in one of three states:
+  bare, an outline (the relief's rungs from the third, `plane.Coarse`, from the overview's
+  heights, and the roads as ribbons) or full. `survey` wants a part full where a sector of it
+  is seen finer than a ribbon, outlined where one is seen at all; a part stands finer than
+  wanted `Config.Linger` frames, `Config.Full` of them at the most. A part is worked out off
+  the frame (`make`: one worker, every processor for the first frame) and laid
+  `Config.Points` a frame (`begin`, `carry`), nothing else done to the plane meanwhile; the
+  batch's rule holds, the picture is of one state. **A sector is shown no finer than a ribbon
+  till its part is full**: its road would be neither. A road is cut where it leaves a part,
+  a lead either side of the cut, as two lines meeting end to end are (the library's own
+  mechanism; the stretches' origins are their parts'); a stretch too short goes with the one
+  before. The roads' network is read from the overview, which `Cut` always gives them to.
+  The tests step a ground under an observer that moves (`parts_internal_test.go`, a `levels`
+  of their own in place of the world's read).
+- **Few cells of the game's is the point of the mosaic** (the user's word, 2026-11-22: dense
+  where needed, as few as can be elsewhere; a road built of cells every 12 m "kills the
+  optimisation"). A road's cells are as long as it runs straight (`fullApart` 96), shorter
+  only where `strays` asks round a bend; the view's own fine points draw it as before. The
+  verge's row stays the game's: it closes the pavement's outer edge, and drawn alone it let a
+  pavement's cell spread over the ground beside the road. An outline's terrain is `Drawn`: no
+  cells of the game's where no part is full. `TestARoadIsFewCellsOfTheGames` holds the count a
+  kilometre; look at the game's diagram, never the view's, when judging it (the library's
+  `game.svg`).
+- What the library was given for it (mosaic v0.2.0): the points scattered rung by rung from
+  the sparsest down, so a part's are the whole's (the greedy thinning before depended on the
+  area asked); `TerrainPart` origins under masks found by place; a kept queue of the cells
+  waiting, so an update costs its budget; buckets in blocks, so a sparse cell's cut passes the
+  empty ground by (the first frame of 8 km fell from 4.4 s to 1.2 s). Measured: a 512 m part
+  made full among outlines costs 0.37 s of updates at tolerance 0, spread by `Config.Cells`.
 - Not there yet: the ground's baked shade and height image (`render.GroundHeights`) for other
-  plugins' shaders, the air's haze, settings, a saved state, the ground built tile by tile.
+  plugins' shaders, the air's haze, settings, a saved state, a part's points kept between
+  runs.
 - A pixel may show through where many slivers meet at a corner's middle: the cells' corners are
   kept to a millimetre.
 

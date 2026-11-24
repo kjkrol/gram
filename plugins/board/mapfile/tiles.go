@@ -27,6 +27,10 @@ type tiling struct {
 	mu                  sync.Mutex
 	heights             map[tileKey]*Heights
 	features            map[tileKey][]Feature
+	// when each tile's heights were asked last, by a count of the asks, and how many are held
+	asked map[tileKey]uint64
+	asks  uint64
+	held  int
 }
 
 func newTiling(fsys fs.FS, dir, name string, m *manifest) (*tiling, error) {
@@ -34,6 +38,7 @@ func newTiling(fsys fs.FS, dir, name string, m *manifest) (*tiling, error) {
 		fsys: fsys, dir: dir, side: m.Tiles.Side, margin: m.Tiles.Margin, tiers: m.Tiles.Tiers,
 		pixel: m.Heights.Pixel, lowest: m.Heights.Lowest, step: m.Heights.Step,
 		heights: map[tileKey]*Heights{}, features: map[tileKey][]Feature{},
+		asked: map[tileKey]uint64{},
 	}
 	if t.side <= 0 || len(t.tiers) == 0 {
 		return nil, fmt.Errorf("board: %s: its tiles have no side or no tier", name)
@@ -71,6 +76,8 @@ func (t *tiling) file(k tileKey, name string) string {
 func (t *tiling) tile(k tileKey) (*Heights, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	t.asks++
+	t.asked[k] = t.asks
 	if h, ok := t.heights[k]; ok {
 		return h, nil
 	}
@@ -83,7 +90,30 @@ func (t *tiling) tile(k tileKey) (*Heights, error) {
 		return nil, err
 	}
 	t.heights[k] = h
+	t.release()
 	return h, nil
+}
+
+func (t *tiling) hold(tiles int) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.held = tiles
+	t.release()
+}
+
+// release lets the tiles' heights asked longest ago go, down to those held
+func (t *tiling) release() {
+	for t.held > 0 && len(t.heights) > t.held {
+		var oldest tileKey
+		at := uint64(math.MaxUint64)
+		for k := range t.heights {
+			if t.asked[k] < at {
+				oldest, at = k, t.asked[k]
+			}
+		}
+		delete(t.heights, oldest)
+		delete(t.asked, oldest)
+	}
 }
 
 func (t *tiling) heightAt(x, y float32, tier int, width, height float32) float32 {

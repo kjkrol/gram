@@ -1,5 +1,28 @@
 # Changelog
 
+## Unreleased
+
+**Added**
+- `mosaic`: the ground is laid part by part as the cameras move, a part a square of the map's
+  tile: in full where a sector of it is seen closely, in outline (the sparser points, the
+  roads as ribbons) farther off, nothing where no camera looks. A level in tiles is read a
+  tile at a time, so a game starts as fast whatever its map's size; `Map.Far` and `Map.Tile`,
+  `Config.Points`, `Config.Full` and `Config.Linger`, `Read.Parts` and `Read.Reporter`.
+- `board/mapfile`: `File.Tiled`, `File.Tier`, `File.NetworkAt` and `File.Hold`, which bounds
+  the heights of the tiles kept read.
+
+**Changed**
+- `mosaic`: a road's cells of the game's are as long as it runs straight, 96 m at the most
+  where they were 12 m, and shorter only round a bend: a kilometre of a straight road of two
+  lanes is some 50 cells where it was some 500. The road is drawn as it was. A ground in
+  outline has no cells of the game's.
+- `mosaic.Cut` gives every road to the overview, whatever `Cutting.Overview` says: the ground
+  reads its roads from there.
+- `examples/look/ground` is eight kilometres a side, cut into tiles in the user's cache the
+  first time it runs.
+- mosaic v0.2.0: the ground's points differ from before, scattered rung by rung so a part of
+  the ground is the same part of the whole.
+
 ## v0.27.0 — 2026-11-22
 
 **Added**

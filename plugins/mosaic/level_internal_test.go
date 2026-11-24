@@ -50,7 +50,7 @@ func TestALevelsMeetingsAreTheGroundsJunctions(t *testing.T) {
 	if m.Section.Lanes != 2 || m.Apart != 3 || m.Rungs != 4 {
 		t.Errorf("the map's section is %+v, apart %g, rungs %d", m.Section, m.Apart, m.Rungs)
 	}
-	build(m, 100, 100)
+	whole(newGround(m, 100, 100, Config{}.filled()), full)
 }
 
 func TestALevelSaysWhatTheGroundCannotLay(t *testing.T) {

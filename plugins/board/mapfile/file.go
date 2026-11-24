@@ -156,6 +156,30 @@ func (l *File) Within(box geom.AABB, tier int) ([]Feature, error) {
 	return l.tiles.within(box, tier, l.Width, l.Height)
 }
 
+// Tiled is the side of a level's tiles at their finest, and whether it is in tiles at all.
+func (l *File) Tiled() (side float32, ok bool) {
+	if l.tiles == nil {
+		return 0, false
+	}
+	return l.tiles.side, true
+}
+
+// Tier reports whether a level has a tier of tiles; one in one piece has the finest alone.
+func (l *File) Tier(tier int) bool {
+	if l.tiles == nil {
+		return tier == 0
+	}
+	return l.tiles.has(tier)
+}
+
+// Hold says how many tiles' heights a level in tiles keeps read at the most, the longest
+// unasked let go first and read again when asked; zero keeps every one.
+func (l *File) Hold(tiles int) {
+	if l.tiles != nil {
+		l.tiles.hold(tiles)
+	}
+}
+
 // Whole reads all of a level in tiles at its finest, so nothing is left to fail later.
 func (l *File) Whole() error {
 	if l.tiles == nil {

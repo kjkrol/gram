@@ -14,14 +14,18 @@ const (
 	fullUpTo = 1
 	detailed = 0.25
 	plainly  = 1.5
-	// how far apart a road's cells lie along it, in full and as a ribbon, how near its lines
-	// keep to a bend's curve for the game and in the picture, and how long its last stretch
-	// before a junction is
-	fullApart   = 12
+	// how far apart a road's cells lie along it at the most, in full and as a ribbon: on a
+	// straight a lane's cell is as long as that, and a board has few of them; how near its
+	// lines keep to a bend's curve for the game and in the picture, which is what brings the
+	// cells closer there; and how long its last stretch before a junction is
+	fullApart   = 96
 	ribbonApart = 24
 	strays      = 0.5
 	smooth      = 0.05
 	lead        = 3.5
+	// how far the ground between the game's cells may lie from the map's heights: a board
+	// needs few cells, and the picture has its own points for the hills
+	within = 4
 	// how far past a road's outer row the ground's own points give way
 	margin = 6.5
 	// the side of the plane's own buckets, a road's cell at the most
@@ -29,132 +33,150 @@ const (
 )
 
 // originOf is the plane's origin of the n-th thing laid, of a kind: the kind in its low bits
-func originOf(n int, k Kind) plane.Origin { return plane.Origin(n+1)<<3 | plane.Origin(k) }
+func originOf(n uint64, k Kind) plane.Origin { return plane.Origin(n+1)<<3 | plane.Origin(k) }
 
 func kindOf(tag uint64) Kind { return Kind(tag & 7) }
 
-// build lays m over a ground width by height: its points as fine as its heights ask, every
-// road in full for the fine tolerances and as a ribbon for the coarse
-func build(m Map, width, height float32) *plane.Plane {
-	if m.Apart == 0 {
-		m.Apart = 2
+// laying is what a part of the ground is made of, worked out apart from the plane and put
+// into it step by step: the terrain's points, then each thing's masks and rows in their order
+type laying struct {
+	terrain []plane.Point
+	steps   []step
+	things  int
+}
+
+// step is a thing's mask, its points, or its points that fit inside an outline as the plane
+// stands when they are put
+type step struct {
+	thing   int
+	kind    Kind
+	outline []geom.Vec
+	points  []plane.Point
+	within  float32
+	mask    bool
+}
+
+func (l *laying) points() int {
+	n := len(l.terrain)
+	for _, s := range l.steps {
+		n += len(s.points)
 	}
-	if m.Rungs == 0 {
-		m.Rungs = 6
-	}
-	edge := geom.NewAABB(geom.NewVec(0, 0), geom.NewVec(width, height))
-	p := plane.New(edge, bucket, fullUpTo)
-	p.Show(edge, float32(math.Inf(1)))
-	ground := m.Ground
-	if ground == nil {
-		ground = func(geom.Vec) float32 { return 0 }
-	}
-	p.Put(plane.Terrain, plane.Relief(edge, m.Apart, m.Seed, ground, m.Rungs)...)
-	b := builder{p: p, s: m.Section, grade: graded(ground), seed: m.Seed}
-	meetings := make([]plane.Meeting, len(m.Junctions))
-	for k, j := range m.Junctions {
-		arms := make([]plane.Arm, len(j.Ways))
-		for i, way := range j.Ways {
-			arms[i] = plane.Arm{Away: unit(way), Half: b.half()}
-		}
-		meetings[k] = plane.Meet(j.At, arms, j.Radius, lead)
-	}
-	for n, r := range m.Roads {
-		path, head, tail := trimmed(r.Path, m.Junctions, meetings)
-		b.road(n, path, head, tail)
-	}
-	for k, j := range m.Junctions {
-		b.junction(len(m.Roads)+k, j, meetings[k])
-	}
-	return p
+	return n
 }
 
 type builder struct {
-	p     *plane.Plane
+	into  *laying
 	s     Section
 	grade func(geom.Vec) float32
 	seed  uint64
+	full  bool
+	thing int
 }
 
-func (b builder) half() float32 { return float32(b.s.Lanes) * b.s.Lane / 2 }
+func (b *builder) mask(outline []geom.Vec) {
+	b.into.steps = append(b.into.steps, step{thing: b.thing, outline: outline, mask: true})
+}
+
+func (b *builder) lay(k Kind, l plane.Line) {
+	b.into.steps = append(b.into.steps, step{thing: b.thing, kind: k, points: l.Points()})
+}
+
+func (b *builder) put(k Kind, points ...plane.Point) {
+	b.into.steps = append(b.into.steps, step{thing: b.thing, kind: k, points: points})
+}
+
+func (b *builder) inside(k Kind, outline []geom.Vec, points []plane.Point, within float32) {
+	b.into.steps = append(b.into.steps,
+		step{thing: b.thing, kind: k, outline: outline, points: points, within: within})
+}
+
+func (b *builder) half() float32 { return float32(b.s.Lanes) * b.s.Lane / 2 }
 
 // verge is how far from the kerb the verge's row lies: as far past the pavement's outer line
 // as the pavement's own row lies short of it
-func (b builder) verge() float32 { return 2*b.s.Walk - b.s.Lane/2 }
+func (b *builder) verge() float32 { return 2*b.s.Walk - b.s.Lane/2 }
 
 // bank is how far from the kerb the row closing the verge lies, the ground's own again: as far
 // past the verge's outer line as the verge's row lies short of it
-func (b builder) bank() float32 { return 2*(b.s.Walk+b.s.Verge) - b.verge() }
+func (b *builder) bank() float32 { return 2*(b.s.Walk+b.s.Verge) - b.verge() }
 
-func (b builder) road(n int, path []geom.Vec, head, tail float32) {
+// road lays a stretch of a road: in full for the fine tolerances where the part is full, and
+// as a ribbon for the coarse
+func (b *builder) road(path []geom.Vec, head, tail float32) {
 	half := b.half()
-	b.p.Mask(originOf(n, Carriageway), corridor(path, half+b.bank()+margin))
-	full := plane.Line{
-		Path: path, Spacing: fullApart, Fine: b.s.Lane, Within: strays, Smooth: smooth,
-		Reach: half + b.bank(), Head: head, Tail: tail, Height: b.grade,
-		Keep: fullUpTo, Detail: detailed,
+	b.mask(corridor(path, half+b.bank()+margin))
+	if b.full {
+		full := plane.Line{
+			Path: path, Spacing: fullApart, Fine: b.s.Lane, Within: strays, Smooth: smooth,
+			Reach: half + b.bank(), Head: head, Tail: tail, Height: b.grade,
+			Keep: fullUpTo, Detail: detailed,
+		}
+		full.Step = 1
+		for i := 0; i < b.s.Lanes; i++ {
+			full.Offsets = append(full.Offsets, (float32(i)+0.5)*b.s.Lane-half)
+		}
+		b.lay(Carriageway, full)
+		full.Step, full.Lift = 0, b.s.Kerb
+		full.Offsets = []float32{-half - b.s.Lane/2, half + b.s.Lane/2}
+		b.lay(Pavement, full)
+		// the verge's row is the game's too: it closes the pavement's outer edge, and without
+		// it a pavement's cell reaches over the ground beside the road
+		full.Offsets = []float32{-half - b.verge(), half + b.verge()}
+		b.lay(Verge, full)
+		full.Offsets, full.Lift, full.Drawn = []float32{-half - b.bank(), half + b.bank()}, 0, true
+		b.lay(Roadside, full)
 	}
-	full.Step = 1
-	for i := 0; i < b.s.Lanes; i++ {
-		full.Offsets = append(full.Offsets, (float32(i)+0.5)*b.s.Lane-half)
-	}
-	b.p.Lay(originOf(n, Carriageway), full)
-	full.Step, full.Lift = 0, b.s.Kerb
-	full.Offsets = []float32{-half - b.s.Lane/2, half + b.s.Lane/2}
-	b.p.Lay(originOf(n, Pavement), full)
-	full.Offsets = []float32{-half - b.verge(), half + b.verge()}
-	b.p.Lay(originOf(n, Verge), full)
-	full.Offsets, full.Lift, full.Drawn = []float32{-half - b.bank(), half + b.bank()}, 0, true
-	b.p.Lay(originOf(n, Roadside), full)
-
 	plain := plane.Line{
 		Path: path, Spacing: ribbonApart, Within: strays, Reach: 1.5 * half,
 		Head: head, Tail: tail, Height: b.grade, From: plainly,
 	}
 	plain.Offsets = []float32{-half / 2, half / 2}
-	b.p.Lay(originOf(n, Carriageway), plain)
+	b.lay(Carriageway, plain)
 	plain.Offsets = []float32{-1.5 * half, 1.5 * half}
-	b.p.Lay(originOf(n, Roadside), plain)
+	b.lay(Roadside, plain)
+	b.thing++
 }
 
-func (b builder) junction(n int, j Junction, m plane.Meeting) {
+func (b *builder) junction(j Junction, m plane.Meeting) {
 	half := b.half()
-	hub := originOf(n, Crossing)
 	// across each road's end from its lanes that run beside no kerb
-	for k, way := range j.Ways {
-		d := unit(way)
-		for i := 1; i < b.s.Lanes-1; i++ {
-			aside := (float32(i)+0.5)*b.s.Lane - half
-			forth := m.Ends[k] - lead/2
-			at := geom.NewVec(j.At.X+d.X*forth-d.Y*aside, j.At.Y+d.Y*forth+d.X*aside)
-			b.p.Put(hub, plane.Point{At: at, Height: b.grade(at), Keep: fullUpTo, Step: 1})
+	if b.full {
+		for k, way := range j.Ways {
+			d := unit(way)
+			for i := 1; i < b.s.Lanes-1; i++ {
+				aside := (float32(i)+0.5)*b.s.Lane - half
+				forth := m.Ends[k] - lead/2
+				at := geom.NewVec(j.At.X+d.X*forth-d.Y*aside, j.At.Y+d.Y*forth+d.X*aside)
+				b.put(Crossing, plane.Point{At: at, Height: b.grade(at), Keep: fullUpTo, Step: 1})
+			}
 		}
 	}
 	for k, path := range m.Corners {
-		b.p.Mask(hub, m.Block(k, b.bank()+margin))
-		full := plane.Line{
-			Path: path, Spacing: fullApart, Fine: b.s.Lane, Within: strays, Smooth: smooth,
-			Reach: b.bank(), Head: lead, Tail: lead, Height: b.grade,
-			Keep: fullUpTo, Detail: detailed,
+		b.mask(m.Block(k, b.bank()+margin))
+		if b.full {
+			full := plane.Line{
+				Path: path, Spacing: fullApart, Fine: b.s.Lane, Within: strays, Smooth: smooth,
+				Reach: b.bank(), Head: lead, Tail: lead, Height: b.grade,
+				Keep: fullUpTo, Detail: detailed,
+			}
+			full.Offsets, full.Step = []float32{b.s.Lane / 2}, 1
+			b.lay(Crossing, full)
+			full.Step, full.Lift = 0, b.s.Kerb
+			full.Offsets = []float32{-b.s.Lane / 2}
+			b.lay(Pavement, full)
+			full.Offsets = []float32{-b.verge()}
+			b.lay(Verge, full)
+			full.Offsets, full.Lift, full.Drawn = []float32{-b.bank()}, 0, true
+			b.lay(Roadside, full)
 		}
-		full.Offsets, full.Step = []float32{b.s.Lane / 2}, 1
-		b.p.Lay(hub, full)
-		full.Step, full.Lift = 0, b.s.Kerb
-		full.Offsets = []float32{-b.s.Lane / 2}
-		b.p.Lay(originOf(n, Pavement), full)
-		full.Offsets = []float32{-b.verge()}
-		b.p.Lay(originOf(n, Verge), full)
-		full.Offsets, full.Lift, full.Drawn = []float32{-b.bank()}, 0, true
-		b.p.Lay(originOf(n, Roadside), full)
-
 		plain := plane.Line{
 			Path: path, Spacing: ribbonApart, Within: strays, Reach: half / 2,
 			Head: lead, Tail: lead, Height: b.grade, From: plainly,
 		}
 		plain.Offsets = []float32{half / 2}
-		b.p.Lay(hub, plain)
+		b.lay(Crossing, plain)
 		plain.Offsets = []float32{-half / 2}
-		b.p.Lay(originOf(n, Roadside), plain)
+		b.lay(Roadside, plain)
 	}
 	outline := m.Outline()
 	lo, hi := outline[0], outline[0]
@@ -163,16 +185,19 @@ func (b builder) junction(n int, j Junction, m plane.Meeting) {
 		hi = geom.NewVec(max(hi.X, v.X), max(hi.Y, v.Y))
 	}
 	box := geom.NewAABB(lo, hi)
-	fine := plane.Fill(box, 2.5, b.seed+11, b.grade, 0, fullUpTo)
-	for i := range fine {
-		fine[i].Step, fine[i].Keep = 1, min(fine[i].Keep, fullUpTo)
+	if b.full {
+		fine := plane.Fill(box, 2.5, b.seed+11, b.grade, 0, fullUpTo)
+		for i := range fine {
+			fine[i].Step, fine[i].Keep = 1, min(fine[i].Keep, fullUpTo)
+		}
+		b.inside(Crossing, outline, fine, fullUpTo)
 	}
-	b.p.Put(hub, b.p.Inside(outline, fine, fullUpTo)...)
 	coarse := plane.Fill(box, 6, b.seed+12, b.grade)
 	for i := range coarse {
 		coarse[i].From, coarse[i].Keep = plainly, float32(math.Inf(1))
 	}
-	b.p.Put(hub, b.p.Inside(outline, coarse, 2*plainly)...)
+	b.inside(Crossing, outline, coarse, 2*plainly)
+	b.thing++
 }
 
 // graded is a road's height where it passes at: the ground's, evened over a stretch round it

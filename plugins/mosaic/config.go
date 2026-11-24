@@ -13,6 +13,13 @@ type Config struct {
 	Cells     int
 	Triangles int
 	Shown     int
+	// Points is how many points of a part of the ground are laid a frame; zero, 4000.
+	Points int
+	// Full is how many parts of the ground, squares of the map's tile, stand in full at the
+	// most once no camera looks at them so closely, and Linger how many frames one stands
+	// finer than it is looked at; zero, 24 and 180.
+	Full   int
+	Linger int
 }
 
 // DefaultTolerances draws the standard scale whole and the strategic one in outline.
@@ -30,6 +37,15 @@ func (c Config) filled() Config {
 	}
 	if c.Shown == 0 {
 		c.Shown = 16
+	}
+	if c.Points == 0 {
+		c.Points = 4000
+	}
+	if c.Full == 0 {
+		c.Full = 24
+	}
+	if c.Linger == 0 {
+		c.Linger = 180
 	}
 	return c
 }

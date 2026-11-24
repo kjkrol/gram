@@ -29,14 +29,26 @@ func nodeOf(v geom.Vec) node {
 
 // Network is the level's lines tagged highway as roads and the meetings they end at: a line
 // cut where another shares a point within it, two of one highway joined where they alone end.
-func (l *File) Network() ([]Road, []Meeting) {
+func (l *File) Network() ([]Road, []Meeting) { return network(l.Features) }
+
+// NetworkAt is Network of what lies on the level at a tier of the tiles, read as it is asked.
+func (l *File) NetworkAt(tier int) ([]Road, []Meeting, error) {
+	all, err := l.Within(geom.NewAABB(geom.NewVec(0, 0), geom.NewVec(l.Width, l.Height)), tier)
+	if err != nil {
+		return nil, nil, err
+	}
+	roads, meetings := network(all)
+	return roads, meetings, nil
+}
+
+func network(features []Feature) ([]Road, []Meeting) {
 	type piece struct {
 		highway string
 		path    []geom.Vec
 	}
 	uses := map[node]int{}
 	var lines []piece
-	for _, f := range l.Features {
+	for _, f := range features {
 		if f.Shape != Line || f.Tags["highway"] == "" {
 			continue
 		}

@@ -9,14 +9,14 @@ import (
 	"github.com/kjkrol/gram/plugins/board/mapfile"
 )
 
+// how many tiles' heights a level in tiles keeps read: a part's and those round it
+const heldTiles = 16
+
 // Load is the ground of the level whose manifest is name in fsys, in one piece or in tiles:
 // its heights from images, its roads the lines tagged highway, meeting where they share a point.
 func Load(fsys fs.FS, name string) (Map, error) {
 	l, err := mapfile.Load(fsys, name)
 	if err != nil {
-		return Map{}, err
-	}
-	if err := l.Whole(); err != nil {
 		return Map{}, err
 	}
 	var own struct {
@@ -30,7 +30,25 @@ func Load(fsys fs.FS, name string) (Map, error) {
 	if l.Grounded() {
 		m.Ground = func(at geom.Vec) float32 { return l.HeightAt(at.X, at.Y) }
 	}
-	roads, meetings := l.Network()
+	// a level in tiles is read as the ground is laid: its roads from the overview, which has
+	// them all, its heights a tile at a time
+	tier := 0
+	if side, ok := l.Tiled(); ok {
+		m.Tile = side
+		l.Hold(heldTiles)
+		if l.Tier(mapfile.Overview) {
+			tier = mapfile.Overview
+			if l.Grounded() {
+				m.Far = func(at geom.Vec) float32 {
+					return l.HeightAtTier(at.X, at.Y, mapfile.Overview)
+				}
+			}
+		}
+	}
+	roads, meetings, err := l.NetworkAt(tier)
+	if err != nil {
+		return Map{}, err
+	}
 	for i, r := range roads {
 		s, ok := l.Sections[r.Highway]
 		if !ok {

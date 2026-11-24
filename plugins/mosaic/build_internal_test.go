@@ -74,7 +74,8 @@ func uncovered(g *ground, sector, side float32) (int, geom.Vec) {
 func testMapCut(t *testing.T) Map {
 	t.Helper()
 	dir := t.TempDir()
-	if err := Cut(os.DirFS("../board/mapfile/testdata"), "level/level.yaml", dir, Cutting{Tile: 128}); err != nil {
+	source := os.DirFS("../board/mapfile/testdata")
+	if err := Cut(source, "level/level.yaml", dir, Cutting{Tile: 128}); err != nil {
 		t.Fatal(err)
 	}
 	m, err := Load(os.DirFS(dir), "level.yaml")
@@ -84,9 +85,22 @@ func testMapCut(t *testing.T) Map {
 	return m
 }
 
+// whole has every part of the ground stand at a state, here and now
+func whole(g *ground, s state) {
+	for i := range g.parts {
+		g.parts[i].want = s
+	}
+	g.order(true)
+	g.turn(math.MaxInt)
+}
+
 func TestTheGroundIsWholeAtEveryTolerance(t *testing.T) {
 	for name, m := range map[string]Map{"in one piece": testMap(t), "in tiles": testMapCut(t)} {
 		g := newGround(m, testSide, testSide, Config{}.filled())
+		if want := map[string]int{"in one piece": 1, "in tiles": 9}[name]; len(g.parts) != want {
+			t.Fatalf("%s: the ground is laid in %d parts, want %d", name, len(g.parts), want)
+		}
+		whole(g, full)
 		edge := geom.NewAABB(geom.NewVec(0, 0), geom.NewVec(testSide, testSide))
 		for _, tol := range []float32{4, 2, 0.25, 0} {
 			g.plane.Show(edge, tol)
