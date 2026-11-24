@@ -26,14 +26,14 @@ type Cutting struct {
 	Tile   float32
 	Margin float32
 	// Overview says whether a feature of these tags, extent metres across, is drawn from far
-	// off, so lies in the overview tier too, where its kind does not say: the roads and the
-	// pedestrian streets lie there always, a way to walk never.
+	// off, so lies in the overview tier too, where its kind does not say: the roads, the
+	// pedestrian streets and the squares lie there always, a way to walk never.
 	Overview func(tags map[string]string, extent float32) bool
 }
 
 func (c Cutting) far(f Feature, extent float32) bool {
 	switch f.Kind() {
-	case Roadway, Pedestrian:
+	case Roadway, Pedestrian, Square:
 		return true
 	case Pavement, Crossing, Steps:
 		return false

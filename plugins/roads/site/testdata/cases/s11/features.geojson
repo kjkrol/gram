@@ -1,0 +1,14 @@
+{"type": "FeatureCollection", "features": [
+{"type":"Feature","id":"landcover/1","properties":{"landcover":"rock"},"geometry":{"type":"Polygon","coordinates":[[[320,320],[320,0],[0,0],[0,320],[320,320]],[[304,16],[304,304],[16,304],[16,16],[304,16]]]}},
+{"type":"Feature","id":"landcover/2","properties":{"landcover":"earth"},"geometry":{"type":"Polygon","coordinates":[[[304,304],[304,16],[16,16],[16,304],[304,304]]]}},
+{"type":"Feature","id":"way/93781669","properties":{"highway":"unclassified"},"geometry":{"type":"LineString","coordinates":[[320,139.23],[316.64,140.1],[272.05,151.7],[243.85,173.62],[224.88,179.31],[206.85,178.89],[186.92,173.68],[174.01,164.14],[166.55,156.52],[158.19,145.31],[156.06,140.44],[156.24,135.78]]}},
+{"type":"Feature","id":"way/168383638","properties":{"highway":"residential"},"geometry":{"type":"LineString","coordinates":[[169.13,134.15],[161.21,133.25],[156.24,135.78]]}},
+{"type":"Feature","id":"way/172368912","properties":{"bridge":"yes","highway":"tertiary","lanes":"2","layer":"1"},"geometry":{"type":"LineString","coordinates":[[160.71,159.88],[166.25,143.91]]}},
+{"type":"Feature","id":"way/172368913","properties":{"highway":"tertiary","lanes":"2"},"geometry":{"type":"LineString","coordinates":[[166.25,143.91],[169.13,134.15]]}},
+{"type":"Feature","id":"way/204554921","properties":{"highway":"tertiary","lanes":"2"},"geometry":{"type":"LineString","coordinates":[[0,189.33],[13.9,187.83]]}},
+{"type":"Feature","id":"way/319586056","properties":{"highway":"tertiary","lanes":"2"},"geometry":{"type":"LineString","coordinates":[[175.81,115.07],[190.19,74.12],[199.44,58.05],[211.16,48.3],[275.24,23.57],[320,5.39]]}},
+{"type":"Feature","id":"way/319586058","properties":{"highway":"residential"},"geometry":{"type":"LineString","coordinates":[[122.49,104.98],[119.19,103.61],[98.45,94.83],[86.92,95.14],[71.47,97.52],[60.45,90.95],[53.52,83.25],[42.93,71.49],[24.98,57.66],[4.33,47.84],[0,46.9]]}},
+{"type":"Feature","id":"way/385782925","properties":{"highway":"tertiary","lanes":"2"},"geometry":{"type":"LineString","coordinates":[[169.13,134.15],[174.97,117.52],[175.81,115.07]]}},
+{"type":"Feature","id":"way/385782927","properties":{"highway":"residential"},"geometry":{"type":"LineString","coordinates":[[156.24,135.78],[141.73,120.28],[136.29,114.48],[122.49,104.98]]}},
+{"type":"Feature","id":"way/1001501800","properties":{"highway":"tertiary","lanes":"2"},"geometry":{"type":"LineString","coordinates":[[13.9,187.83],[138.08,172.85],[152.58,167.57],[160.71,159.88]]}}
+]}

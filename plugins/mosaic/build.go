@@ -33,9 +33,9 @@ func shownAs(k site.Kind) Kind {
 	switch k {
 	case site.Lane:
 		return Carriageway
-	case site.Pavement:
+	case site.Pavement, site.Square, site.Pedestrian:
 		return Pavement
-	case site.Verge, site.Island:
+	case site.Verge, site.Island, site.Separator, site.Islet:
 		return Verge
 	case site.Bank:
 		return Roadside

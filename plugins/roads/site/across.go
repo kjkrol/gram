@@ -29,11 +29,13 @@ func TableOf(f *mapfile.File) Table {
 // StripKind is what a strip across a road is.
 type StripKind uint8
 
-// The strips: a lane, a pavement by the kerb, and the verge closing the road either side.
+// The strips: a lane, a pavement by the kerb, the verge closing the road either side, and a
+// pedestrian street's whole width between its verges.
 const (
 	Lane StripKind = iota
 	Pavement
 	Verge
+	Pedestrian
 )
 
 func (k StripKind) String() string {
@@ -42,9 +44,15 @@ func (k StripKind) String() string {
 		return "lane"
 	case Pavement:
 		return "pavement"
+	case Pedestrian:
+		return "pedestrian"
 	}
 	return "verge"
 }
+
+// Within reports whether a strip of the kind lies between the road's kerbs: a lane, or a
+// pedestrian street's way.
+func (k StripKind) Within() bool { return k == Lane || k == Pedestrian }
 
 // Way is the way a lane's traffic runs, along its road's path or against it.
 type Way uint8
@@ -77,11 +85,33 @@ type Across struct {
 func (a Across) Half() float32 {
 	var h float32
 	for _, s := range a.Strips {
-		if s.Kind == Lane {
+		if s.Kind.Within() {
 			h += s.Width
 		}
 	}
 	return h / 2
+}
+
+// Beyond is how far past the kerb on a side its strips reach: its pavement and its verge, the
+// left as the world lies where side > 0.
+func (a Across) Beyond(side float32) float32 {
+	var w float32
+	for _, s := range a.Strips {
+		if !s.Kind.Within() && s.Offset*side > 0 {
+			w += s.Width
+		}
+	}
+	return w
+}
+
+// Walk is how wide the pavement on a side is, none where it has none.
+func (a Across) Walk(side float32) float32 {
+	for _, s := range a.Strips {
+		if s.Kind == Pavement && s.Offset*side > 0 {
+			return s.Width
+		}
+	}
+	return 0
 }
 
 // Lanes is how many lanes the carriageway has.
@@ -125,11 +155,15 @@ var widest, narrowest = float32(30), float32(2)
 // Across is how a road of a highway lies across by its tags: the lanes the map gives (lanes;
 // one way, half the highway's, at least one), as wide as its width says or the highway's lane,
 // a pavement by each kerb its sidewalk tags give or the highway's default, a verge either side.
-// A ring has no pavement its tags do not give.
+// A ring has no pavement its tags do not give; a pedestrian street is one strip as wide as its
+// width says or as the highway's lanes are together.
 func (t Table) Across(highway string, tags map[string]string) (Across, error) {
 	s, ok := t.Sections[highway]
 	if !ok {
 		return Across{}, fmt.Errorf("site: the level has no section for highway=%s", highway)
+	}
+	if highway == pedestrian {
+		return street(s, tags), nil
 	}
 	ring := tags["junction"] == "roundabout" || tags["junction"] == "circular"
 	way := Both
@@ -204,6 +238,22 @@ func (t Table) Across(highway string, tags map[string]string) (Across, error) {
 	}
 	side(1, right)
 	return a, nil
+}
+
+// pedestrian is the highway of a pedestrian street, and of a square drawn as an area
+const pedestrian = "pedestrian"
+
+// street is a pedestrian street across: its way as wide as the street, a verge either side
+func street(s mapfile.Section, tags map[string]string) Across {
+	w := float32(max(1, s.Lanes)) * s.Lane
+	if v, ok := metres(tags["width"]); ok && v >= narrowest && v <= widest {
+		w = v
+	}
+	return Across{Kerb: s.Kerb, Strips: []Strip{
+		{Kind: Verge, Width: s.Verge, Offset: -(w + s.Verge) / 2},
+		{Kind: Pedestrian, Way: Both, Width: w},
+		{Kind: Verge, Width: s.Verge, Offset: (w + s.Verge) / 2},
+	}}
 }
 
 // metres is a width tag's number of metres, a unit of m allowed

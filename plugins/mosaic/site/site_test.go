@@ -19,6 +19,7 @@ var table = roads.Table{Sections: map[string]mapfile.Section{
 	"residential": {Lanes: 2, Lane: 3, Walk: 2, Kerb: 0.12, Verge: 1.5},
 	"service":     {Lanes: 1, Lane: 3, Verge: 1.5},
 	"tertiary":    {Lanes: 2, Lane: 3.5, Walk: 1, Kerb: 0.15, Verge: 1},
+	"pedestrian":  {Lanes: 1, Lane: 4, Verge: 1.5},
 }, Corner: 5}
 
 type line struct {
@@ -38,12 +39,22 @@ func board(t *testing.T, lines ...line) (*roads.Network, *site.Board, laid) {
 	t.Helper()
 	var fs []mapfile.Feature
 	for _, l := range lines {
-		tags := map[string]string{"highway": l.highway}
-		for k, v := range l.tags {
-			tags[k] = v
-		}
-		fs = append(fs, mapfile.Feature{Tags: tags, Shape: mapfile.Line, Path: l.path})
+		fs = append(fs, l.feature())
 	}
+	return boardOf(t, fs...)
+}
+
+func (l line) feature() mapfile.Feature {
+	tags := map[string]string{"highway": l.highway}
+	for k, v := range l.tags {
+		tags[k] = v
+	}
+	return mapfile.Feature{Tags: tags, Shape: mapfile.Line, Path: l.path}
+}
+
+// boardOf lays a network of features and puts the board's points into a plane of their own
+func boardOf(t *testing.T, fs ...mapfile.Feature) (*roads.Network, *site.Board, laid) {
+	t.Helper()
 	n, err := roads.NewNetwork(fs, table)
 	if err != nil {
 		t.Fatal(err)

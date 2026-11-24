@@ -1,0 +1,86 @@
+package mosaic
+
+import (
+	"math"
+	"os"
+	"testing"
+
+	"github.com/kjkrol/aabbworld/geom"
+	"github.com/kjkrol/gram/plugins/mosaic/site"
+)
+
+// TestTheExceptionsOfMapsAreLaidWithinTheirOutlines lays the small levels round the cases of
+// the mosaic's proof's catalogue of exceptions, roads/site's testdata/cases (© OpenStreetMap
+// contributors, under the ODbL): the junction at each level's middle laid, its cells straying
+// no farther than StrayMost from its outline, as the proof's recipes left them.
+func TestTheExceptionsOfMapsAreLaidWithinTheirOutlines(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		// joint: the junction takes in the stretch to a joint where its cross-section changes
+		joint bool
+	}{
+		// a bridge's foot and the road it passes over by one junction (the catalogue's C)
+		{"nb4", false},
+		{"nb5", false},
+		// a junction at the foot of a bridge over a road (E)
+		{"zle2", false},
+		{"zle3", false},
+		{"zle4", false},
+		{"zle6", false},
+		{"s11", false},
+		{"s16", false},
+		{"s18", false},
+		// a short stretch between a junction and a joint (F)
+		{"warszawa-3", true},
+		{"warszawa-5", true},
+		// a link parting from a carriageway as it narrows (A), the kerbs between them one line
+		{"warszawa-2", true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			m, err := Load(os.DirFS("../roads/site/testdata/cases/"+c.name), "level.yaml")
+			if err != nil {
+				t.Fatal(err)
+			}
+			const side = 320
+			n := m.Roads
+			middle := geom.NewVec(side/2, side/2)
+			ji, nearest := -1, math.Inf(1)
+			for k, j := range n.Junctions {
+				for _, pi := range j.Places {
+					d := n.Places[pi].At.Sub(middle)
+					if l := math.Hypot(float64(d.X), float64(d.Y)); j.Level == 0 && l < nearest {
+						ji, nearest = k, l
+					}
+				}
+			}
+			j := n.Junctions[ji]
+			if j.Refused != "" {
+				t.Fatalf("the junction refused: %s", j.Refused)
+			}
+			g := newGround(m, side, side, Config{}.filled())
+			settled(g)
+			laid := false
+			for _, cell := range g.board.Cells {
+				laid = laid || cell.Junction == ji && (cell.Kind == site.Middle ||
+					cell.Kind == site.Sector)
+			}
+			if !laid {
+				t.Fatalf("the junction not laid")
+			}
+			ids, err := cellIDs(g, g.board)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if d := stray(g, g.board, ids, ji, j, side, side); d > StrayMost {
+				t.Errorf("the junction's cells stray %.2f m from its outline", d)
+			}
+			joint := false
+			for _, pi := range j.Places {
+				joint = joint || len(n.Places[pi].Ends) == 2 && len(n.Places[pi].Onward) == 0
+			}
+			if joint != c.joint {
+				t.Errorf("a joint among the junction's places: %v, want %v", joint, c.joint)
+			}
+		})
+	}
+}

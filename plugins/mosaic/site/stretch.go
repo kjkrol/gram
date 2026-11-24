@@ -16,13 +16,15 @@ func kindOf(k roads.StripKind) Kind {
 		return Lane
 	case roads.Pavement:
 		return Pavement
+	case roads.Pedestrian:
+		return Pedestrian
 	}
 	return Verge
 }
 
 func turnOf(k Kind) int {
 	switch k {
-	case Lane:
+	case Lane, Pedestrian:
 		return turnLane
 	case Pavement:
 		return turnPavement
@@ -32,8 +34,19 @@ func turnOf(k Kind) int {
 
 // lift is how far over the ground a cell of a kind stands: what stands past a kerb, its height
 func lift(k Kind, kerb float32) float32 {
-	if k == Pavement || k == Verge || k == Island {
+	switch k {
+	case Pavement, Verge, Island, Separator, Islet:
 		return kerb
+	}
+	return 0
+}
+
+// stepOf is the step a cell of a kind stands apart in height at: the carriageway's from what
+// stands past its kerb
+func stepOf(k Kind) uint32 {
+	switch k {
+	case Lane, Middle, Sector, Pedestrian:
+		return 1
 	}
 	return 0
 }
@@ -44,38 +57,52 @@ func (b *builder) heightOn(ground func(xy) float32) func(geom.Vec) float32 {
 }
 
 // layRoad lays a stretch's strips piece by piece, each piece of each strip a cell: rows of
-// points along it, a pair either side of every cut across, its ends capped where it ends
-// with nothing, its ground masked, and the road told plainly
+// points along it, a pair either side of every cut across and of every place where what stands
+// beyond a kerb changes, the land beyond each kerb as it is there, its ends capped where it
+// ends with nothing, its ground masked, and the road told plainly
 func (b *builder) layRoad(r *road) {
 	reach := r.rows.reach()
-	kerb := r.s.Across.Kerb
 	for k := range r.pieces() {
-		path := r.path.between(r.cuts[k], r.cuts[k+1])
-		head, tail := float32(2*cutHalf), float32(2*cutHalf)
-		if k == 0 {
-			head = float32(2 * r.half[0])
-		}
-		if k == r.pieces()-1 {
-			tail = float32(2 * r.half[1])
-		}
-		l := plane.Line{
-			Path: vecs(path), Spacing: float32(r.spacing[k]), Fine: fineApart,
-			Within: strays, Smooth: smooth, Reach: reach, Head: head, Tail: tail,
-			Height: b.heightOn(b.ground), Keep: b.cfg.Keep, Detail: b.cfg.Detail,
-		}
-		var rows []row
-		for i, s := range r.s.Across.Strips {
-			kind := kindOf(s.Kind)
-			cell := Cell{Kind: kind, Stretch: r.si, Strip: i, Junction: -1, Piece: k}
-			for _, o := range r.rows.strips[i] {
-				rows = append(rows, row{off: o, kind: kind, cell: cell, lift: lift(kind, kerb),
-					turn: turnOf(kind)})
+		bounds := append(append([]float64{r.cuts[k]}, b.changes(r, r.cuts[k], r.cuts[k+1])...),
+			r.cuts[k+1])
+		sides := [2]side{r.sideOfRoad(-1, k), r.sideOfRoad(1, k)}
+		for q := 0; q+1 < len(bounds); q++ {
+			head, tail := float32(2*cutHalf), float32(2*cutHalf)
+			if k == 0 && q == 0 {
+				head = float32(2 * r.half[0])
+			}
+			if k == r.pieces()-1 && q+2 == len(bounds) {
+				tail = float32(2 * r.half[1])
+			}
+			l := plane.Line{
+				Path: vecs(r.path.between(bounds[q], bounds[q+1])), Spacing: float32(r.spacing[k]),
+				Fine: fineApart, Within: strays, Smooth: smooth, Reach: reach, Head: head,
+				Tail: tail, Height: b.heightOn(b.ground), Keep: b.cfg.Keep, Detail: b.cfg.Detail,
+			}
+			for _, st := range stationsOf(l) {
+				s, _ := r.path.foot(st.at)
+				for i, strip := range r.s.Across.Strips {
+					if !strip.Kind.Within() {
+						continue
+					}
+					kind := kindOf(strip.Kind)
+					cell := Cell{Kind: kind, Stretch: r.si, Strip: i, Junction: -1, Piece: k}
+					for _, o := range r.rows.strips[i] {
+						b.put(st, row{off: o, kind: kind, cell: cell, turn: turnOf(kind)}, r.path,
+							r.si, s, 0.5)
+					}
+				}
+				for _, sd := range sides {
+					kerb := roads.Kerb{Stretch: r.si, Left: sd.sign > 0, Junction: -1, Corner: -1}
+					out := st.left.mul(sd.sign)
+					bs := b.beyondAt(kerb, s+r.from, st.at.add(out.mul(sd.kerb)), out)
+					for _, rw := range b.rowsBeyond(sd, bs, st.at, st.left) {
+						b.put(st, rw, r.path, r.si, s, 0.5)
+					}
+				}
 			}
 		}
-		for _, o := range r.rows.banks {
-			rows = append(rows, row{off: o, kind: Bank, turn: turnBank, drawn: true})
-		}
-		b.along(l, rows, r.si, 0.5)
+		path := r.path.between(r.cuts[k], r.cuts[k+1])
 		b.board.Masks = append(b.board.Masks, corridor(path, float64(reach)+margin))
 	}
 	for e := range 2 {
@@ -99,14 +126,18 @@ func (b *builder) layRoad(r *road) {
 	b.plain(plain, Bank)
 }
 
-// row is a row of points laid along a path: its offset, what it is and when it is laid
+// row is a row of points laid along a path: its offset, what it is and when it is laid; a
+// row of another thing's than the line's names its road (1 the first) or, below zero, its
+// junction (-1 the first), a square's its square (1 the first)
 type row struct {
-	off   float32
-	kind  Kind
-	cell  Cell
-	lift  float32
-	turn  int
-	drawn bool
+	off    float32
+	kind   Kind
+	cell   Cell
+	lift   float32
+	turn   int
+	drawn  bool
+	owner  int
+	square int
 }
 
 // along notes the points of rows laid along one path at its stations, worked out once
@@ -119,9 +150,7 @@ func (b *builder) along(l plane.Line, rows []row, thing int, apart float64) {
 		r := rows[i%len(rows)]
 		p.Height += r.lift
 		p.Drawn = p.Drawn || r.drawn
-		if r.kind == Lane || r.kind == Middle || r.kind == Sector {
-			p.Step = 1
-		}
+		p.Step = stepOf(r.kind)
 		c, k := r.cell, r.kind
 		if k == Middle {
 			c = b.juncs[-1-thing].middle(xyOf(p.At))

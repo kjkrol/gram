@@ -176,6 +176,31 @@ func area(poly []xy) float64 {
 	return a / 2
 }
 
+// inmost is the place within a polygon farthest from its edge
+func inmost(poly []xy) xy {
+	lo, hi := box(poly, 0)
+	step := math.Max(0.1, math.Min(1.5, math.Sqrt(math.Abs(area(poly)))/30))
+	deep, at := -1.0, centroidOf(poly)
+	for x := lo.x; x <= hi.x; x += step {
+		for y := lo.y; y <= hi.y; y += step {
+			if p := (xy{x, y}); inside(poly, p) {
+				if d := edgeDist(poly, p); d > deep {
+					deep, at = d, p
+				}
+			}
+		}
+	}
+	return at
+}
+
+func centroidOf(poly []xy) xy {
+	var c xy
+	for _, p := range poly {
+		c = c.add(p)
+	}
+	return c.mul(1 / float64(len(poly)))
+}
+
 // box is a polygon's bounding box, grown by g
 func box(poly []xy, g float64) (lo, hi xy) {
 	lo, hi = poly[0], poly[0]

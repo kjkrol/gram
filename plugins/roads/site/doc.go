@@ -40,6 +40,21 @@
 //
 // A road on a bridge over another road runs on a level of its own, one in a tunnel below,
 // each level's junctions its own: such a road is no arm of a junction on the ground, its ends
-// there are portals to the level it goes on on. What the network lays no road of yet, ways to
-// walk, pedestrian streets, squares and car parks, it leaves [Aside] and counts.
+// there are portals to the level it goes on on. A junction's ground ends at a portal on the line
+// across its road there, never rounded on past it over what the other level passes over or
+// under; an arm of a junction on another level ends where its carriageway begins to lie over
+// (under) a road of the ground it crosses, no nearer than its corners need. A stretch between a
+// junction and a joint where its road changes its cross-section keeps a body as long as its
+// carriageway is wide, or the junction takes it whole. A level whose table has a section for
+// pedestrian streets lays them, each one strip as wide as the street, and its [Square]s; a
+// piece of pedestrian street across a square's own ground is the square's. What the network
+// lays no road of yet, ways to walk and car parks, it leaves [Aside] and counts.
+//
+// The ground's [Kerb]s close round its [Land]s; a land too narrow anywhere for a pavement and
+// a verge along either side is an islet, an island between roads. Along every kerb the
+// network tells what lies across the land ([Facing]): where it lies nearer than the two
+// sides' room for their pavements and verges together, the run is a [Reach], the land there
+// none's verge but land between roads of its own, a pavement kept only where the two run side
+// by side and it has room with the pavement across and the least land between; where the two
+// meet at an angle, at a tip of the land, none.
 package site

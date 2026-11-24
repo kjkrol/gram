@@ -24,6 +24,7 @@ func (j *junc) middle(at xy) Cell {
 // rest filled
 func (b *builder) layJunction(j *junc) {
 	thing := -1 - j.ji
+	j.ends = make([][]xy, len(j.j.Arms))
 	mid := func(at xy, apart float64, turn int) {
 		p := b.point(at, Middle, 0)
 		p.Height += b.ground(at)
@@ -32,25 +33,12 @@ func (b *builder) layJunction(j *junc) {
 			test: Middle})
 	}
 	if !j.stopgap {
-		for _, c := range j.j.Corners {
-			b.corner(j, c)
+		for ci, c := range j.j.Corners {
+			b.corner(j, ci, c)
 		}
 	}
-	for _, a := range j.j.Arms {
-		r := b.roads[a.End.Stretch]
-		if r == nil {
-			continue
-		}
-		e := sideAt(a.End)
-		at, out, left := r.ending(e)
-		for i, s := range r.s.Across.Strips {
-			if s.Kind != roads.Lane {
-				continue
-			}
-			for _, o := range r.rows.strips[i] {
-				mid(at.add(out.mul(r.half[e])).add(left.mul(float64(o))), 0.3, turnMiddle)
-			}
-		}
+	for k := range j.j.Arms {
+		b.endLine(j, k)
 	}
 	for n, is := range j.islands {
 		b.island(j, n, is, mid)
@@ -58,16 +46,102 @@ func (b *builder) layJunction(j *junc) {
 	if ring := j.j.Ring; ring != nil && !j.stopgap {
 		b.cutRing(j, mid)
 	}
+	if len(j.j.Arms) == 0 && !j.stopgap {
+		b.closeRound(j, mid)
+	}
+	before := len(b.cands)
 	b.fill(j, mid)
+	if len(b.cands) == before && len(j.j.Arms) == 0 {
+		// a junction no road leaves, too thin for its fill: its innermost place is its own
+		mid(inmost(j.outline), 1.0, turnMiddle)
+	}
 	b.board.Masks = append(b.board.Masks, vecs(j.outline))
 	b.plainJunction(j)
 }
 
+// endLine holds the k-th arm's end line across the arm's whole width: a point of the middle
+// across from each of its carriageway's rows, and where the rows stand far from a kerb, a pair
+// more beside it, the lane's and the middle's, with what stands beyond the kerb at the arm's end
+func (b *builder) endLine(j *junc, k int) {
+	a := j.j.Arms[k]
+	r := b.roads[a.End.Stretch]
+	if r == nil {
+		return
+	}
+	e := sideAt(a.End)
+	at, out, left := r.ending(e)
+	h := r.half[e]
+	thing := -1 - j.ji
+	mid := func(o float64) {
+		p := at.add(out.mul(h)).add(left.mul(o))
+		pt := b.point(p, Middle, 0)
+		pt.Height += b.ground(p)
+		c := j.middle(p)
+		b.add(cand{p: pt, kind: c.Kind, cell: c, thing: thing, apart: 0.3, turn: turnMiddle,
+			test: Middle, end: true})
+	}
+	half := float64(r.rows.half)
+	across := func(o float64) {
+		mid(o)
+		j.ends[k] = append(j.ends[k], at.sub(out.mul(h)).add(left.mul(o)))
+	}
+	// how near each kerb, the right's first, the carriageway's rows stand
+	near := [2]float64{math.Inf(1), math.Inf(1)}
+	for i, s := range r.s.Across.Strips {
+		if !s.Kind.Within() {
+			continue
+		}
+		for _, o := range r.rows.strips[i] {
+			across(float64(o))
+			near[0] = min(near[0], half+float64(o))
+			near[1] = min(near[1], half-float64(o))
+		}
+	}
+	piece, along := 0, 0.0
+	if e == 1 {
+		piece, along = r.pieces()-1, r.path.total
+	}
+	stAt := at.sub(out.mul(h))
+	p := b.point(stAt, Lane, 0)
+	p.Height += b.ground(stAt)
+	st := station{at: stAt, left: left, p: p}
+	for side, sign := range []float64{-1, 1} {
+		if near[side] <= kerbFar {
+			continue
+		}
+		o := sign * (half - cutBeside)
+		i, ok := band(r, o)
+		if !ok || !r.s.Across.Strips[i].Kind.Within() {
+			continue
+		}
+		kind := kindOf(r.s.Across.Strips[i].Kind)
+		b.put(st, row{off: float32(o), kind: kind, turn: turnOf(kind),
+			cell: Cell{Kind: kind, Stretch: r.si, Strip: i, Junction: -1, Piece: piece}}, r.path,
+			r.si, along, 0.3)
+		across(o)
+		sd := r.sideOfRoad(sign, piece)
+		kerb := roads.Kerb{Stretch: r.si, Left: sign > 0, Junction: -1, Corner: -1}
+		bs := b.beyondAt(kerb, along+r.from, stAt.add(left.mul(sign*half)), left.mul(sign))
+		var first *row
+		for _, rw := range b.rowsBeyond(sd, bs, stAt, left) {
+			if d := sign * float64(rw.off); !rw.drawn && d > half &&
+				(first == nil || d < sign*float64(first.off)) {
+				first = &rw
+			}
+		}
+		if first != nil {
+			led := *first
+			led.off = float32(sign * (half + cutBeside))
+			b.put(st, led, r.path, r.si, along, 0.3)
+		}
+	}
+}
+
 // corner lays the rows along a junction's kerb from an arm's end to the next's: the middle's
-// row inside it as far as the arm's outer lane stands from it, and outside the rows of the
-// pavement and the verge of the arm whose side it is, the From's unless only the To's has a
-// pavement there
-func (b *builder) corner(j *junc, c roads.Corner) {
+// row inside it as far as the arm's outer lane stands from it, and outside, where the land
+// has room for them, the rows of the pavement and the verge of the arm whose side it is (the
+// network's Owner), else the narrow land's; cut where what stands beyond it changes
+func (b *builder) corner(j *junc, ci int, c roads.Corner) {
 	path := xys(c.Path)
 	l := lineOf(path)
 	if len(l.pts) < 2 {
@@ -75,21 +149,8 @@ func (b *builder) corner(j *junc, c roads.Corner) {
 	}
 	from, to := j.j.Arms[c.From], j.j.Arms[c.To]
 	rf, rt := b.roads[from.End.Stretch], b.roads[to.End.Stretch]
-	// the corner lies on the left of From as it leaves the junction and on To's right
-	sf, st := -1.0, 1.0
-	if from.End.First {
-		sf = 1
-	}
-	if to.End.First {
-		st = -1
-	}
-	owner, side, end := rf, sf, from.End
-	if (rf == nil || rf.walk[sideOf(sf)] == 0) && rt != nil && rt.walk[sideOf(st)] > 0 {
-		owner, side, end = rt, st, to.End
-	}
-	if owner == nil {
-		owner, side, end = rt, st, to.End
-	}
+	end, sideOn := b.net.Owner(j.ji, ci)
+	owner := b.roads[end.Stretch]
 	halfAt := func(r *road, e roads.End) float64 {
 		if r == nil {
 			return cutHalf
@@ -110,12 +171,13 @@ func (b *builder) corner(j *junc, c roads.Corner) {
 		b.along(line, []row{{off: 1.5, kind: Middle, turn: turnMiddle}}, thing, 0.5)
 		return
 	}
+	on := float64(sideOn)
 	half := float64(owner.rows.half)
 	inner := half
 	for i, s := range owner.s.Across.Strips {
 		for _, o := range owner.rows.strips[i] {
-			if s.Kind == roads.Lane {
-				inner = math.Min(inner, half-side*float64(o))
+			if s.Kind.Within() {
+				inner = math.Min(inner, half-on*float64(o))
 			}
 		}
 	}
@@ -123,11 +185,12 @@ func (b *builder) corner(j *junc, c roads.Corner) {
 	if !end.First {
 		piece = owner.pieces() - 1
 	}
-	rows := []row{{off: float32(inner), kind: Middle, turn: turnMiddle}}
+	sd := side{sign: -1, lift: owner.s.Across.Kerb, walk: owner.walk[sideOf(on)],
+		inner: row{off: float32(inner), kind: Middle, turn: turnMiddle}}
 	for i, s := range owner.s.Across.Strips {
 		for _, o := range owner.rows.strips[i] {
-			d := side * float64(o)
-			if s.Kind == roads.Lane || d <= 0 {
+			d := on * float64(o)
+			if s.Kind.Within() || d <= 0 {
 				continue
 			}
 			kind := kindOf(s.Kind)
@@ -135,16 +198,95 @@ func (b *builder) corner(j *junc, c roads.Corner) {
 			if kind == Verge {
 				turn = turnCornerVerge
 			}
-			rows = append(rows, row{off: float32(-(d - half)), kind: kind, turn: turn,
+			sd.strips = append(sd.strips, row{off: float32(-(d - half)), kind: kind, turn: turn,
 				lift: lift(kind, owner.s.Across.Kerb),
 				cell: Cell{Kind: kind, Stretch: owner.si, Strip: i, Junction: -1, Piece: piece}})
 		}
 	}
-	bank := math.Abs(float64(owner.rows.banks[sideOf(side)])) - half
-	rows = append(rows, row{off: float32(-bank), kind: Bank, turn: turnBank, drawn: true})
+	bank := math.Abs(float64(owner.rows.banks[sideOf(on)])) - half
+	sd.bank = row{off: float32(-bank), kind: Bank, turn: turnBank, drawn: true}
 	line.Reach = float32(bank)
-	b.along(line, rows, thing, 0.5)
+	kerb := roads.Kerb{Stretch: -1, Junction: j.ji, Corner: ci}
+	var at []float64
+	for _, i := range b.reaches[kerb] {
+		re := &b.net.Reaches[i]
+		at = append(at, float64(re.From), float64(re.To))
+		step := float64(re.To-re.From) / float64(len(re.Across))
+		for q := 1; q < len(re.Across); q++ {
+			if re.Across[q].Walk != re.Across[q-1].Walk {
+				at = append(at, float64(re.From)+float64(q)*step)
+			}
+		}
+	}
+	if li := b.net.Land(kerb); li >= 0 && b.lands[li].islet {
+		at = nil
+	}
+	bounds := append(append([]float64{0}, spaced(at, 0, l.total)...), l.total)
+	for q := 0; q+1 < len(bounds); q++ {
+		sub := line
+		sub.Path = vecs(l.between(bounds[q], bounds[q+1]))
+		if q > 0 {
+			sub.Head = 2 * cutHalf
+		}
+		if q+2 < len(bounds) {
+			sub.Tail = 2 * cutHalf
+		}
+		if sub.Head+sub.Tail > float32(bounds[q+1]-bounds[q])-0.2 {
+			sub.Head, sub.Tail = 0, 0
+		}
+		for _, st := range stationsOf(sub) {
+			s, _ := l.foot(st.at)
+			b.put(st, sd.inner, l, thing, s, 0.5)
+			bs := b.beyondAt(kerb, s, st.at, st.left.mul(-1))
+			rows := b.rowsBeyond(sd, bs, st.at, st.left)
+			// the kerb's own row: the land's nearest it
+			kerbRow := -1
+			for k, rw := range rows {
+				if land(rw.kind) && rw.square == 0 && !rw.drawn &&
+					(kerbRow < 0 || rw.off > rows[kerbRow].off) {
+					kerbRow = k
+				}
+			}
+			for k, rw := range rows {
+				if k == kerbRow && b.squeezed(st, rw, l) {
+					b.leadIn(st, rw, l, thing, s)
+					continue
+				}
+				b.put(st, rw, l, thing, s, 0.5)
+			}
+		}
+	}
 	b.board.Masks = append(b.board.Masks, corridor(l.pts, bank+margin))
+}
+
+// closeRound holds the outline of a junction no road leaves, with no kerb of an arm's round
+// it: a pair of rows either side of it evenly round, the middle's and a closing row of its own
+func (b *builder) closeRound(j *junc, mid func(xy, float64, int)) {
+	cell := b.numberOf(Verge, -1-len(b.net.Squares)-j.ji, 0)
+	n := len(j.outline)
+	for i := range j.outline {
+		a, c := j.outline[i], j.outline[(i+1)%n]
+		length := c.sub(a).len()
+		if length < 0.05 {
+			continue
+		}
+		// the junction lies on its outline's left
+		in := c.sub(a).unit().left()
+		steps := max(1, int(math.Round(length/sqApart)))
+		for q := range steps {
+			k := a.add(c.sub(a).mul((float64(q) + 0.5) / float64(steps)))
+			inner, outer := k.add(in.mul(sqHalf)), k.sub(in.mul(sqHalf))
+			near := sqHalf - 0.05
+			if edgeDist(j.outline, inner) < near || edgeDist(j.outline, outer) < near {
+				continue
+			}
+			mid(inner, 0.5, turnMiddle)
+			p := b.point(outer, Verge, j.kerb)
+			p.Height += b.ground(outer)
+			b.add(cand{p: p, kind: Verge, cell: cell, thing: -1 - j.ji, apart: 0.5,
+				turn: turnCornerVerge, test: Verge})
+		}
+	}
 }
 
 // island lays an island within a junction: a pair of rows either side of its edge evenly
@@ -218,6 +360,35 @@ func (b *builder) cutRing(j *junc, mid func(xy, float64, int)) {
 			}
 		}
 	}
+}
+
+// nearEnd reports whether a place of the middle stands nearer an end line of the junction,
+// within the arm's carriageway, than the line's own rows across it stand from its foot there
+func (j *junc) nearEnd(p xy) bool {
+	for k, a := range j.j.Arms {
+		l0, l1 := xyOf(a.Line[0]), xyOf(a.Line[1])
+		ab := l1.sub(l0)
+		t := p.sub(l0).dot(ab) / ab.dot(ab)
+		if t <= 0 || t >= 1 {
+			continue
+		}
+		f, d := l0.add(ab.mul(t)), segDist(p, l0, l1)
+		if d < endKeep {
+			return true
+		}
+		var rows []xy
+		if k < len(j.ends) {
+			rows = j.ends[k]
+		}
+		held := len(rows) == 0
+		for _, q := range rows {
+			held = held || q.sub(f).len() <= d+endSlack
+		}
+		if !held {
+			return true
+		}
+	}
+	return false
 }
 
 // nearCut reports whether a place stands nearer a ring's cut than a cut's own rows keep

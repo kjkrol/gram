@@ -45,7 +45,7 @@ func rowsOf(a roads.Across) across {
 	out := across{strips: make([][]float32, n), half: a.Half()}
 	first, last := -1, -1
 	for k, i := range order {
-		if a.Strips[i].Kind == roads.Lane {
+		if a.Strips[i].Kind.Within() {
 			out.strips[i] = []float32{a.Strips[i].Offset}
 			if first < 0 {
 				first = k

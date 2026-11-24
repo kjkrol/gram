@@ -60,7 +60,16 @@ type Network struct {
 	Places    []Place
 	Stretches []Stretch
 	Junctions []Junction
-	Aside     Aside
+	// Squares are the map's pedestrian areas, laid where the level lays its pedestrian streets.
+	Squares []Square
+	// Lands are the ground's pieces its kerbs close round or run along, Reaches the runs along
+	// its kerbs where the land across is narrower than both sides' room.
+	Lands   []Land
+	Reaches []Reach
+	Aside   Aside
+	kerbs   map[Kerb]*kerbLine
+	// over are the stretches of the ground each stretch of another level passes over or under
+	over map[int][]int
 }
 
 // PlaceKind is what a place is on its level.
@@ -135,13 +144,17 @@ func (s Stretch) Laid() []geom.Vec {
 
 // Aside is what the level holds that the network lays no road of yet.
 type Aside struct {
-	// Kinds counts the features of the kinds of ways to walk, squares and car parks, and the
-	// pedestrian streets, none a road of the network yet.
+	// Kinds counts the features of the kinds of ways to walk and car parks, and the pedestrian
+	// streets and squares of a level whose table has no section for them, none a road of the
+	// network yet.
 	Kinds map[mapfile.Kind]int
 	// Under counts the roads the map says lie under the ground or within, with no tunnel.
 	Under int
 	// Apart counts the roads' sides whose pavement the map draws as a line of its own.
 	Apart int
+	// Squared counts the pieces of pedestrian street the map draws across a square's own
+	// ground, laid as the square.
+	Squared int
 }
 
 // piece is a road of the level's network as mapfile gives it, read
@@ -163,15 +176,25 @@ func pointOf(p xy) point {
 }
 
 // NewNetwork is the network of a level's features under its table: its roads' cross-sections,
-// their places and stretches, and its junctions shaped, a junction that cannot be telling why.
+// their places and stretches, its junctions shaped, a junction that cannot be telling why, and
+// the land between its kerbs. A level whose table has a section for pedestrian streets lays
+// them and its squares; a piece of pedestrian street across a square's own ground is the
+// square's.
 func NewNetwork(features []mapfile.Feature, t Table) (*Network, error) {
 	n := &Network{Aside: Aside{Kinds: map[mapfile.Kind]int{}}}
+	_, streets := t.Sections[pedestrian]
 	for _, f := range features {
 		switch k := f.Kind(); k {
-		case mapfile.Pedestrian, mapfile.Pavement, mapfile.Crossing, mapfile.Steps,
-			mapfile.Square, mapfile.Parking:
+		case mapfile.Pedestrian, mapfile.Square:
+			if !streets {
+				n.Aside.Kinds[k]++
+			}
+		case mapfile.Pavement, mapfile.Crossing, mapfile.Steps, mapfile.Parking:
 			n.Aside.Kinds[k]++
 		}
+	}
+	if streets {
+		n.Squares = squaresOf(features)
 	}
 	roads, _ := (&mapfile.File{Features: features}).Network()
 	var pieces []piece
@@ -183,7 +206,7 @@ func NewNetwork(features []mapfile.Feature, t Table) (*Network, error) {
 			n.Aside.Under++
 			continue
 		}
-		p := piece{road: r, pts: xys(r.Path), lines: r.Highway != "pedestrian"}
+		p := piece{road: r, pts: xys(r.Path), lines: r.Highway != pedestrian || streets}
 		p.ends = [2]point{pointOf(p.pts[0]), pointOf(p.pts[len(p.pts)-1])}
 		p.ring = r.Tags["junction"] == "roundabout" || r.Tags["junction"] == "circular"
 		if p.lines {
@@ -193,6 +216,10 @@ func NewNetwork(features []mapfile.Feature, t Table) (*Network, error) {
 			}
 			p.across = a
 			n.Aside.Apart += apart(r.Tags)
+			if r.Highway == pedestrian && squared(p.pts, float64(a.Half()), n.Squares) {
+				p.lines = false
+				n.Aside.Squared++
+			}
 		}
 		pieces = append(pieces, p)
 	}
@@ -205,9 +232,11 @@ func NewNetwork(features []mapfile.Feature, t Table) (*Network, error) {
 	}
 	n.join(kept)
 	n.place(t)
+	n.crossings()
 	for _, level := range n.levels() {
 		n.settle(level, t)
 	}
+	n.land()
 	return n, nil
 }
 

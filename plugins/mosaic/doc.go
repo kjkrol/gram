@@ -9,7 +9,8 @@
 //
 // A [Map] is the ground's heights and its roads, a network in metres (roads/site), laid as the
 // mosaic's board by mosaic/site: each strip of a road one cell from junction to junction, each
-// junction's middle one, the cells' points put as the parts they lie in are laid. [Load] reads
+// junction's middle one, the land between roads, the islets and the squares each theirs, the
+// cells' points put as the parts they lie in are laid. [Load] reads
 // one from a level kept in files, as board/mapfile's README.md says: heights as an image, lines
 // tagged highway as its road table lays them. [Cut] writes such a level as tiles, which Load
 // reads alike, a tile at a time as the ground is laid.

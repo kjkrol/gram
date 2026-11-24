@@ -16,3 +16,4 @@ roads:
   residential: {lanes: 2, lane: 3, walk: 2, kerb: 0.12, verge: 1.5}
   living_street: {lanes: 1, lane: 3, walk: 2, kerb: 0.12, verge: 1.5, sidewalk: no}
   service: {lanes: 1, lane: 3, walk: 2, kerb: 0.12, verge: 1.5, sidewalk: no}
+  pedestrian: {lanes: 1, lane: 4, verge: 1.5}

@@ -1,6 +1,7 @@
 package site
 
 import (
+	"cmp"
 	"fmt"
 	"maps"
 	"math"
@@ -126,8 +127,28 @@ func (n *Network) meetings(j int, t Table, fit map[int]float64) met {
 			m.corners[cornerOf{pi, k}] = xys(mt.Corners[k])
 			m.reach[e] = float64(mt.Ends[k])
 		}
+		if p.Level == 0 {
+			continue
+		}
+		for k, e := range p.Ends {
+			if end := n.overCap(xyOf(p.At), arms, k, e, m.reach[e]); end < m.reach[e]-atEnd {
+				n.drawIn(m, pi, k, end)
+			}
+		}
 	}
+	n.portals(j, m)
 	return m
+}
+
+// drawIn draws a place's corners either side of its k-th end in to end along it
+func (n *Network) drawIn(m met, pi, k int, end float64) {
+	p := n.Places[pi]
+	e := p.Ends[k]
+	prev := cornerOf{pi, (k + len(p.Ends) - 1) % len(p.Ends)}
+	m.corners[cornerOf{pi, k}], m.corners[prev] = capped(n.outward(e).onward(),
+		float64(n.Stretches[e.Stretch].Across.Half()), end, m.corners[cornerOf{pi, k}],
+		m.corners[prev])
+	m.reach[e] = min(m.reach[e], end)
 }
 
 // swallow takes into a junction the stretches between two of its own places no longer than a
@@ -255,12 +276,13 @@ func (n *Network) compose(j int, m met) {
 				best = i
 			}
 		}
-		if best < 0 {
-			jn.Refused = "no outline"
-			return
+		if best >= 0 {
+			outline = loops[best]
+			loops = append(loops[:best], loops[best+1:]...)
+		} else {
+			// its loops close round nothing: it is the ground its inner roads cover
+			outline, loops = n.covered(jn), nil
 		}
-		outline = loops[best]
-		loops = append(loops[:best], loops[best+1:]...)
 	}
 	outline = trimmed(outline)
 	at, crossed := tangled(outline)
@@ -274,7 +296,6 @@ func (n *Network) compose(j int, m met) {
 		jn.Refused = fmt.Sprintf("the outline crosses itself at %.1f, %.1f", at.x, at.y)
 	}
 	if jn.Refused != "" {
-		// DEBUG jn.Corners = nil
 		return
 	}
 	jn.Outline = vecs(outline)
@@ -283,6 +304,55 @@ func (n *Network) compose(j int, m met) {
 			jn.Islands = append(jn.Islands, vecs(l))
 		}
 	}
+}
+
+// covered is the hull of the ground a junction's inner roads cover, their ends rounded off
+func (n *Network) covered(jn *Junction) []xy {
+	var pts []xy
+	for _, si := range jn.Inner {
+		st := n.Stretches[si]
+		l := lineOf(xys(st.Path))
+		half := float64(st.Across.Half())
+		for _, s := range append(slices.Clone(l.at), -half, l.total+half) {
+			for _, side := range []float64{-1, 1} {
+				pts = append(pts, l.edge(side, half, math.Max(0, math.Min(l.total, s))))
+			}
+			pts = append(pts, l.point(s))
+		}
+	}
+	return hullOf(pts)
+}
+
+// hullOf is the convex hull of places, turning left
+func hullOf(pts []xy) []xy {
+	if len(pts) < 3 {
+		return nil
+	}
+	ps := slices.Clone(pts)
+	slices.SortFunc(ps, func(a, b xy) int {
+		switch {
+		case a.x != b.x:
+			return cmp.Compare(a.x, b.x)
+		}
+		return cmp.Compare(a.y, b.y)
+	})
+	var lower, upper []xy
+	for _, p := range ps {
+		for len(lower) >= 2 && lower[len(lower)-1].sub(lower[len(lower)-2]).cross(
+			p.sub(lower[len(lower)-2])) <= 0 {
+			lower = lower[:len(lower)-1]
+		}
+		lower = append(lower, p)
+	}
+	for i := len(ps) - 1; i >= 0; i-- {
+		p := ps[i]
+		for len(upper) >= 2 && upper[len(upper)-1].sub(upper[len(upper)-2]).cross(
+			p.sub(upper[len(upper)-2])) <= 0 {
+			upper = upper[:len(upper)-1]
+		}
+		upper = append(upper, p)
+	}
+	return append(lower[:len(lower)-1], upper[:len(upper)-1]...)
 }
 
 // reachOn sees every arm of a junction end its lead past the farthest its corners reach along

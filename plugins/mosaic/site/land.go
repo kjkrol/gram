@@ -1,0 +1,435 @@
+package site
+
+import (
+	"math"
+
+	roads "github.com/kjkrol/gram/plugins/roads/site"
+	"github.com/kjkrol/mosaic/plane"
+)
+
+// The rules of the land beside the kerbs, from the mosaic's proof, lengths in metres.
+const (
+	// how far either side of the line amid two kerbs with no land between their rows stand
+	noseHalf = 0.6
+	// the least two rows holding a narrow land's two kerbs stand apart across it
+	rowsApart = 0.6
+	// what stands beside a kerb changing nearer another change or a cut than this is no cut
+	// of its own: its rows go by the stations either side
+	changeLeast = 1.5
+	// the station's frame is read off a row so far from the path
+	frameRow = 0.5
+	// a kerb's row led in on the inside of a bend: by how much at a time, how near the kerb
+	// at the least, and how much nearer another place of the path it may stand than its own
+	leadStep  = 0.1
+	leadLeast = 0.3
+	leadSlack = 0.05
+)
+
+// landInfo is a land of the network as the board lays it: an island between roads, a small
+// block whose verges are one cell, and the line its cells are cut along every 400 m
+type landInfo struct {
+	islet, yard bool
+	spine       *line
+}
+
+// numbered is a cell of land no road's, numbered among its kind's: its kind, the land or the
+// square it is of, and its piece
+type numbered struct {
+	kind      Kind
+	of, piece int
+}
+
+// numberOf is the cell of land no road's of a kind, of a land or a square, its piece
+func (b *builder) numberOf(k Kind, of, piece int) Cell {
+	key := numbered{k, of, piece}
+	n, ok := b.numbers[key]
+	if !ok {
+		n = b.counts[k]
+		b.counts[k]++
+		b.numbers[key] = n
+	}
+	return Cell{Kind: k, Stretch: -1, Strip: -1, Junction: -1, Piece: n}
+}
+
+// planLands notes the network's lands and indexes its reaches by their kerbs
+func (b *builder) planLands() {
+	for i := range b.net.Reaches {
+		k := b.net.Reaches[i].Kerb
+		b.reaches[k] = append(b.reaches[k], i)
+	}
+	b.lands = make([]landInfo, len(b.net.Lands))
+	for li, l := range b.net.Lands {
+		info := landInfo{islet: l.Islet()}
+		info.yard = l.Outline != nil && !info.islet && float64(l.Deep) <= float64(l.Room)+margin/2
+		for _, k := range l.Kerbs {
+			if k.Stretch < 0 || b.roads[k.Stretch] == nil {
+				continue
+			}
+			if p := b.roads[k.Stretch].path; info.spine == nil || p.total > info.spine.total {
+				info.spine = p
+			}
+		}
+		b.lands[li] = info
+	}
+}
+
+// landCell is the cell of a land's of a kind a place lies in: its piece along the land's
+// spine, cut as a strip is
+func (b *builder) landCell(k Kind, li int, at xy) Cell {
+	piece := 0
+	if li >= 0 {
+		if sp := b.lands[li].spine; sp != nil && sp.total > longest {
+			n := int(math.Ceil(sp.total / longest))
+			s, _ := sp.foot(at)
+			piece = max(0, min(n-1, int(s*float64(n)/sp.total)))
+		}
+	}
+	return b.numberOf(k, li, piece)
+}
+
+// facingAt is what lies across a kerb's land at a place along it, and whether the land there
+// is narrow
+func (b *builder) facingAt(k roads.Kerb, s float64) (roads.Facing, bool) {
+	for _, i := range b.reaches[k] {
+		r := &b.net.Reaches[i]
+		if s >= float64(r.From) && s <= float64(r.To) {
+			return r.At(float32(s)), true
+		}
+	}
+	return roads.Facing{}, false
+}
+
+// beyond is what stands past a kerb at a place: its own strips, with its verge a small
+// block's where it bounds one, or narrow land, its pavement kept or not, and the land's cell
+type beyond struct {
+	narrow, walk, across bool
+	f                    roads.Facing
+	land                 Cell
+	yard                 *Cell
+}
+
+// beyondAt is what stands past a kerb at a place along it, at, the way out over its land
+// there: a road across laid shorter than the network's, cut back from another's carriageway,
+// lies across no more
+func (b *builder) beyondAt(k roads.Kerb, s float64, at, out xy) beyond {
+	li := b.net.Land(k)
+	f, narrow := b.facingAt(k, s)
+	if narrow && f.Square < 0 && f.Kerb.Stretch >= 0 {
+		o := b.roads[f.Kerb.Stretch]
+		if o == nil {
+			narrow = false
+		} else if t, _ := o.path.foot(at.add(out.mul(math.Max(0, float64(f.Width))))); t < -0.5 ||
+			t > o.path.total+0.5 {
+			narrow = false
+		}
+	}
+	if li >= 0 && b.lands[li].islet {
+		if !narrow {
+			f = roads.Facing{Width: 1e3, Gap: 1e3, Square: -1}
+		}
+		f.Walk = false
+		return beyond{narrow: true, across: narrow, f: f, land: b.landCell(Islet, li, at)}
+	}
+	if narrow {
+		return beyond{narrow: true, across: true, walk: f.Walk, f: f,
+			land: b.landCell(Separator, li, at)}
+	}
+	if li >= 0 && b.lands[li].yard {
+		c := b.numberOf(Verge, li, 0)
+		return beyond{yard: &c}
+	}
+	return beyond{}
+}
+
+// side is what a kerb keeps beyond it of its own: where the land lies of the path (left
+// where positive), how far from the path the kerb runs, the carriageway's row nearest it,
+// the rows of its pavement and its verge, its pavement's width, its bank and its height
+type side struct {
+	sign, kerb float64
+	inner      row
+	strips     []row
+	walk       float64
+	bank       row
+	lift       float32
+}
+
+// rowsBeyond are a kerb's rows at a station: its own strips where the land has room for
+// them, else the pavement where it is kept and a pair of rows either side of the land's
+// edge, the outer the land's, or with no land left the two kerbs one line amid it; the
+// place's thing the station's, other things' rows naming theirs
+func (b *builder) rowsBeyond(sd side, bs beyond, at, left xy) []row {
+	if !bs.narrow {
+		out := make([]row, 0, len(sd.strips)+1)
+		for _, r := range sd.strips {
+			if r.kind == Verge && bs.yard != nil {
+				r.cell = *bs.yard
+			}
+			out = append(out, r)
+		}
+		return append(out, sd.bank)
+	}
+	var out []row
+	edge, own := sd.kerb, sd.inner
+	if bs.walk && sd.walk > 0 {
+		edge = sd.kerb + sd.walk
+		best := -math.Inf(1)
+		for _, r := range sd.strips {
+			if r.kind == Pavement {
+				out = append(out, r)
+				if d := sd.sign * float64(r.off); d > best {
+					best, own = d, r
+				}
+			}
+		}
+	}
+	c := edge - sd.sign*float64(own.off)
+	shift := func(r row, off float64) row {
+		r.off = float32(sd.sign * off)
+		return r
+	}
+	f := bs.f
+	g := float64(f.Gap)
+	if f.Line {
+		// the line amid the two kerbs, but a junction's own kerb where the other is a road's,
+		// no nearer the carriageway's middle than its own row
+		line := g / 2
+		mine := own.kind == Middle || own.kind == Sector
+		switch {
+		case mine && f.Square < 0 && f.Kerb.Stretch >= 0:
+			line = 0
+		case !mine && f.Square < 0 && f.Kerb.Junction >= 0:
+			line = g
+		}
+		line = math.Max(line, noseHalf-c)
+		out = append(out, shift(own, edge+line-noseHalf))
+		mirror := shift(row{}, edge+line+noseHalf)
+		if fr, ok := b.facingRow(f, at.add(left.mul(float64(mirror.off)))); ok {
+			fr.off = mirror.off
+			out = append(out, fr)
+		}
+		return out
+	}
+	d := math.Min(c, (g-rowsApart)/2)
+	land := row{kind: bs.land.Kind, cell: bs.land, lift: sd.lift, turn: turnLand}
+	if bs.land.Kind == Islet {
+		land.turn = turnIslet
+	}
+	out = append(out, shift(land, edge+d))
+	if d < c-0.05 {
+		out = append(out, shift(own, edge-d))
+	}
+	if !bs.across || f.WalkAcross {
+		return out
+	}
+	// the edge across the land held here too by a pair of rows mirrored in it, so both its
+	// edges stand on their lines whichever side's stations a place lies between
+	d2 := math.Min(noseHalf, (g-rowsApart)/2)
+	if g-d2 > d+rowsApart/2 {
+		out = append(out, shift(land, edge+g-d2))
+	}
+	if fr, ok := b.facingRow(f, at.add(left.mul(sd.sign*(edge+g+d2)))); ok {
+		out = append(out, shift(fr, edge+g+d2))
+	}
+	return out
+}
+
+// facingRow is the row of what lies across a narrow land's kerb that stands at a place: the
+// carriageway's nearest the kerb across, the junction's middle or the square's, the place's
+// own thing told
+func (b *builder) facingRow(f roads.Facing, at xy) (row, bool) {
+	switch {
+	case f.Square >= 0:
+		c, ok := b.squareCell(f.Square, at)
+		return row{kind: Square, cell: c, turn: turnSquare, square: f.Square + 1}, ok
+	case f.Kerb.Stretch >= 0:
+		o := b.roads[f.Kerb.Stretch]
+		if o == nil {
+			return row{}, false
+		}
+		sign := -1.0
+		if f.Kerb.Left {
+			sign = 1
+		}
+		strip, best := -1, math.Inf(-1)
+		for i, s := range o.s.Across.Strips {
+			if s.Kind.Within() && sign*float64(s.Offset) > best {
+				strip, best = i, sign*float64(s.Offset)
+			}
+		}
+		if strip < 0 {
+			return row{}, false
+		}
+		s, _ := o.path.foot(at)
+		k := kindOf(o.s.Across.Strips[strip].Kind)
+		return row{kind: k, turn: turnOf(k), owner: o.si + 1,
+			cell: Cell{Kind: k, Stretch: o.si, Strip: strip, Junction: -1,
+				Piece: o.pieceAt(s)}}, true
+	case f.Kerb.Junction >= 0:
+		j := b.juncs[f.Kerb.Junction]
+		if j == nil {
+			return row{}, false
+		}
+		c := j.middle(at)
+		return row{kind: c.Kind, cell: c, turn: turnMiddle, owner: -1 - j.ji}, true
+	}
+	return row{}, false
+}
+
+// pieceAt is the piece of a road's strips a place s along its path lies in
+func (r *road) pieceAt(s float64) int {
+	k := 0
+	for k < r.pieces()-1 && r.cuts[k+1] < s {
+		k++
+	}
+	return k
+}
+
+// sideOfRoad is what a road keeps beyond its kerb on a side, the left where sign > 0
+func (r *road) sideOfRoad(sign float64, piece int) side {
+	sd := side{sign: sign, kerb: float64(r.rows.half), lift: r.s.Across.Kerb,
+		walk: r.walk[sideOf(sign)], inner: row{off: 0}}
+	best := math.Inf(-1)
+	for i, s := range r.s.Across.Strips {
+		kind := kindOf(s.Kind)
+		cell := Cell{Kind: kind, Stretch: r.si, Strip: i, Junction: -1, Piece: piece}
+		for _, o := range r.rows.strips[i] {
+			rw := row{off: o, kind: kind, cell: cell, lift: lift(kind, r.s.Across.Kerb),
+				turn: turnOf(kind)}
+			switch {
+			case s.Kind.Within():
+				if d := sign * float64(o); d > best {
+					best, sd.inner = d, rw
+				}
+			case float64(s.Offset)*sign > 0:
+				sd.strips = append(sd.strips, rw)
+			}
+		}
+	}
+	sd.bank = row{off: r.rows.banks[sideOf(sign)], kind: Bank, turn: turnBank, drawn: true}
+	return sd
+}
+
+// changes are the places along a piece of a road's path, between from and to, where what
+// stands beyond a kerb of it changes: a pavement or a verge ends there on a line across
+func (b *builder) changes(r *road, from, to float64) []float64 {
+	var at []float64
+	for _, left := range []bool{false, true} {
+		k := roads.Kerb{Stretch: r.si, Left: left, Junction: -1, Corner: -1}
+		if li := b.net.Land(k); li >= 0 && b.lands[li].islet {
+			continue
+		}
+		for _, i := range b.reaches[k] {
+			re := &b.net.Reaches[i]
+			at = append(at, float64(re.From)-r.from, float64(re.To)-r.from)
+			step := float64(re.To-re.From) / float64(len(re.Across))
+			for q := 1; q < len(re.Across); q++ {
+				if re.Across[q].Walk != re.Across[q-1].Walk {
+					at = append(at, float64(re.From)+float64(q)*step-r.from)
+				}
+			}
+		}
+	}
+	return spaced(at, from, to)
+}
+
+// spaced are the places within (from, to), changeLeast clear of either end and of each other
+func spaced(at []float64, from, to float64) []float64 {
+	var out []float64
+	sorted := append([]float64(nil), at...)
+	for i := 1; i < len(sorted); i++ {
+		for j := i; j > 0 && sorted[j] < sorted[j-1]; j-- {
+			sorted[j], sorted[j-1] = sorted[j-1], sorted[j]
+		}
+	}
+	last := from
+	for _, s := range sorted {
+		if s-last >= changeLeast && to-s >= changeLeast {
+			out = append(out, s)
+			last = s
+		}
+	}
+	return out
+}
+
+// stationsOf are the places a line's rows stand at as the plane lays them: each its place on
+// the path, the way left there, and a point standing there whose height, tolerances and
+// drawing every row at it takes
+func stationsOf(l plane.Line) []station {
+	l.Offsets = []float32{0, frameRow}
+	pts := l.Points()
+	out := make([]station, 0, len(pts)/2)
+	for i := 0; i+1 < len(pts); i += 2 {
+		at := xyOf(pts[i].At)
+		out = append(out, station{at: at, left: xyOf(pts[i+1].At).sub(at).mul(1 / frameRow),
+			p: pts[i]})
+	}
+	return out
+}
+
+type station struct {
+	at, left xy
+	p        plane.Point
+}
+
+// squeezed reports whether a row folds back over its path at a station: on a bend tighter
+// than it stands off, a point of it stands nearer another place of the path than its own
+func (b *builder) squeezed(st station, r row, path *line) bool {
+	off := math.Abs(float64(r.off))
+	if off <= 0.4 || r.kind == Middle || r.kind == Sector || r.drawn {
+		return false
+	}
+	_, d := path.foot(st.at.add(st.left.mul(float64(r.off))))
+	return math.Abs(d) < off-0.35
+}
+
+// leadIn leads a junction's corner's kerb row folding on the inside of its bend in as near the
+// kerb as the bend lets it stand, with a point of the middle as near on the other side: the
+// pair holds the kerb where the row cannot
+func (b *builder) leadIn(st station, r row, path *line, thing int, along float64) {
+	sign := math.Copysign(1, float64(r.off))
+	for o := math.Abs(float64(r.off)) - leadStep; o >= leadLeast; o -= leadStep {
+		at := st.at.add(st.left.mul(sign * o))
+		if _, d := path.foot(at); math.Abs(d) < o-leadSlack {
+			continue
+		}
+		led := r
+		led.off = float32(sign * o)
+		b.put(st, led, path, thing, along, 0.3)
+		b.put(st, row{off: float32(-sign * o), kind: Middle, turn: turnMiddle}, path, thing, along,
+			0.3)
+		return
+	}
+	b.board.Report.Dropped[r.kind.String()+": squeezed on its bend"]++
+}
+
+// put notes a row's point at a station of a path, of a thing: none where the row folds back
+// over the path on a bend tighter than it stands off, but a junction's middle's
+func (b *builder) put(st station, r row, path *line, thing int, along, apart float64) {
+	if b.squeezed(st, r, path) {
+		b.board.Report.Dropped[r.kind.String()+": squeezed on its bend"]++
+		return
+	}
+	at := st.at.add(st.left.mul(float64(r.off)))
+	p := st.p
+	p.At = at.vec()
+	p.Height += r.lift
+	p.Drawn = p.Drawn || r.drawn
+	p.Step = stepOf(r.kind)
+	c := cand{p: p, kind: r.kind, cell: r.cell, thing: thing, apart: apart, turn: r.turn,
+		test: r.kind, along: along, side: math.Copysign(1, float64(r.off)), square: r.square}
+	switch {
+	case r.owner > 0:
+		o := b.roads[r.owner-1]
+		s, off := o.path.foot(xyOf(p.At))
+		c.thing, c.along, c.side = o.si, s, math.Copysign(1, off)
+	case r.owner < 0:
+		c.thing = r.owner
+	case r.off == 0:
+		c.side = 0
+	}
+	if (r.kind == Middle || r.kind == Sector) && c.thing < 0 && r.square == 0 {
+		c.cell = b.juncs[-1-c.thing].middle(xyOf(p.At))
+		c.kind = c.cell.Kind
+	}
+	b.add(c)
+}

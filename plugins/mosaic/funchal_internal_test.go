@@ -13,9 +13,10 @@ import (
 
 // TestTheBoardOfFunchal lays the roads of a stretch of Funchal, roads/site's
 // testdata/funchal (© OpenStreetMap contributors, under the ODbL), as the ground's board, in
-// full in every part: every junction of the ground laid as its shape says, every roundabout's
-// sectors closing round its island, no cell in pieces nor with more than 32 neighbours, and
-// every lane's own line in that lane's cell.
+// full in every part: every junction of the ground laid as its shape says and near its
+// outline, every roundabout's sectors closing round its island, no cell in pieces nor with more
+// than 32 neighbours, every lane's own line in that lane's cell, and the squares' edges on the
+// map's lines.
 func TestTheBoardOfFunchal(t *testing.T) {
 	m, err := Load(os.DirFS("../roads/site/testdata/funchal"), "level.yaml")
 	if err != nil {
@@ -38,8 +39,9 @@ func TestTheBoardOfFunchal(t *testing.T) {
 	if c.Unlaid != 0 {
 		t.Errorf("%d junctions of the ground not laid", c.Unlaid)
 	}
-	want := map[site.Kind]int{site.Lane: 136, site.Pavement: 28, site.Verge: 223,
-		site.Middle: 53, site.Sector: 6, site.Island: 1}
+	want := map[site.Kind]int{site.Lane: 140, site.Pavement: 28, site.Verge: 249,
+		site.Middle: 60, site.Sector: 6, site.Island: 1, site.Separator: 6, site.Islet: 1,
+		site.Square: 6, site.Pedestrian: 9}
 	for k, n := range want {
 		if c.Kinds[k] != n {
 			t.Errorf("%d cells of %vs, want %d", c.Kinds[k], k, n)
@@ -52,9 +54,18 @@ func TestTheBoardOfFunchal(t *testing.T) {
 	if c.Rings != 1 || c.Open != 0 {
 		t.Errorf("of %d roundabouts %d close round no island, want one closing", c.Rings, c.Open)
 	}
+	if c.Strays > 0 {
+		t.Errorf("%d junctions' cells stray farther than %d m from their outlines", c.Strays,
+			StrayMost)
+	}
 	if c.Places < 10000 || c.Astray > 0 {
 		t.Errorf("of %d places along the lanes' own lines %d lie in another cell", c.Places,
 			c.Astray)
+	}
+	// six places, at two corners of a square and where one meets a junction's corner
+	if c.Edges < 1300 || c.Off > 6 {
+		t.Errorf("of %d places along the squares' outlines the edge lies past half a metre "+
+			"of the line at %d", c.Edges, c.Off)
 	}
 }
 

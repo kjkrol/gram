@@ -22,7 +22,7 @@
   with the roads too short to stand between them, each shaped by the mosaic's meetings and
   composed along its inner roads: arms' end lines, kerbs, outline, islands, a roundabout's
   ring cut into sectors. A road over or under another runs on a level of its own; ways to
-  walk, pedestrian streets, squares and car parks are left aside and counted.
+  walk and car parks are left aside and counted.
 - `board/mapfile`: a highway's `sidewalk` in the level's road table, where its pavements are
   when its tags say nothing.
 - `mosaic/site`: a network of roads in metres laid as the mosaic's board (`Lay`): the points
@@ -43,6 +43,35 @@
   the board a map maker keeps, `CensusOf` counts it on the ground's own diagram (junctions not
   laid, roundabouts open, cells in pieces or of more than 32 neighbours, lanes astray, cells by
   kind). `mosaic/site`: `Rules`, the version of the rules, and `Board.Kept`.
+- `roads/site`: the land between the ground's kerbs (`Network.Lands`, `Kerb`, `Land`): an islet
+  where it is too narrow anywhere for a pavement and a verge along either side; and along every
+  kerb what lies across the land, a kerb or a square (`Facing`), the runs where it lies nearer
+  than both sides' room (`Network.Reaches`): side by side or to a tip, the pavements kept where
+  they have room, the two kerbs one line where no land is left, carriageways overlapping told.
+  The squares of the map (`Network.Squares`) and the pedestrian streets, one strip as wide as
+  the street (`Pedestrian`), where the level's table has a section for them, a piece of
+  pedestrian street across a square's ground the square's (`Aside.Squared`); a junction a
+  pedestrian street enters has it for an arm.
+- `mosaic/site`: the land between roads laid: a separator, one cell of a land's from its tips
+  and its noses where two roads part, held along both its edges whichever side's points stand
+  there, a pavement ending on a line across where it has no room; an islet, one cell; a small
+  block's verges one cell; a square, a cell within the map's outline; a pedestrian street, one
+  strip (`Separator`, `Islet`, `Square`, `Pedestrian`). A road's points stand 2 m apart beside a
+  square; a row folding back over its road on a tight bend is none. `mosaic`: `CensusOf`
+  counts the squares' edges against the map's lines (`Census.Edges`, `Off`).
+- `roads/site`: the exceptions of real maps met by general rules of geometry and tags: a
+  stretch between a junction and a joint where its cross-section changes keeps a body as long as
+  its carriageway is wide, or the junction takes it whole; a junction's ground ends at a portal
+  on the line across its road, never rounded on over what the bridge or the tunnel passes over
+  or under; an arm of a junction on another level ends where its carriageway begins to lie over
+  (under) a road of the ground it crosses, no nearer than its corners need. `mosaic`:
+  `CensusOf` counts the junctions whose cells stray farther than `StrayMost` from their outline
+  (`Census.Strays`, `Stray`).
+- `mosaic/site`: a junction's cells held on its outline: a point of its middle near it mirrored
+  across it, a point of the land near a kerb into the middle; an end line held out to its kerbs,
+  nothing else of the middle nearer it than its rows; a kerb's row folding on a tight bend led
+  in nearer the kerb; nothing of the middle past the outline, nothing of the land within it; a
+  junction no road leaves closed round by a verge of its own.
 
 **Changed**
 - **`mosaic.Map.Roads` is a network of roads in metres (`roads/site`), laid as the board by
@@ -56,7 +85,7 @@
   reads its roads from there.
 - `board/mapfile`: the network is the roadways and the pedestrian streets: a pavement, a
   crossing and steps cut, join and meet no road, and two lines are joined only of the same
-  tags. `Cut` gives every road to the overview and no way to walk, whatever
+  tags. `Cut` gives every road and every square to the overview and no way to walk, whatever
   `Cutting.Overview` says.
 - `examples/look/ground` is eight kilometres a side, cut into tiles in the user's cache the
   first time it runs.

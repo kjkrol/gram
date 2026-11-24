@@ -31,7 +31,13 @@ const (
 
 // land reports whether a cell of a kind is the land beside the carriageways: what takes a
 // small piece of another land's cell
-func land(k Kind) bool { return k == Pavement || k == Verge || k == Island }
+func land(k Kind) bool {
+	switch k {
+	case Pavement, Verge, Island, Separator, Islet, Square:
+		return true
+	}
+	return false
+}
 
 // region is a board's point's cell in the diagram: how large it is and its neighbours across
 // its edges, a point's index, or one of the ground's own points below -1, with how long each
@@ -322,15 +328,11 @@ func (b *builder) relabel(i int, g plane.Group) {
 		return
 	}
 	p.Group, p.Kind = g, b.board.Cells[g-1].Kind
-	k := p.Kind
-	p.Step = 0
-	if k == Lane || k == Middle || k == Sector {
-		p.Step = 1
-	}
+	p.Step = stepOf(p.Kind)
 }
 
-// merge gives a pavement's or a verge's cell too small to stand to the land's cell it shares
-// its longest edge with, whole
+// merge gives a pavement's, a verge's or a separator's cell too small to stand to the land's
+// cell it shares its longest edge with, whole
 func (b *builder) merge(game []int, regions []region) {
 	pts := b.board.Points
 	for range 3 {
@@ -340,7 +342,8 @@ func (b *builder) merge(game []int, regions []region) {
 		}
 		var small []plane.Group
 		for g, a := range areas {
-			if k := b.board.Cells[g-1].Kind; (k == Pavement || k == Verge) && a < cellLeast {
+			if k := b.board.Cells[g-1].Kind; (k == Pavement || k == Verge || k == Separator) &&
+				a < cellLeast {
 				small = append(small, g)
 			}
 		}

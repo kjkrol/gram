@@ -9,8 +9,9 @@ import (
 )
 
 // TestNetwork_FunchalAsItsMapDrawsIt lays the roads of a stretch of Funchal, testdata/funchal
-// (© OpenStreetMap contributors, under the ODbL): every junction shaped, every ring one
-// roundabout closed round its island, no arm's end line in another arm's carriageway.
+// (© OpenStreetMap contributors, under the ODbL), its pedestrian streets among them: every
+// junction shaped, every ring one roundabout closed round its island, no arm's end line in
+// another arm's carriageway; the land between the kerbs and the squares told.
 func TestNetwork_FunchalAsItsMapDrawsIt(t *testing.T) {
 	f, err := mapfile.Load(os.DirFS("testdata/funchal"), "level.yaml")
 	if err != nil {
@@ -57,7 +58,7 @@ func TestNetwork_FunchalAsItsMapDrawsIt(t *testing.T) {
 		len(n.Stretches), inner, places[site.Meeting], places[site.Joint], places[site.DeadEnd],
 		places[site.Edge], places[site.Portal], single, several, roundabouts, arms,
 	}
-	want := []int{122, 15, 68, 3, 37, 1, 0, 46, 7, 1, 170}
+	want := []int{136, 16, 76, 3, 37, 2, 0, 52, 8, 1, 195}
 	for i := range want {
 		if got[i] != want[i] {
 			t.Errorf("stretches, inner, places meeting, joint, dead end, edge, portal, "+
@@ -65,15 +66,47 @@ func TestNetwork_FunchalAsItsMapDrawsIt(t *testing.T) {
 			break
 		}
 	}
-	aside := map[mapfile.Kind]int{mapfile.Pedestrian: 12, mapfile.Pavement: 38,
-		mapfile.Crossing: 66, mapfile.Steps: 15, mapfile.Square: 6, mapfile.Parking: 14}
+	aside := map[mapfile.Kind]int{mapfile.Pedestrian: 0, mapfile.Pavement: 38,
+		mapfile.Crossing: 66, mapfile.Steps: 15, mapfile.Square: 0, mapfile.Parking: 14}
 	for k, c := range aside {
 		if n.Aside.Kinds[k] != c {
 			t.Errorf("%d %vs left aside, want %d", n.Aside.Kinds[k], k, c)
 		}
 	}
-	if n.Aside.Under != 0 || n.Aside.Apart != 35 {
-		t.Errorf("aside under the ground %d, sides drawn apart %d", n.Aside.Under, n.Aside.Apart)
+	if n.Aside.Under != 0 || n.Aside.Apart != 35 || n.Aside.Squared != 1 {
+		t.Errorf("aside under the ground %d, sides drawn apart %d, pedestrian streets "+
+			"across a square %d", n.Aside.Under, n.Aside.Apart, n.Aside.Squared)
+	}
+	var closed, islets int
+	for _, l := range n.Lands {
+		if l.Outline != nil {
+			closed++
+		}
+		if l.Islet() {
+			islets++
+		}
+	}
+	var beside, tips, lines int
+	for _, r := range n.Reaches {
+		for _, f := range r.Across {
+			switch {
+			case f.Line:
+				lines++
+			case f.Beside:
+				beside++
+			default:
+				tips++
+			}
+		}
+	}
+	got = []int{len(n.Squares), len(n.Lands), closed, islets, len(n.Reaches), beside, tips, lines}
+	want = []int{6, 38, 27, 1, 32, 83, 89, 183}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("squares, lands, closed round, islets, reaches, their places with land "+
+				"beside, to a tip, as one line:\n%v\nwant %v", got, want)
+			break
+		}
 	}
 }
 

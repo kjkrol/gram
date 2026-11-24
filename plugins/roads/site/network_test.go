@@ -1,6 +1,7 @@
 package site_test
 
 import (
+	"maps"
 	"math"
 	"testing"
 
@@ -384,8 +385,17 @@ func TestNetwork_LeavesAsideWhatItLaysNoRoadOf(t *testing.T) {
 		Path: []geom.Vec{geom.NewVec(0, 203), geom.NewVec(400, 203)}}
 	street := line("street", map[string]string{"highway": "pedestrian"}, 200, 200, 200, 300)
 	cellar := line("cellar", map[string]string{"location": "underground"}, 50, 0, 50, 100)
-	n := network(t, line("main", map[string]string{"sidewalk": "separate"}, 0, 200, 400, 200),
-		walk, street, cellar)
+	// a level whose table names no pedestrian street lays none
+	streetless := table
+	streetless.Sections = maps.Clone(table.Sections)
+	delete(streetless.Sections, "pedestrian")
+	n, err := site.NewNetwork([]mapfile.Feature{
+		line("main", map[string]string{"sidewalk": "separate"}, 0, 200, 400, 200),
+		walk, street, cellar,
+	}, streetless)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(n.Stretches) != 1 || len(n.Junctions) != 0 {
 		t.Errorf("%d stretches, %d junctions: want the main road alone, unbroken",
 			len(n.Stretches), len(n.Junctions))

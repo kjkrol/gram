@@ -8,10 +8,29 @@
 // junction to junction, cut across every 400 m at most; every cut across, a junction's end
 // line, a change of the cross-section or a cut of its length, is a straight line held by a
 // pair of rows mirrored in it. A junction's middle is one cell within its outline, a
-// roundabout's ring its sectors round its island. A point of one thing that would lie in
-// another's gives way by the roads' rank; a cell the diagram leaves in pieces has its small
-// pieces given to the neighbour they share the most edge with; a cell's neighbours are
-// counted, never cut for.
+// roundabout's ring its sectors round its island. A pedestrian street is one strip.
+//
+// A junction's outline holds its cells: a point of its middle near it has its mirror across
+// it, of the land beyond a kerb or of an arm's lane, and a point of the land near a kerb its
+// own in the middle; an end line has a pair more beside each kerb its lanes' rows stand far
+// from, and no other point of the middle stands nearer it than they do; a kerb's row folding
+// on a tight bend is led in nearer the kerb, paired; against a road across with no land
+// between, the junction's kerb is the line. Nothing of the middle stands past the outline and
+// nothing of the land within it; a junction no road leaves is closed round by a verge of its
+// own.
+//
+// What stands beyond a kerb is told at each of its places by the network's reaches: its
+// pavement and its verge where the land has room for them, else the land between roads, a
+// separator, one cell of the land's (every 400 m along it at most) down to its tips and the
+// noses where two roads part, held along both its edges by pairs of rows mirrored in them,
+// the pavement ending on a line across where it has no room; with no land left, the two
+// kerbs are one line amid it. An islet, an island between roads, is one cell of its own; a
+// small block, no ground's point standing in it, one verge's. A square is a cell within the
+// map's outline, held by pairs of rows either side of it, its kerb the edge where a road runs
+// through it. A point of one thing that would lie in another's gives way by the roads' rank,
+// a row folding back over its road on a bend is none; a cell the diagram leaves in pieces has
+// its small pieces given to the neighbour they share the most edge with; a cell's neighbours
+// are counted, never cut for.
 //
 // A [Board] is plain values: its [Point]s, its [Cell]s and its masks are written and read back
 // as they are, and kept in a level's tiles as board/mapfile keeps a board ([Board.Kept]) with

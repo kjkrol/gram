@@ -1286,8 +1286,9 @@ the board on the mosaic, roads and navigation).
   side at every row of both, or either side of the other's edge where a row lies on it (the
   proof's 0.45 m). A corner's pavement and verge rows are the arm's strips (the From's unless
   only the To's has a pavement), so the end line between them needs no pair.
-- **What gives way is the proof's order** (`turn*`): lanes, middles, joints, pavements, verges,
-  caps, islands, banks; a road's point gives way to a road with the say (`rank` by highway,
+- **What gives way is the proof's order** (`turn*`): lanes, middles, islets, joints, squares,
+  pavements, the land between roads, verges, caps, islands, banks; a road's point gives way to
+  a road with the say (`rank` by highway,
   then the network's order) by the proof's distances, a junction's to any road not its own. A
   verge gives way to the verge of a road with the say too: without it two one-way
   carriageways side by side chopped each other's verges into dozens of cells (a lane had 94
@@ -1335,8 +1336,8 @@ the board on the mosaic, roads and navigation).
 - A triangle is an instance of six vec4 (its corners with its colour's channels, the ways up
   off the ground), a sector a `render.Instances` of its own: `render` has no vertex buffers.
 - **A level in tiles** (`Cut`, the layout in the README): two tiers, `0` and the overview `3`
-  (eight times the side, every eighth pixel, the roads, no way to walk, and what
-  `Cutting.Overview` says is seen from far off). A feature whole in every tile it touches
+  (eight times the side, every eighth pixel, the roads and the squares, no way to walk, and
+  what `Cutting.Overview` says is seen from far off: the network is read from it). A feature whole in every tile it touches
   within the margin, read once by its id; an area wider than a tile clipped; a tile absent the
   sea, so a level's land lies over zero.
 - **The ground is laid part by part** (`parts.go`, 2026-11-22): one plane for the whole world,
@@ -1374,6 +1375,37 @@ the board on the mosaic, roads and navigation).
   runs.
 - A pixel may show through where many slivers meet at a corner's middle: the cells' corners are
   kept to a millimetre.
+- **The land beyond a kerb is told station by station** (stage 5, 2026-11-24): a stretch's and
+  a corner's stations are the plane's own (`stationsOf` reads them off two rows), every row
+  put by hand, cut again (`Head`/`Tail` 1) where the network's reaches change what stands
+  beyond, so a pavement ends on a line across. Separator cells are the land's (the network's
+  face), cut along its longest stretch every 400 m: a tip, a nose and the reach between are
+  one cell without the proof's joining. The proof's bundles (one road's stations carried
+  across) are replaced by each side laying the pair at the far edge too (`rowsBeyond`):
+  without it a 1.5 m median had teeth a metre deep between the two sides' stations. Traps
+  met: a dead end the board cuts back still faces the kerb in the network's reaches (`beyondAt`
+  asks the road laid); across overlapping carriageways the ray leaves through the far kerb, so
+  the kerb across is the near one, else the mirror rows take the far lane and the lanes
+  fragment; a row folding back over its road on a tight bend (the library's `Line` keeps it)
+  is dropped, the middle's alone kept; a square's fill captures the kerb between stations 12
+  m apart, so a road beside a square stands 2 m apart, and the square's outer row there is the
+  land the kerb keeps (`kerbsLand`, a corner's too), else its edge scallops. Judge on the
+  proof's 2 km (gramap's level), the pavements sampled only where the network keeps them.
+- **A junction's outline holds its cells** (stage 5, 2026-11-24): the rows alone left the
+  middle leaking past the outline wherever a corner folds or steps (a wide arm ending a metre
+  from its place, a narrow road going on wide), where lanes are wide (one row on a 4 or 5 m
+  strip) and round tight bends. The mirrors (`mirror.go`) run after `accept`, so they check the
+  area, clashes and other roads themselves; a mirror is taken across every piece of the outline
+  in reach, not only the nearest (a point by an end line's kerb needs both). Traps met: a mirror
+  into a lane of an arm of more lanes bends the line between them (lanes astray), one deeper
+  than a metre or near a kerb steals the pavement's places back along the road, whose rows
+  stand 12 m apart: end mirrors go into an arm of one lane alone, a metre deep, clear of the
+  kerbs, which the end line's own kerb pairs hold; a corner's mirror stands nowhere nearer
+  another carriageway or junction than its kerb, else it steals a lane's places across narrow
+  land. The keep rule measures from the end line's foot to its rows, not a flat distance: a
+  step's stations put the middle's row half a metre from the line amid two lanes' rows. A
+  junction's stray of up to half its gap where it faces another junction or a square across no
+  land (the line amid) is by design.
 
 ## roads, with site
 
@@ -1431,6 +1463,25 @@ the board on the mosaic, roads and navigation).
   its places (`swallow`), and a stretch the shaped junctions leave no room joins them into
   one. Judge a change on the proof's 2 km of Funchal (gramap's level of its data), never on
   the test's small one alone: the several places' junctions are where it breaks.
+- **The land between the kerbs** (stage 5): a kerb runs with its land on its right, a stretch's
+  left side against its path; lands are the walk from kerb to kerb (round a corner, on at a
+  joint, round a dead end), open ones too, so every kerb has a land. What lies across is one
+  ray a kerb's place every 0.5 m against an index of the kerbs' and squares' segments, its
+  ends counted (rays through a shared vertex slipped past), a ray leaving a carriageway telling
+  an overlap. Reaches (parallel) and tips (at an angle) are one run, narrow where nearer than
+  both sides' pavement and verge and half the least land each; the angle decides only the
+  pavement. A pedestrian street or a square needs a `pedestrian` section in the table, else
+  aside, so an old level reads as before; a junction no road leaves whose loops close round
+  nothing (three pedestrian stubs) is the hull of its inner roads.
+- **The exceptions of real maps** (stage 5, 2026-11-24) are met in gram's own structure, where
+  a road of another level is no arm of a ground junction, so the proof's junction gluing a
+  bridge's foot to the road under it cannot happen. What did: a junction gathering a portal by
+  a short inner road rounded on past it, Meet's cap of a one-armed place and the far place's
+  corners along the inner road, over the road the bridge passes over; it now ends on the line
+  across the road at the portal. Corners are drawn in along the line run on past its end
+  (`onward`): on the bare path the foot clamps to its end and keeps them. The proof's C (the
+  stretch kept apart) is not built: the stretch it keeps ends open at the portal till the
+  levels are laid, and the cases got worse. Judge with `Census.Strays` and `testdata/cases`.
 
 ## telemetry
 

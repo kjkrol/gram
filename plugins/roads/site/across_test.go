@@ -16,6 +16,7 @@ var table = site.Table{
 		"trunk":       {Lanes: 2, Lane: 3.5, Walk: 2, Verge: 1, Sidewalk: "no"},
 		"service":     {Lanes: 1, Lane: 3, Walk: 2, Verge: 1, Sidewalk: "no"},
 		"track":       {Lanes: 1, Lane: 2.5, Verge: 1},
+		"pedestrian":  {Lanes: 1, Lane: 4, Verge: 1.5},
 	},
 	Corner: 5,
 }
@@ -31,6 +32,8 @@ func across(a site.Across) string {
 			out = append(out, fmt.Sprintf("%c%g", "><="[s.Way], s.Width))
 		case site.Pavement:
 			out = append(out, fmt.Sprintf("p%g", s.Width))
+		case site.Pedestrian:
+			out = append(out, fmt.Sprintf("w%g", s.Width))
 		default:
 			out = append(out, fmt.Sprintf("v%g", s.Width))
 		}
@@ -75,6 +78,10 @@ func TestAcross_ReadsTheLanesWidthsWaysAndPavementsOfTheTags(t *testing.T) {
 			map[string]string{"junction": "roundabout"}, "v1.5 >3 v1.5"},
 		{"a highway with no walk has none", "track", map[string]string{"sidewalk": "both"},
 			"v1 =2.5 v1"},
+		{"a pedestrian street one strip as wide as its lanes", "pedestrian",
+			map[string]string{"sidewalk": "both"}, "v1.5 w4 v1.5"},
+		{"a pedestrian street as wide as its width says", "pedestrian",
+			map[string]string{"width": "7"}, "v1.5 w7 v1.5"},
 	} {
 		a, err := table.Across(c.highway, c.tags)
 		if err != nil {

@@ -12,14 +12,15 @@ import (
 
 // Rules is the version of the rules a board is laid by: a change that moves a point of a board
 // is a new version, and a board kept in a level's tiles by other rules is refused.
-const Rules = 1
+const Rules = 2
 
 // Kind is what a cell of the board is, or what a point laid for the picture alone shows.
 type Kind uint8
 
 // The kinds: a road's lane, its pavement by the kerb and the verge closing it, a junction's
-// middle, a roundabout's sector and an island within a junction; and the bank, the ground a
-// road keeps beside its verge, in the picture alone.
+// middle, a roundabout's sector and an island within a junction; the bank, the ground a road
+// keeps beside its verge, in the picture alone; the separator, land between kerbs too narrow
+// for their verges, the islet, an island between roads, a square and a pedestrian street.
 const (
 	Lane Kind = iota
 	Pavement
@@ -28,11 +29,16 @@ const (
 	Sector
 	Island
 	Bank
+	Separator
+	Islet
+	Square
+	Pedestrian
 	Kinds
 )
 
 func (k Kind) String() string {
-	return [...]string{"lane", "pavement", "verge", "middle", "sector", "island", "bank"}[k]
+	return [...]string{"lane", "pavement", "verge", "middle", "sector", "island", "bank",
+		"separator", "islet", "square", "pedestrian street"}[k]
 }
 
 // Cell is what a group of the board's points is: its kind and whose it is, -1 where none.
@@ -43,8 +49,8 @@ type Cell struct {
 	Stretch  int
 	Strip    int
 	Junction int
-	// Piece is which of a strip's pieces the cell is from its path's start, or a junction's
-	// sector or island.
+	// Piece is which of a strip's pieces the cell is from its path's start, a junction's
+	// sector or island, or, of a cell of land no road's, its number among those of its kind.
 	Piece int
 }
 
@@ -132,7 +138,8 @@ func (c Config) filled() Config {
 
 // Lay lays a network's roads of the ground's level as a board: each strip of a stretch one
 // cell from junction to junction, cut across every 400 m at most, each junction's middle one
-// cell, a roundabout's ring its sectors round its island, a cell left in pieces mended.
+// cell, a roundabout's ring its sectors round its island, the land too narrow for the kerbs'
+// verges one cell of its own, a square within its outline, a cell left in pieces mended.
 func Lay(n *roads.Network, cfg Config) *Board {
 	b := newBuilder(n, cfg.filled())
 	b.plan()
@@ -147,7 +154,9 @@ func Lay(n *roads.Network, cfg Config) *Board {
 		}
 	}
 	b.layJoints()
+	b.laySquares()
 	b.accept()
+	b.mirrors()
 	b.settle()
 	b.compact()
 	return b.board

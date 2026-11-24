@@ -62,7 +62,7 @@ func (n *Network) settle(level int, t Table) {
 					want[e], bare[e] = r.want[k], r.bare[k]
 				}
 			}
-			room := float64(s.Length) - bodyLeast
+			room := float64(s.Length) - n.body(si, bare)
 			w, b := want[0]+want[1], bare[0]+bare[1]
 			switch {
 			case w <= room:

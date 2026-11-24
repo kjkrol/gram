@@ -25,6 +25,11 @@ type Census struct {
 	Unlaid int
 	Rings  int
 	Open   int
+	// Strays counts the junctions of the ground whose cells stray farther than StrayMost from
+	// their outline, Stray is the farthest any does: a place within it not theirs, or past it
+	// theirs.
+	Strays int
+	Stray  float32
 	// Pieces counts the cells in more than one piece, Over32 those with more than 32
 	// neighbours; Most is the most neighbours a cell has.
 	Pieces int
@@ -34,6 +39,11 @@ type Census struct {
 	// their points stand, and Astray those lying in a cell of another.
 	Places int
 	Astray int
+	// Edges counts the places sampled along the squares' outlines every quarter of a metre,
+	// where no carriageway lies within the least land and the square's cell stands, and Off
+	// those where its edge lies farther than half a metre from the map's line.
+	Edges int
+	Off   int
 }
 
 // CensusOf lays the ground of a map in full over width by height and counts its board, the
@@ -106,8 +116,263 @@ func CensusOf(m Map, n *roads.Network, width, height float32) (Census, error) {
 			}
 		}
 	}
+	for ji, j := range n.Junctions {
+		if j.Level != 0 || j.Refused != "" || len(j.Outline) < 3 || !laid[ji] {
+			continue
+		}
+		d := stray(g, b, ids, ji, j, width, height)
+		if d > StrayMost {
+			c.Strays++
+		}
+		c.Stray = max(c.Stray, d)
+	}
 	c.Places, c.Astray = lanesAstray(g, b, ids, n)
+	c.Edges, c.Off = squaresOff(g, b, ids, n, width, height)
 	return c, nil
+}
+
+// StrayMost is the farthest a junction's cells may stray from its outline, metres.
+const StrayMost = 2
+
+// stray is how far a junction's cells stray from its outline at the most: of the places every
+// half a metre over it and round it, within the level a metre from its edge, one inside the
+// outline in a cell neither the junction's nor, within an island, the island's, or one outside
+// it in the junction's
+func stray(
+	g *ground, b *site.Board, ids map[plane.Group]uid.UID64, ji int, j roads.Junction,
+	w, h float32,
+) float32 {
+	const step, round = 0.5, 6
+	mine := map[uid.UID64]bool{}
+	islands := map[uid.UID64]int{}
+	for k, c := range b.Cells {
+		if c.Junction != ji {
+			continue
+		}
+		switch c.Kind {
+		case site.Middle, site.Sector:
+			mine[ids[plane.Group(k+1)]] = true
+		case site.Island:
+			islands[ids[plane.Group(k+1)]] = c.Piece
+		}
+	}
+	lo, hi := j.Outline[0], j.Outline[0]
+	for _, v := range j.Outline {
+		lo = geom.NewVec(min(lo.X, v.X), min(lo.Y, v.Y))
+		hi = geom.NewVec(max(hi.X, v.X), max(hi.Y, v.Y))
+	}
+	var most float32
+	for x := max(1, lo.X-round); x <= min(w-1, hi.X+round); x += step {
+		for y := max(1, lo.Y-round); y <= min(h-1, hi.Y+round); y += step {
+			p := geom.NewVec(x, y)
+			id, ok := g.plane.CellAt(p)
+			if !ok {
+				continue
+			}
+			in := inside(j.Outline, p)
+			within := -1
+			for k, is := range j.Islands {
+				if in && inside(is, p) {
+					within = k
+				}
+			}
+			var wrong bool
+			switch {
+			case within >= 0:
+				k, isl := islands[id]
+				wrong = !isl || k != within
+			case in:
+				wrong = !mine[id]
+			default:
+				wrong = mine[id]
+			}
+			if !wrong {
+				continue
+			}
+			d := polyDist(j.Outline, p)
+			for _, is := range j.Islands {
+				d = min(d, polyDist(is, p))
+			}
+			if !in && d > round {
+				continue
+			}
+			most = max(most, d)
+		}
+	}
+	return most
+}
+
+// squaresOff walks every square's outline as the map gives it, a place every quarter of a
+// metre, and asks the plane where across the line the square's cell ends: how many places,
+// and how many with the edge farther than half a metre off
+func squaresOff(
+	g *ground, b *site.Board, ids map[plane.Group]uid.UID64, n *roads.Network, w, h float32,
+) (places, off int) {
+	group := map[uid.UID64]plane.Group{}
+	for gr, id := range ids {
+		group[id] = gr
+	}
+	at := func(p geom.Vec) plane.Group {
+		if id, ok := g.plane.CellAt(p); ok {
+			return group[id]
+		}
+		return 0
+	}
+	roadsNear := carriageways(n)
+	squareAt := func(p geom.Vec, not int) bool {
+		for q, sq := range n.Squares {
+			if q != not && inside(sq.Outline, p) {
+				return true
+			}
+		}
+		return false
+	}
+	for q, sq := range n.Squares {
+		o := sq.Outline
+		for i := range o {
+			a, e := o[i], o[(i+1)%len(o)]
+			d := e.Sub(a)
+			length := float32(math.Hypot(float64(d.X), float64(d.Y)))
+			if length < 0.05 {
+				continue
+			}
+			dir := geom.NewVec(d.X/length, d.Y/length)
+			in := geom.NewVec(-dir.Y, dir.X)
+			across := func(k geom.Vec, y float32) geom.Vec {
+				return geom.NewVec(k.X+in.X*y, k.Y+in.Y*y)
+			}
+			for x := float32(0.125); x < length; x += 0.25 {
+				k := geom.NewVec(a.X+dir.X*x, a.Y+dir.Y*x)
+				// the level's edge cuts a square there, the map's line is not its edge
+				if k.X < 1 || k.Y < 1 || k.X > w-1 || k.Y > h-1 {
+					continue
+				}
+				if roadsNear(k, roads.LandLeast) || squareAt(across(k, -0.6), q) {
+					continue
+				}
+				mine := at(across(k, 1.2))
+				if mine == 0 || b.Cells[mine-1].Kind != site.Square {
+					continue
+				}
+				places++
+				stray := float32(1.2)
+				if at(across(k, 0.05)) == mine && at(across(k, -0.05)) != mine {
+					stray = 0.05
+				} else {
+					for y := float32(1.15); y >= -1.2; y -= 0.05 {
+						if at(across(k, y)) != mine {
+							stray = float32(math.Abs(float64(y)))
+							break
+						}
+					}
+				}
+				if stray > 0.5 {
+					off++
+				}
+			}
+		}
+	}
+	return places, off
+}
+
+// carriageways reports whether a place lies within a distance of the ground's carriageways:
+// its laid stretches' and its junctions' ground
+func carriageways(n *roads.Network) func(geom.Vec, float32) bool {
+	const side = 16.0
+	type seg struct {
+		a, b geom.Vec
+		half float32
+	}
+	cells := map[[2]int][]seg{}
+	key := func(v geom.Vec) [2]int {
+		return [2]int{int(math.Floor(float64(v.X) / side)), int(math.Floor(float64(v.Y) / side))}
+	}
+	add := func(s seg) {
+		lo, hi := key(geom.NewVec(min(s.a.X, s.b.X), min(s.a.Y, s.b.Y))),
+			key(geom.NewVec(max(s.a.X, s.b.X), max(s.a.Y, s.b.Y)))
+		for x := lo[0]; x <= hi[0]; x++ {
+			for y := lo[1]; y <= hi[1]; y++ {
+				cells[[2]int{x, y}] = append(cells[[2]int{x, y}], s)
+			}
+		}
+	}
+	for _, s := range n.Stretches {
+		if s.Level != 0 || s.Inner >= 0 {
+			continue
+		}
+		laid := s.Laid()
+		for k := 1; k < len(laid); k++ {
+			add(seg{laid[k-1], laid[k], s.Across.Half()})
+		}
+	}
+	type outline struct {
+		poly   []geom.Vec
+		lo, hi geom.Vec
+	}
+	var outlines []outline
+	for _, j := range n.Junctions {
+		if j.Level != 0 || len(j.Outline) < 3 {
+			continue
+		}
+		o := outline{poly: j.Outline, lo: j.Outline[0], hi: j.Outline[0]}
+		for _, v := range j.Outline {
+			o.lo = geom.NewVec(min(o.lo.X, v.X), min(o.lo.Y, v.Y))
+			o.hi = geom.NewVec(max(o.hi.X, v.X), max(o.hi.Y, v.Y))
+		}
+		outlines = append(outlines, o)
+	}
+	return func(p geom.Vec, slack float32) bool {
+		c := key(p)
+		for dx := -1; dx <= 1; dx++ {
+			for dy := -1; dy <= 1; dy++ {
+				for _, s := range cells[[2]int{c[0] + dx, c[1] + dy}] {
+					if segDist(p, s.a, s.b) < s.half+slack {
+						return true
+					}
+				}
+			}
+		}
+		for _, o := range outlines {
+			if p.X < o.lo.X-slack || p.Y < o.lo.Y-slack || p.X > o.hi.X+slack ||
+				p.Y > o.hi.Y+slack {
+				continue
+			}
+			if inside(o.poly, p) || polyDist(o.poly, p) < slack {
+				return true
+			}
+		}
+		return false
+	}
+}
+
+func segDist(p, a, b geom.Vec) float32 {
+	d := b.Sub(a)
+	l2 := d.X*d.X + d.Y*d.Y
+	t := float32(0)
+	if l2 > 0 {
+		t = max(0, min(1, ((p.X-a.X)*d.X+(p.Y-a.Y)*d.Y)/l2))
+	}
+	e := p.Sub(geom.NewVec(a.X+t*d.X, a.Y+t*d.Y))
+	return float32(math.Hypot(float64(e.X), float64(e.Y)))
+}
+
+func polyDist(poly []geom.Vec, p geom.Vec) float32 {
+	best := float32(math.Inf(1))
+	for i := range poly {
+		best = min(best, segDist(p, poly[i], poly[(i+1)%len(poly)]))
+	}
+	return best
+}
+
+func inside(poly []geom.Vec, p geom.Vec) bool {
+	in := false
+	for i, j := 0, len(poly)-1; i < len(poly); j, i = i, i+1 {
+		a, c := poly[i], poly[j]
+		if (a.Y > p.Y) != (c.Y > p.Y) && p.X < (c.X-a.X)*(p.Y-a.Y)/(c.Y-a.Y)+a.X {
+			in = !in
+		}
+	}
+	return in
 }
 
 // whole has every part of the ground stand at a state, here and now
