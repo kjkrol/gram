@@ -36,6 +36,9 @@ type Section struct {
 	Walk  float32 `yaml:"walk"`
 	Kerb  float32 `yaml:"kerb"`
 	Verge float32 `yaml:"verge"`
+	// Sidewalk is where a road has its pavements when its tags say nothing, in OpenStreetMap's
+	// words (both, left, right, no); unset, both where Walk is set.
+	Sidewalk string `yaml:"sidewalk"`
 }
 
 type manifest struct {

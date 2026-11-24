@@ -1,0 +1,425 @@
+package site
+
+import (
+	"math"
+	"runtime"
+	"slices"
+	"sync"
+	"sync/atomic"
+
+	"github.com/kjkrol/aabbworld/geom"
+	"github.com/kjkrol/mosaic/plane"
+	"github.com/kjkrol/uid"
+)
+
+const (
+	// a piece of a cell smaller than this goes to a neighbour, square metres; a piece as large
+	// or larger is a cell of its own
+	pieceLeast = 4.0
+	// a pavement's or a verge's cell smaller than this goes to a neighbour whole
+	cellLeast = 5.0
+	// how many neighbours a cell may have at the most, and at the least that is counted
+	neighboursMost = 32
+	neighboursMany = 16
+	// the squares the ground's own points are asked for in, and how far past the roads'
+	// masks they reach
+	terrainSide  = 512.0
+	terrainReach = 64.0
+	// an edge shorter than this joins no two cells: the plane keeps its corners to a millimetre
+	edgeLeast = 0.002
+)
+
+// land reports whether a cell of a kind is the land beside the carriageways: what takes a
+// small piece of another land's cell
+func land(k Kind) bool { return k == Pavement || k == Verge || k == Island }
+
+// region is a board's point's cell in the diagram: how large it is and its neighbours across
+// its edges, a point's index, or one of the ground's own points below -1, with how long each
+// edge is
+type region struct {
+	area  float64
+	edges []edge
+}
+
+type edge struct {
+	to     int
+	length float64
+}
+
+// diagram works every board's point's own cell out among the others and the ground's own
+// points: the cells a group's are made of, and what each touches
+func (b *builder) diagram() (game []int, regions []region) {
+	pts := b.board.Points
+	area := b.board.bounds(80)
+	if b.cfg.Area != (geom.AABB{}) {
+		area = b.cfg.Area
+	}
+	pl := plane.New(area, 10, b.cfg.Keep)
+	pl.Show(area, float32(math.NaN()))
+	of := map[uid.UID64]int{}
+	var ids []uid.UID64
+	for i, p := range pts {
+		if p.Drawn || p.Group == 0 {
+			continue
+		}
+		q := p.Point
+		q.Group = 0
+		id := pl.Put(1<<3, q)[0]
+		of[id] = len(game)
+		ids = append(ids, id)
+		game = append(game, i)
+	}
+	for _, m := range b.board.Masks {
+		pl.Mask(2<<3, m)
+	}
+	if b.cfg.Terrain != nil {
+		pl.Put(plane.Terrain, b.terrain(area)...)
+	}
+	for pl.Pending() {
+		pl.Update(1 << 30)
+	}
+	ground := map[uid.UID64]int{}
+	regions = make([]region, len(game))
+	var buf []uid.UID64
+	for k, id := range ids {
+		poly, at, _ := pl.Outline(id)
+		if len(poly) < 3 {
+			continue
+		}
+		r := &regions[k]
+		r.area = math.Abs(area2(poly))
+		buf = pl.Neighbours(id, buf[:0])
+		// across each edge the neighbour whose point is the mirror of this one's in it
+		for e := range poly {
+			u, v := xyOf(poly[e]), xyOf(poly[(e+1)%len(poly)])
+			d := v.sub(u)
+			if d.len() < edgeLeast {
+				continue
+			}
+			n := d.unit().left()
+			p := xyOf(at)
+			mirror := p.sub(n.mul(2 * p.sub(u).dot(n)))
+			best, to := math.Inf(1), -1
+			for _, o := range buf {
+				_, oat, _ := pl.Outline(o)
+				if dd := xyOf(oat).sub(mirror).len(); dd < best {
+					j, ok := of[o]
+					if !ok {
+						if _, seen := ground[o]; !seen {
+							ground[o] = -2 - len(ground)
+						}
+						j = ground[o]
+					}
+					best, to = dd, j
+				}
+			}
+			if to == -1 || best > math.Max(0.5, 0.05*p.sub(mirror).len()) {
+				continue
+			}
+			r.edges = append(r.edges, edge{to: to, length: d.len()})
+		}
+	}
+	return game, regions
+}
+
+// terrain is the ground's own points of the game's in the squares the roads' masks reach,
+// and as far again round them: what a road's cells meet past their rows
+func (b *builder) terrain(area geom.AABB) []plane.Point {
+	type square [2]int
+	seen := map[square]bool{}
+	var squares []square
+	for _, m := range b.board.Masks {
+		lo, hi := box(xys(m), terrainReach)
+		x0, x1 := int(math.Floor(lo.x/terrainSide)), int(math.Floor(hi.x/terrainSide))
+		y0, y1 := int(math.Floor(lo.y/terrainSide)), int(math.Floor(hi.y/terrainSide))
+		for x := x0; x <= x1; x++ {
+			for y := y0; y <= y1; y++ {
+				if sq := (square{x, y}); !seen[sq] {
+					seen[sq] = true
+					squares = append(squares, sq)
+				}
+			}
+		}
+	}
+	slices.SortFunc(squares, func(a, c square) int {
+		if a[1] != c[1] {
+			return a[1] - c[1]
+		}
+		return a[0] - c[0]
+	})
+	got := make([][]plane.Point, len(squares))
+	var all sync.WaitGroup
+	next := atomic.Int64{}
+	for range runtime.GOMAXPROCS(0) {
+		all.Go(func() {
+			for k := int(next.Add(1)) - 1; k < len(squares); k = int(next.Add(1)) - 1 {
+				lo := geom.NewVec(float32(squares[k][0])*terrainSide,
+					float32(squares[k][1])*terrainSide)
+				sq := geom.NewAABB(lo, lo.Add(geom.NewVec(terrainSide, terrainSide)))
+				if sq.TopLeft.X < area.BottomRight.X && sq.TopLeft.Y < area.BottomRight.Y &&
+					sq.BottomRight.X > area.TopLeft.X && sq.BottomRight.Y > area.TopLeft.Y {
+					got[k] = b.cfg.Terrain(sq)
+				}
+			}
+		})
+	}
+	all.Wait()
+	var out []plane.Point
+	at := map[geom.Vec]bool{}
+	for _, pts := range got {
+		for _, p := range pts {
+			if !at[p.At] && p.At.X >= area.TopLeft.X && p.At.Y >= area.TopLeft.Y &&
+				p.At.X < area.BottomRight.X && p.At.Y < area.BottomRight.Y {
+				at[p.At] = true
+				out = append(out, p)
+			}
+		}
+	}
+	return out
+}
+
+func area2(poly []geom.Vec) float64 {
+	var a float64
+	for i := range poly {
+		p, q := poly[i], poly[(i+1)%len(poly)]
+		a += float64(p.X)*float64(q.Y) - float64(q.X)*float64(p.Y)
+	}
+	return a / 2
+}
+
+// settle is the rule of the pieces, once the diagram is known: of a cell in several pieces
+// the largest stays, a piece as large as pieceLeast or larger becomes a cell of its own and
+// a smaller one goes to the cell it shares its longest edge with, the land's to the land's;
+// a pavement's or a verge's cell smaller than cellLeast goes so whole. Then every cell's
+// neighbours are counted.
+func (b *builder) settle() {
+	game, regions := b.diagram()
+	pts := b.board.Points
+	group := func(k int) plane.Group { return pts[game[k]].Group }
+	kind := func(g plane.Group) Kind { return b.board.Cells[g-1].Kind }
+	// the pieces of each group, by the edges between its own points' cells
+	members := map[plane.Group][]int{}
+	for k := range game {
+		members[group(k)] = append(members[group(k)], k)
+	}
+	groups := make([]plane.Group, 0, len(members))
+	for g := range members {
+		groups = append(groups, g)
+	}
+	slices.Sort(groups)
+	type piece struct {
+		of    plane.Group
+		pts   []int
+		area  float64
+		small bool
+	}
+	pieceOf := make([]int, len(game))
+	for i := range pieceOf {
+		pieceOf[i] = -1
+	}
+	var pieces []*piece
+	for _, g := range groups {
+		var mine []*piece
+		for _, start := range members[g] {
+			if pieceOf[start] >= 0 {
+				continue
+			}
+			p := &piece{of: g}
+			id := len(pieces) + len(mine)
+			pieceOf[start] = id
+			todo := []int{start}
+			for len(todo) > 0 {
+				k := todo[len(todo)-1]
+				todo = todo[:len(todo)-1]
+				p.pts = append(p.pts, k)
+				p.area += regions[k].area
+				for _, e := range regions[k].edges {
+					if e.to >= 0 && group(e.to) == g && pieceOf[e.to] < 0 {
+						pieceOf[e.to] = id
+						todo = append(todo, e.to)
+					}
+				}
+			}
+			mine = append(mine, p)
+		}
+		if len(mine) > 1 {
+			b.board.Report.Pieces[kind(g)]++
+			largest := 0
+			for q, p := range mine {
+				if p.area > mine[largest].area {
+					largest = q
+				}
+			}
+			for q, p := range mine {
+				p.small = q != largest && p.area < pieceLeast
+				if q != largest && !p.small {
+					// a piece large enough stands as a cell of its own, of the same kind
+					b.board.Cells = append(b.board.Cells, b.board.Cells[g-1])
+					p.of = plane.Group(len(b.board.Cells))
+					b.board.Report.Apart++
+				}
+			}
+		}
+		pieces = append(pieces, mine...)
+	}
+	// a small piece goes to the cell it shares its longest edge with
+	to := make([]plane.Group, len(pieces))
+	for q, p := range pieces {
+		to[q] = p.of
+		if !p.small {
+			continue
+		}
+		with := map[plane.Group]float64{}
+		for _, k := range p.pts {
+			for _, e := range regions[k].edges {
+				if e.to < 0 || pieceOf[e.to] == q {
+					continue
+				}
+				o := pieces[pieceOf[e.to]]
+				if o.small {
+					continue
+				}
+				if land(kind(p.of)) && !land(kind(o.of)) {
+					continue
+				}
+				with[o.of] += e.length
+			}
+		}
+		if best, ok := longestOf(with); ok {
+			to[q] = best
+			b.board.Report.Given++
+		} else {
+			b.board.Cells = append(b.board.Cells, b.board.Cells[p.of-1])
+			to[q] = plane.Group(len(b.board.Cells))
+			b.board.Report.Apart++
+		}
+	}
+	for q, p := range pieces {
+		for _, k := range p.pts {
+			b.relabel(game[k], to[q])
+		}
+	}
+	b.merge(game, regions)
+	b.count(game, regions)
+}
+
+// longestOf is the group with the most edge, the least of those alike
+func longestOf(with map[plane.Group]float64) (plane.Group, bool) {
+	var best plane.Group
+	bl := 0.0
+	for g, l := range with {
+		if l > bl || l == bl && g < best {
+			best, bl = g, l
+		}
+	}
+	return best, bl > 0
+}
+
+// relabel gives a board's point to another cell, its kind with it
+func (b *builder) relabel(i int, g plane.Group) {
+	p := &b.board.Points[i]
+	if p.Group == g {
+		return
+	}
+	p.Group, p.Kind = g, b.board.Cells[g-1].Kind
+	k := p.Kind
+	p.Step = 0
+	if k == Lane || k == Middle || k == Sector {
+		p.Step = 1
+	}
+}
+
+// merge gives a pavement's or a verge's cell too small to stand to the land's cell it shares
+// its longest edge with, whole
+func (b *builder) merge(game []int, regions []region) {
+	pts := b.board.Points
+	for range 3 {
+		areas := map[plane.Group]float64{}
+		for k, i := range game {
+			areas[pts[i].Group] += regions[k].area
+		}
+		var small []plane.Group
+		for g, a := range areas {
+			if k := b.board.Cells[g-1].Kind; (k == Pavement || k == Verge) && a < cellLeast {
+				small = append(small, g)
+			}
+		}
+		slices.SortFunc(small, func(x, y plane.Group) int {
+			switch {
+			case areas[x] < areas[y]:
+				return -1
+			case areas[x] > areas[y]:
+				return 1
+			}
+			return int(x) - int(y)
+		})
+		gone := map[plane.Group]plane.Group{}
+		follow := func(g plane.Group) plane.Group {
+			for {
+				t, ok := gone[g]
+				if !ok {
+					return g
+				}
+				g = t
+			}
+		}
+		for _, g := range small {
+			with := map[plane.Group]float64{}
+			for k, i := range game {
+				if pts[i].Group != g {
+					continue
+				}
+				for _, e := range regions[k].edges {
+					if e.to < 0 {
+						continue
+					}
+					if t := follow(pts[game[e.to]].Group); t != g && land(b.board.Cells[t-1].Kind) {
+						with[t] += e.length
+					}
+				}
+			}
+			if best, ok := longestOf(with); ok {
+				gone[g] = best
+				b.board.Report.Merged++
+			}
+		}
+		if len(gone) == 0 {
+			return
+		}
+		for _, i := range game {
+			if t := follow(pts[i].Group); t != pts[i].Group {
+				b.relabel(i, t)
+			}
+		}
+	}
+}
+
+// count counts every cell's neighbours: other cells and the ground's own points alike
+func (b *builder) count(game []int, regions []region) {
+	pts := b.board.Points
+	near := map[plane.Group]map[int]bool{}
+	for k, i := range game {
+		g := pts[i].Group
+		if near[g] == nil {
+			near[g] = map[int]bool{}
+		}
+		for _, e := range regions[k].edges {
+			switch {
+			case e.to < 0:
+				near[g][e.to] = true
+			case pts[game[e.to]].Group != g:
+				near[g][int(pts[game[e.to]].Group)] = true
+			}
+		}
+	}
+	r := &b.board.Report
+	for _, n := range near {
+		r.Most = max(r.Most, len(n))
+		if len(n) > neighboursMany {
+			r.Over16++
+		}
+		if len(n) > neighboursMost {
+			r.Over32++
+		}
+	}
+}

@@ -36,12 +36,19 @@ features: features.geojson
 corner: 8               # the radius the kerbs round a junction's corners at; 8 unset
 roads:                  # how a road of each highway lies across
   residential:
-    lanes: 2
+    lanes: 2            # both ways
     lane: 3.5           # a lane's width
-    walk: 2.5           # a pavement's, either side
+    walk: 2.5           # a pavement's
     kerb: 0.15          # how high the pavement stands
     verge: 1.5          # the verge's past it
+    sidewalk: both      # where its pavements are when its tags say nothing; unset, both
 ```
+
+A road's own tags adjust its highway's numbers, as `plugins/roads/site` reads them (`Across`):
+`lanes` (one way and untagged, half the highway's), `width` or `est_width` (the carriageway's
+metres, split among the lanes), `oneway`, a ring's `junction`, and the `sidewalk` family over
+the table's `sidewalk` (`separate`: drawn as a line of its own, none by the kerb). A highway
+without `walk` has no pavement whatever its tags say; a ring has none its tags do not give.
 
 `size` is required. `heights` and `features` are each optional: a level without the first is
 flat at zero, without the second bare.
@@ -120,8 +127,8 @@ What a feature becomes is its reader's:
 | any tag the level's table names | `Polygon` | a square or hex board | the kind of the cells whose middles it holds |
 
 The mosaic refuses a road the manifest names no section for, never skips it: a road missing
-from the picture is harder to find than a message. Every road it lays is of one section yet,
-and it lays no way to walk, square or car park yet.
+from the picture is harder to find than a message. It lays a road of every section the table
+has, by its tags as `roads/site` reads them, and no way to walk, square or car park yet.
 
 ### Where roads meet
 
@@ -135,9 +142,9 @@ there; a way to walk meets none and cuts none:
 - where three or more meet, there is a **meeting**: a junction, its corners rounded at
   `corner`.
 
-A point twice in a row is one point. The mosaic lays a junction only where its roads leave no
-more than a straight angle open between two neighbours: a kerb cannot be led round a corner
-wider than that yet, and the level is refused with the junction's place.
+A point twice in a row is one point. The mosaic lays every junction as `roads/site` shapes
+it, a roundabout's ring in its sectors round its island; one it cannot shape is laid as its
+ground alone.
 
 ## A level in tiles
 

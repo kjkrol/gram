@@ -1268,10 +1268,39 @@ the board on the mosaic, roads and navigation).
 - **The library speaks metres, gram levels**: `Config.Tolerances` is the one place a level
   becomes a tolerance. A sector is shown at its ticked level's, so one diagram serves every
   camera; the ladder is the world's, untouched.
-- **A road is laid twice on one path**: in full (lanes, a pavement over a kerb, a verge, a row
-  of the ground's own closing it) for the tolerances up to `fullUpTo`, and as a ribbon from
-  `plainly`; a junction the same. Rows either side of a line lie as far from it, so a
-  pavement's row lies half a lane from the kerb whatever its width.
+- **The board is `mosaic/site`'s** (2026-11-24, stage 3): `site.Lay` lays the map's network
+  (`roads/site`) once, as the ground is made, the proof's rules written anew; the plugin keeps
+  the loading, the paging and the drawing, and maps the board's kinds onto its own looks. A
+  road is still laid twice on one path, in full up to `fullUpTo` and plainly from `plainly`
+  (the board's `Plain`, ribbons in outline), a junction the same.
+- **A strip's rows hold its edges**: each strip's row is the mirror of the row inside it
+  across its inner edge, from the carriageway's lanes outward, and where that would stand past
+  the strip's far edge the strip inside gets a row as near the edge as the narrower lets
+  (`rowsOf`); the verge's outer side meets the ground's own points, the bank (drawn alone)
+  closing it in the picture. A cell is a group of the library's (`plane.Group`): its points
+  may stand 12 m apart (4 m beside another road or a junction's ground) and the view's own
+  between, and it stays one cell.
+- **Every cut across is a pair of rows mirrored in it**: a junction's end line and a cut of a
+  strip every 400 m by the library's `Head`/`Tail` (a station 0.5 m either side) with the
+  middle's points across from the arm's lanes; a joint of two cross-sections by points either
+  side at every row of both, or either side of the other's edge where a row lies on it (the
+  proof's 0.45 m). A corner's pavement and verge rows are the arm's strips (the From's unless
+  only the To's has a pavement), so the end line between them needs no pair.
+- **What gives way is the proof's order** (`turn*`): lanes, middles, joints, pavements, verges,
+  caps, islands, banks; a road's point gives way to a road with the say (`rank` by highway,
+  then the network's order) by the proof's distances, a junction's to any road not its own. A
+  verge gives way to the verge of a road with the say too: without it two one-way
+  carriageways side by side chopped each other's verges into dozens of cells (a lane had 94
+  neighbours). The view's own points (every 4 m) count as a row's presence when a point keeps
+  its distance; the game's alone left verges in hundreds of pieces. A road ending inside
+  another at an angle with no place there is cut back to clear it.
+- **The pieces' rule needs the ground's own points of the game's**: the far side of a verge
+  meets them, and a verge's far reach falls in pieces where they stand. The plugin hands
+  `Config.Terrain` the sparser rungs alone (`plane.Coarse` from the outline's rung, `Keep >=
+  within`: the same points as the relief's, a subset): the relief near every road cost 6 s of
+  the demo's start. Points past the world's edge are dropped (`Config.Area`): the plane holds
+  none, and a verge on the edge came out in pieces. Judge the rule on the true diagram (the
+  board and the relief, groups put) on the proof's 2 km excerpt, never on the board's own.
 - The work is the publisher's, within `Config.Cells` and `Config.Sectors` a frame: a sector
   whose level changed is shown anew, the cells that changes are worked out, and the sectors the
   plane says were redrawn get their triangles laid anew. **A batch is swapped whole**
@@ -1283,11 +1312,12 @@ the board on the mosaic, roads and navigation).
   not.
 - **A level is files** (the user's word, 2026-11-21), read by `board/mapfile` (the user's
   choice of place: the mosaic is the board's third grid, so a map's format is the board's; no
-  package of its own in gram's root). `Load` and `Cut` are thin entries over it with the
-  mosaic's own limits (one section, a junction's straight angle, the manifest's `mosaic:`
-  part). The mosaic's points are worked out from the level, never stored in it. The tests
-  load their map from `board/mapfile/testdata/level`, never a `Map` built in Go (the user's
-  word).
+  package of its own in gram's root). `Load` and `Cut` are thin entries over it: the network
+  by `roads/site` from the level's road table, the manifest's `mosaic:` part. The mosaic's
+  points are worked out from the level, never stored in it yet (stage 4 writes the board in
+  the tiles). The tests load their map from a level's files (`board/mapfile/testdata/level`,
+  `roads/site/testdata/funchal`), never a `Map` built in Go (the user's word); a network of
+  one road built in Go serves the count of cells a kilometre.
 - A triangle is an instance of six vec4 (its corners with its colour's channels, the ways up
   off the ground), a sector a `render.Instances` of its own: `render` has no vertex buffers.
 - **A level in tiles** (`Cut`, the layout in the README): two tiers, `0` and the overview `3`
@@ -1305,21 +1335,20 @@ the board on the mosaic, roads and navigation).
   the frame (`make`: one worker, every processor for the first frame) and laid
   `Config.Points` a frame (`begin`, `carry`), nothing else done to the plane meanwhile; the
   batch's rule holds, the picture is of one state. **A sector is shown no finer than a ribbon
-  till its part is full**: its road would be neither. A road is cut where it leaves a part,
-  a lead either side of the cut, as two lines meeting end to end are (the library's own
-  mechanism; the stretches' origins are their parts'); a stretch too short goes with the one
-  before. The roads' network is read from the overview, which `Cut` always gives them to.
+  till its part is full**: its road would be neither. A part puts the board's points that lie
+  in it and every mask that reaches it, an origin a kind: a cell lies in every part its points
+  do (a group is the plane's, not an origin's), so no road is cut where it leaves a part. The
+  roads' network is read from the overview, which `Cut` always gives them to.
   The tests step a ground under an observer that moves (`parts_internal_test.go`, a `levels`
   of their own in place of the world's read).
 - **Few cells of the game's is the point of the mosaic** (the user's word, 2026-11-22: dense
   where needed, as few as can be elsewhere; a road built of cells every 12 m "kills the
-  optimisation"). A road's cells are as long as it runs straight (`fullApart` 96), shorter
-  only where `strays` asks round a bend; the view's own fine points draw it as before. The
-  verge's row stays the game's: it closes the pavement's outer edge, and drawn alone it let a
-  pavement's cell spread over the ground beside the road. An outline's terrain is `Drawn`: no
-  cells of the game's where no part is full. `TestARoadIsFewCellsOfTheGames` holds the count a
-  kilometre; look at the game's diagram, never the view's, when judging it (the library's
-  `game.svg`).
+  optimisation"). With groups a strip is one cell however close its points stand: a
+  kilometre of a straight road of two lanes is 18 cells (`TestARoadIsFewCellsOfTheGames`;
+  the 96 m spacing was the stopgap before groups). The verge's row is the game's: it closes
+  the pavement's outer edge, and drawn alone it let a pavement's cell spread over the ground
+  beside the road. An outline's terrain is `Drawn`: no cells of the game's where no part is
+  full. Look at the game's diagram, never the view's, when judging it.
 - What the library was given for it (mosaic v0.2.0): the points scattered rung by rung from
   the sparsest down, so a part's are the whole's (the greedy thinning before depended on the
   area asked); `TerrainPart` origins under masks found by place; a kept queue of the cells
@@ -1375,6 +1404,19 @@ the board on the mosaic, roads and navigation).
   prefers straight ramps and the demo's map keeps its natural trips straight; `Earth` is small
   change (a corner moved a metre on a 32-unit cell is ~256 m³); the hand is forgotten after 30
   ticks without a command unless it asks, as a bridge's.
+- **A road in metres** (`site.NewNetwork`, 2026-11-24, the mosaic board's stage 3): the
+  proof's road rules written anew, for the mosaic to lay its cells by knowing no road. A bridge
+  crossing no road lies with the ground, joined into its road (the proof's span: Funchal's
+  rings hold bridges over its ribeiras, and a ring's piece on a level broke the roundabout);
+  levels from tags and crossings alone, the levels themselves are `bridges`' and
+  `underground`'s. Junctions are a level's own. Traps of composing several places from the
+  library's one-place `Meet`: it clamps an arm's end to its path, so every end is given its
+  road run on straight (`onward`), never a short road as it is; a place's corner may reach
+  past a neighbouring place along their inner road onto the arm beyond, so arms are led out
+  past it (`reachOn`); a junction still crossing itself takes in the stretches between two of
+  its places (`swallow`), and a stretch the shaped junctions leave no room joins them into
+  one. Judge a change on the proof's 2 km of Funchal (gramap's level of its data), never on
+  the test's small one alone: the several places' junctions are where it breaks.
 
 ## telemetry
 

@@ -7,6 +7,9 @@ import (
 
 	"github.com/kjkrol/aabbworld/geom"
 	"github.com/kjkrol/gram/lod"
+	"github.com/kjkrol/gram/plugins/board/mapfile"
+	roads "github.com/kjkrol/gram/plugins/roads/site"
+	"github.com/kjkrol/uid"
 )
 
 // seen is a world of sectors 64 a side looked at from a place: closely within near of it,
@@ -44,7 +47,8 @@ func settle(t *testing.T, g *ground, r levels, check func()) (swaps int) {
 			}
 		})
 		for i := range g.sectors {
-			if s := g.sectors[i]; s.shown && g.parts[s.part].state != full && s.tolerance < plainly {
+			s := g.sectors[i]
+			if s.shown && g.parts[s.part].state != full && s.tolerance < plainly {
 				t.Fatalf("the sector %d is shown at %g before its part stands in full", i,
 					s.tolerance)
 			}
@@ -104,7 +108,8 @@ func holes(g *ground) int {
 					}
 					d1, d2, d3 := off(ax, ay, bx, by), off(bx, by, cx, cy), off(cx, cy, ax, ay)
 					const eps = 0.01
-					if !((d1 < -eps || d2 < -eps || d3 < -eps) && (d1 > eps || d2 > eps || d3 > eps)) {
+					neg := d1 < -eps || d2 < -eps || d3 < -eps
+					if !(neg && (d1 > eps || d2 > eps || d3 > eps)) {
 						continue place
 					}
 				}
@@ -185,60 +190,49 @@ func TestOfThePartsNoLongerLookedAtFewStayFull(t *testing.T) {
 	}
 }
 
-func TestARoadIsCutWhereItLeavesAPart(t *testing.T) {
-	g := newGround(Map{Tile: 100}, 400, 400, Config{}.filled())
-	// east along y 50 through four parts, ending five metres into the last
-	path := []geom.Vec{geom.NewVec(20, 50), geom.NewVec(150, 50), geom.NewVec(305, 50)}
-	got := g.stretches(path, 2, 0)
-	if len(got) != 3 {
-		t.Fatalf("%d stretches, want three: the stub in the last part goes with the third", len(got))
-	}
-	var run float32
-	for k, s := range got {
-		run += length(s.path)
-		head, tail := float32(lead), float32(lead)
-		if k == 0 {
-			head = 2
-		}
-		if k == len(got)-1 {
-			tail = 0
-		}
-		if s.head != head || s.tail != tail {
-			t.Errorf("the stretch %d has a lead of %g and %g, want %g and %g", k, s.head, s.tail,
-				head, tail)
-		}
-		if k > 0 && s.path[0] != got[k-1].path[len(got[k-1].path)-1] {
-			t.Errorf("the stretch %d begins at %v, not where the one before ends", k, s.path[0])
-		}
-		if k < 2 && s.path[len(s.path)-1].X != float32(100*(k+1)) {
-			t.Errorf("the stretch %d ends at %v, not at the part's edge", k, s.path[len(s.path)-1])
-		}
-	}
-	if d := run - length(path); d < -1e-2 || d > 1e-2 {
-		t.Errorf("the stretches are %g long together, the road %g", run, length(path))
-	}
-}
-
 // cellsOf is how many cells of the game's a ground of one road has once its parts stand at a
-// state
-func cellsOf(t *testing.T, path []geom.Vec, s state) int {
+// state, and how many of its board's
+func cellsOf(t *testing.T, path []geom.Vec, s state) (all, board int) {
 	t.Helper()
-	m := Map{
-		Tile:    4096,
-		Section: Section{Lanes: 2, Lane: 3.5, Walk: 2.5, Kerb: 0.15, Verge: 1.5},
-	}
+	m := Map{Tile: 4096}
 	if path != nil {
-		m.Roads = []Road{{Path: path}}
+		m.Roads = network(t, path)
 	}
 	g := newGround(m, 1200, 1000, Config{}.filled())
 	whole(g, s)
 	g.plane.Update(math.MaxInt)
-	return g.plane.Cells()
+	seen := map[uid.UID64]bool{}
+	if g.board != nil {
+		for _, p := range g.board.Points {
+			if p.Group == 0 || p.Drawn {
+				continue
+			}
+			if id, ok := g.plane.CellAt(p.At); ok {
+				seen[id] = true
+			}
+		}
+	}
+	return g.plane.Cells(), len(seen)
+}
+
+// network is the network of a road along a path, as a level's residential road of two lanes,
+// a pavement and a verge either side
+func network(t *testing.T, path []geom.Vec) *roads.Network {
+	t.Helper()
+	n, err := roads.NewNetwork(
+		[]mapfile.Feature{{Tags: map[string]string{"highway": "residential"},
+			Shape: mapfile.Line, Path: path}},
+		roads.Table{Sections: map[string]mapfile.Section{
+			"residential": {Lanes: 2, Lane: 3.5, Walk: 2.5, Kerb: 0.15, Verge: 1.5},
+		}, Corner: 8},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return n
 }
 
 func TestARoadIsFewCellsOfTheGames(t *testing.T) {
-	// level ground has a few cells of its own: what a road adds is the road's
-	bare := cellsOf(t, nil, full)
 	straight := []geom.Vec{geom.NewVec(100, 500), geom.NewVec(1100, 500)}
 	bend := []geom.Vec{geom.NewVec(100, 300)}
 	for a := 0.0; a <= math.Pi/2+1e-9; a += math.Pi / 2 / 48 {
@@ -248,19 +242,19 @@ func TestARoadIsFewCellsOfTheGames(t *testing.T) {
 	for _, c := range []struct {
 		name string
 		path []geom.Vec
-		most int
 	}{
-		{"a kilometre straight", straight, 70},
-		{"a kilometre with a quarter turn of 60 m", bend, 150},
+		{"a kilometre straight", straight},
+		{"a kilometre with a quarter turn of 60 m", bend},
 	} {
-		got := cellsOf(t, c.path, full) - bare
-		if got <= 0 || got > c.most {
-			t.Errorf("%s is %d cells of the game's, want %d at the most: two lanes, two "+
-				"pavements and the verges closing them, long on a straight", c.name, got, c.most)
+		// two lanes, two pavements and the verges closing them, each a cell from end to end
+		// and cut every 400 m at the most
+		_, got := cellsOf(t, c.path, full)
+		if got != 18 {
+			t.Errorf("%s is %d cells of the game's, want 18: its six strips in three pieces",
+				c.name, got)
 		}
-		t.Logf("%s: %d cells of the game's", c.name, got)
 	}
-	if n := cellsOf(t, straight, outlined); n != 0 {
+	if n, _ := cellsOf(t, straight, outlined); n != 0 {
 		t.Errorf("a ground in outline has %d cells of the game's, want none", n)
 	}
 }

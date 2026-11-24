@@ -3,17 +3,17 @@ package mosaic
 import (
 	"fmt"
 	"io/fs"
-	"math"
 
 	"github.com/kjkrol/aabbworld/geom"
 	"github.com/kjkrol/gram/plugins/board/mapfile"
+	roads "github.com/kjkrol/gram/plugins/roads/site"
 )
 
 // how many tiles' heights a level in tiles keeps read: a part's and those round it
 const heldTiles = 16
 
 // Load is the ground of the level whose manifest is name in fsys, in one piece or in tiles:
-// its heights from images, its roads the lines tagged highway, meeting where they share a point.
+// its heights from images, its roads the lines tagged highway as its road table lays them.
 func Load(fsys fs.FS, name string) (Map, error) {
 	l, err := mapfile.Load(fsys, name)
 	if err != nil {
@@ -45,38 +45,13 @@ func Load(fsys fs.FS, name string) (Map, error) {
 			}
 		}
 	}
-	roads, meetings, err := l.NetworkAt(tier)
+	all := geom.NewAABB(geom.NewVec(0, 0), geom.NewVec(l.Width, l.Height))
+	features, err := l.Within(all, tier)
 	if err != nil {
 		return Map{}, err
 	}
-	for i, r := range roads {
-		s, ok := l.Sections[r.Highway]
-		if !ok {
-			return Map{}, fmt.Errorf("mosaic: the level has no road for highway=%s", r.Highway)
-		}
-		section := Section{Lanes: s.Lanes, Lane: s.Lane, Walk: s.Walk, Kerb: s.Kerb, Verge: s.Verge}
-		if i > 0 && section != m.Section {
-			return Map{}, fmt.Errorf("mosaic: a level's roads are of one section yet")
-		}
-		m.Section = section
-		m.Roads = append(m.Roads, Road{Path: r.Path})
-	}
-	for _, at := range meetings {
-		for k, way := range at.Ways {
-			next := at.Ways[(k+1)%len(at.Ways)]
-			gap := math.Atan2(float64(next.Y), float64(next.X)) -
-				math.Atan2(float64(way.Y), float64(way.X))
-			if gap <= 0 {
-				gap += 2 * math.Pi
-			}
-			if gap > math.Pi+1e-3 {
-				return Map{}, fmt.Errorf(
-					"mosaic: the roads meeting at (%g, %g) leave more than a straight angle open",
-					at.At.X, at.At.Y,
-				)
-			}
-		}
-		m.Junctions = append(m.Junctions, Junction{At: at.At, Ways: at.Ways, Radius: l.Corner})
+	if m.Roads, err = roads.NewNetwork(features, roads.TableOf(l)); err != nil {
+		return Map{}, fmt.Errorf("mosaic: %w", err)
 	}
 	return m, nil
 }

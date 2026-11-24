@@ -9,6 +9,7 @@ import (
 
 	"github.com/kjkrol/aabbworld/geom"
 	"github.com/kjkrol/gram/lod"
+	"github.com/kjkrol/gram/plugins/mosaic/site"
 	"github.com/kjkrol/mosaic/plane"
 )
 
@@ -31,12 +32,13 @@ type ground struct {
 	stale  int
 	staged bool
 
-	// the map and the parts it is laid in, a part a square of its tile
+	// the map, its roads laid as the board, and the parts it is laid in, a part a square of
+	// its tile
 	m            Map
+	board        *site.Board
 	tile         float32
 	pcols, prows int
 	parts        []part
-	meetings     []plane.Meeting
 	full         int
 	serial       uint64
 	within       float32

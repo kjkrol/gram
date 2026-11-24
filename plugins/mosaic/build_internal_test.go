@@ -118,9 +118,9 @@ func TestTheGroundIsWholeAtEveryTolerance(t *testing.T) {
 			t.Errorf("%s, with a fine middle the ground has %d holes, the first at %v",
 				name, holes, at)
 		}
-		if len(m.Roads) != 4 || len(m.Junctions) != 1 {
-			t.Errorf("%s: %d roads and %d junctions, want 4 and 1", name, len(m.Roads),
-				len(m.Junctions))
+		if n := m.Roads; len(n.Stretches) != 4 || len(n.Junctions) != 1 {
+			t.Errorf("%s: %d stretches and %d junctions, want 4 and 1", name,
+				len(n.Stretches), len(n.Junctions))
 		}
 	}
 }

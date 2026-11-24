@@ -1,0 +1,209 @@
+package site
+
+import (
+	"math"
+	"slices"
+
+	"github.com/kjkrol/aabbworld/geom"
+	roads "github.com/kjkrol/gram/plugins/roads/site"
+	"github.com/kjkrol/mosaic/plane"
+)
+
+// Kind is what a cell of the board is, or what a point laid for the picture alone shows.
+type Kind uint8
+
+// The kinds: a road's lane, its pavement by the kerb and the verge closing it, a junction's
+// middle, a roundabout's sector and an island within a junction; and the bank, the ground a
+// road keeps beside its verge, in the picture alone.
+const (
+	Lane Kind = iota
+	Pavement
+	Verge
+	Middle
+	Sector
+	Island
+	Bank
+	Kinds
+)
+
+func (k Kind) String() string {
+	return [...]string{"lane", "pavement", "verge", "middle", "sector", "island", "bank"}[k]
+}
+
+// Cell is what a group of the board's points is: its kind and whose it is, -1 where none.
+type Cell struct {
+	Kind Kind
+	// Stretch and Strip are the network's stretch and the strip of its cross-section a road's
+	// cell lies along, Junction a junction's.
+	Stretch  int
+	Strip    int
+	Junction int
+	// Piece is which of a strip's pieces the cell is from its path's start, or a junction's
+	// sector or island.
+	Piece int
+}
+
+// Point is a point of the board and what it shows in the picture.
+type Point struct {
+	plane.Point
+	Kind Kind
+}
+
+// Board is a network's roads laid as points of a plane, and what laying them did.
+type Board struct {
+	// Points stand in full: the board's, each naming its group, the view's own between them
+	// and the banks drawn alone. Plain are the roads told plainly for the coarse tolerances.
+	Points []Point
+	Plain  []Point
+	// Cells[g-1] is what the group g is; Masks are where the ground's own points give way.
+	Cells  []Cell
+	Masks  [][]geom.Vec
+	Report Report
+}
+
+// Report is what laying a board did, counted.
+type Report struct {
+	// Stretches and Junctions are those laid; Off those on another level, laid on none yet.
+	Stretches int
+	Junctions int
+	Off       int
+	// Stopgaps are the junctions with no shape, laid as their ground alone; Cut the roads
+	// that end inside another, cut back to clear it.
+	Stopgaps int
+	Cut      int
+	// Dropped counts the points that gave way to another thing's, by why.
+	Dropped map[string]int
+	// Pieces counts the cells the diagram left in pieces, by kind; of their pieces, Given went
+	// to the neighbour they share the most edge with and Apart became cells of their own.
+	// Merged counts the cells too small to stand that went to a neighbour whole.
+	Pieces [Kinds]int
+	Given  int
+	Apart  int
+	Merged int
+	// Most is the most neighbours a cell has, Over16 and Over32 the cells with more.
+	Most   int
+	Over16 int
+	Over32 int
+}
+
+// Config is how a board is laid over a ground.
+type Config struct {
+	// Ground is the ground's height at a place, Far the same told from afar, which the plain
+	// roads take; nil, level at zero and Ground.
+	Ground func(geom.Vec) float32
+	Far    func(geom.Vec) float32
+	// Terrain is the ground's own points of the game's over an area, which the cells' pieces
+	// are told among, asked of squares round the roads from several goroutines at once; nil,
+	// none.
+	Terrain func(area geom.AABB) []plane.Point
+	// Area is the ground's extent, which no point lies past; zero, none.
+	Area geom.AABB
+	// Keep is the tolerance the board's points stand to, the game's; Detail the coarsest the
+	// view's own points between them stand at; Plain the tolerance the plain roads stand from.
+	// Zero, 1, 0.25 and 1.5.
+	Keep   float32
+	Detail float32
+	Plain  float32
+}
+
+func (c Config) filled() Config {
+	if c.Ground == nil {
+		c.Ground = func(geom.Vec) float32 { return 0 }
+	}
+	if c.Far == nil {
+		c.Far = c.Ground
+	}
+	if c.Keep == 0 {
+		c.Keep = 1
+	}
+	if c.Detail == 0 {
+		c.Detail = 0.25
+	}
+	if c.Plain == 0 {
+		c.Plain = 1.5
+	}
+	return c
+}
+
+// Lay lays a network's roads of the ground's level as a board: each strip of a stretch one
+// cell from junction to junction, cut across every 400 m at most, each junction's middle one
+// cell, a roundabout's ring its sectors round its island, a cell left in pieces mended.
+func Lay(n *roads.Network, cfg Config) *Board {
+	b := newBuilder(n, cfg.filled())
+	b.plan()
+	for _, r := range b.roads {
+		if r != nil {
+			b.layRoad(r)
+		}
+	}
+	for _, j := range b.juncs {
+		if j != nil {
+			b.layJunction(j)
+		}
+	}
+	b.layJoints()
+	b.accept()
+	b.settle()
+	b.compact()
+	return b.board
+}
+
+// cellOf is the group of a cell, made the first time it is asked for
+func (b *builder) cellOf(c Cell) plane.Group {
+	g, ok := b.groups[c]
+	if !ok {
+		b.board.Cells = append(b.board.Cells, c)
+		g = plane.Group(len(b.board.Cells))
+		b.groups[c] = g
+	}
+	return g
+}
+
+// compact numbers the groups anew, those left with no point gone
+func (b *builder) compact() {
+	used := make([]bool, len(b.board.Cells)+1)
+	for _, p := range b.board.Points {
+		used[p.Group] = true
+	}
+	renum := make([]plane.Group, len(b.board.Cells)+1)
+	var cells []Cell
+	for g := 1; g < len(used); g++ {
+		if used[g] {
+			cells = append(cells, b.board.Cells[g-1])
+			renum[g] = plane.Group(len(cells))
+		}
+	}
+	for i := range b.board.Points {
+		b.board.Points[i].Group = renum[b.board.Points[i].Group]
+	}
+	b.board.Cells = cells
+}
+
+// graded is a road's height where it passes at: the ground's evened over a stretch round it
+func graded(ground func(geom.Vec) float32) func(xy) float32 {
+	return func(at xy) float32 {
+		var sum float32
+		n := 0
+		for dx := -12.0; dx <= 12; dx += 6 {
+			for dy := -12.0; dy <= 12; dy += 6 {
+				sum += ground(xy{at.x + dx, at.y + dy}.vec())
+				n++
+			}
+		}
+		return sum / float32(n)
+	}
+}
+
+// bounds is the area a board's points lie in, grown by a margin
+func (b *Board) bounds(grow float32) geom.AABB {
+	lo := geom.NewVec(float32(math.Inf(1)), float32(math.Inf(1)))
+	hi := geom.NewVec(float32(math.Inf(-1)), float32(math.Inf(-1)))
+	for _, p := range slices.Concat(b.Points, b.Plain) {
+		lo = geom.NewVec(min(lo.X, p.At.X), min(lo.Y, p.At.Y))
+		hi = geom.NewVec(max(hi.X, p.At.X), max(hi.Y, p.At.Y))
+	}
+	if lo.X > hi.X {
+		return geom.NewAABB(geom.NewVec(0, 0), geom.NewVec(1, 1))
+	}
+	return geom.NewAABB(lo.Sub(geom.NewVec(grow, grow)), hi.Add(geom.NewVec(grow, grow)))
+}

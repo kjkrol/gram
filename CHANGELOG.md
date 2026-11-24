@@ -15,12 +15,33 @@
   point), steps, a square, a car park; `Keys`, the closed list of the tags the board's rules
   read of them, and a road's own of them (`Road.Tags`): lanes, widths, one way, a ring, its
   pavements, bridge, tunnel and layer, a service road's use, a track's grade.
+- `roads/site`: a level's roads as they lie on the ground, in metres (`NewNetwork`): each
+  road's cross-section from its highway's numbers and its tags (`Table.Across`: lanes by the
+  way their traffic runs, pavements by the kerb, a verge either side), the places its lines
+  meet, end or change at, the stretches between, and the junctions the places gather into
+  with the roads too short to stand between them, each shaped by the mosaic's meetings and
+  composed along its inner roads: arms' end lines, kerbs, outline, islands, a roundabout's
+  ring cut into sectors. A road over or under another runs on a level of its own; ways to
+  walk, pedestrian streets, squares and car parks are left aside and counted.
+- `board/mapfile`: a highway's `sidewalk` in the level's road table, where its pavements are
+  when its tags say nothing.
+- `mosaic/site`: a network of roads in metres laid as the mosaic's board (`Lay`): the points
+  of its cells, each naming its group, and what each group is (`Cell`): a lane, a pavement or
+  the verge of a stretch's piece, a junction's middle, a roundabout's sector, an island. A
+  strip is one cell from junction to junction, cut every 400 m at the most; every cut across
+  (an end line, a change of the cross-section, a cut of its length) held by a pair of rows
+  mirrored in it; a point of one road giving way to another's by their rank; a cell left in
+  pieces mended; every cell's neighbours counted. A `Board` is plain values, written and read
+  back as it is.
 
 **Changed**
-- `mosaic`: a road's cells of the game's are as long as it runs straight, 96 m at the most
-  where they were 12 m, and shorter only round a bend: a kilometre of a straight road of two
-  lanes is some 50 cells where it was some 500. The road is drawn as it was. A ground in
-  outline has no cells of the game's.
+- **`mosaic.Map.Roads` is a network of roads in metres (`roads/site`), laid as the board by
+  `mosaic/site`**; `Section`, `Road` and `Junction` are gone. `Load` lays a level's roads of
+  every section its table has, meeting at any angle, a roundabout and a junction of several
+  places among them. A road's strips are each a cell from junction to junction, 400 m at the
+  most, where its cells stood 96 m apart: a kilometre of a straight road of two lanes is 18
+  cells where it was some 50. A cell lies in every part of the ground its points do; a road is
+  no longer cut where it leaves a part. A ground in outline has no cells of the game's.
 - `mosaic.Cut` gives every road to the overview, whatever `Cutting.Overview` says: the ground
   reads its roads from there.
 - `board/mapfile`: the network is the roadways and the pedestrian streets: a pavement, a

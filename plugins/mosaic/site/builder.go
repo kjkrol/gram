@@ -1,0 +1,645 @@
+package site
+
+import (
+	"math"
+	"slices"
+	"strings"
+
+	"github.com/kjkrol/aabbworld/geom"
+	roads "github.com/kjkrol/gram/plugins/roads/site"
+	"github.com/kjkrol/mosaic/plane"
+)
+
+// The rules a board is laid by, from the mosaic's proof, lengths in metres.
+const (
+	// how far apart a road's points stand along it, closer where another road or a junction's
+	// ground lies beside it, and how near its cells' edges keep to a bend's curve
+	spacing     = 12.0
+	spacingNear = 4.0
+	strays      = 0.5
+	smooth      = 0.05
+	// how far apart the view's own points stand between the game's along a road: two between
+	// two of them, as a lane's width apart
+	fineApart = spacing / 3
+	// the longest a strip's cell is along its road
+	longest = 400.0
+	// a road that ends inside another is cut back at the most so far, leaving at least so
+	// much of it, to where its end's row stands so far clear of the other's
+	deadMost  = 30.0
+	deadLeft  = 6.0
+	deadClear = 0.5
+	// how far either side of a cut across its pair of rows stands at the most, and how far
+	// either side of an edge between two strips a cut's points stand where a row of the other
+	// road lies on it
+	cutHalf   = 0.5
+	cutBeside = 0.45
+	// a corner's points along its kerb and how near its cells' edges keep to its curve
+	cornerApart = 3.0
+	cornerSag   = 0.1
+	// a junction's middle filled every fillStep, its points no nearer its outline than guard
+	fillStep = 3.5
+	guard    = 2.8
+	// how far either side of an island's edge and of a ring's cut their rows stand, and how
+	// far apart along them
+	islandRow = 1.5
+	ringRow   = 1.25
+	// no point of a ring's sector but a cut's own rows stands nearer the cut than this
+	cutKeep = 1.1
+	// how far past a road's bank the ground's own points give way
+	margin = 6.5
+	// the roads told plainly: their points along, and how long they run on into a junction
+	plainApart = 24.0
+	plainLead  = 3.5
+	plainFill  = 6.0
+)
+
+// end is what stands at a stretch's end
+type end uint8
+
+const (
+	open end = iota
+	atJunction
+	atJoint
+	deadEnd
+)
+
+// road is a stretch laid on the ground: its path between its end lines, its rows, what
+// stands at its ends, the pieces its strips are cut into and how far apart their points
+// stand along each
+type road struct {
+	si      int
+	s       *roads.Stretch
+	path    *line
+	rows    across
+	walk    [2]float64
+	rank    int
+	ends    [2]end
+	junc    [2]int
+	joined  [2]int
+	half    [2]float64 // how far either side of each end its pair of rows stands
+	cuts    []float64
+	spacing []float64
+	// where a road that ends runs into this one with no place of the map there, along it
+	mouths [][2]float64
+}
+
+func (r *road) pieces() int { return len(r.cuts) - 1 }
+
+// paved is how far the road is paved on a side of its line, the left where positive
+func (r *road) paved(side float64) float64 {
+	if side > 0 {
+		return float64(r.rows.half) + r.walk[1]
+	}
+	return float64(r.rows.half) + r.walk[0]
+}
+
+// bank is how far from the road's line its bank stands on a side, the left where positive
+func (r *road) bank(side float64) float64 {
+	return math.Abs(float64(r.rows.banks[sideOf(side)]))
+}
+
+// junc is a junction of the ground laid: its outline, its islands and its own stretches
+type junc struct {
+	ji      int
+	j       *roads.Junction
+	outline []xy
+	islands [][]xy
+	lo, hi  xy
+	own     map[int]bool
+	kerb    float32
+	stopgap bool
+}
+
+// in reports whether a place lies in the junction's ground deeper than slack
+func (j *junc) in(p xy, slack float64) bool {
+	if p.x < j.lo.x || p.y < j.lo.y || p.x > j.hi.x || p.y > j.hi.y {
+		return false
+	}
+	return inside(j.outline, p) && edgeDist(j.outline, p) > slack
+}
+
+// cand is a point waiting to be laid: of which cell, of which thing (a stretch's index or
+// a junction's, -1 less), how near a point of another thing's may stand, and when its turn
+// comes
+type cand struct {
+	p     plane.Point
+	kind  Kind
+	cell  Cell
+	thing int
+	apart float64
+	turn  int
+	test  Kind
+	plain bool
+}
+
+// The turns things are laid in: what is laid first keeps its place where another's would
+// stand too near.
+const (
+	turnLane = iota
+	turnMiddle
+	turnJoint
+	turnPavement
+	turnCornerPavement
+	turnVerge
+	turnCornerVerge
+	turnCap
+	turnIsland
+	turnBank
+)
+
+type builder struct {
+	net    *roads.Network
+	cfg    Config
+	board  *Board
+	ground func(xy) float32
+	far    func(xy) float32
+	groups map[Cell]plane.Group
+	roads  []*road
+	juncs  []*junc
+	segs   map[[2]int][]int
+	cands  []cand
+}
+
+// the side of the squares the roads are found by place in
+const segCell = 16.0
+
+// reachCos is the cosine of the angle within which two roads run alongside, not across
+var reachCos = math.Cos(30 * math.Pi / 180)
+
+func newBuilder(n *roads.Network, cfg Config) *builder {
+	return &builder{
+		net: n, cfg: cfg, board: &Board{Report: Report{Dropped: map[string]int{}}},
+		ground: graded(cfg.Ground), far: graded(cfg.Far), groups: map[Cell]plane.Group{},
+		roads: make([]*road, len(n.Stretches)), juncs: make([]*junc, len(n.Junctions)),
+		segs: map[[2]int][]int{},
+	}
+}
+
+// rank is how much a road of a highway has the say over another where both would lie
+func rank(highway string) int {
+	base := strings.TrimSuffix(highway, "_link")
+	order := []string{"motorway", "trunk", "primary", "secondary", "tertiary", "unclassified",
+		"residential", "living_street", "service", "track"}
+	if k := slices.Index(order, base); k >= 0 {
+		if base != highway {
+			return 2*k + 1
+		}
+		return 2 * k
+	}
+	return 99
+}
+
+// before reports whether a road has the say over another: the greater, and of two alike the
+// one the network holds first
+func (b *builder) before(a, o *road) bool {
+	return a.rank < o.rank || a.rank == o.rank && a.si < o.si
+}
+
+// plan finds what is laid: the junctions of the ground and the stretches between them, each
+// stretch's ends, its pieces and how closely its points stand
+func (b *builder) plan() {
+	for ji := range b.net.Junctions {
+		j := &b.net.Junctions[ji]
+		if j.Level != 0 {
+			b.board.Report.Off++
+			continue
+		}
+		jc := &junc{ji: ji, j: j, own: map[int]bool{}}
+		for _, si := range j.Inner {
+			jc.own[si] = true
+		}
+		var round []xy
+		for _, a := range j.Arms {
+			jc.own[a.End.Stretch] = true
+			jc.kerb = max(jc.kerb, b.net.Stretches[a.End.Stretch].Across.Kerb)
+			round = append(round, xyOf(a.Line[0]), xyOf(a.Line[1]))
+		}
+		if j.Refused == "" && len(j.Outline) >= 3 {
+			jc.outline = xys(j.Outline)
+			for _, is := range j.Islands {
+				jc.islands = append(jc.islands, xys(is))
+			}
+		} else {
+			for _, pi := range j.Places {
+				round = append(round, xyOf(b.net.Places[pi].At))
+			}
+			jc.outline, jc.stopgap = hull(round), true
+			if len(jc.outline) < 3 {
+				b.board.Report.Dropped["a junction with no ground"]++
+				continue
+			}
+			b.board.Report.Stopgaps++
+		}
+		jc.lo, jc.hi = box(jc.outline, 0)
+		b.juncs[ji] = jc
+		b.board.Report.Junctions++
+	}
+	for si := range b.net.Stretches {
+		s := &b.net.Stretches[si]
+		if s.Inner >= 0 {
+			continue
+		}
+		if s.Level != 0 {
+			b.board.Report.Off++
+			continue
+		}
+		laid := s.Laid()
+		if len(laid) < 2 {
+			b.board.Report.Dropped["a stretch with nothing left of it"]++
+			continue
+		}
+		l := lineOf(xys(laid))
+		if l.total < 1 || len(l.pts) < 2 {
+			b.board.Report.Dropped["a stretch with nothing left of it"]++
+			continue
+		}
+		r := &road{si: si, s: s, path: l, rows: rowsOf(s.Across), rank: rank(s.Highway),
+			junc: [2]int{-1, -1}, joined: [2]int{-1, -1}}
+		for _, st := range s.Across.Strips {
+			if st.Kind == roads.Pavement {
+				r.walk[sideOf(float64(st.Offset))] = float64(st.Width)
+			}
+		}
+		b.roads[si] = r
+		b.board.Report.Stretches++
+	}
+	for _, r := range b.roads {
+		if r != nil {
+			b.index(r)
+		}
+	}
+	b.deadEnds()
+	for _, r := range b.roads {
+		if r == nil {
+			continue
+		}
+		h := math.Min(cutHalf, r.path.total/8)
+		for e := range 2 {
+			p := b.net.Places[r.s.Places[e]]
+			switch {
+			case p.Junction >= 0 && b.juncs[p.Junction] != nil:
+				r.ends[e], r.junc[e], r.half[e] = atJunction, p.Junction, h
+			case p.Kind == roads.Joint:
+				r.ends[e], r.half[e] = atJoint, h
+				for _, x := range p.Ends {
+					if x.Stretch != r.si && b.roads[x.Stretch] != nil {
+						r.joined[e] = x.Stretch
+					}
+				}
+			case p.Kind == roads.DeadEnd:
+				r.ends[e], r.half[e] = deadEnd, h
+			}
+		}
+		n := max(1, int(math.Ceil(r.path.total/longest)))
+		for k := 0; k <= n; k++ {
+			r.cuts = append(r.cuts, r.path.total*float64(k)/float64(n))
+		}
+	}
+	// two roads end to end stand their pairs as far either side of the line they meet on
+	for _, r := range b.roads {
+		for e := range 2 {
+			if r == nil || r.ends[e] != atJoint || r.joined[e] < 0 {
+				continue
+			}
+			o := b.roads[r.joined[e]]
+			for oe := range 2 {
+				if o.ends[oe] == atJoint && o.joined[oe] == r.si {
+					h := math.Min(r.half[e], o.half[oe])
+					r.half[e], o.half[oe] = h, h
+				}
+			}
+		}
+	}
+	for _, r := range b.roads {
+		if r != nil {
+			b.space(r)
+		}
+	}
+}
+
+// deadEnds cuts a road that ends inside another, at an angle with no place of the map there,
+// back to where its end clears the other's rows; the other stands its points closer past the
+// mouth
+func (b *builder) deadEnds() {
+	type cut struct {
+		r  *road
+		e  int
+		by float64
+		o  *road
+		at float64
+	}
+	var cuts []cut
+	for _, r := range b.roads {
+		if r == nil {
+			continue
+		}
+		for e := range 2 {
+			p := b.net.Places[r.s.Places[e]]
+			if p.Kind != roads.DeadEnd || r.path.total < 2*deadLeft {
+				continue
+			}
+			at := func(s float64) (xy, xy) {
+				if e == 1 {
+					s = r.path.total - s
+				}
+				return r.path.frame(s)
+			}
+			best := cut{}
+			for _, o := range b.roads {
+				if o == nil || o == r || o.s.Places[0] == r.s.Places[0] ||
+					o.s.Places[0] == r.s.Places[1] || o.s.Places[1] == r.s.Places[0] ||
+					o.s.Places[1] == r.s.Places[1] {
+					continue
+				}
+				clear := float64(o.rows.reach()) + float64(r.s.Lead[e]) + deadClear
+				in := func(s float64) (float64, bool) {
+					c, dir := at(s)
+					along, off := o.path.foot(c)
+					if along < 0 || along > o.path.total || math.Abs(off) >= clear {
+						return 0, false
+					}
+					_, od := o.path.frame(along)
+					return along, math.Abs(od.dot(dir)) < reachCos
+				}
+				along, ok := in(0)
+				if !ok {
+					continue
+				}
+				s := 0.0
+				for s+0.5 <= math.Min(deadMost, r.path.total-deadLeft) {
+					if _, ok := in(s + 0.5); !ok {
+						break
+					}
+					s += 0.5
+				}
+				if s+0.5 > best.by {
+					best = cut{r: r, e: e, by: s + 0.5, o: o, at: along}
+				}
+			}
+			if best.r != nil {
+				cuts = append(cuts, best)
+			}
+		}
+	}
+	for _, c := range cuts {
+		l := c.r.path
+		if c.e == 0 {
+			c.r.path = lineOf(l.between(c.by, l.total))
+		} else {
+			c.r.path = lineOf(l.between(0, l.total-c.by))
+		}
+		reach := float64(c.r.rows.reach()) + spacing/2
+		c.o.mouths = append(c.o.mouths, [2]float64{c.at - reach, c.at + reach})
+		b.board.Report.Cut++
+	}
+}
+
+// sideOf is which side of a line an offset lies on: the right 0, the left 1
+func sideOf(off float64) int {
+	if off > 0 {
+		return 1
+	}
+	return 0
+}
+
+func cellAt(p xy) [2]int {
+	return [2]int{int(math.Floor(p.x / segCell)), int(math.Floor(p.y / segCell))}
+}
+
+// index notes a road in every square its path passes through
+func (b *builder) index(r *road) {
+	seen := map[[2]int]bool{}
+	for k := 1; k < len(r.path.pts); k++ {
+		a, c := r.path.pts[k-1], r.path.pts[k]
+		n := max(1, int(math.Ceil(c.sub(a).len()/(segCell/2))))
+		for i := 0; i <= n; i++ {
+			sq := cellAt(a.add(c.sub(a).mul(float64(i) / float64(n))))
+			if !seen[sq] {
+				seen[sq] = true
+				b.segs[sq] = append(b.segs[sq], r.si)
+			}
+		}
+	}
+}
+
+// others calls fn with every laid road but self within reach of a place: how far off its
+// line the place lies, to its left where positive, and how far along it
+func (b *builder) others(p xy, self int, reach float64, fn func(o *road, off, along float64)) {
+	c := cellAt(p)
+	n := int(math.Ceil(reach/segCell)) + 1
+	var seen []int
+	for dx := -n; dx <= n; dx++ {
+		for dy := -n; dy <= n; dy++ {
+			for _, si := range b.segs[[2]int{c[0] + dx, c[1] + dy}] {
+				if si == self || slices.Contains(seen, si) {
+					continue
+				}
+				seen = append(seen, si)
+				o := b.roads[si]
+				along, off := o.path.foot(p)
+				if math.Abs(off) <= reach {
+					fn(o, off, along)
+				}
+			}
+		}
+	}
+}
+
+// space has a piece of a road stand its points closer where another road's rows or a
+// junction's ground lie beside it, away from its ends: there the two sides' cells would bite
+// into each other between points standing far apart
+func (b *builder) space(r *road) {
+	reach := float64(r.rows.reach())
+	r.spacing = make([]float64, r.pieces())
+	for k := range r.spacing {
+		r.spacing[k] = spacing
+	}
+	near := func(s float64) bool {
+		at := r.path.point(s)
+		hit := false
+		b.others(at, r.si, reach+30, func(o *road, off, along float64) {
+			if slices.Contains(r.joined[:], o.si) || along < 0 || along > o.path.total {
+				return
+			}
+			hit = hit || math.Abs(off) < float64(o.rows.reach())+reach+1
+		})
+		for _, j := range b.juncs {
+			if j == nil || j.ji == r.junc[0] || j.ji == r.junc[1] {
+				continue
+			}
+			if at.x < j.lo.x-reach || at.y < j.lo.y-reach || at.x > j.hi.x+reach ||
+				at.y > j.hi.y+reach {
+				continue
+			}
+			hit = hit || inside(j.outline, at) ||
+				edgeDist(j.outline, at) < float64(r.rows.half)+4.5
+		}
+		return hit
+	}
+	for _, m := range r.mouths {
+		for k := range r.spacing {
+			if r.cuts[k] < m[1] && r.cuts[k+1] > m[0] {
+				r.spacing[k] = spacingNear
+			}
+		}
+	}
+	from, to := 15.0, r.path.total-15
+	if r.path.total < 40 {
+		from, to = 0.25*r.path.total, 0.75*r.path.total
+	}
+	for s := from; s <= to; s += 3 {
+		if near(s) {
+			k := 0
+			for k < r.pieces()-1 && r.cuts[k+1] < s {
+				k++
+			}
+			r.spacing[k] = spacingNear
+		}
+	}
+}
+
+// add notes a point waiting to be laid
+func (b *builder) add(c cand) { b.cands = append(b.cands, c) }
+
+// accept lays the points waiting in their turns: a point gives way to another thing it would
+// lie in, and to a point of another cell standing nearer than it may, the view's own among
+// them: they tell where a row runs between the game's points
+func (b *builder) accept() {
+	slices.SortStableFunc(b.cands, func(x, y cand) int { return x.turn - y.turn })
+	type laid struct {
+		at    xy
+		group plane.Group
+		thing int
+	}
+	const near = 2.0
+	grid := map[[2]int][]laid{}
+	sq := func(p xy) [2]int {
+		return [2]int{int(math.Floor(p.x / near)), int(math.Floor(p.y / near))}
+	}
+	for _, c := range b.cands {
+		at := xyOf(c.p.At)
+		if a := b.cfg.Area; a != (geom.AABB{}) && (c.p.At.X < a.TopLeft.X ||
+			c.p.At.Y < a.TopLeft.Y || c.p.At.X >= a.BottomRight.X ||
+			c.p.At.Y >= a.BottomRight.Y) {
+			continue
+		}
+		if c.plain {
+			b.board.Plain = append(b.board.Plain, Point{Point: c.p, Kind: c.kind})
+			continue
+		}
+		if why := b.gives(c, at); why != "" {
+			b.board.Report.Dropped[why]++
+			continue
+		}
+		g := plane.Group(0)
+		if c.kind != Bank {
+			g = b.cellOf(c.cell)
+		}
+		s := sq(at)
+		clash := false
+		for dx := -1; dx <= 1 && !clash; dx++ {
+			for dy := -1; dy <= 1 && !clash; dy++ {
+				for _, o := range grid[[2]int{s[0] + dx, s[1] + dy}] {
+					d := at.sub(o.at).len()
+					switch {
+					case o.group == g:
+						clash = d < 0.05
+					case o.thing == c.thing:
+						clash = d < 0.1
+					default:
+						clash = d < c.apart
+					}
+					if clash {
+						break
+					}
+				}
+			}
+		}
+		if clash {
+			b.board.Report.Dropped[c.test.String()+": too near another point"]++
+			continue
+		}
+		grid[s] = append(grid[s], laid{at, g, c.thing})
+		c.p.Group = g
+		b.board.Points = append(b.board.Points, Point{Point: c.p, Kind: c.kind})
+	}
+	b.cands = nil
+}
+
+// gives says why a point gives way to another thing it would lie in, empty where it does not:
+// a road's lane to a carriageway that has the say, its pavement to any carriageway and to a
+// pavement that has the say, its verge and bank to whatever is paved and to a verge that has
+// the say, and none of them in its own junction; a junction's point to another junction and
+// to a road not its own
+func (b *builder) gives(c cand, at xy) string {
+	if c.thing >= 0 {
+		r := b.roads[c.thing]
+		for e := range 2 {
+			if j := r.junc[e]; j >= 0 && b.juncs[j].in(at, 0.3) {
+				return c.test.String() + ": inside its own junction"
+			}
+		}
+		why := ""
+		b.others(at, r.si, 30, func(o *road, off, along float64) {
+			if why != "" || slices.Contains(r.joined[:], o.si) || along < -0.3 ||
+				along > o.path.total+0.3 {
+				return
+			}
+			d, paved := math.Abs(off), o.paved(off)
+			half := float64(o.rows.half)
+			first := b.before(o, r)
+			var over bool
+			switch c.test {
+			case Lane:
+				over = d < half-0.3 && first
+			case Pavement:
+				over = d < half+0.6 || d < paved-0.3 && first
+			default:
+				// beside another road, its verge is the one that has the say's
+				over = d < paved+0.6 || d < o.bank(off)+0.6 && first
+			}
+			if over {
+				why = c.test.String() + ": inside another road"
+			}
+		})
+		return why
+	}
+	j := b.juncs[-1-c.thing]
+	for _, o := range b.juncs {
+		if o != nil && o != j && o.in(at, 0.3) {
+			return c.test.String() + " of a junction: inside another junction"
+		}
+	}
+	if c.test == Island {
+		return ""
+	}
+	why := ""
+	b.others(at, -1, 30, func(o *road, off, along float64) {
+		if why != "" || j.own[o.si] || along < -0.3 || along > o.path.total+0.3 {
+			return
+		}
+		d, paved := math.Abs(off), o.paved(off)
+		var over bool
+		switch c.test {
+		case Pavement:
+			over = d < float64(o.rows.half)+0.6
+		case Verge, Bank:
+			over = d < paved+0.6
+		default:
+			over = d < paved+0.3
+		}
+		if over {
+			why = c.test.String() + " of a junction: inside a road not its own"
+		}
+	})
+	return why
+}
+
+// point is a point of the board's at a place, of a kind
+func (b *builder) point(at xy, k Kind, lift float32) plane.Point {
+	p := plane.Point{At: at.vec(), Height: lift, Keep: b.cfg.Keep}
+	if k == Lane || k == Middle || k == Sector {
+		p.Step = 1
+	}
+	return p
+}

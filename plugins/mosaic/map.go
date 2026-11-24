@@ -4,6 +4,7 @@ import (
 	"image/color"
 
 	"github.com/kjkrol/aabbworld/geom"
+	roads "github.com/kjkrol/gram/plugins/roads/site"
 )
 
 // Map is a ground: its heights and the roads laid over it.
@@ -20,10 +21,8 @@ type Map struct {
 	Apart float32
 	Rungs int
 	Seed  uint64
-	// Section is how every road lies across.
-	Section   Section
-	Roads     []Road
-	Junctions []Junction
+	// Roads is the ground's roads in metres, laid as the mosaic's board; nil, none.
+	Roads *roads.Network
 }
 
 func (m Map) filled() Map {
@@ -45,36 +44,11 @@ func (m Map) filled() Map {
 	return m
 }
 
-// Section is a road across: its lanes, and a pavement and a verge either side.
-type Section struct {
-	Lanes int
-	Lane  float32
-	// Walk is how wide a pavement is, more than half a lane; Kerb how high it stands; Verge how
-	// wide the verge past it is.
-	Walk  float32
-	Kerb  float32
-	Verge float32
-}
-
-// Road is a road's middle line; an end at a Junction's place stops where the junction begins,
-// and runs straight that far.
-type Road struct {
-	Path []geom.Vec
-}
-
-// Junction is where roads' ends meet: the ways they leave it, in the order that turns left,
-// and the radius its kerbs round the corners at.
-type Junction struct {
-	At     geom.Vec
-	Ways   []geom.Vec
-	Radius float32
-}
-
 // Kind is a kind of the ground's surface.
 type Kind uint8
 
-// The kinds: the ground itself, a road's lanes, its pavement, its verge, the ground a road
-// keeps beside it far off, and a junction's own.
+// The kinds: the ground itself, a road's lanes, its pavement, its verge and a junction's
+// island, the ground a road keeps beside it, and a junction's carriageway.
 const (
 	Ground Kind = iota
 	Carriageway
