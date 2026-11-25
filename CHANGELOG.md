@@ -102,6 +102,10 @@
   between roads, a footway, a green strip and a track each its own (`Square`, `Separator`,
   `Footway`, `Green`, `Track`).
 
+**Fixed**
+- `mosaic.CensusOf` lays a window as far as the cells it counts reach: a cell reaching more
+  than half a kilometre past its window failed the census.
+
 **Changed**
 - `mosaic/site.Rules` is 3: a board kept by older rules is laid anew. A group of the board with
   no point of the game's is none: the picture's own points of it are of no group.
@@ -124,6 +128,11 @@
   first time it runs.
 - mosaic v0.2.0: the ground's points differ from before, scattered rung by rung so a part of
   the ground is the same part of the whole.
+- `mosaic`: the flat ground is one cell of the game's a square of 256 m, of the ground's own
+  points in it, where its heights lie within the relief's tolerance and nothing of the board
+  lies in it, no cell of it wider than 384 m: an island's sea in some 15 cells a square
+  kilometre where it had some 130. `CensusOf` counts such a cell once and judges the ground's
+  own cells, in pieces or of more than 32 neighbours, as it judges the board's.
 
 **Improved**
 - `mosaic`: a ground wider than two kilometres is laid as its board a block at a time, a few

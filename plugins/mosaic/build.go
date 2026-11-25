@@ -350,10 +350,9 @@ func pointOf(p mapfile.BoardPoint) site.Point {
 		Drawn: p.Drawn, Step: p.Step, Group: plane.Group(p.Group)}, Kind: site.Kind(p.Kind)}
 }
 
-// roads are the steps that lay a part's roads at a state: the masks, then in full the
-// board's points and the roads told plainly, in outline those alone
-func (g *ground) roads(i int, s state) []step {
-	b := g.boardOf(i)
+// stepsOf are the steps that lay what of the board a part holds at a state: the masks, then in
+// full the board's points and the roads told plainly, in outline those alone
+func stepsOf(b partBoard, s state) []step {
 	var steps []step
 	for _, outline := range b.masks {
 		steps = append(steps, step{outline: outline, mask: true})

@@ -1,0 +1,6 @@
+{
+"type": "FeatureCollection",
+"features": [
+{"type": "Feature", "id": "shore-road", "properties": {"highway": "residential", "name": "Shore Road"}, "geometry": {"type": "LineString", "coordinates": [[40, 1560], [1000, 1610], [2008, 1700]]}}
+]
+}

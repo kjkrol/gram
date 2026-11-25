@@ -66,6 +66,7 @@ func (g *ground) partAt(at geom.Vec) int {
 func (g *ground) make(i int, s state) *laying {
 	p := &g.parts[i]
 	l := &laying{}
+	b := g.boardOf(i)
 	if s == outlined {
 		l.terrain = plane.Coarse(p.box, g.m.Apart, g.m.Seed, g.m.Far, g.m.Rungs,
 			min(outlineFrom, g.m.Rungs-1))
@@ -76,11 +77,12 @@ func (g *ground) make(i int, s state) *laying {
 	} else {
 		l.terrain = plane.Relief(p.box, g.m.Apart, g.m.Seed, g.m.Ground, g.m.Rungs)
 		// the points the heights ask for more finely than a board needs are the picture's
-		for i := range l.terrain {
-			l.terrain[i].Drawn = l.terrain[i].Keep < g.within
+		for k := range l.terrain {
+			l.terrain[k].Drawn = l.terrain[k].Keep < g.within
 		}
+		g.flatten(i, l.terrain, b)
 	}
-	l.steps = g.roads(i, s)
+	l.steps = stepsOf(b, s)
 	return l
 }
 

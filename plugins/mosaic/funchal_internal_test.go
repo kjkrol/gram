@@ -244,7 +244,8 @@ func sameBoards(t *testing.T, parted, whole *site.Board) {
 
 // TestACensusCountedAWindowAtATimeIsTheCensusOfTheWhole counts the board of Funchal's
 // stretch a part of the ground at a time, laid with the parts round it alone, and holds it
-// to the census of the ground laid whole.
+// to the census of the ground laid whole; with less round a window than its cells reach, its
+// cells as the whole's, the window laid as far as they do.
 func TestACensusCountedAWindowAtATimeIsTheCensusOfTheWhole(t *testing.T) {
 	const side = 592
 	dir := t.TempDir()
@@ -275,6 +276,14 @@ func TestACensusCountedAWindowAtATimeIsTheCensusOfTheWhole(t *testing.T) {
 	}
 	if parted != whole || whole.Ground == 0 {
 		t.Errorf("counted a window at a time %+v, whole %+v", parted, whole)
+	}
+	// the cells are judged whole; what is sampled near the core's edge wants the reach
+	censusReach = 128
+	short, err := CensusOf(m, m.Roads, side, side)
+	if err != nil || short.Kinds != whole.Kinds || short.Ground != whole.Ground ||
+		short.Pieces != whole.Pieces || short.Over32 != whole.Over32 || short.Most != whole.Most {
+		t.Errorf("counted a window at a time with 128 m round %+v (%v), whole %+v", short, err,
+			whole)
 	}
 }
 

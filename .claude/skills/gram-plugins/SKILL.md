@@ -1336,8 +1336,12 @@ the board on the mosaic, roads and navigation).
   is counted a window of parts at a time (`censusSide` 2048 m, laid with `censusReach` 512 m
   round it): a cell by its first point of the game's, a junction by its first place, a sample
   by where it lies, the ground's own cells (`Census.Ground`) where their points lie, those of
-  windows the board has nothing in from their parts' relief alone; it errs where a cell
-  reaches farther than its window laid. A group whose points are all the view's (`Census.Bare`:
+  windows the board has nothing in from their parts' relief alone, never laid: their cells'
+  pieces and neighbours go unjudged (the open sea, the empty mountains; laying them was some
+  six seconds a window, 435 on the island with its sea). A window lays farther than its reach
+  where a cell it counts reaches farther (2026-11-25: a separator wider than the reach, met
+  once the island's frame moved the windows); what is sampled near a core's edge still wants
+  the reach. A group whose points are all the view's (`Census.Bare`:
   four on the proof's 2 km at the level's edge) is in the table and on no cell of the game's.
 - **A ground wider than `layBlock` (2048 m) is laid as its board a block at a time** (2026-11-25,
   stage 12, the island): the island's whole `site.Lay` passed 9 GB unfinished. A block is laid
@@ -1348,6 +1352,29 @@ the board on the mosaic, roads and navigation).
   (`numberOf`'s, a counter of one laying) are numbered anew as the blocks meet them. Held to the
   board laid whole on the test's stretch and on the 2 km of Funchal, the 9 032 cells alike; a
   reach too short splits cells at the blocks' edges.
+- **The flat ground is one cell a square** (2026-11-25, stage 12b: the island under the user's
+  ceiling of about 409 600 cells): a square of 256 m from the world's corner, its heights within
+  `within`, nothing of the board in it (a point, plain or not, or a mask's box), is one cell of
+  its points of the game's but those reaching past 384 m across, of the largest piece they
+  make (`flatten`, in `make` and in the census's windows not laid). A point's reach and its
+  neighbours are its region among the ground's points of the game's of every rung within
+  `flatBand` (64 m) of the square, read in a band round the part, and of the sparser rungs as
+  far as 256 m, sorted by place: the same set and order whatever part holds the square. The
+  true diagram has only more points, but for one a mask nearby hides: the 16 m under the
+  user's 400 m are its slack. A square wider than its part
+  reads its relief whole and the board of every part under it. The board's laying sees the
+  ground ungrouped (`Map.Lay`'s `Terrain`): the board stays. Traps: the coarsest rung is far
+  from a maximal packing (a place up to ~124 m from its nearest point), so a square's points
+  alone reach ~500 m across; a reach fixed per point (64 m past the square) left 4 % of the
+  sea's points single where the bound on the whole cell leaves 0.5 %; a point by a square's
+  edge may have only other squares' round it, the square's cell in two pieces (three on
+  Madeira); over the flat sea a point of the finer rungs with no plane to be judged by stands
+  at every tolerance, a point of the game's the coarser rungs alone miss (the same three
+  pieces, read among those); the band alone, nothing past it, leaves a point by the square's
+  edge a region not known whole, single (two a square, the island 44 000 cells over the
+  ceiling). Dropped: quarters of 128 m for the coast (at most 900 of
+  Madeira's cells: its sea points lie where the shoreline crosses). Paul da Serra is not flat
+  at 4 m (its squares span 15–65 m).
 - A triangle is an instance of six vec4 (its corners with its colour's channels, the ways up
   off the ground), a sector a `render.Instances` of its own: `render` has no vertex buffers.
 - **A level in tiles** (`Cut`, the layout in the README): two tiers, `0` and the overview `3`

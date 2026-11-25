@@ -21,7 +21,7 @@ import (
 type Census struct {
 	// Kinds counts the board's cells by their kind, Bare those of them with no point of the
 	// game's, the view's alone: no cell of the game's stands for them. Ground counts the
-	// ground's own cells of the game's, of no board's group.
+	// ground's own cells of the game's, of no board's group, a flat square's once.
 	Kinds  [site.Kinds]int
 	Bare   int
 	Ground int
@@ -36,7 +36,8 @@ type Census struct {
 	Strays int
 	Stray  float32
 	// Pieces counts the cells in more than one piece, Over32 those with more than 32
-	// neighbours; Most is the most neighbours a cell has; Split the middles cut in two for it.
+	// neighbours, the board's and, in the windows it lies in, the ground's own; Most is the
+	// most neighbours a cell has; Split the middles cut in two for it.
 	Pieces int
 	Over32 int
 	Most   int
@@ -103,7 +104,8 @@ func CensusOf(m Map, n *roads.Network, width, height float32) (Census, error) {
 }
 
 // ground counts the ground's own cells of the game's in windows the board has nothing in, no
-// mask hiding any: the points of their parts' relief that stand at the game's tolerance
+// mask hiding any: the points of their parts' relief that stand at the game's tolerance, a flat
+// square's cell once, where its least point lies
 func (k *counting) ground(windows []int) int {
 	g := k.g
 	var parts []int
@@ -120,10 +122,20 @@ func (k *counting) ground(windows []int) int {
 	for range runtime.GOMAXPROCS(0) {
 		all.Go(func() {
 			for i := int(next.Add(1)) - 1; i < len(parts); i = int(next.Add(1)) - 1 {
+				part := parts[i]
+				terrain := plane.Relief(g.parts[part].box, g.m.Apart, g.m.Seed, g.m.Ground,
+					g.m.Rungs)
+				for j := range terrain {
+					terrain[j].Drawn = terrain[j].Keep < g.within
+				}
 				n := 0
-				for _, p := range plane.Relief(g.parts[parts[i]].box, g.m.Apart, g.m.Seed,
-					g.m.Ground, g.m.Rungs) {
-					if p.Keep >= g.within {
+				for _, at := range g.flatten(part, terrain, g.boardOf(part)) {
+					if g.partAt(at) == part {
+						n++
+					}
+				}
+				for _, p := range terrain {
+					if !p.Drawn && p.Group == 0 {
 						n++
 					}
 				}
@@ -136,8 +148,9 @@ func (k *counting) ground(windows []int) int {
 }
 
 // the ground is counted a window of its parts at a time, so its memory is a window's: a core
-// of censusSide at the most, laid in full with censusReach round it, the most a cell reaches
-// past its own part (a strip's longest cell and the sparse ground round it), metres
+// of censusSide at the most, laid in full with censusReach round it, what a strip's longest
+// cell and the sparse ground round it reach past its own part, and farther where a cell it
+// counts reaches farther, metres
 var (
 	censusSide  float32 = 2048
 	censusReach float32 = 512
@@ -156,11 +169,13 @@ type counting struct {
 	// juncs are the groups of each junction, laid whether a junction has a middle or a sector
 	juncs map[int][]plane.Group
 	laid  map[int]bool
-	// a window's core is side parts a side, laid with reach parts round it; cols by rows of
-	// them, busy where the board has anything to count
+	// a window's core is side parts a side, laid with reach parts round it and farther where a
+	// cell it counts reaches farther (wider: its least column and row and past its greatest);
+	// cols by rows of them, busy where the board has anything to count
 	side, reach int
 	cols, rows  int
 	busy        []bool
+	wider       map[int][4]int
 	at          [2]int
 	lo, hi      [2]int
 	// the lanes' strips, their cells and how far along their stretch's laid path their points
@@ -172,6 +187,9 @@ type counting struct {
 	roadsNear func(geom.Vec, float32) bool
 	stood     func(geom.Vec) bool
 	outlines  map[[2]int][]int
+	// a cell's rings and neighbours, as it is judged
+	rings [][]geom.Vec
+	near  []uid.UID64
 }
 
 type strip struct{ stretch, strip int }
@@ -202,6 +220,25 @@ func newCounting(g *ground, b *site.Board, n *roads.Network, w, h float32) *coun
 		bx.TopLeft = geom.NewVec(min(bx.TopLeft.X, p.At.X), min(bx.TopLeft.Y, p.At.Y))
 		bx.BottomRight = geom.NewVec(max(bx.BottomRight.X, p.At.X),
 			max(bx.BottomRight.Y, p.At.Y))
+	}
+	k.wider = map[int][4]int{}
+	t := g.tile
+	for gi, a := range k.anchor {
+		if a < 0 {
+			continue
+		}
+		wx, wy := k.windowOf(b.Points[a].At)
+		bx := k.box[gi]
+		need := [4]int{
+			max(int((bx.TopLeft.X-cellRound)/t), 0), max(int((bx.TopLeft.Y-cellRound)/t), 0),
+			min(int(math.Ceil(float64((bx.BottomRight.X+cellRound)/t))), g.pcols),
+			min(int(math.Ceil(float64((bx.BottomRight.Y+cellRound)/t))), g.prows),
+		}
+		if f, ok := k.wider[wy*k.cols+wx]; ok {
+			need = [4]int{min(f[0], need[0]), min(f[1], need[1]), max(f[2], need[2]),
+				max(f[3], need[3])}
+		}
+		k.wider[wy*k.cols+wx] = need
 	}
 	// a window is counted where a point of the board lies near its core, or a pavement line
 	// runs through it, walked or not
@@ -312,12 +349,16 @@ func (k *counting) all(c *Census) {
 	}
 }
 
-// lay has the parts of a window's core stand in full with those within its reach, every other
-// part bare
+// lay has the parts of a window's core stand in full with those within its reach and those
+// the cells it counts reach, every other part bare
 func (k *counting) lay(wx, wy int) {
 	g := k.g
 	k.lo = [2]int{max(wx*k.side-k.reach, 0), max(wy*k.side-k.reach, 0)}
 	k.hi = [2]int{min((wx+1)*k.side+k.reach, g.pcols), min((wy+1)*k.side+k.reach, g.prows)}
+	if f, ok := k.wider[wy*k.cols+wx]; ok {
+		k.lo = [2]int{min(k.lo[0], f[0]), min(k.lo[1], f[1])}
+		k.hi = [2]int{max(k.hi[0], f[2]), max(k.hi[1], f[3])}
+	}
 	for i := range g.parts {
 		x, y := i%g.pcols, i/g.pcols
 		g.parts[i].want = bare
@@ -339,15 +380,16 @@ func (k *counting) laidAt(at geom.Vec) bool {
 	return x >= k.lo[0] && x < k.hi[0] && y >= k.lo[1] && y < k.hi[1]
 }
 
-// within reports whether a box and as far round it as a cell's points' neighbours lie is laid
-// in full, or past the ground's edge
+// how far round a cell's points their neighbours lie, metres
+const cellRound = 64
+
+// within reports whether a box and cellRound round it is laid in full, or past the ground's edge
 func (k *counting) within(b geom.AABB) bool {
-	const round = 64
 	t := k.g.tile
-	return (k.lo[0] == 0 || b.TopLeft.X-round >= float32(k.lo[0])*t) &&
-		(k.lo[1] == 0 || b.TopLeft.Y-round >= float32(k.lo[1])*t) &&
-		(k.hi[0] == k.g.pcols || b.BottomRight.X+round <= float32(k.hi[0])*t) &&
-		(k.hi[1] == k.g.prows || b.BottomRight.Y+round <= float32(k.hi[1])*t)
+	return (k.lo[0] == 0 || b.TopLeft.X-cellRound >= float32(k.lo[0])*t) &&
+		(k.lo[1] == 0 || b.TopLeft.Y-cellRound >= float32(k.lo[1])*t) &&
+		(k.hi[0] == k.g.pcols || b.BottomRight.X+cellRound <= float32(k.hi[0])*t) &&
+		(k.hi[1] == k.g.prows || b.BottomRight.Y+cellRound <= float32(k.hi[1])*t)
 }
 
 // own reports whether a place lies in the core of the window laid
@@ -374,8 +416,6 @@ func (k *counting) count(wx, wy int, c *Census) error {
 		ids[plane.Group(gi+1)] = id
 		known[id] = true
 	}
-	var rings [][]geom.Vec
-	var buf []uid.UID64
 	for gi, a := range k.anchor {
 		if a < 0 || !own(b.Points[a].At) {
 			continue
@@ -384,22 +424,7 @@ func (k *counting) count(wx, wy int, c *Census) error {
 			return fmt.Errorf("mosaic: a %v reaches farther than the ground laid round it",
 				b.Cells[gi].Kind)
 		}
-		id := ids[plane.Group(gi+1)]
-		rings = g.plane.Rings(id, rings[:0])
-		pieces := 0
-		for _, r := range rings {
-			if area2(r) > 0 {
-				pieces++
-			}
-		}
-		if pieces != 1 {
-			c.Pieces++
-		}
-		buf = g.plane.Neighbours(id, buf[:0])
-		c.Most = max(c.Most, len(buf))
-		if len(buf) > 32 {
-			c.Over32++
-		}
+		k.judge(ids[plane.Group(gi+1)], c)
 	}
 	g.plane.Each(func(id uid.UID64) {
 		if known[id] {
@@ -407,6 +432,7 @@ func (k *counting) count(wx, wy int, c *Census) error {
 		}
 		if _, at, o := g.plane.Outline(id); kindOf(uint64(o)) == Ground && own(at) {
 			c.Ground++
+			k.judge(id, c)
 		}
 	})
 	for ji, j := range k.n.Junctions {
@@ -439,6 +465,26 @@ func (k *counting) count(wx, wy int, c *Census) error {
 	c.Unwalked += lost
 	c.Mouths += mouths
 	return nil
+}
+
+// judge counts a cell of the game's in more than one piece or of more than 32 neighbours, and
+// the most neighbours a cell has
+func (k *counting) judge(id uid.UID64, c *Census) {
+	k.rings = k.g.plane.Rings(id, k.rings[:0])
+	pieces := 0
+	for _, r := range k.rings {
+		if area2(r) > 0 {
+			pieces++
+		}
+	}
+	if pieces != 1 {
+		c.Pieces++
+	}
+	k.near = k.g.plane.Neighbours(id, k.near[:0])
+	c.Most = max(c.Most, len(k.near))
+	if len(k.near) > 32 {
+		c.Over32++
+	}
 }
 
 func boxOf(path []geom.Vec) geom.AABB {

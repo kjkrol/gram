@@ -1,0 +1,21 @@
+# a flat ground 2048 m a side at 0 m, made up for the tests: a road along its north, a hill
+# 45 m high south of the road's east end
+size: [2048, 2048]
+seed: 5
+heights:
+  file: heights.png
+  pixel: 16
+  lowest: 0
+  step: 0.01
+features: features.geojson
+corner: 8
+roads:
+  residential:
+    lanes: 2
+    lane: 3.5
+    walk: 2.5
+    kerb: 0.15
+    verge: 1.5
+mosaic:
+  apart: 4
+  rungs: 5
