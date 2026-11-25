@@ -14,7 +14,8 @@ import (
 // roundabouts its census found open, roads/site's testdata/cases (© OpenStreetMap
 // contributors, under the ODbL), at their own corner and where they lie on the island: every
 // junction laid and every roundabout's sectors closing round its island, the same middles,
-// sectors and islands either way, a sector the board leaves in pieces apart all its cells.
+// sectors and islands either way, a sector the board leaves in pieces apart all its cells, a
+// ring cut only where the land between two arms is its own.
 func TestTheIslandsRoundaboutsCloseWhereverTheyLie(t *testing.T) {
 	for _, c := range []struct {
 		name string
@@ -28,6 +29,9 @@ func TestTheIslandsRoundaboutsCloseWhereverTheyLie(t *testing.T) {
 		{"loop", 320, geom.NewVec(13370, 21437)},
 		// a sector left in pieces apart where it lies on the island, opened as its frame moved
 		{"long-ring", 416, geom.NewVec(35472, 31357)},
+		// its junction running on into a corridor of several places and down an arm, whose
+		// kerbs cut sectors that never reached the island
+		{"machico", 208, geom.NewVec(52342, 23596)},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			f, err := mapfile.Load(os.DirFS("../roads/site/testdata/cases/"+c.name),

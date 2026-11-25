@@ -492,16 +492,22 @@ func TestNetwork_AStretchItsJunctionsShapesLeaveNoBodyOfIsTheirs(t *testing.T) {
 	}
 	a, b := -1, -1
 	for _, p := range n.Places {
-		switch p.At {
-		case geom.NewVec(78.4, 81.8):
+		// a place is kept on a grid of 1/256 m
+		switch {
+		case near(p.At, geom.NewVec(78.4, 81.8)):
 			a = p.Junction
-		case geom.NewVec(92.4, 92.9):
+		case near(p.At, geom.NewVec(92.4, 92.9)):
 			b = p.Junction
 		}
 	}
 	if a < 0 || a != b {
 		t.Errorf("the link's places are of the junctions %d and %d, want one", a, b)
 	}
+}
+
+func near(a, b geom.Vec) bool {
+	d := a.Sub(b)
+	return math.Hypot(float64(d.X), float64(d.Y)) < 0.01
 }
 
 func TestNetwork_ARingOfOnePlaceClosesRoundItsIsland(t *testing.T) {

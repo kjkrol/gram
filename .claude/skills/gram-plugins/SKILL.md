@@ -1496,9 +1496,21 @@ the board on the mosaic, roads and navigation).
   moved among them. The junction's middle, its islands and its plain fill stand on a grid from
   their own box's corner, not the world's; a ring's cut narrower than its rows' room gets one
   pair amid its carriageway; an island too small for its rows its innermost point (a turning
-  loop's). Left open on Madeira: a ring half of it on a bridge (stage 7's levels) and Machico's,
-  its junction running on into a corridor of several places and down an arm, where three
-  narrow sectors cut by angle from its centre lie off its island.
+  loop's). Left open on Madeira: a ring half of it on a bridge (stage 7's levels).
+- **The board is the same wherever its map lies** (2026-11-25, stage 12e): a float32 holds a
+  place to 4 mm at the island's 48 km and to a hundredth of that near the corner, and the
+  rules turned such crumbs into other cells (a ring open, separators in pieces as the frame
+  moved). So a place `roads/site` or `mosaic/site` works out is kept on 1/256 m (`placed`,
+  `Floor(x+0.5)`: `Round` takes a negative half the other way), the library's `Meet` and
+  `Line.Points` run in the place's and the path's own frame (`armsAt`, `laidAt`), a station's
+  way left read off the frame's own points (off the rounded ones it was 0.8 % out at 0.5 m),
+  the points the mirrors' index of squares finds are met in the board's order (`near`: the
+  squares fall elsewhere, and a mirror's or a donor's tie went the other way) and a square
+  filled from its own corner. Held by `TestABoardIsTheSameWhereverItsMapLies` (nine cuts at
+  four places, the same points within a centimetre). Still at the world's coordinates: the
+  diagram the pieces rule measures (the library's corners in float32), the kerbs' rays
+  (`cast` keeps the first of two hits alike far) and the ground's own points (`Fill`, by
+  design).
 
 ## roads, with site
 
@@ -1617,7 +1629,10 @@ the board on the mosaic, roads and navigation).
   the path). Traps: one of the island's six, and Faial's ring, failed only at the island's
   coordinates (float32 at ~48 km; millimetres flip a joint), so a case is cut exactly (a point
   less its corner, north up as mapfile reads it) and laid at its corner and where it lies;
-  centimetres hid both.
+  centimetres hid both. A ring is cut only where the land between two arms is its own: a kerb
+  whose nose lies more than `noseOff` past the ring's carriageway (between two places of the
+  junction farther on, Machico's corridor and arm) cut a sector by angle that never reached
+  the island.
 
 ## telemetry
 

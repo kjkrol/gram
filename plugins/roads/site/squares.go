@@ -80,7 +80,7 @@ func squaresOf(features []mapfile.Feature) []Square {
 		}
 		if !within {
 			deep, at := deepOf(a)
-			out = append(out, Square{Outline: vecs(a), Deep: deep, Inmost: at.vec(),
+			out = append(out, Square{Outline: vecs(a), Deep: deep, Inmost: at.placed(),
 				box: boundsOf(a)})
 		}
 	}

@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"github.com/kjkrol/aabbworld/geom"
+	"github.com/kjkrol/mosaic/plane"
 )
 
 // xy is a place worked out in float64, inside a computation alone
@@ -19,6 +20,16 @@ func (a xy) left() xy           { return xy{-a.y, a.x} }
 func (a xy) cross(b xy) float64 { return a.x*b.y - a.y*b.x }
 func (a xy) dot(b xy) float64   { return a.x*b.x + a.y*b.y }
 func (a xy) vec() geom.Vec      { return geom.NewVec(float32(a.x), float32(a.y)) }
+
+// grain is the grid a place the board works out is kept on, in metres: as fine as a float32
+// holds 65 km from the world's corner, so the place is the same wherever the map lies
+const grain = 1.0 / 256
+
+// placed is a place worked out as the board keeps it
+func (a xy) placed() geom.Vec {
+	return geom.NewVec(float32(math.Floor(a.x/grain+0.5)*grain),
+		float32(math.Floor(a.y/grain+0.5)*grain))
+}
 
 func (a xy) unit() xy {
 	if l := a.len(); l > 0 {
@@ -40,9 +51,36 @@ func xys(path []geom.Vec) []xy {
 func vecs(path []xy) []geom.Vec {
 	out := make([]geom.Vec, len(path))
 	for i, p := range path {
-		out[i] = p.vec()
+		out[i] = p.placed()
 	}
 	return out
+}
+
+// pointsOf is a line's points laid where its path lies
+func pointsOf(l plane.Line) []plane.Point {
+	pts, o := laidAt(l)
+	for i := range pts {
+		pts[i].At = xyOf(pts[i].At).add(o).placed()
+	}
+	return pts
+}
+
+// laidAt is a line's points laid in the frame of its path's start, and that start: the plane
+// lays them the same wherever the map lies
+func laidAt(l plane.Line) ([]plane.Point, xy) {
+	if len(l.Path) == 0 {
+		return l.Points(), xy{}
+	}
+	o := l.Path[0]
+	path := make([]geom.Vec, len(l.Path))
+	for i, v := range l.Path {
+		path[i] = v.Sub(o)
+	}
+	l.Path = path
+	if h := l.Height; h != nil {
+		l.Height = func(at geom.Vec) float32 { return h(at.Add(o)) }
+	}
+	return l.Points(), xyOf(o)
 }
 
 // line is a path with how far along it each of its points lies

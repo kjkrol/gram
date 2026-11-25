@@ -3,6 +3,7 @@ package site
 import (
 	"math"
 
+	"github.com/kjkrol/aabbworld/geom"
 	mosaic "github.com/kjkrol/mosaic/plane"
 )
 
@@ -118,10 +119,11 @@ func (n *Network) portals(j int, m met) {
 	}
 }
 
-// overCap is how far along an arm of another level, met at a place with others as arms, its
-// carriageway runs before it begins to lie over (under) a road of the ground it crosses, held
-// short by overBack and no nearer than its corners need; reach where it does not before
-func (n *Network) overCap(at xy, arms []mosaic.Arm, k int, e End, reach float64) float64 {
+// overCap is how far along an arm of another level, met at a place with others as arms (in the
+// place's own frame), its carriageway runs before it begins to lie over (under) a road of the
+// ground it crosses, held short by overBack and no nearer than its corners need; reach where
+// it does not before
+func (n *Network) overCap(arms []mosaic.Arm, k int, e End, reach float64) float64 {
 	ground := n.over[e.Stretch]
 	if len(ground) == 0 {
 		return reach
@@ -145,7 +147,7 @@ func (n *Network) overCap(at xy, arms []mosaic.Arm, k int, e End, reach float64)
 	}
 	for s := 0.0; s < reach; s += overStep {
 		if lies(s) {
-			need := float64(mosaic.Meet(at.vec(), arms, 0, 0).Ends[k]) + overBack
+			need := float64(mosaic.Meet(geom.Vec{}, arms, 0, 0).Ends[k]) + overBack
 			return min(reach, max(need, s-overBack))
 		}
 	}

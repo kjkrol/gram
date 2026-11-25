@@ -886,5 +886,5 @@ func (b *builder) vergeOf(c cand, at xy) cand {
 
 // point is a point of the board's at a place, of a kind
 func (b *builder) point(at xy, k Kind, lift float32) plane.Point {
-	return plane.Point{At: at.vec(), Height: lift, Keep: b.cfg.Keep, Step: stepOf(k)}
+	return plane.Point{At: at.placed(), Height: lift, Keep: b.cfg.Keep, Step: stepOf(k)}
 }

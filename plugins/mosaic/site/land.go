@@ -377,12 +377,14 @@ func spaced(at []float64, from, to float64) []float64 {
 // drawing every row at it takes
 func stationsOf(l plane.Line) []station {
 	l.Offsets = []float32{0, frameRow}
-	pts := l.Points()
+	pts, o := laidAt(l)
 	out := make([]station, 0, len(pts)/2)
 	for i := 0; i+1 < len(pts); i += 2 {
 		at := xyOf(pts[i].At)
-		out = append(out, station{at: at, left: xyOf(pts[i+1].At).sub(at).mul(1 / frameRow),
-			p: pts[i]})
+		left := xyOf(pts[i+1].At).sub(at).mul(1 / frameRow)
+		p := pts[i]
+		p.At = at.add(o).placed()
+		out = append(out, station{at: at.add(o), left: left, p: p})
 	}
 	return out
 }
@@ -432,7 +434,7 @@ func (b *builder) put(st station, r row, path *line, thing int, along, apart flo
 	}
 	at := st.at.add(st.left.mul(float64(r.off)))
 	p := st.p
-	p.At = at.vec()
+	p.At = at.placed()
 	p.Height += r.lift
 	p.Drawn = p.Drawn || r.drawn
 	p.Step = stepOf(r.kind)

@@ -19,6 +19,16 @@ func (a xy) cross(b xy) float64 { return a.x*b.y - a.y*b.x }
 func (a xy) dot(b xy) float64   { return a.x*b.x + a.y*b.y }
 func (a xy) vec() geom.Vec      { return geom.NewVec(float32(a.x), float32(a.y)) }
 
+// grain is the grid a place the network works out is kept on, in metres: as fine as a float32
+// holds 65 km from the world's corner, so the place is the same wherever the map lies
+const grain = 1.0 / 256
+
+// placed is a place worked out as the network keeps it
+func (a xy) placed() geom.Vec {
+	return geom.NewVec(float32(math.Floor(a.x/grain+0.5)*grain),
+		float32(math.Floor(a.y/grain+0.5)*grain))
+}
+
 func (a xy) unit() xy {
 	if l := a.len(); l > 0 {
 		return a.mul(1 / l)
@@ -39,7 +49,7 @@ func xys(path []geom.Vec) []xy {
 func vecs(path []xy) []geom.Vec {
 	out := make([]geom.Vec, len(path))
 	for i, p := range path {
-		out[i] = p.vec()
+		out[i] = p.placed()
 	}
 	return out
 }

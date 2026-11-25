@@ -12,7 +12,7 @@ import (
 func (j *junc) middle(at xy) Cell {
 	if j.j.Ring != nil && !j.stopgap {
 		return Cell{Kind: Sector, Stretch: -1, Strip: -1, Junction: j.ji,
-			Piece: j.j.Ring.Sector(at.vec())}
+			Piece: j.j.Ring.Sector(at.placed())}
 	}
 	return Cell{Kind: Middle, Stretch: -1, Strip: -1, Junction: j.ji}
 }
@@ -466,7 +466,7 @@ func (b *builder) plainJunction(j *junc) {
 			if !inside(j.outline, p) || edgeDist(j.outline, p) < float64(half) {
 				continue
 			}
-			pt := plane.Point{At: p.vec(), Height: b.far(p), From: b.cfg.Plain,
+			pt := plane.Point{At: p.placed(), Height: b.far(p), From: b.cfg.Plain,
 				Keep: float32(math.Inf(1)), Drawn: true}
 			b.add(cand{p: pt, kind: Middle, plain: true})
 		}

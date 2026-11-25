@@ -37,8 +37,10 @@ const (
 	leadShare = 3.3
 	// an island of a junction smaller than this, square metres, is the junction's middle
 	islandLeast = 30.0
-	// a ring's kerb between two arms is as near its centre as its nearest point within this
+	// a ring's kerb between two arms is as near its centre as its nearest point within this;
+	// one whose nearest lies farther than noseOff past the ring's carriageway is no ring's
 	noseSlack = 0.25
+	noseOff   = 4.0
 	// the side of the squares the roads' lines are sought in for crossing another's
 	crossCell = 40.0
 )
@@ -562,7 +564,7 @@ func (n *Network) place(t Table) {
 			if !ok {
 				pi = len(n.Places)
 				index[k] = pi
-				n.Places = append(n.Places, Place{At: p.vec(), Level: s.Level, Junction: -1})
+				n.Places = append(n.Places, Place{At: p.placed(), Level: s.Level, Junction: -1})
 				byPoint[k.at] = append(byPoint[k.at], pi)
 			}
 			s.Places[e] = pi

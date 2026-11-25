@@ -2,6 +2,7 @@ package site
 
 import (
 	"math"
+	"slices"
 
 	roads "github.com/kjkrol/gram/plugins/roads/site"
 )
@@ -33,17 +34,23 @@ func mirrorKey(p xy) [2]int {
 	return [2]int{int(math.Floor(p.x / mirrorCell)), int(math.Floor(p.y / mirrorCell))}
 }
 
-// near calls fn with every laid point within r of p
+// near calls fn with every laid point within r of p, in the board's order: the squares fall
+// elsewhere where the map lies elsewhere
 func (ix laidIndex) near(pts []Point, p xy, r float64, fn func(i int)) {
 	lo, hi := mirrorKey(p.sub(xy{r, r})), mirrorKey(p.add(xy{r, r}))
+	var found []int
 	for x := lo[0]; x <= hi[0]; x++ {
 		for y := lo[1]; y <= hi[1]; y++ {
 			for _, i := range ix[[2]int{x, y}] {
 				if xyOf(pts[i].At).sub(p).len() <= r {
-					fn(i)
+					found = append(found, i)
 				}
 			}
 		}
+	}
+	slices.Sort(found)
+	for _, i := range found {
+		fn(i)
 	}
 }
 
@@ -199,7 +206,7 @@ func (b *builder) mirrorJunction(j *junc, ix laidIndex) {
 				}
 				dn := b.board.Points[donor]
 				pt = dn
-				pt.At = m.vec()
+				pt.At = m.placed()
 				pt.Height += b.ground(m) - b.ground(xyOf(dn.At))
 			}
 			put(pt)

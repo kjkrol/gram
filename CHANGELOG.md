@@ -126,9 +126,17 @@
 - `mosaic.CensusOf`: a roundabout's sector or island the board leaves in pieces standing apart
   is all its cells: a ring closing round its island was counted open where a piece of a sector
   stood off it.
+- `roads/site`, `mosaic/site`: a board is the same wherever its map lies in the world. A place
+  the network or the board works out is kept on a grid of 1/256 m, each place's meeting and a
+  line's rows are worked out in their own frame, a station's way left read off the frame's own
+  points, the points near a junction's mirrors met in the board's order and a square filled
+  from its own corner: a map moved across the world gave other separators, pavements, verges
+  and sectors, and opened a ring.
+- `roads/site`: a roundabout is cut only where the land between two arms is its own: a kerb
+  between two places of the junction farther on cut a sector that never reached the island.
 
 **Changed**
-- `mosaic/site.Rules` is 4: a board kept by older rules is laid anew. A group of the board with
+- `mosaic/site.Rules` is 5: a board kept by older rules is laid anew. A group of the board with
   no point of the game's is none: the picture's own points of it are of no group.
 - `mosaic.Load` of a level in tiles reads the pavement lines of the finest tier beside the
   overview's roads.

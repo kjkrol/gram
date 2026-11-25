@@ -47,6 +47,11 @@
 // more than 32 neighbours is cut in two straight along the axis of its widest opposite arms,
 // held by a pair of rows mirrored in the cut, where both halves come under and stay whole.
 //
+// A board is the same wherever its map lies in the world: a line's rows are laid in the frame
+// of its path's start, a place the board works out is kept on a grid of 1/256 m (what a
+// float32 holds 65 km from the world's corner), the points near a junction's mirrors are met
+// in the board's order and a square is filled on a grid from its own corner.
+//
 // A [Board] is plain values: its [Point]s, its [Cell]s and its masks are written and read back
 // as they are, and kept in a level's tiles as board/mapfile keeps a board ([Board.Kept]) with
 // the version of the rules that laid it ([Rules]).

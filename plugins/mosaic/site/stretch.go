@@ -152,7 +152,7 @@ func (b *builder) along(l plane.Line, rows []row, thing int, apart float64) {
 	for _, r := range rows {
 		l.Offsets = append(l.Offsets, r.off)
 	}
-	for i, p := range l.Points() {
+	for i, p := range pointsOf(l) {
 		r := rows[i%len(rows)]
 		p.Height += r.lift
 		p.Drawn = p.Drawn || r.drawn
@@ -169,7 +169,7 @@ func (b *builder) along(l plane.Line, rows []row, thing int, apart float64) {
 
 // plain notes the points of a road told plainly
 func (b *builder) plain(l plane.Line, k Kind) {
-	for _, p := range l.Points() {
+	for _, p := range pointsOf(l) {
 		p.Drawn = true
 		b.add(cand{p: p, kind: k, plain: true})
 	}

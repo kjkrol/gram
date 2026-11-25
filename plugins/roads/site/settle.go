@@ -5,6 +5,7 @@ import (
 	"math"
 	"slices"
 
+	"github.com/kjkrol/aabbworld/geom"
 	"github.com/kjkrol/gram/plugins/board/mapfile"
 	mosaic "github.com/kjkrol/mosaic/plane"
 )
@@ -202,15 +203,9 @@ func (n *Network) gather(level int, mine []int, inner []bool, sets [][2]float32,
 
 // measure is how far a place's corners reach along its ends
 func (n *Network) measure(pi int, t Table) needs {
-	p := n.Places[pi]
-	arms := make([]mosaic.Arm, len(p.Ends))
-	for k, e := range p.Ends {
-		l := n.outward(e)
-		arms[k] = mosaic.Arm{Away: l.away().vec(), Path: vecs(l.onward().pts),
-			Half: n.Stretches[e.Stretch].Across.Half()}
-	}
-	want := mosaic.Meet(p.At, arms, t.corner(), leadWant).Ends
-	bare := mosaic.Meet(p.At, arms, 0, 0).Ends
+	arms := n.armsAt(n.Places[pi])
+	want := mosaic.Meet(geom.Vec{}, arms, t.corner(), leadWant).Ends
+	bare := mosaic.Meet(geom.Vec{}, arms, 0, 0).Ends
 	r := needs{want: make([]float64, len(arms)), bare: make([]float64, len(arms))}
 	for k := range arms {
 		r.want[k], r.bare[k] = float64(want[k]), float64(bare[k])+bareRound+bareLead

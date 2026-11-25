@@ -330,8 +330,10 @@ func (b *builder) laySquares() {
 				}
 			}
 		}
-		for x := math.Floor(sq.lo.x/sqFill) * sqFill; x <= sq.hi.x; x += sqFill {
-			for y := math.Floor(sq.lo.y/sqFill) * sqFill; y <= sq.hi.y; y += sqFill {
+		// on a grid from the square's own corner: from the world's it fell elsewhere where the
+		// map lies elsewhere
+		for x := sq.lo.x; x <= sq.hi.x; x += sqFill {
+			for y := sq.lo.y; y <= sq.hi.y; y += sqFill {
 				p := xy{x + 0.41, y + 0.57}
 				if !sq.holds(p) || edgeDist(sq.poly, p) < sqInside || b.onRoad(p, sqInside) {
 					continue

@@ -42,8 +42,8 @@ func TestTheBoardOfFunchal(t *testing.T) {
 	if c.Unlaid != 0 {
 		t.Errorf("%d junctions of the ground not laid", c.Unlaid)
 	}
-	want := map[site.Kind]int{site.Lane: 144, site.Pavement: 48, site.Verge: 283,
-		site.Middle: 60, site.Sector: 6, site.Island: 1, site.Separator: 7, site.Islet: 1,
+	want := map[site.Kind]int{site.Lane: 144, site.Pavement: 48, site.Verge: 285,
+		site.Middle: 60, site.Sector: 6, site.Island: 1, site.Separator: 6, site.Islet: 1,
 		site.Square: 6, site.Pedestrian: 9, site.Footway: 22, site.Green: 23}
 	for k, n := range want {
 		if c.Kinds[k] != n {

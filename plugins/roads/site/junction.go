@@ -120,28 +120,50 @@ func (n *Network) meetings(j int, t Table, fit map[int]float64) met {
 		}
 		radius := bareRound + f*(float64(t.corner())-bareRound)
 		m.lead[pi] = bareLead + f*(leadWant-bareLead)
-		arms := make([]mosaic.Arm, len(p.Ends))
+		arms := n.armsAt(p)
+		mt := mosaic.Meet(geom.Vec{}, arms, float32(radius), float32(m.lead[pi]))
 		for k, e := range p.Ends {
-			l := n.outward(e)
-			arms[k] = mosaic.Arm{Away: l.away().vec(), Path: vecs(l.onward().pts),
-				Half: n.Stretches[e.Stretch].Across.Half()}
-		}
-		mt := mosaic.Meet(p.At, arms, float32(radius), float32(m.lead[pi]))
-		for k, e := range p.Ends {
-			m.corners[cornerOf{pi, k}] = xys(mt.Corners[k])
+			m.corners[cornerOf{pi, k}] = moved(mt.Corners[k], xyOf(p.At))
 			m.reach[e] = float64(mt.Ends[k])
 		}
 		if p.Level == 0 {
 			continue
 		}
 		for k, e := range p.Ends {
-			if end := n.overCap(xyOf(p.At), arms, k, e, m.reach[e]); end < m.reach[e]-atEnd {
+			if end := n.overCap(arms, k, e, m.reach[e]); end < m.reach[e]-atEnd {
 				n.drawIn(m, pi, k, end)
 			}
 		}
 	}
 	n.portals(j, m)
 	return m
+}
+
+// armsAt are a place's arms for the mosaic's meeting, in the place's own frame: the meeting
+// is the same wherever the map lies
+func (n *Network) armsAt(p Place) []mosaic.Arm {
+	at := xyOf(p.At)
+	arms := make([]mosaic.Arm, len(p.Ends))
+	for k, e := range p.Ends {
+		l := n.outward(e)
+		path := l.onward().pts
+		local := make([]geom.Vec, len(path))
+		for i, q := range path {
+			local[i] = q.sub(at).vec()
+		}
+		arms[k] = mosaic.Arm{Away: l.away().vec(), Path: local,
+			Half: n.Stretches[e.Stretch].Across.Half()}
+	}
+	return arms
+}
+
+// moved is a path of the place's own frame put back where the place lies
+func moved(path []geom.Vec, at xy) []xy {
+	out := make([]xy, len(path))
+	for i, v := range path {
+		out[i] = xyOf(v).add(at)
+	}
+	return out
 }
 
 // drawIn draws a place's corners either side of its k-th end in to end along it
@@ -219,7 +241,7 @@ func (n *Network) compose(j int, m met, either bool) {
 		half, at := float64(s.Across.Half()), reach[e]
 		return Arm{End: e, Place: c.place, Path: vecs(l.pts), Half: s.Across.Half(),
 			Reach: float32(at),
-			Line:  [2]geom.Vec{l.edge(-1, half, at).vec(), l.edge(1, half, at).vec()}}
+			Line:  [2]geom.Vec{l.edge(-1, half, at).placed(), l.edge(1, half, at).placed()}}
 	}
 	var outer []cornerOf
 	var loops [][]xy
@@ -693,23 +715,35 @@ func (n *Network) ring(j int) {
 			r.Island, centre = jn.Islands[len(jn.Islands)-1], centroid(is)
 		}
 	}
-	r.Centre = centre.vec()
+	r.Centre = centre.placed()
 	angle := func(p xy) float64 {
 		at := p.sub(centre)
 		return math.Atan2(at.y, at.x)
 	}
+	outer := 0.0
+	for _, si := range rings {
+		s := n.Stretches[si]
+		for _, p := range xys(s.Path) {
+			outer = math.Max(outer, p.sub(centre).len()+float64(s.Across.Half()))
+		}
+	}
 	// a cut between two arms of two places where the kerb between them comes nearest the
 	// centre, the nose of the land between, so no land parts a sector; midway between the
-	// places where the nose lies past either
+	// places where the nose lies past either. A kerb whose nose lies off the ring, between two
+	// places of the junction farther on, cuts none: its sector would never reach the island
 	for _, c := range jn.Corners {
 		from, to := jn.Arms[c.From].Place, jn.Arms[c.To].Place
 		if from == to {
 			continue
 		}
+		at := nose(xys(c.Path), centre)
+		if at.sub(centre).len() > outer+noseOff {
+			continue
+		}
 		a := angle(xyOf(n.Places[from].At))
 		span := math.Mod(angle(xyOf(n.Places[to].At))-a+4*math.Pi, 2*math.Pi)
 		cut := a + span/2
-		if d := math.Mod(angle(nose(xys(c.Path), centre))-a+4*math.Pi, 2*math.Pi); d < span {
+		if d := math.Mod(angle(at)-a+4*math.Pi, 2*math.Pi); d < span {
 			cut = a + d
 		}
 		r.Cuts = append(r.Cuts, float32(math.Remainder(cut, 2*math.Pi)))

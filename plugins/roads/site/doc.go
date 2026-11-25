@@ -39,11 +39,13 @@
 // whose carriageways reach into each other at their end lines meeting at one place amid their
 // lines (where the outline would cross itself, one reaching into the other is enough), its
 // outline and islands (an outline crossing itself still is its widest loop), a roundabout's
-// ring cut into sectors where the land between two arms comes nearest its middle, round the
-// ground its carriageway's inner edge closes round where its kerbs close round no island. A
-// road ending loose shorter than it is wide is a crumb of the map, no road. A stretch between
-// two junctions is what is left between their end lines ([Stretch.Laid]), so another package
-// lays a road as cells knowing no road.
+// ring cut into sectors where the land between two arms comes nearest its middle, that land
+// the ring's (not between two places of the junction farther on), round the ground its
+// carriageway's inner edge closes round where its kerbs close round no island. A road ending
+// loose shorter than it is wide is a crumb of the map, no road. A stretch between two
+// junctions is what is left between their end lines ([Stretch.Laid]), so another package
+// lays a road as cells knowing no road. A network is the same wherever its map lies: a place
+// it works out is kept on a grid of 1/256 m, and each place is met in its own frame.
 //
 // A road on a bridge over another road runs on a level of its own, one in a tunnel below,
 // each level's junctions its own: such a road is no arm of a junction on the ground, its ends
