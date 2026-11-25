@@ -17,11 +17,12 @@
 // tile at a time as the ground is laid.
 //
 // A map maker lays the board ahead ([Map.Lay]), keeps it in the level's tiles
-// (board/mapfile's CutBoard) and holds it to its [Census] first; a level whose tiles carry its
-// board is laid from them, nothing of its roads worked out, the ground's own points alone
-// worked out as each part is laid. A [Look] gives each kind of the board's surface its
-// colour: a square's, the land between roads, a footway, a green strip and a track each their
-// own.
+// (board/mapfile's CutBoard) and holds it to its [Census] first, a ground as wide as an island
+// laid a block and counted a window at a time, the board as it would be laid whole; a level
+// whose tiles carry its board is laid from them, nothing of its roads worked out, the ground's
+// own points alone worked out as each part is laid. A [Look] gives each kind of the board's
+// surface its colour: a square's, the land between roads, a footway, a green strip and a track
+// each their own.
 //
 // # Config
 //

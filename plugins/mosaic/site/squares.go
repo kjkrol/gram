@@ -42,7 +42,7 @@ func (b *builder) planSquares() {
 	b.squares = make([]*square, len(b.net.Squares))
 	for q, s := range b.net.Squares {
 		poly := xys(s.Outline)
-		if s.Deep < sqThin || area(poly) < sqLeast {
+		if s.Deep < sqThin || area(poly) < sqLeast || b.away(box(poly, 0)) {
 			continue
 		}
 		sq := &square{q: q, poly: poly, inmost: xyOf(s.Inmost)}

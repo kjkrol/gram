@@ -125,6 +125,16 @@
 - mosaic v0.2.0: the ground's points differ from before, scattered rung by rung so a part of
   the ground is the same part of the whole.
 
+**Improved**
+- `mosaic`: a ground wider than two kilometres is laid as its board a block at a time, a few
+  blocks at once, each with half a kilometre round it, a cell told by its least point: the
+  board is the one laid whole (`Map.Lay`), an island's in a block's memory. `CensusOf` counts
+  a window of the ground's parts at a time, and the ground's own cells of the game's too
+  (`Census.Ground`). `mosaic/site.Lay` lays nothing of the network far off its `Config.Area`.
+- `board`: a level's areas are laid onto the cells a row at a time, each row's middles read
+  against where the area's edges cross it: an island's coast over its millions of cells took
+  minutes, it takes a second.
+
 ## v0.27.0 — 2026-11-22
 
 **Added**

@@ -261,6 +261,9 @@ func (b *builder) before(a, o *road) bool {
 func (b *builder) plan() {
 	for ji := range b.net.Junctions {
 		j := &b.net.Junctions[ji]
+		if b.away(b.junctionBox(j)) {
+			continue
+		}
 		if j.Level != 0 {
 			b.board.Report.Off++
 			continue
@@ -297,7 +300,7 @@ func (b *builder) plan() {
 	}
 	for si := range b.net.Stretches {
 		s := &b.net.Stretches[si]
-		if s.Inner >= 0 {
+		if s.Inner >= 0 || b.away(box(xys(s.Path), 0)) {
 			continue
 		}
 		if s.Level != 0 {
@@ -652,6 +655,32 @@ func (b *builder) accept() {
 		b.board.Points = append(b.board.Points, Point{Point: c.p, Kind: c.kind})
 	}
 	b.cands = nil
+}
+
+// how far round the ground's extent a thing is laid, metres: its points within the extent
+// and what of it they give way to or stand beside
+const areaReach = 64.0
+
+// away reports whether a box lies farther from the ground's extent than areaReach, where one is
+// set: what lies there is no board's of this extent, and is not laid
+func (b *builder) away(lo, hi xy) bool {
+	a := b.cfg.Area
+	return a != (geom.AABB{}) && (hi.x+areaReach < float64(a.TopLeft.X) ||
+		lo.x-areaReach > float64(a.BottomRight.X) || hi.y+areaReach < float64(a.TopLeft.Y) ||
+		lo.y-areaReach > float64(a.BottomRight.Y))
+}
+
+// junctionBox is the box round a junction's places, its arms' end lines and its outline
+func (b *builder) junctionBox(j *roads.Junction) (lo, hi xy) {
+	var pts []xy
+	for _, pi := range j.Places {
+		pts = append(pts, xyOf(b.net.Places[pi].At))
+	}
+	for _, a := range j.Arms {
+		pts = append(pts, xyOf(a.Line[0]), xyOf(a.Line[1]))
+	}
+	pts = append(pts, xys(j.Outline)...)
+	return box(pts, 0)
 }
 
 // inArea reports whether a place lies within the ground's extent, where one is set

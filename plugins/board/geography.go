@@ -1,6 +1,7 @@
 package board
 
 import (
+	"cmp"
 	"fmt"
 	"io/fs"
 	"maps"
@@ -516,19 +517,36 @@ func (l *leveler) areas(g *geography) (map[cell.ID]string, error) {
 		}
 		x0, x1 := max(int(lo.X/wide)-1, 0), min(int(hi.X/wide)+1, cols-1)
 		y0, y1 := max(int(lo.Y/tall)-1, 0), min(int(hi.Y/tall)+1, rows-1)
+		// a row's middles are tried against where the outline's and the holes' edges cross
+		// their line, worked out once a line: an island's coast is thousands of edges
+		tops := make([][2]float32, len(f.Holes))
+		for k, hole := range f.Holes {
+			tops[k] = [2]float32{hole[0].Y, hole[0].Y}
+			for _, v := range hole {
+				tops[k] = [2]float32{min(tops[k][0], v.Y), max(tops[k][1], v.Y)}
+			}
+		}
+		var at float32
+		var outline, cut []float32
+		var holed [][2]float32
 		for y := y0; y <= y1; y++ {
 			for x := x0; x <= x1; x++ {
 				c := brd.At(uint32(x), uint32(y))
 				mid := brd.CellCenter(c)
 				mid = geom.NewVec(mid.X/g.units, mid.Y/g.units)
-				if !within(mid, f.Path) {
-					continue
+				if x == x0 || mid.Y != at {
+					at = mid.Y
+					outline = crossings(outline[:0], f.Path, at)
+					holed = holed[:0]
+					for k, hole := range f.Holes {
+						if at >= tops[k][0] && at <= tops[k][1] {
+							cut = crossings(cut[:0], hole, at)
+							holed = insides(holed, cut)
+						}
+					}
+					holed = joined(holed)
 				}
-				holed := false
-				for _, hole := range f.Holes {
-					holed = holed || within(mid, hole)
-				}
-				if !holed {
+				if within(mid.X, outline) && !among(mid.X, holed) {
 					under[c] = kind
 				}
 			}
@@ -537,14 +555,63 @@ func (l *leveler) areas(g *geography) (map[cell.ID]string, error) {
 	return under, nil
 }
 
-// within is whether a place lies inside an outline
-func within(p geom.Vec, outline []geom.Vec) bool {
-	in := false
+// crossings is where an outline's edges cross the line across it at y, sorted, appended to out
+func crossings(out []float32, outline []geom.Vec, y float32) []float32 {
 	for k, a := range outline {
 		b := outline[(k+len(outline)-1)%len(outline)]
-		if (a.Y > p.Y) != (b.Y > p.Y) && p.X < (b.X-a.X)*(p.Y-a.Y)/(b.Y-a.Y)+a.X {
-			in = !in
+		if (a.Y > y) != (b.Y > y) {
+			out = append(out, float32((b.X-a.X)*(y-a.Y)/(b.Y-a.Y)+a.X))
 		}
 	}
-	return in
+	slices.Sort(out)
+	return out
+}
+
+// within is whether a place on a line lies inside an outline crossing the line at xs: an odd
+// number of them lie past it
+func within(x float32, xs []float32) bool { return (len(xs)-past(xs, x))%2 == 1 }
+
+// past is how many of xs, sorted, lie at x or before it
+func past(xs []float32, x float32) int {
+	n, _ := slices.BinarySearchFunc(xs, x, func(e, t float32) int {
+		if e > t {
+			return 1
+		}
+		return -1
+	})
+	return n
+}
+
+// insides are the stretches of a line inside an outline crossing it at xs, sorted: from the
+// first crossing to the second, the third to the fourth and on, where within holds
+func insides(out [][2]float32, xs []float32) [][2]float32 {
+	for k := 0; k+1 < len(xs); k += 2 {
+		out = append(out, [2]float32{xs[k], xs[k+1]})
+	}
+	return out
+}
+
+// joined is stretches of a line, each from its start up to its end, as their union, sorted
+func joined(stretches [][2]float32) [][2]float32 {
+	slices.SortFunc(stretches, func(a, b [2]float32) int { return cmp.Compare(a[0], b[0]) })
+	out := stretches[:0]
+	for _, s := range stretches {
+		if n := len(out); n > 0 && s[0] <= out[n-1][1] {
+			out[n-1][1] = max(out[n-1][1], s[1])
+			continue
+		}
+		out = append(out, s)
+	}
+	return out
+}
+
+// among is whether a place on a line lies within one of its stretches, joined
+func among(x float32, stretches [][2]float32) bool {
+	k, _ := slices.BinarySearchFunc(stretches, x, func(s [2]float32, t float32) int {
+		if s[0] > t {
+			return 1
+		}
+		return -1
+	})
+	return k > 0 && x < stretches[k-1][1]
 }

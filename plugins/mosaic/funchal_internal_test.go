@@ -1,6 +1,7 @@
 package mosaic
 
 import (
+	"fmt"
 	"math"
 	"os"
 	"testing"
@@ -9,6 +10,8 @@ import (
 	"github.com/kjkrol/gram/plugins/board/mapfile"
 	"github.com/kjkrol/gram/plugins/mosaic/site"
 	roads "github.com/kjkrol/gram/plugins/roads/site"
+	"github.com/kjkrol/mosaic/plane"
+	"github.com/kjkrol/uid"
 )
 
 // TestTheBoardOfFunchal lays the roads of a stretch of Funchal, roads/site's
@@ -163,6 +166,118 @@ func TestABoardReadFromTheTilesIsTheBoardWorkedOut(t *testing.T) {
 	}
 }
 
+// TestABoardLaidABlockAtATimeIsTheBoardLaidWhole lays the board of Funchal's stretch a block of
+// the ground at a time, each block laid with the ground round it, and holds it to the board laid
+// whole.
+func TestABoardLaidABlockAtATimeIsTheBoardLaidWhole(t *testing.T) {
+	const side = 592
+	m, err := Load(os.DirFS("../roads/site/testdata/funchal"), "level.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	whole := m.Lay(side, side)
+	defer func(block, reach float32) { layBlock, layReach = block, reach }(layBlock, layReach)
+	// the stretch's cells span 164 m at the most: what a block lays round it holds them whole
+	layBlock, layReach = 128, 256
+	sameBoards(t, m.Lay(side, side), whole)
+}
+
+// sameBoards holds a board laid a block at a time to one laid whole: every point as it is, of
+// a cell of the same points and the same kind and place on the roads, every mask once
+func sameBoards(t *testing.T, parted, whole *site.Board) {
+	t.Helper()
+	if len(parted.Cells) != len(whole.Cells) || len(parted.Points) != len(whole.Points) ||
+		len(parted.Plain) != len(whole.Plain) || len(parted.Masks) != len(whole.Masks) {
+		t.Fatalf("laid a block at a time %d cells, %d points, %d plain, %d masks; whole %d, %d, "+
+			"%d, %d", len(parted.Cells), len(parted.Points), len(parted.Plain),
+			len(parted.Masks), len(whole.Cells), len(whole.Points), len(whole.Plain),
+			len(whole.Masks))
+	}
+	at := map[site.Point]plane.Group{}
+	for _, p := range whole.Points {
+		g := p.Group
+		p.Group = 0
+		at[p] = g
+	}
+	to := map[plane.Group]plane.Group{}
+	from := map[plane.Group]plane.Group{}
+	for _, p := range parted.Points {
+		g := p.Group
+		p.Group = 0
+		w, ok := at[p]
+		switch {
+		case !ok:
+			t.Fatalf("a point laid a block at a time, none so laid whole: %+v", p)
+		case (w == 0) != (g == 0) || to[w] != 0 && to[w] != g || from[g] != 0 && from[g] != w:
+			t.Fatalf("a point of the cell %d laid a block at a time is of %d laid whole", g, w)
+		case g != 0:
+			to[w], from[g] = g, w
+			wc, pc := whole.Cells[w-1], parted.Cells[g-1]
+			// a cell of land no road's is numbered among its kind's as each laying meets it
+			if wc.Stretch < 0 && wc.Junction < 0 {
+				wc.Piece, pc.Piece = 0, 0
+			}
+			if wc != pc {
+				t.Fatalf("a cell laid a block at a time %+v, laid whole %+v", pc, wc)
+			}
+		}
+	}
+	plain := map[site.Point]int{}
+	for _, p := range whole.Plain {
+		plain[p]++
+	}
+	for _, p := range parted.Plain {
+		if plain[p]--; plain[p] < 0 {
+			t.Fatalf("a plain point laid a block at a time, none so laid whole: %+v", p)
+		}
+	}
+	masks := map[string]int{}
+	for _, mask := range whole.Masks {
+		masks[maskKey(mask)]++
+	}
+	for _, mask := range parted.Masks {
+		if masks[maskKey(mask)]--; masks[maskKey(mask)] < 0 {
+			t.Fatalf("a mask laid a block at a time, none so laid whole")
+		}
+	}
+}
+
+// TestACensusCountedAWindowAtATimeIsTheCensusOfTheWhole counts the board of Funchal's
+// stretch a part of the ground at a time, laid with the parts round it alone, and holds it
+// to the census of the ground laid whole.
+func TestACensusCountedAWindowAtATimeIsTheCensusOfTheWhole(t *testing.T) {
+	const side = 592
+	dir := t.TempDir()
+	err := Cut(os.DirFS("../roads/site/testdata/funchal"), "level.yaml", dir, Cutting{Tile: 128})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := Load(os.DirFS(dir), "level.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	whole, err := CensusOf(m, m.Roads, side, side)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func(side, reach float32) { censusSide, censusReach = side, reach }(censusSide,
+		censusReach)
+	censusSide, censusReach = 128, 256
+	g := newGround(m, side, side, Config{}.filled())
+	if k := newCounting(g, g.board, m.Roads, side, side); k.cols*k.rows != 25 ||
+		k.reach != 2 {
+		t.Fatalf("%d windows laid %d parts round their own, want 25 laid 2 round", k.cols*k.rows,
+			k.reach)
+	}
+	parted, err := CensusOf(m, m.Roads, side, side)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if parted != whole || whole.Ground == 0 {
+		t.Errorf("counted a window at a time %+v, whole %+v", parted, whole)
+	}
+}
+
 // settled is a ground laid in full and its plane worked out
 func settled(g *ground) {
 	whole(g, full)
@@ -203,4 +318,24 @@ func sameRings(a, b [][]geom.Vec, within float32) bool {
 		}
 	}
 	return true
+}
+
+// cellIDs is the cell of the game's on the plane of every group with a point of the game's
+func cellIDs(g *ground, b *site.Board) (map[plane.Group]uid.UID64, error) {
+	ids := map[plane.Group]uid.UID64{}
+	for _, p := range b.Points {
+		if p.Group == 0 || p.Drawn {
+			continue
+		}
+		if _, ok := ids[p.Group]; ok {
+			continue
+		}
+		id, ok := g.plane.CellAt(p.At)
+		if !ok {
+			return nil, fmt.Errorf("mosaic: no cell where a point of %+v stands",
+				b.Cells[p.Group-1])
+		}
+		ids[p.Group] = id
+	}
+	return ids, nil
 }

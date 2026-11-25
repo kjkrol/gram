@@ -73,7 +73,7 @@ func TestTheExceptionsOfMapsAreLaidWithinTheirOutlines(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if d := stray(g, g.board, ids, ji, j, side, side); d > StrayMost {
+			if d := newCounting(g, g.board, n, side, side).stray(ids, ji, j); d > StrayMost {
 				t.Errorf("the junction's cells stray %.2f m from its outline", d)
 			}
 			joint := false

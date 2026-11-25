@@ -97,6 +97,9 @@ func (b *builder) planFootways() {
 	base := -1 - len(b.net.Junctions) - len(b.net.Squares)
 	for fi := range b.net.Footways {
 		fw := &b.net.Footways[fi]
+		if len(fw.Path) == 0 || b.away(box(xys(fw.Path), 0)) {
+			continue
+		}
 		l := lineOf(xys(fw.Path))
 		if l.total < 0.5 || len(l.pts) < 2 {
 			continue

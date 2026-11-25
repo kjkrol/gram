@@ -117,7 +117,8 @@ type Config struct {
 	// are told among, asked of squares round the roads from several goroutines at once; nil,
 	// none.
 	Terrain func(area geom.AABB) []plane.Point
-	// Area is the ground's extent, which no point lies past; zero, none.
+	// Area is the ground's extent, which no point lies past, nothing of the network far off it
+	// laid; zero, none.
 	Area geom.AABB
 	// Keep is the tolerance the board's points stand to, the game's; Detail the coarsest the
 	// view's own points between them stand at; Plain the tolerance the plain roads stand from.

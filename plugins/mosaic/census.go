@@ -3,7 +3,10 @@ package mosaic
 import (
 	"fmt"
 	"math"
+	"runtime"
 	"slices"
+	"sync"
+	"sync/atomic"
 
 	"github.com/kjkrol/aabbworld/geom"
 	"github.com/kjkrol/gram/plugins/board/mapfile"
@@ -13,13 +16,15 @@ import (
 	"github.com/kjkrol/uid"
 )
 
-// Census is a board counted on the ground's own diagram, every part of it laid in full: what
-// a map maker holds a board to before keeping it.
+// Census is a board counted on the ground's own diagram, every part of it laid in full, a
+// window of them at a time: what a map maker holds a board to before keeping it.
 type Census struct {
 	// Kinds counts the board's cells by their kind, Bare those of them with no point of the
-	// game's, the view's alone: no cell of the game's stands for them.
-	Kinds [site.Kinds]int
-	Bare  int
+	// game's, the view's alone: no cell of the game's stands for them. Ground counts the
+	// ground's own cells of the game's, of no board's group.
+	Kinds  [site.Kinds]int
+	Bare   int
+	Ground int
 	// Unlaid counts the junctions of the ground the board lays no shape of, Rings the
 	// roundabouts of the ground and Open those whose sectors close round no island.
 	Unlaid int
@@ -58,15 +63,12 @@ type Census struct {
 	Mouths   float32
 }
 
-// CensusOf lays the ground of a map in full over width by height and counts its board, the
-// network n saying what the board's cells are of: its stretches, junctions and roundabouts.
+// CensusOf lays the ground of a map in full over width by height, a window of its parts at a
+// time, and counts its board, the network n saying what the board's cells are of: its
+// stretches, junctions and roundabouts.
 func CensusOf(m Map, n *roads.Network, width, height float32) (Census, error) {
 	var c Census
 	g := newGround(m, width, height, Config{}.filled())
-	whole(g, full)
-	for g.plane.Pending() {
-		g.plane.Update(math.MaxInt)
-	}
 	b := g.board
 	if m.level != nil {
 		kept, err := m.level.BoardWithin(geom.NewAABB(geom.NewVec(0, 0),
@@ -81,20 +83,308 @@ func CensusOf(m Map, n *roads.Network, width, height float32) (Census, error) {
 	if b == nil {
 		return c, nil
 	}
-	for _, cell := range b.Cells {
+	k := newCounting(g, b, n, width, height)
+	k.all(&c)
+	var idle []int
+	for wy := range k.rows {
+		for wx := range k.cols {
+			if !k.busy[wy*k.cols+wx] {
+				idle = append(idle, wy*k.cols+wx)
+				continue
+			}
+			k.lay(wx, wy)
+			if err := k.count(wx, wy, &c); err != nil {
+				return c, err
+			}
+		}
+	}
+	c.Ground += k.ground(idle)
+	return c, nil
+}
+
+// ground counts the ground's own cells of the game's in windows the board has nothing in, no
+// mask hiding any: the points of their parts' relief that stand at the game's tolerance
+func (k *counting) ground(windows []int) int {
+	g := k.g
+	var parts []int
+	for _, w := range windows {
+		wx, wy := w%k.cols, w/k.cols
+		for y := wy * k.side; y < min((wy+1)*k.side, g.prows); y++ {
+			for x := wx * k.side; x < min((wx+1)*k.side, g.pcols); x++ {
+				parts = append(parts, y*g.pcols+x)
+			}
+		}
+	}
+	var all sync.WaitGroup
+	var next, cells atomic.Int64
+	for range runtime.GOMAXPROCS(0) {
+		all.Go(func() {
+			for i := int(next.Add(1)) - 1; i < len(parts); i = int(next.Add(1)) - 1 {
+				n := 0
+				for _, p := range plane.Relief(g.parts[parts[i]].box, g.m.Apart, g.m.Seed,
+					g.m.Ground, g.m.Rungs) {
+					if p.Keep >= g.within {
+						n++
+					}
+				}
+				cells.Add(int64(n))
+			}
+		})
+	}
+	all.Wait()
+	return int(cells.Load())
+}
+
+// the ground is counted a window of its parts at a time, so its memory is a window's: a core
+// of censusSide at the most, laid in full with censusReach round it, the most a cell reaches
+// past its own part (a strip's longest cell and the sparse ground round it), metres
+var (
+	censusSide  float32 = 2048
+	censusReach float32 = 512
+)
+
+// counting is a board counted window by window: what of it lies where, told once
+type counting struct {
+	g    *ground
+	b    *site.Board
+	n    *roads.Network
+	w, h float32
+	// anchor is the first point of the game's of each group, -1 where none, the one its cell
+	// is sought at and counted by; box the box round its points of the game's
+	anchor []int
+	box    []geom.AABB
+	// juncs are the groups of each junction, laid whether a junction has a middle or a sector
+	juncs map[int][]plane.Group
+	laid  map[int]bool
+	// a window's core is side parts a side, laid with reach parts round it; cols by rows of
+	// them, busy where the board has anything to count
+	side, reach int
+	cols, rows  int
+	busy        []bool
+	at          [2]int
+	lo, hi      [2]int
+	// the lanes' strips, their cells and how far along their stretch's laid path their points
+	// stand
+	strips map[strip][]plane.Group
+	reachs map[strip][2]float32
+	paths  map[int][]geom.Vec
+	// what the squares' edges and the pavement lines are read against
+	roadsNear func(geom.Vec, float32) bool
+	stood     func(geom.Vec) bool
+	outlines  map[[2]int][]int
+}
+
+type strip struct{ stretch, strip int }
+
+func newCounting(g *ground, b *site.Board, n *roads.Network, w, h float32) *counting {
+	k := &counting{g: g, b: b, n: n, w: w, h: h, anchor: make([]int, len(b.Cells)),
+		box: make([]geom.AABB, len(b.Cells)), juncs: map[int][]plane.Group{},
+		laid: map[int]bool{}, strips: map[strip][]plane.Group{},
+		reachs: map[strip][2]float32{}, paths: map[int][]geom.Vec{}}
+	k.side = max(1, int(censusSide/g.tile))
+	k.reach = int(math.Ceil(float64(censusReach / g.tile)))
+	k.cols = (g.pcols + k.side - 1) / k.side
+	k.rows = (g.prows + k.side - 1) / k.side
+	k.busy = make([]bool, k.cols*k.rows)
+	for i := range k.anchor {
+		k.anchor[i] = -1
+	}
+	for i, p := range b.Points {
+		if p.Group == 0 || p.Drawn {
+			continue
+		}
+		gi := int(p.Group) - 1
+		if k.anchor[gi] < 0 {
+			k.anchor[gi] = i
+			k.box[gi] = geom.NewAABB(p.At, p.At)
+		}
+		bx := &k.box[gi]
+		bx.TopLeft = geom.NewVec(min(bx.TopLeft.X, p.At.X), min(bx.TopLeft.Y, p.At.Y))
+		bx.BottomRight = geom.NewVec(max(bx.BottomRight.X, p.At.X),
+			max(bx.BottomRight.Y, p.At.Y))
+	}
+	// a window is counted where a point of the board lies near its core, or a pavement line
+	// runs through it, walked or not
+	const near = 32
+	for _, p := range b.Points {
+		k.mark(geom.NewAABB(p.At.Sub(geom.NewVec(near, near)), p.At.Add(geom.NewVec(near, near))))
+	}
+	for _, line := range n.Walked.Lines {
+		if len(line) > 0 {
+			k.mark(boxOf(line))
+		}
+	}
+	for gi, c := range b.Cells {
+		gr := plane.Group(gi + 1)
+		if c.Junction >= 0 && (c.Kind == site.Middle || c.Kind == site.Sector ||
+			c.Kind == site.Island) {
+			k.juncs[c.Junction] = append(k.juncs[c.Junction], gr)
+		}
+		if c.Kind == site.Middle || c.Kind == site.Sector {
+			k.laid[c.Junction] = true
+		}
+		if c.Kind == site.Lane || c.Kind == site.Track {
+			key := strip{c.Stretch, c.Strip}
+			if k.strips[key] == nil {
+				k.reachs[key] = [2]float32{float32(math.Inf(1)), float32(math.Inf(-1))}
+			}
+			k.strips[key] = append(k.strips[key], gr)
+		}
+	}
+	for _, p := range b.Points {
+		if p.Group == 0 || p.Drawn || p.Kind != site.Lane && p.Kind != site.Track {
+			continue
+		}
+		c := b.Cells[p.Group-1]
+		key := strip{c.Stretch, c.Strip}
+		s := along(k.path(c.Stretch), p.At)
+		k.reachs[key] = [2]float32{min(k.reachs[key][0], s), max(k.reachs[key][1], s)}
+	}
+	k.roadsNear = carriageways(n)
+	k.stood = standing(n)
+	k.outlines = map[[2]int][]int{}
+	for ji, j := range n.Junctions {
+		if j.Level != 0 || len(j.Outline) < 3 {
+			continue
+		}
+		lo, hi := bounds(j.Outline)
+		for x := int(lo.X / outlineSide); x <= int(hi.X/outlineSide); x++ {
+			for y := int(lo.Y / outlineSide); y <= int(hi.Y/outlineSide); y++ {
+				k.outlines[[2]int{x, y}] = append(k.outlines[[2]int{x, y}], ji)
+			}
+		}
+	}
+	return k
+}
+
+// the side of the squares the junctions' outlines are sought in, metres
+const outlineSide = 64
+
+// path is a stretch's laid path, worked out once
+func (k *counting) path(si int) []geom.Vec {
+	p, ok := k.paths[si]
+	if !ok {
+		p = k.n.Stretches[si].Laid()
+		k.paths[si] = p
+	}
+	return p
+}
+
+// mark has every window whose core a box reaches counted
+func (k *counting) mark(b geom.AABB) {
+	x0, y0 := k.windowOf(b.TopLeft)
+	x1, y1 := k.windowOf(b.BottomRight)
+	for y := y0; y <= y1; y++ {
+		for x := x0; x <= x1; x++ {
+			k.busy[y*k.cols+x] = true
+		}
+	}
+}
+
+// windowOf is the window whose core holds a place's part
+func (k *counting) windowOf(at geom.Vec) (int, int) {
+	i := k.g.partAt(at)
+	return i % k.g.pcols / k.side, i / k.g.pcols / k.side
+}
+
+// all counts what needs no plane: the cells by kind, those of the view's alone, the middles
+// cut, the junctions not laid and the roundabouts
+func (k *counting) all(c *Census) {
+	for gi, cell := range k.b.Cells {
 		c.Kinds[cell.Kind]++
 		if cell.Kind == site.Middle && cell.Piece > 0 {
 			c.Split++
 		}
+		if k.anchor[gi] < 0 {
+			c.Bare++
+		}
 	}
-	ids, err := cellIDs(g, b)
-	if err != nil {
-		return c, err
+	for ji, j := range k.n.Junctions {
+		if j.Level != 0 {
+			continue
+		}
+		if j.Refused != "" || len(j.Outline) < 3 || !k.laid[ji] {
+			c.Unlaid++
+		}
+		if j.Ring != nil {
+			c.Rings++
+		}
 	}
-	c.Bare = len(b.Cells) - len(ids)
+}
+
+// lay has the parts of a window's core stand in full with those within its reach, every other
+// part bare
+func (k *counting) lay(wx, wy int) {
+	g := k.g
+	k.lo = [2]int{max(wx*k.side-k.reach, 0), max(wy*k.side-k.reach, 0)}
+	k.hi = [2]int{min((wx+1)*k.side+k.reach, g.pcols), min((wy+1)*k.side+k.reach, g.prows)}
+	for i := range g.parts {
+		x, y := i%g.pcols, i/g.pcols
+		g.parts[i].want = bare
+		if x >= k.lo[0] && x < k.hi[0] && y >= k.lo[1] && y < k.hi[1] {
+			g.parts[i].want = full
+		}
+	}
+	g.order(true)
+	g.turn(math.MaxInt)
+	for g.plane.Pending() {
+		g.plane.Update(math.MaxInt)
+	}
+}
+
+// laidAt reports whether a place's part stands in full
+func (k *counting) laidAt(at geom.Vec) bool {
+	i := k.g.partAt(at)
+	x, y := i%k.g.pcols, i/k.g.pcols
+	return x >= k.lo[0] && x < k.hi[0] && y >= k.lo[1] && y < k.hi[1]
+}
+
+// within reports whether a box and as far round it as a cell's points' neighbours lie is laid
+// in full, or past the ground's edge
+func (k *counting) within(b geom.AABB) bool {
+	const round = 64
+	t := k.g.tile
+	return (k.lo[0] == 0 || b.TopLeft.X-round >= float32(k.lo[0])*t) &&
+		(k.lo[1] == 0 || b.TopLeft.Y-round >= float32(k.lo[1])*t) &&
+		(k.hi[0] == k.g.pcols || b.BottomRight.X+round <= float32(k.hi[0])*t) &&
+		(k.hi[1] == k.g.prows || b.BottomRight.Y+round <= float32(k.hi[1])*t)
+}
+
+// own reports whether a place lies in the core of the window laid
+func (k *counting) own(at geom.Vec) bool {
+	x, y := k.windowOf(at)
+	return x == k.at[0] && y == k.at[1]
+}
+
+// count counts what of the board a window's core holds, laid
+func (k *counting) count(wx, wy int, c *Census) error {
+	g, b := k.g, k.b
+	k.at = [2]int{wx, wy}
+	own := k.own
+	ids := map[plane.Group]uid.UID64{}
+	known := map[uid.UID64]bool{}
+	for gi, a := range k.anchor {
+		if a < 0 || !k.laidAt(b.Points[a].At) {
+			continue
+		}
+		id, ok := g.plane.CellAt(b.Points[a].At)
+		if !ok {
+			return fmt.Errorf("mosaic: no cell where a point of %+v stands", b.Cells[gi])
+		}
+		ids[plane.Group(gi+1)] = id
+		known[id] = true
+	}
 	var rings [][]geom.Vec
 	var buf []uid.UID64
-	for _, id := range ids {
+	for gi, a := range k.anchor {
+		if a < 0 || !own(b.Points[a].At) {
+			continue
+		}
+		if !k.within(k.box[gi]) {
+			return fmt.Errorf("mosaic: a %v reaches farther than the ground laid round it",
+				b.Cells[gi].Kind)
+		}
+		id := ids[plane.Group(gi+1)]
 		rings = g.plane.Rings(id, rings[:0])
 		pieces := 0
 		for _, r := range rings {
@@ -111,41 +401,65 @@ func CensusOf(m Map, n *roads.Network, width, height float32) (Census, error) {
 			c.Over32++
 		}
 	}
-	laid := map[int]bool{}
-	for _, cell := range b.Cells {
-		if cell.Kind == site.Middle || cell.Kind == site.Sector {
-			laid[cell.Junction] = true
+	g.plane.Each(func(id uid.UID64) {
+		if known[id] {
+			return
 		}
-	}
-	for ji, j := range n.Junctions {
-		if j.Level != 0 {
+		if _, at, o := g.plane.Outline(id); kindOf(uint64(o)) == Ground && own(at) {
+			c.Ground++
+		}
+	})
+	for ji, j := range k.n.Junctions {
+		if j.Level != 0 || len(j.Places) == 0 || !own(k.n.Places[j.Places[0]].At) {
 			continue
 		}
-		if j.Refused != "" || len(j.Outline) < 3 || !laid[ji] {
-			c.Unlaid++
+		if j.Ring != nil && !k.closes(ids, ji, j) {
+			c.Open++
 		}
-		if j.Ring != nil {
-			c.Rings++
-			if !closes(g, b, ids, ji, j) {
-				c.Open++
-			}
-		}
-	}
-	for ji, j := range n.Junctions {
-		if j.Level != 0 || j.Refused != "" || len(j.Outline) < 3 || !laid[ji] {
+		if j.Refused != "" || len(j.Outline) < 3 || !k.laid[ji] {
 			continue
 		}
-		d := stray(g, b, ids, ji, j, width, height)
+		d := k.stray(ids, ji, j)
 		if d > StrayMost {
 			c.Strays++
 		}
 		c.Stray = max(c.Stray, d)
 	}
-	c.Places, c.Astray = lanesAstray(g, b, ids, n)
-	c.Edges, c.Off = squaresOff(g, b, ids, n, width, height)
-	c.Ends, c.Short, c.Pointed = footEnds(g, b, ids, n)
-	c.Unwalked, c.Mouths = unwalked(g, b, ids, n, width, height)
-	return c, nil
+	places, astray := k.lanesAstray(ids)
+	c.Places += places
+	c.Astray += astray
+	edges, off := k.squaresOff(ids)
+	c.Edges += edges
+	c.Off += off
+	ends, short, pointed := k.footEnds(ids)
+	c.Ends += ends
+	c.Short += short
+	c.Pointed += pointed
+	lost, mouths := k.unwalked(ids)
+	c.Unwalked += lost
+	c.Mouths += mouths
+	return nil
+}
+
+func boxOf(path []geom.Vec) geom.AABB {
+	lo, hi := bounds(path)
+	return geom.NewAABB(lo, hi)
+}
+
+func bounds(path []geom.Vec) (lo, hi geom.Vec) {
+	lo, hi = path[0], path[0]
+	for _, v := range path {
+		lo = geom.NewVec(min(lo.X, v.X), min(lo.Y, v.Y))
+		hi = geom.NewVec(max(hi.X, v.X), max(hi.Y, v.Y))
+	}
+	return lo, hi
+}
+
+// reaches reports whether a box, grown by slack, reaches the core of the window laid
+func (k *counting) reaches(b geom.AABB, slack float32) bool {
+	x0, y0 := k.windowOf(b.TopLeft.Sub(geom.NewVec(slack, slack)))
+	x1, y1 := k.windowOf(b.BottomRight.Add(geom.NewVec(slack, slack)))
+	return k.at[0] >= x0 && k.at[0] <= x1 && k.at[1] >= y0 && k.at[1] <= y1
 }
 
 // the share of its width along which a footway's end meets what it meets, at the least, and
@@ -155,19 +469,25 @@ const (
 	endBack  = 1.5
 )
 
-// footEnds counts the footways' ends that meet something, and of them those where what they
-// meet lies past their own cell nowhere across their width, and along less than metAlong of it
-func footEnds(
-	g *ground, b *site.Board, ids map[plane.Group]uid.UID64, n *roads.Network,
-) (ends, short, pointed int) {
-	kinds := kindsOf(b, ids)
-	for _, f := range n.Footways {
+// footEnds counts the footways' ends in the window's core that meet something, and of them
+// those where what they meet lies past their own cell nowhere across their width, and along
+// less than metAlong of it
+func (k *counting) footEnds(ids map[plane.Group]uid.UID64) (ends, short, pointed int) {
+	kinds := kindsOf(k.b, ids)
+	for _, f := range k.n.Footways {
 		for e, end := range f.Ends {
 			if end.Meets == roads.Loose || end.Meets == roads.OnEdge || len(f.Path) < 2 {
 				continue
 			}
+			at := f.Path[len(f.Path)-1]
+			if e == 0 {
+				at = f.Path[0]
+			}
+			if !k.own(at) {
+				continue
+			}
 			ends++
-			switch met := endMet(g, kinds, f, e, end.Meets); {
+			switch met := endMet(k.g, kinds, f, e, end.Meets); {
 			case met == 0:
 				short++
 			case met < metAlong:
@@ -245,15 +565,71 @@ func endMet(
 	return float64(met) / float64(samples)
 }
 
-// unwalked is how far the map's pavement lines run with no walkable cell within reach of
-// them, and how much of that on a junction's ground: every half a metre along each, a metre or
-// more inside the level, the cells across it at up to a metre and a half either side
-func unwalked(
-	g *ground, b *site.Board, ids map[plane.Group]uid.UID64, n *roads.Network, w, h float32,
-) (lost, mouths float32) {
+// unwalked is how far the map's pavement lines in the window's core run with no walkable cell
+// within reach of them, and how much of that on a junction's ground: every half a metre along
+// each, a metre or more inside the level, the cells across it at up to a metre and a half
+// either side
+func (k *counting) unwalked(ids map[plane.Group]uid.UID64) (lost, mouths float32) {
 	// a line another pavement stands for is walked by it as far off as the rules let it stand
 	const step, reach, stood = float32(0.5), float32(1.5), float32(3)
-	kinds := kindsOf(b, ids)
+	g, w, h := k.g, k.w, k.h
+	kinds := kindsOf(k.b, ids)
+	walkable := func(p geom.Vec) bool {
+		id, ok := g.plane.CellAt(p)
+		if !ok {
+			return false
+		}
+		switch kinds[id] {
+		case site.Pavement, site.Footway, site.Square, site.Pedestrian:
+			return true
+		}
+		return false
+	}
+	for _, line := range k.n.Walked.Lines {
+		if len(line) == 0 || !k.reaches(boxOf(line), 0) {
+			continue
+		}
+		for i := 1; i < len(line); i++ {
+			a, c := line[i-1], line[i]
+			d := c.Sub(a)
+			l := float32(math.Hypot(float64(d.X), float64(d.Y)))
+			if l < 1e-3 {
+				continue
+			}
+			across := geom.NewVec(-d.Y/l, d.X/l)
+			for x := step / 2; x < l; x += step {
+				p := geom.NewVec(a.X+d.X*x/l, a.Y+d.Y*x/l)
+				if p.X < 1 || p.Y < 1 || p.X > w-1 || p.Y > h-1 || !k.own(p) {
+					continue
+				}
+				found, far := false, reach
+				if k.stood(p) {
+					far = stood
+				}
+				for o := float32(0); o <= far && !found; o += 0.5 {
+					for _, sign := range []float32{1, -1} {
+						q := geom.NewVec(p.X+across.X*o*sign, p.Y+across.Y*o*sign)
+						if walkable(q) {
+							found = true
+							break
+						}
+					}
+				}
+				if !found {
+					lost += step
+					if k.onJunction(p) {
+						mouths += step
+					}
+				}
+			}
+		}
+	}
+	return lost, mouths
+}
+
+// standing reports whether a place lies on a stretch of the pavement lines another pavement
+// stands for
+func standing(n *roads.Network) func(geom.Vec) bool {
 	type seg struct{ a, c geom.Vec }
 	stoodAt := map[[2]int][]seg{}
 	key := func(p geom.Vec) [2]int { return [2]int{int(p.X / 4), int(p.Y / 4)} }
@@ -268,7 +644,7 @@ func unwalked(
 			}
 		}
 	}
-	standsFor := func(p geom.Vec) bool {
+	return func(p geom.Vec) bool {
 		for _, sg := range stoodAt[key(p)] {
 			if segDist(p, sg.a, sg.c) < 0.3 {
 				return true
@@ -276,57 +652,16 @@ func unwalked(
 		}
 		return false
 	}
-	walkable := func(p geom.Vec) bool {
-		id, ok := g.plane.CellAt(p)
-		if !ok {
-			return false
-		}
-		switch kinds[id] {
-		case site.Pavement, site.Footway, site.Square, site.Pedestrian:
+}
+
+// onJunction reports whether a place lies within a junction's outline of the ground
+func (k *counting) onJunction(p geom.Vec) bool {
+	for _, ji := range k.outlines[[2]int{int(p.X / outlineSide), int(p.Y / outlineSide)}] {
+		if inside(k.n.Junctions[ji].Outline, p) {
 			return true
 		}
-		return false
 	}
-	for _, line := range n.Walked.Lines {
-		for k := 1; k < len(line); k++ {
-			a, c := line[k-1], line[k]
-			d := c.Sub(a)
-			l := float32(math.Hypot(float64(d.X), float64(d.Y)))
-			if l < 1e-3 {
-				continue
-			}
-			across := geom.NewVec(-d.Y/l, d.X/l)
-			for x := step / 2; x < l; x += step {
-				p := geom.NewVec(a.X+d.X*x/l, a.Y+d.Y*x/l)
-				if p.X < 1 || p.Y < 1 || p.X > w-1 || p.Y > h-1 {
-					continue
-				}
-				found, far := false, reach
-				if standsFor(p) {
-					far = stood
-				}
-				for o := float32(0); o <= far && !found; o += 0.5 {
-					for _, sign := range []float32{1, -1} {
-						q := geom.NewVec(p.X+across.X*o*sign, p.Y+across.Y*o*sign)
-						if walkable(q) {
-							found = true
-							break
-						}
-					}
-				}
-				if !found {
-					lost += step
-					for _, j := range n.Junctions {
-						if j.Level == 0 && len(j.Outline) >= 3 && inside(j.Outline, p) {
-							mouths += step
-							break
-						}
-					}
-				}
-			}
-		}
-	}
-	return lost, mouths
+	return false
 }
 
 // StrayMost is the farthest a junction's cells may stray from its outline, metres.
@@ -336,22 +671,17 @@ const StrayMost = 2
 // half a metre over it and round it, within the level a metre from its edge, one inside the
 // outline in a cell neither the junction's nor, within an island, the island's, or one outside
 // it in the junction's
-func stray(
-	g *ground, b *site.Board, ids map[plane.Group]uid.UID64, ji int, j roads.Junction,
-	w, h float32,
-) float32 {
+func (k *counting) stray(ids map[plane.Group]uid.UID64, ji int, j roads.Junction) float32 {
 	const step, round = 0.5, 6
+	g, w, h := k.g, k.w, k.h
 	mine := map[uid.UID64]bool{}
 	islands := map[uid.UID64]int{}
-	for k, c := range b.Cells {
-		if c.Junction != ji {
-			continue
-		}
-		switch c.Kind {
+	for _, gr := range k.juncs[ji] {
+		switch c := k.b.Cells[gr-1]; c.Kind {
 		case site.Middle, site.Sector:
-			mine[ids[plane.Group(k+1)]] = true
+			mine[ids[gr]] = true
 		case site.Island:
-			islands[ids[plane.Group(k+1)]] = c.Piece
+			islands[ids[gr]] = c.Piece
 		}
 	}
 	lo, hi := j.Outline[0], j.Outline[0]
@@ -369,9 +699,9 @@ func stray(
 			}
 			in := inside(j.Outline, p)
 			within := -1
-			for k, is := range j.Islands {
+			for i, is := range j.Islands {
 				if in && inside(is, p) {
-					within = k
+					within = i
 				}
 			}
 			var wrong bool
@@ -401,11 +731,10 @@ func stray(
 }
 
 // squaresOff walks every square's outline as the map gives it, a place every quarter of a
-// metre, and asks the plane where across the line the square's cell ends: how many places,
-// and how many with the edge farther than half a metre off
-func squaresOff(
-	g *ground, b *site.Board, ids map[plane.Group]uid.UID64, n *roads.Network, w, h float32,
-) (places, off int) {
+// metre in the window's core, and asks the plane where across the line the square's cell
+// ends: how many places, and how many with the edge farther than half a metre off
+func (k *counting) squaresOff(ids map[plane.Group]uid.UID64) (places, off int) {
+	g, b, n, w, h := k.g, k.b, k.n, k.w, k.h
 	group := map[uid.UID64]plane.Group{}
 	for gr, id := range ids {
 		group[id] = gr
@@ -416,7 +745,7 @@ func squaresOff(
 		}
 		return 0
 	}
-	roadsNear := carriageways(n)
+	roadsNear := k.roadsNear
 	squareAt := func(p geom.Vec, not int) bool {
 		for q, sq := range n.Squares {
 			if q != not && inside(sq.Outline, p) {
@@ -427,6 +756,9 @@ func squaresOff(
 	}
 	for q, sq := range n.Squares {
 		o := sq.Outline
+		if len(o) == 0 || !k.reaches(boxOf(o), 1) {
+			continue
+		}
 		for i := range o {
 			a, e := o[i], o[(i+1)%len(o)]
 			d := e.Sub(a)
@@ -440,25 +772,25 @@ func squaresOff(
 				return geom.NewVec(k.X+in.X*y, k.Y+in.Y*y)
 			}
 			for x := float32(0.125); x < length; x += 0.25 {
-				k := geom.NewVec(a.X+dir.X*x, a.Y+dir.Y*x)
+				on := geom.NewVec(a.X+dir.X*x, a.Y+dir.Y*x)
 				// the level's edge cuts a square there, the map's line is not its edge
-				if k.X < 1 || k.Y < 1 || k.X > w-1 || k.Y > h-1 {
+				if on.X < 1 || on.Y < 1 || on.X > w-1 || on.Y > h-1 || !k.own(on) {
 					continue
 				}
-				if roadsNear(k, roads.LandLeast) || squareAt(across(k, -0.6), q) {
+				if roadsNear(on, roads.LandLeast) || squareAt(across(on, -0.6), q) {
 					continue
 				}
-				mine := at(across(k, 1.2))
+				mine := at(across(on, 1.2))
 				if mine == 0 || b.Cells[mine-1].Kind != site.Square {
 					continue
 				}
 				places++
 				stray := float32(1.2)
-				if at(across(k, 0.05)) == mine && at(across(k, -0.05)) != mine {
+				if at(across(on, 0.05)) == mine && at(across(on, -0.05)) != mine {
 					stray = 0.05
 				} else {
 					for y := float32(1.15); y >= -1.2; y -= 0.05 {
-						if at(across(k, y)) != mine {
+						if at(across(on, y)) != mine {
 							stray = float32(math.Abs(float64(y)))
 							break
 						}
@@ -600,26 +932,6 @@ func boardRead(kept *mapfile.Board) (*site.Board, error) {
 	return b, nil
 }
 
-// cellIDs is the cell of the game's on the plane of every group with a point of the game's
-func cellIDs(g *ground, b *site.Board) (map[plane.Group]uid.UID64, error) {
-	ids := map[plane.Group]uid.UID64{}
-	for _, p := range b.Points {
-		if p.Group == 0 || p.Drawn {
-			continue
-		}
-		if _, ok := ids[p.Group]; ok {
-			continue
-		}
-		id, ok := g.plane.CellAt(p.At)
-		if !ok {
-			return nil, fmt.Errorf("mosaic: no cell where a point of %+v stands",
-				b.Cells[p.Group-1])
-		}
-		ids[p.Group] = id
-	}
-	return ids, nil
-}
-
 func area2(r []geom.Vec) float64 {
 	var a float64
 	for k := range r {
@@ -631,18 +943,16 @@ func area2(r []geom.Vec) float64 {
 
 // closes reports whether a roundabout's sectors are each the next's neighbour and its
 // island's, all round, or its one sector its island's
-func closes(
-	g *ground, b *site.Board, ids map[plane.Group]uid.UID64, ji int, j roads.Junction,
-) bool {
+func (k *counting) closes(ids map[plane.Group]uid.UID64, ji int, j roads.Junction) bool {
+	g := k.g
 	sectors := map[int]uid.UID64{}
 	var island uid.UID64
-	for k, c := range b.Cells {
-		switch {
-		case c.Junction != ji:
+	for _, gr := range k.juncs[ji] {
+		switch c := k.b.Cells[gr-1]; {
 		case c.Kind == site.Sector:
-			sectors[c.Piece] = ids[plane.Group(k+1)]
+			sectors[c.Piece] = ids[gr]
 		case c.Kind == site.Island && len(j.Islands[c.Piece]) == len(j.Ring.Island):
-			island = ids[plane.Group(k+1)]
+			island = ids[gr]
 		}
 	}
 	// a ring with no cuts, of one arm, is one sector all round
@@ -650,11 +960,11 @@ func closes(
 		return false
 	}
 	var buf []uid.UID64
-	for k := range len(sectors) {
-		buf = g.plane.Neighbours(sectors[k], buf[:0])
+	for i := range len(sectors) {
+		buf = g.plane.Neighbours(sectors[i], buf[:0])
 		next, round := len(sectors) == 1, false
 		for _, id := range buf {
-			next = next || id == sectors[(k+1)%len(sectors)]
+			next = next || id == sectors[(i+1)%len(sectors)]
 			round = round || id == island
 		}
 		if !next || !round {
@@ -664,44 +974,27 @@ func closes(
 	return true
 }
 
-// lanesAstray samples every lane's own line every half a metre where its points stand: how
-// many places, and how many lie in a cell of another
-func lanesAstray(
-	g *ground, b *site.Board, ids map[plane.Group]uid.UID64, n *roads.Network,
-) (places, astray int) {
-	type strip struct{ stretch, strip int }
-	mine := map[strip]map[uid.UID64]bool{}
-	reach := map[strip][2]float32{}
-	for gr, c := range b.Cells {
-		if c.Kind != site.Lane && c.Kind != site.Track {
+// lanesAstray samples every lane's own line every half a metre where its points stand, in the
+// window's core: how many places, and how many lie in a cell of another
+func (k *counting) lanesAstray(ids map[plane.Group]uid.UID64) (places, astray int) {
+	for key, groups := range k.strips {
+		path := k.path(key.stretch)
+		off := k.n.Stretches[key.stretch].Across.Strips[key.strip].Offset
+		if len(path) == 0 || !k.reaches(boxOf(path), float32(math.Abs(float64(off)))+1) {
 			continue
 		}
-		k := strip{c.Stretch, c.Strip}
-		if mine[k] == nil {
-			mine[k] = map[uid.UID64]bool{}
-			reach[k] = [2]float32{float32(math.Inf(1)), float32(math.Inf(-1))}
+		cells := map[uid.UID64]bool{}
+		for _, gr := range groups {
+			// a cell of the view's alone has none
+			cells[ids[gr]] = cells[ids[gr]] || ids[gr] != 0 || k.anchor[gr-1] < 0
 		}
-		mine[k][ids[plane.Group(gr+1)]] = true
-	}
-	for _, p := range b.Points {
-		if p.Group == 0 || p.Drawn || p.Kind != site.Lane && p.Kind != site.Track {
-			continue
-		}
-		c := b.Cells[p.Group-1]
-		k := strip{c.Stretch, c.Strip}
-		s := along(n.Stretches[c.Stretch].Laid(), p.At)
-		reach[k] = [2]float32{min(reach[k][0], s), max(reach[k][1], s)}
-	}
-	for k, cells := range mine {
-		path := n.Stretches[k.stretch].Laid()
-		off := n.Stretches[k.stretch].Across.Strips[k.strip].Offset
-		for s := reach[k][0]; s <= reach[k][1]; s += 0.5 {
+		for s := k.reachs[key][0]; s <= k.reachs[key][1]; s += 0.5 {
 			at, ok := beside(path, s, off)
-			if !ok {
+			if !ok || !k.own(at) {
 				continue
 			}
 			places++
-			if id, _ := g.plane.CellAt(at); !cells[id] {
+			if id, _ := k.g.plane.CellAt(at); !cells[id] {
 				astray++
 			}
 		}

@@ -1333,9 +1333,21 @@ the board on the mosaic, roads and navigation).
   and the masks as the computing path gives them (a box's overlap, edges counted). Whatever
   moves a point of a board (`mosaic/site`'s constants, `roads/site`'s network, `Map.Lay`'s
   terrain) is a new `site.Rules`: a board of other rules is refused, never laid. The census
-  lays the whole level in full on one plane; its memory grows with the level's relief. A group
-  whose points are all the view's (`Census.Bare`: four on the proof's 2 km at the level's edge)
-  is in the table and on no cell of the game's.
+  is counted a window of parts at a time (`censusSide` 2048 m, laid with `censusReach` 512 m
+  round it): a cell by its first point of the game's, a junction by its first place, a sample
+  by where it lies, the ground's own cells (`Census.Ground`) where their points lie, those of
+  windows the board has nothing in from their parts' relief alone; it errs where a cell
+  reaches farther than its window laid. A group whose points are all the view's (`Census.Bare`:
+  four on the proof's 2 km at the level's edge) is in the table and on no cell of the game's.
+- **A ground wider than `layBlock` (2048 m) is laid as its board a block at a time** (2026-11-25,
+  stage 12, the island): the island's whole `site.Lay` passed 9 GB unfinished. A block is laid
+  with `layReach` (512 m: a strip's longest cell, 400 m, and what it meets) round it, half the
+  processors' blocks at once, taken in order; `site.Lay` lays nothing lying farther than 64 m
+  off its `Config.Area` (`away`), so a block's memory is its own. A cell is told by its least
+  point, which every block laying the cell whole lays alike, and the cells of land no road's
+  (`numberOf`'s, a counter of one laying) are numbered anew as the blocks meet them. Held to the
+  board laid whole on the test's stretch and on the 2 km of Funchal, the 9 032 cells alike; a
+  reach too short splits cells at the blocks' edges.
 - A triangle is an instance of six vec4 (its corners with its colour's channels, the ways up
   off the ground), a sector a `render.Instances` of its own: `render` has no vertex buffers.
 - **A level in tiles** (`Cut`, the layout in the README): two tiers, `0` and the overview `3`
@@ -1358,7 +1370,10 @@ the board on the mosaic, roads and navigation).
   do (a group is the plane's, not an origin's), so no road is cut where it leaves a part. The
   roads' network is read from the overview, which `Cut` always gives them to.
   The tests step a ground under an observer that moves (`parts_internal_test.go`, a `levels`
-  of their own in place of the world's read).
+  of their own in place of the world's read). A ground as large as an island wants its
+  ladder's `Sight` bounded (2026-11-25, the island's demo: 4 km): without one every part stands
+  outlined, Madeira's 6 270 some 2 M cells, 12 M triangles and 7 GB, its first frame 85 s; and
+  its sectors at 256 m, 128 m quadrupling them and tripling the world's tick.
 - **Few cells of the game's is the point of the mosaic** (the user's word, 2026-11-22: dense
   where needed, as few as can be elsewhere; a road built of cells every 12 m "kills the
   optimisation"). With groups a strip is one cell however close its points stand: a

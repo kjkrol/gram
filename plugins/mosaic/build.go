@@ -1,7 +1,11 @@
 package mosaic
 
 import (
+	"encoding/binary"
 	"fmt"
+	"math"
+	"runtime"
+	"sync/atomic"
 
 	"github.com/kjkrol/aabbworld/geom"
 	"github.com/kjkrol/gram/plugins/board/mapfile"
@@ -91,14 +95,15 @@ var (
 )
 
 // Lay is the board the map's roads are laid as over a ground width by height, as the ground
-// lays it where its level carries none: what a map maker keeps in the level's tiles. A map of
-// no roads has none.
+// lays it where its level carries none, a block at a time where the ground is wider than one
+// (the board laid whole, but telling no Report): what a map maker keeps in the level's tiles.
+// A map of no roads has none.
 func (m Map) Lay(width, height float32) *site.Board {
 	if m.Roads == nil {
 		return nil
 	}
 	m = m.filled()
-	return layOf(m.Roads, site.Config{
+	cfg := site.Config{
 		Ground: m.Ground,
 		Far:    m.Far,
 		// the ground's own points of the game's on the sparser rungs alone, as the outline
@@ -117,7 +122,142 @@ func (m Map) Lay(width, height float32) *site.Board {
 		Keep:   fullUpTo,
 		Detail: detailed,
 		Plain:  plainly,
-	})
+	}
+	if width <= layBlock && height <= layBlock {
+		return layOf(m.Roads, cfg)
+	}
+	return layBlocks(m.Roads, cfg, width, height)
+}
+
+// a ground wider than layBlock is laid a block of it at a time, with layReach round it laid
+// too, the most a cell reaches past the block its least point lies in and what it meets
+// there, metres: the memory of the rules is a block's, a few blocks laid at once
+var (
+	layBlock float32 = 2048
+	layReach float32 = 512
+)
+
+// layBlocks lays a network's board over a ground width by height a block at a time, each laid
+// with the ground round it and keeping what lies in it: a cell is told by its least point,
+// which every block laying it whole lays alike, and numbered as the board's first block has it
+func layBlocks(n *roads.Network, cfg site.Config, width, height float32) *site.Board {
+	cols, rows := int(math.Ceil(float64(width/layBlock))), int(math.Ceil(float64(height/layBlock)))
+	cores := make([]geom.AABB, cols*rows)
+	for i := range cores {
+		x, y := float32(i%cols)*layBlock, float32(i/cols)*layBlock
+		cores[i] = geom.NewAABB(geom.NewVec(x, y),
+			geom.NewVec(min(x+layBlock, width), min(y+layBlock, height)))
+	}
+	// the blocks are laid on a few goroutines and taken in their order, each let go once taken
+	workers := max(1, runtime.GOMAXPROCS(0)/2)
+	laid := make([]*site.Board, len(cores))
+	done := make([]chan struct{}, len(cores))
+	for i := range done {
+		done[i] = make(chan struct{})
+	}
+	slots := make(chan struct{}, workers+1)
+	var next atomic.Int64
+	for range workers {
+		go func() {
+			for i := int(next.Add(1)) - 1; i < len(cores); i = int(next.Add(1)) - 1 {
+				slots <- struct{}{}
+				c, core := cfg, cores[i]
+				c.Area = geom.NewAABB(
+					geom.NewVec(max(core.TopLeft.X-layReach, 0), max(core.TopLeft.Y-layReach, 0)),
+					geom.NewVec(min(core.BottomRight.X+layReach, width),
+						min(core.BottomRight.Y+layReach, height)))
+				laid[i] = layOf(n, c)
+				close(done[i])
+			}
+		}()
+	}
+	m := merging{out: &site.Board{}, groups: map[geom.Vec]plane.Group{},
+		numbers: map[site.Kind]int{}, masks: map[string]bool{}}
+	for i, core := range cores {
+		<-done[i]
+		m.take(laid[i], core, i%cols == cols-1, i/cols == rows-1)
+		laid[i] = nil
+		<-slots
+	}
+	return m.out
+}
+
+// merging is a board taken a block at a time: the cells by their least points, the cells of
+// land no road's numbered by kind, the masks taken by their corners
+type merging struct {
+	out     *site.Board
+	groups  map[geom.Vec]plane.Group
+	numbers map[site.Kind]int
+	masks   map[string]bool
+}
+
+// take takes what of a block's board lies in its core, the ground's far edges the last
+// blocks' own
+func (m *merging) take(b *site.Board, core geom.AABB, lastCol, lastRow bool) {
+	least := map[plane.Group]geom.Vec{}
+	for _, p := range b.Points {
+		if l, ok := least[p.Group]; p.Group != 0 && (!ok || before(p.At, l)) {
+			least[p.Group] = p.At
+		}
+	}
+	mapped := map[plane.Group]plane.Group{}
+	group := func(g plane.Group) plane.Group {
+		if g == 0 {
+			return 0
+		}
+		if to, ok := mapped[g]; ok {
+			return to
+		}
+		to, ok := m.groups[least[g]]
+		if !ok {
+			c := b.Cells[g-1]
+			// a cell of land no road's is numbered among its kind's on the board
+			if c.Stretch < 0 && c.Junction < 0 {
+				c.Piece = m.numbers[c.Kind]
+				m.numbers[c.Kind]++
+			}
+			m.out.Cells = append(m.out.Cells, c)
+			to = plane.Group(len(m.out.Cells))
+			m.groups[least[g]] = to
+		}
+		mapped[g] = to
+		return to
+	}
+	own := func(at geom.Vec) bool {
+		return at.X >= core.TopLeft.X && at.Y >= core.TopLeft.Y &&
+			(at.X < core.BottomRight.X || lastCol) && (at.Y < core.BottomRight.Y || lastRow)
+	}
+	for _, p := range b.Points {
+		if own(p.At) {
+			p.Group = group(p.Group)
+			m.out.Points = append(m.out.Points, p)
+		}
+	}
+	for _, p := range b.Plain {
+		if own(p.At) {
+			p.Group = group(p.Group)
+			m.out.Plain = append(m.out.Plain, p)
+		}
+	}
+	for _, mask := range b.Masks {
+		if key := maskKey(mask); !m.masks[key] && reaches(mask, core) {
+			m.masks[key] = true
+			m.out.Masks = append(m.out.Masks, mask)
+		}
+	}
+}
+
+// before reports whether a place comes before another, by x and then y
+func before(a, b geom.Vec) bool { return a.X < b.X || a.X == b.X && a.Y < b.Y }
+
+// maskKey is an outline's corners as they are, a mask's name among the blocks laying it
+func maskKey(outline []geom.Vec) string {
+	key := make([]byte, 0, 8*len(outline))
+	for _, v := range outline {
+		key = binary.LittleEndian.AppendUint32(key, math.Float32bits(v.X))
+		key = binary.LittleEndian.AppendUint32(key, math.Float32bits(v.Y))
+	}
+	return string(key)
 }
 
 // layBoard lays the map's roads as the board, once, and gives each part the board's points that
