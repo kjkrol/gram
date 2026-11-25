@@ -56,6 +56,45 @@ func TestTheIslandsRoundaboutsCloseWhereverTheyLie(t *testing.T) {
 	}
 }
 
+// TestTheIslandsCellsAreWholeAndFewNeighbouredWhereTheyLie lays small cuts of Madeira's level
+// round cells its census found in pieces or of more than 32 neighbours, roads/site's
+// testdata/cases (© OpenStreetMap contributors, under the ODbL; heights the Terrain Tiles),
+// where they lie on the island, its ground's blocks falling where they fall there: no cell in
+// pieces, none of more than 32 neighbours, the board's and the ground's own alike.
+func TestTheIslandsCellsAreWholeAndFewNeighbouredWhereTheyLie(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		side float32
+		// at is the cut's corner on the island
+		at geom.Vec
+	}{
+		// a verge cut by the relief's points the board was judged without
+		{"terraces", 400, geom.NewVec(29872, 26368)},
+		// one land's narrow spots far apart, a cell of its separators which blocks mended apart
+		{"serpentine", 1200, geom.NewVec(30240, 11440)},
+		{"two-junctions", 1600, geom.NewVec(41392, 17984)},
+		{"tracks-tip", 1600, geom.NewVec(55104, 20048)},
+		// a mountain road's verge, its far side among the relief's points
+		{"mountain-verge", 400, geom.NewVec(16352, 8592)},
+		// a lane of 80 neighbours, the median between two carriageways leaving the ground two
+		// lands, chopped into dozens of separators
+		{"median", 800, geom.NewVec(36496, 30016)},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f, err := mapfile.Load(os.DirFS("../roads/site/testdata/cases/"+c.name),
+				"level.yaml")
+			if err != nil {
+				t.Fatal(err)
+			}
+			census, _ := ringsAt(t, f, c.at, c.side)
+			if census.Pieces != 0 || census.Over32 != 0 || census.Most > 32 {
+				t.Errorf("%d cells in pieces, %d of more than 32 neighbours, the most %d",
+					census.Pieces, census.Over32, census.Most)
+			}
+		})
+	}
+}
+
 // ringsAt counts a level's junctions and roundabouts laid at a corner, the windows of the
 // census the board lies in alone, and how many middles, sectors and islands the board lays
 func ringsAt(t *testing.T, f *mapfile.File, at geom.Vec, side float32) (Census, [3]int) {

@@ -38,6 +38,7 @@ func Load(fsys fs.FS, name string) (Map, error) {
 	if side, ok := l.Tiled(); ok {
 		m.Tile = side
 		l.Hold(heldTiles)
+		m.tiles = l
 		if l.Tier(mapfile.Overview) {
 			tier = mapfile.Overview
 			if l.Grounded() {

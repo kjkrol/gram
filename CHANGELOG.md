@@ -134,9 +134,23 @@
   and sectors, and opened a ring.
 - `roads/site`: a roundabout is cut only where the land between two arms is its own: a kerb
   between two places of the junction farther on cut a sector that never reached the island.
+- `mosaic`: a board laid a block at a time leaves no cell in pieces. A cell is told by its
+  least point of the game's, not the picture's, and a point takes what the block holding its
+  cell's least point made of it, that block having laid the cell with the ground round it:
+  two blocks mending one cell apart joined pieces far off. `mosaic/site` judges a cell's pieces
+  and counts its neighbours as the plane gives them, among the ground's own points of the
+  game's of every rung, as the census does.
+- `mosaic/site`: the narrow land two kerbs face each other across is one land's cells however
+  the network walked it, open where a road leaves the ground: a median between two such
+  carriageways was two cells chopped into dozens, a lane of 80 neighbours. A land's cells are
+  cut along the network's longest stretch of it, alike in every block.
+- `mosaic/site`: a road's strip's cell of more than 32 neighbours is cut amid its stations into
+  the fewest runs that bring each under, none of its points moved, so a cut lane stays on its
+  line; a junction's middle is cut through one of its places where a cut through their mean
+  leaves it over.
 
 **Changed**
-- `mosaic/site.Rules` is 5: a board kept by older rules is laid anew. A group of the board with
+- `mosaic/site.Rules` is 6: a board kept by older rules is laid anew. A group of the board with
   no point of the game's is none: the picture's own points of it are of no group.
 - `mosaic.Load` of a level in tiles reads the pavement lines of the finest tier beside the
   overview's roads.
@@ -164,6 +178,9 @@
   own cells, in pieces or of more than 32 neighbours, as it judges the board's.
 
 **Improved**
+- `mosaic.Map.Lay` keeps every tile of a level read while it lays and works each square's
+  relief out once for all the blocks round it: the blocks asking heights all over themselves
+  read the tiles' images again and again, an 8 km board taking minutes to start.
 - `mosaic`: a ground wider than two kilometres is laid as its board a block at a time, a few
   blocks at once, each with half a kilometre round it, a cell told by its least point: the
   board is the one laid whole (`Map.Lay`), an island's in a block's memory. `CensusOf` counts

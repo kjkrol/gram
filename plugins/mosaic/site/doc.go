@@ -35,17 +35,22 @@
 // pavement and its verge where the land has room for them, else the land between roads, a
 // separator, one cell of the land's (every 400 m along it at most) down to its tips and the
 // noses where two roads part, held along both its edges by pairs of rows mirrored in them,
-// the pavement ending on a line across where it has no room; with no land left, the two
-// kerbs are one line amid it. An islet, an island between roads, is one cell of its own; a
+// the pavement ending on a line across where it has no room, the land two kerbs face each
+// other across one land's however the network walked it; with no land left, the two kerbs
+// are one line amid it. An islet, an island between roads, is one cell of its own; a
 // small block, no ground's point standing in it, one verge's. A square is a cell within the
 // map's outline, held by pairs of rows either side of it, its kerb the edge where a road runs
 // through it, no ground's point standing in it. A point of one thing that would lie in
 // another's gives way by the roads' rank, but a verge's point standing in the verge of a road
 // with the say is that verge's, its kerb held still, and no bank stands within another road's;
-// a row folding back over its road on a bend is none; a cell the diagram leaves in pieces has
-// its small pieces given to the neighbour they share the most edge with; a junction's middle of
-// more than 32 neighbours is cut in two straight along the axis of its widest opposite arms,
-// held by a pair of rows mirrored in the cut, where both halves come under and stay whole.
+// a row folding back over its road on a bend is none. A cell's pieces and neighbours are the
+// plane's, among the ground's own points of the game's ([Config.Terrain]): a cell left in
+// pieces has its small pieces given to the neighbour they share the most edge with; a
+// junction's middle of more than 32 neighbours is cut in two straight along the axis of its
+// widest opposite arms through the mean of its places or one of them, held by a pair of rows
+// mirrored in the cut, where both halves come under and stay whole; a road's strip's cell of
+// more than 32 is cut amid its stations into the fewest runs that bring each under, none of
+// its points moved.
 //
 // A board is the same wherever its map lies in the world: a line's rows are laid in the frame
 // of its path's start, a place the board works out is kept on a grid of 1/256 m (what a

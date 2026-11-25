@@ -25,8 +25,10 @@ type Map struct {
 	Seed  uint64
 	// Roads is the ground's roads in metres, laid as the mosaic's board; nil, none.
 	Roads *roads.Network
-	// the level whose tiles carry the board laid already, read a part at a time
+	// the level whose tiles carry the board laid already, read a part at a time, and the level
+	// in tiles the heights are read from
 	level *mapfile.File
+	tiles *mapfile.File
 }
 
 func (m Map) filled() Map {

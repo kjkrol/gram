@@ -1,0 +1,7 @@
+{"type": "FeatureCollection", "features": [
+{"type":"Feature","id":"way/26355359","properties":{"highway":"primary","lanes":"2","layer":"-1","oneway":"no","tunnel":"yes"},"geometry":{"type":"LineString","coordinates":[[0,184.82421875],[109.3203125,50.58984375],[150.521484375,0]]}},
+{"type":"Feature","id":"way/214216385","properties":{"highway":"track","tracktype":"grade3"},"geometry":{"type":"LineString","coordinates":[[0,369.9287109375],[1.0595703125,372.01953125],[7.8486328125,400]]}},
+{"type":"Feature","id":"way/27243224","properties":{"highway":"unclassified","oneway":"yes"},"geometry":{"type":"LineString","coordinates":[[294.51953125,0],[277.7109375,12.310546875],[245.48046875,41.98046875],[228.4296875,64.6796875],[213.419921875,89.23046875],[201.5390625,112.55078125],[191.830078125,131.599609375],[188.4296875,144.23046875],[187.5703125,154.9609375],[188.419921875,201.279296875],[201.44921875,307.619140625],[212.140625,384.3203125],[215.28515625,400]]}},
+{"type":"Feature","id":"way/1425948556","properties":{"highway":"service"},"geometry":{"type":"LineString","coordinates":[[201.5390625,112.55078125],[198.69921875,110.630859375]]}},
+{"type":"Feature","id":"way/1430092395","properties":{"highway":"service","layer":"-1","tunnel":"yes"},"geometry":{"type":"LineString","coordinates":[[198.69921875,110.630859375],[109.3203125,50.58984375]]}}
+]}

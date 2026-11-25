@@ -43,7 +43,7 @@ func TestTheBoardOfFunchal(t *testing.T) {
 		t.Errorf("%d junctions of the ground not laid", c.Unlaid)
 	}
 	want := map[site.Kind]int{site.Lane: 144, site.Pavement: 48, site.Verge: 285,
-		site.Middle: 60, site.Sector: 6, site.Island: 1, site.Separator: 6, site.Islet: 1,
+		site.Middle: 60, site.Sector: 6, site.Island: 1, site.Separator: 5, site.Islet: 1,
 		site.Square: 6, site.Pedestrian: 9, site.Footway: 22, site.Green: 23}
 	for k, n := range want {
 		if c.Kinds[k] != n {
@@ -180,6 +180,40 @@ func TestABoardLaidABlockAtATimeIsTheBoardLaidWhole(t *testing.T) {
 	// the stretch's cells span 164 m at the most: what a block lays round it holds them whole
 	layBlock, layReach = 128, 256
 	sameBoards(t, m.Lay(side, side), whole)
+}
+
+// TestABlockTakesWhatTheBlockHoldingACellsLeastPointMadeOfIt merges two blocks that mend a
+// cell apart, the one above it laid whole and the one below it seeing a piece of it where it
+// stands: the piece in the block above is what the block below made of it, a cell of its own,
+// and a point of the picture's alone names no cell.
+func TestABlockTakesWhatTheBlockHoldingACellsLeastPointMadeOfIt(t *testing.T) {
+	cores := []geom.AABB{
+		geom.NewAABB(geom.NewVec(0, 0), geom.NewVec(100, 100)),
+		geom.NewAABB(geom.NewVec(0, 100), geom.NewVec(100, 200)),
+	}
+	sep := site.Cell{Kind: site.Separator, Stretch: -1, Strip: -1, Junction: -1}
+	point := func(x, y float32, g plane.Group, drawn bool) site.Point {
+		return site.Point{Point: plane.Point{At: geom.NewVec(x, y), Group: g, Drawn: drawn,
+			Keep: 1}, Kind: site.Separator}
+	}
+	// the piece above at (60, 90), the rest of the cell below at (50, 150), its least point;
+	// the picture's own point at (5, 5) less than both
+	above := &site.Board{Cells: []site.Cell{sep}, Points: []site.Point{
+		point(60, 90, 1, false), point(50, 150, 1, false), point(5, 5, 1, true)}}
+	below := &site.Board{Cells: []site.Cell{sep, sep}, Points: []site.Point{
+		point(60, 90, 2, false), point(50, 150, 1, false), point(5, 5, 1, true)}}
+	m := newMerging(cores, 100, 1, 2)
+	m.blocks[0].b, m.blocks[1].b = above, below
+	m.take(0)
+	m.take(1)
+	of := map[geom.Vec]plane.Group{}
+	for _, p := range m.out.Points {
+		of[p.At] = p.Group
+	}
+	if len(m.out.Cells) != 2 || of[geom.NewVec(60, 90)] == of[geom.NewVec(50, 150)] {
+		t.Errorf("%d cells, the piece above of %d, the rest of %d: want two cells",
+			len(m.out.Cells), of[geom.NewVec(60, 90)], of[geom.NewVec(50, 150)])
+	}
 }
 
 // sameBoards holds a board laid a block at a time to one laid whole: every point as it is, of

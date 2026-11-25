@@ -12,7 +12,7 @@ import (
 
 // Rules is the version of the rules a board is laid by: a change that moves a point of a board
 // is a new version, and a board kept in a level's tiles by other rules is refused.
-const Rules = 5
+const Rules = 6
 
 // Kind is what a cell of the board is, or what a point laid for the picture alone shows.
 type Kind uint8
@@ -99,8 +99,10 @@ type Report struct {
 	Given  int
 	Apart  int
 	Merged int
-	// Split counts the junctions' middles cut in two to bring their neighbours under 33.
-	Split int
+	// Split counts the junctions' middles cut in two to bring their neighbours under 33,
+	// Crowded the strips' cells cut into runs along their roads for it.
+	Split   int
+	Crowded int
 	// Most is the most neighbours a cell has, Over16 and Over32 the cells with more.
 	Most   int
 	Over16 int
@@ -114,8 +116,8 @@ type Config struct {
 	Ground func(geom.Vec) float32
 	Far    func(geom.Vec) float32
 	// Terrain is the ground's own points of the game's over an area, which the cells' pieces
-	// are told among, asked of squares round the roads from several goroutines at once; nil,
-	// none.
+	// and neighbours are told among, asked of squares round the roads from several goroutines
+	// at once; nil, none.
 	Terrain func(area geom.AABB) []plane.Point
 	// Area is the ground's extent, which no point lies past, nothing of the network far off it
 	// laid; zero, none.

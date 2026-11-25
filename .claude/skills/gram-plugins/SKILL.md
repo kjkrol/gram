@@ -1300,12 +1300,16 @@ the board on the mosaic, roads and navigation).
   game's alone left verges in hundreds of pieces. A road ending inside another at an angle with
   no place there is cut back to clear it.
 - **The pieces' rule needs the ground's own points of the game's**: the far side of a verge
-  meets them, and a verge's far reach falls in pieces where they stand. The plugin hands
-  `Config.Terrain` the sparser rungs alone (`plane.Coarse` from the outline's rung, `Keep >=
-  within`: the same points as the relief's, a subset): the relief near every road cost 6 s of
-  the demo's start. Points past the world's edge are dropped (`Config.Area`): the plane holds
-  none, and a verge on the edge came out in pieces. Judge the rule on the true diagram (the
-  board and the relief, groups put) on the proof's 2 km excerpt, never on the board's own.
+  meets them, and a verge's far reach falls in pieces where they stand. `Map.Lay` hands
+  `Config.Terrain` the relief of every rung (`Keep >= within`), as a part laid in full and the
+  census hold it (2026-11-25, stage 12f), each square worked out once for every block asking
+  it and every tile of a level kept read while it lays: with the level's 16 tiles held, the
+  blocks' squares decoded the tiles' images again and again (look/ground's 8 km board took
+  3 min to start, 3 s so). A cell's pieces and neighbours are the plane's
+  (`Neighbours`, as the census counts them), the mirror in an edge telling only its length: on
+  an edge of millimetres it goes astray. Points past the world's edge are dropped
+  (`Config.Area`): the plane holds none, and a verge on the edge came out in pieces. Judge the
+  rule on the true diagram (the board and the relief, groups put), never on the board's own.
 - The work is the publisher's, within `Config.Cells` and `Config.Sectors` a frame: a sector
   whose level changed is shown anew, the cells that changes are worked out, and the sectors the
   plane says were redrawn get their triangles laid anew. **A batch is swapped whole**
@@ -1347,12 +1351,16 @@ the board on the mosaic, roads and navigation).
 - **A ground wider than `layBlock` (2048 m) is laid as its board a block at a time** (2026-11-25,
   stage 12, the island): the island's whole `site.Lay` passed 9 GB unfinished. A block is laid
   with `layReach` (512 m: a strip's longest cell, 400 m, and what it meets) round it, half the
-  processors' blocks at once, taken in order; `site.Lay` lays nothing lying farther than 64 m
-  off its `Config.Area` (`away`), so a block's memory is its own. A cell is told by its least
-  point, which every block laying the cell whole lays alike, and the cells of land no road's
-  (`numberOf`'s, a counter of one laying) are numbered anew as the blocks meet them. Held to the
-  board laid whole on the test's stretch and on the 2 km of Funchal, the 9 032 cells alike; a
-  reach too short splits cells at the blocks' edges.
+  processors' blocks at once, taken a row at a time once the rows round it are laid;
+  `site.Lay` lays nothing lying farther than 64 m off its `Config.Area` (`away`), so a block's
+  memory is its own. A cell is told by its least point of the game's, and a point takes what
+  the block holding its cell's least point made of it (`owned`, 2026-11-25, stage 12f): two
+  blocks seeing a cell's ground apart mend it apart, and a separator's picture's own points far
+  off (one land's narrow spots share a piece of its spine) gave two of them one name, the
+  census seeing it in pieces. The cells of land no road's (`numberOf`'s, a counter of one
+  laying) are numbered anew as the blocks meet them. Held to the board laid whole on the test's
+  stretch and on the 2 km of Funchal, the 9 032 cells alike; a reach too short splits cells
+  at the blocks' edges.
 - **The flat ground is one cell a square** (2026-11-25, stage 12b: the island under the user's
   ceiling of about 409 600 cells): a square of 256 m from the world's corner, its heights within
   `within`, nothing of the board in it (a point, plain or not, or a mask's box), is one cell of
@@ -1482,13 +1490,21 @@ the board on the mosaic, roads and navigation).
   point of the game's is left with is dropped in `compact` (its picture's points of none).
 - **A middle of more than 32 neighbours is cut** (2026-11-25, the coordinator's decision under
   the user's limit of 32; the proof's `onecut.go`): in `settle`, after the pieces, straight
-  along the axis of its widest opposite arms through its places (`axes`), the next where the
-  halves would not both come under 33 or stay whole (a cut through a junction of several
-  places left halves in pieces), the cut held by a pair of rows (`holdCut`, `cutHalf` either
-  side) and the diagram worked out again; the half is the middle's cell with `Piece` 1, which
-  `CensusOf` counts (`Split`). The board's count and the census's differ at the level's edge
-  (a middle there counts 33 in the census, 32 in `settle`). One cut is the rule: a middle no
-  one cut brings under stays over (Warsaw's biggest).
+  along the axis of its widest opposite arms through the mean of its places, then through each
+  place (`axes`; stage 12f, a junction of several places whose mean cut left it over), the
+  next where the halves would not both come under 33 or stay whole, the cut held by a pair of
+  rows (`holdCut`, `cutHalf` either side) and the diagram worked out again; the half is the
+  middle's cell with `Piece` 1, which `CensusOf` counts (`Split`). One cut is the rule.
+- **A strip's cell of more than 32 neighbours is cut into runs** (`crowd`, 2026-11-25, stage
+  12f, the user's limit): its points of the game's by their stations along the road, the
+  fewest runs that bring each under, cut amid two stations, nothing moved (each station a row
+  across, so the cut is straight and a lane stays on its line); a cut cell's neighbours gain
+  one, so it goes round again (`crowdRounds`). What crowded the island's lanes (80 neighbours)
+  was no crowd: a median between two carriageways the network walks open (a portal at both
+  ends) was two lands, the two sides' rows two separators chopped into dozens of cells of a
+  few m². Open lands two kerbs face each other across are one land's cells (`joinLands`), its
+  spine the network's longest stretch of them, alike in every block. What is left crowded is a
+  mountain road's verge among the relief's fine points.
 - **A roundabout's sector is all its cells** (2026-11-25, stage 12d): a place of a junction far
   from its ring takes its sector by angle, and the pieces rule makes such a piece standing
   apart a cell of its own of the same description; `closes` took the last group of a sector,

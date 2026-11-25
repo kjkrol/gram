@@ -29,10 +29,15 @@ const (
 )
 
 // landInfo is a land of the network as the board lays it: an island between roads, a small
-// block whose verges are one cell, and the line its cells are cut along every 400 m
+// block whose verges are one cell, the land whose cells its narrow land's are, the lands whose
+// cells are its own, and the line its cells are cut along every 400 m, the longest of their
+// stretches as the network has it, worked out the first time asked
 type landInfo struct {
 	islet, yard bool
+	as          int
+	members     []int
 	spine       *line
+	spun        bool
 }
 
 // numbered is a cell of land no road's, numbered among its kind's: its kind, the land or the
@@ -62,17 +67,71 @@ func (b *builder) planLands() {
 	}
 	b.lands = make([]landInfo, len(b.net.Lands))
 	for li, l := range b.net.Lands {
-		info := landInfo{islet: l.Islet()}
+		info := landInfo{islet: l.Islet(), as: li}
 		info.yard = l.Outline != nil && !info.islet && float64(l.Deep) <= float64(l.Room)+margin/2
-		for _, k := range l.Kerbs {
-			if k.Stretch < 0 || b.roads[k.Stretch] == nil {
+		b.lands[li] = info
+	}
+	b.joinLands()
+}
+
+// spineOf is the line a land's cells are cut along: the longest stretch of its own and the
+// lands joined to it, the network's whole, so that every laying of a part of it cuts it alike
+func (b *builder) spineOf(li int) *line {
+	info := &b.lands[li]
+	if info.spun {
+		return info.spine
+	}
+	info.spun = true
+	best := -1.0
+	for _, m := range info.members {
+		for _, k := range b.net.Lands[m].Kerbs {
+			if k.Stretch < 0 {
 				continue
 			}
-			if p := b.roads[k.Stretch].path; info.spine == nil || p.total > info.spine.total {
-				info.spine = p
+			s := &b.net.Stretches[k.Stretch]
+			if len(s.Path) < 2 {
+				continue
+			}
+			if l := lineOf(xys(s.Laid())); l.total > best && len(l.pts) >= 2 {
+				best, info.spine = l.total, l
 			}
 		}
-		b.lands[li] = info
+	}
+	return info.spine
+}
+
+// joinLands lays as one land the open lands whose kerbs face each other across narrow land: the
+// network walks a land open where a road leaves the ground (a portal), so the two sides of a
+// median between two such were two lands, their rows two cells chopped into dozens
+func (b *builder) joinLands() {
+	root := func(li int) int {
+		for b.lands[li].as != li {
+			li = b.lands[li].as
+		}
+		return li
+	}
+	for _, r := range b.net.Reaches {
+		li := b.net.Land(r.Kerb)
+		if li < 0 || b.net.Lands[li].Outline != nil {
+			continue
+		}
+		for _, f := range r.Across {
+			lj := -1
+			if f.Square < 0 && f.Footway < 0 {
+				lj = b.net.Land(f.Kerb)
+			}
+			if lj < 0 || b.net.Lands[lj].Outline != nil {
+				continue
+			}
+			if a, c := root(li), root(lj); a != c {
+				b.lands[max(a, c)].as = min(a, c)
+			}
+		}
+	}
+	for li := range b.lands {
+		to := root(li)
+		b.lands[li].as = to
+		b.lands[to].members = append(b.lands[to].members, li)
 	}
 }
 
@@ -81,7 +140,8 @@ func (b *builder) planLands() {
 func (b *builder) landCell(k Kind, li int, at xy) Cell {
 	piece := 0
 	if li >= 0 {
-		if sp := b.lands[li].spine; sp != nil && sp.total > longest {
+		li = b.lands[li].as
+		if sp := b.spineOf(li); sp != nil && sp.total > longest {
 			n := int(math.Ceil(sp.total / longest))
 			s, _ := sp.foot(at)
 			piece = max(0, min(n-1, int(s*float64(n)/sp.total)))

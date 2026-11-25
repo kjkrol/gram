@@ -1,6 +1,7 @@
 package site
 
 import (
+	"cmp"
 	"math"
 	"runtime"
 	"slices"
@@ -29,7 +30,7 @@ const (
 	// masks they reach
 	terrainSide  = 512.0
 	terrainReach = 64.0
-	// an edge shorter than this joins no two cells: the plane keeps its corners to a millimetre
+	// an edge shorter than this tells no length: the plane keeps its corners to a millimetre
 	edgeLeast = 0.002
 )
 
@@ -98,8 +99,23 @@ func (b *builder) diagram() (game []int, regions []region) {
 		}
 		r := &regions[k]
 		r.area = math.Abs(area2(poly))
+		// the neighbours are the plane's, as the census counts them; an edge's length goes to
+		// the neighbour whose point is the mirror of this one's in it, which on an edge of
+		// millimetres may go astray
 		buf = pl.Neighbours(id, buf[:0])
-		// across each edge the neighbour whose point is the mirror of this one's in it
+		r.edges = make([]edge, len(buf))
+		sites := make([]xy, len(buf))
+		for n, o := range buf {
+			j, ok := of[o]
+			if !ok {
+				if _, seen := ground[o]; !seen {
+					ground[o] = -2 - len(ground)
+				}
+				j = ground[o]
+			}
+			_, oat, _ := pl.Outline(o)
+			r.edges[n], sites[n] = edge{to: j}, xyOf(oat)
+		}
 		for e := range poly {
 			u, v := xyOf(poly[e]), xyOf(poly[(e+1)%len(poly)])
 			d := v.sub(u)
@@ -110,23 +126,14 @@ func (b *builder) diagram() (game []int, regions []region) {
 			p := xyOf(at)
 			mirror := p.sub(n.mul(2 * p.sub(u).dot(n)))
 			best, to := math.Inf(1), -1
-			for _, o := range buf {
-				_, oat, _ := pl.Outline(o)
-				if dd := xyOf(oat).sub(mirror).len(); dd < best {
-					j, ok := of[o]
-					if !ok {
-						if _, seen := ground[o]; !seen {
-							ground[o] = -2 - len(ground)
-						}
-						j = ground[o]
-					}
-					best, to = dd, j
+			for q, o := range sites {
+				if dd := o.sub(mirror).len(); dd < best {
+					best, to = dd, q
 				}
 			}
-			if to == -1 || best > math.Max(0.5, 0.05*p.sub(mirror).len()) {
-				continue
+			if to >= 0 && best <= math.Max(0.5, 0.05*p.sub(mirror).len()) {
+				r.edges[to].length += d.len()
 			}
-			r.edges = append(r.edges, edge{to: to, length: d.len()})
 		}
 	}
 	return game, regions
@@ -313,7 +320,163 @@ func (b *builder) settle() {
 	if b.split(game, regions) {
 		game, regions = b.diagram()
 	}
+	b.crowd(game, regions)
 	b.count(game, regions)
+}
+
+// how many times a crowd's cutting goes round: a cut cell's neighbours gain a neighbour
+const crowdRounds = 4
+
+// a station's rows lie within this of one another along their road, metres
+const stationSpan = 0.1
+
+// crowd cuts a road's strip's cell of more neighbours than a cell may have across its road
+// into the fewest runs of its stations that bring each under, amid two stations: a row
+// across either side of the cut, none of its points moved, so a cut lane stays a lane on its
+// line
+func (b *builder) crowd(game []int, regions []region) {
+	pts := b.board.Points
+	group := func(k int) plane.Group { return pts[game[k]].Group }
+	for range crowdRounds {
+		members := map[plane.Group][]int{}
+		for k := range game {
+			members[group(k)] = append(members[group(k)], k)
+		}
+		groups := make([]plane.Group, 0, len(members))
+		for g := range members {
+			groups = append(groups, g)
+		}
+		slices.Sort(groups)
+		var cuts []crowdCut
+		for _, g := range groups {
+			c := b.board.Cells[g-1]
+			if c.Stretch < 0 || c.Junction >= 0 || b.roads[c.Stretch] == nil ||
+				c.Kind == Middle || c.Kind == Sector || c.Kind == Island {
+				continue
+			}
+			if b.neighbours(game, regions, members[g], g, nil) <= neighboursMost {
+				continue
+			}
+			if runs := b.runs(game, regions, members[g], g); len(runs) > 1 {
+				cuts = append(cuts, crowdCut{g, runs})
+			}
+		}
+		if len(cuts) == 0 {
+			return
+		}
+		for _, cut := range cuts {
+			b.cutRuns(game, cut)
+		}
+	}
+}
+
+// crowdCut is a cell cut into runs of its points of the game's, each a cell
+type crowdCut struct {
+	g    plane.Group
+	runs [][]int
+}
+
+// neighbours counts the cells and the ground's points the points ks of a group g touch, run
+// telling the run each of g's own points is in where the group is being cut, -1 the one after
+func (b *builder) neighbours(game []int, regions []region, ks []int, g plane.Group,
+	run map[int]int) int {
+	pts := b.board.Points
+	seen, runs := map[int]bool{}, map[int]bool{}
+	for _, k := range ks {
+		for _, e := range regions[k].edges {
+			switch {
+			case e.to < 0:
+				seen[e.to] = true
+			case pts[game[e.to]].Group != g:
+				seen[int(pts[game[e.to]].Group)] = true
+			case run != nil:
+				if r, ok := run[e.to]; !ok {
+					runs[-1] = true
+				} else if r != run[k] {
+					runs[r] = true
+				}
+			}
+		}
+	}
+	return len(seen) + len(runs)
+}
+
+// runs are a strip's cell's points of the game's cut into the fewest runs of its stations
+// along its road that each touch no more cells than a cell may: one run where none would
+func (b *builder) runs(game []int, regions []region, ks []int, g plane.Group) [][]int {
+	r := b.roads[b.board.Cells[g-1].Stretch]
+	along := map[int]float64{}
+	for _, k := range ks {
+		along[k], _ = r.path.foot(xyOf(b.board.Points[game[k]].At))
+	}
+	ks = slices.Clone(ks)
+	slices.SortStableFunc(ks, func(x, y int) int { return cmp.Compare(along[x], along[y]) })
+	var stations [][]int
+	for i, k := range ks {
+		if i == 0 || along[k]-along[ks[i-1]] > stationSpan {
+			stations = append(stations, nil)
+		}
+		stations[len(stations)-1] = append(stations[len(stations)-1], k)
+	}
+	run := map[int]int{}
+	var runs [][]int
+	var cur []int
+	for _, st := range stations {
+		for _, k := range st {
+			run[k] = len(runs)
+		}
+		if len(cur) > 0 && b.neighbours(game, regions, append(cur, st...), g, run) >
+			neighboursMost {
+			for _, k := range st {
+				delete(run, k)
+			}
+			runs = append(runs, cur)
+			cur = nil
+			for _, k := range st {
+				run[k] = len(runs)
+			}
+		}
+		cur = append(cur, st...)
+	}
+	return append(runs, cur)
+}
+
+// cutRuns gives each run of a cell but the first a cell of its own, alike, and the view's own
+// points of the cell the run's beside them along its road
+func (b *builder) cutRuns(game []int, cut crowdCut) {
+	c := b.board.Cells[cut.g-1]
+	r := b.roads[c.Stretch]
+	pts := b.board.Points
+	ends := make([]float64, len(cut.runs))
+	to := make([]plane.Group, len(cut.runs))
+	to[0] = cut.g
+	for q, run := range cut.runs {
+		for _, k := range run {
+			s, _ := r.path.foot(xyOf(pts[game[k]].At))
+			if q < len(cut.runs)-1 {
+				ends[q] = math.Max(ends[q], s)
+			}
+		}
+		if q > 0 {
+			b.board.Cells = append(b.board.Cells, c)
+			to[q] = plane.Group(len(b.board.Cells))
+			for _, k := range run {
+				b.relabel(game[k], to[q])
+			}
+		}
+	}
+	for i := range pts {
+		if !pts[i].Drawn || pts[i].Group != cut.g {
+			continue
+		}
+		s, _ := r.path.foot(xyOf(pts[i].At))
+		q := 0
+		for q < len(cut.runs)-1 && s > ends[q] {
+			q++
+		}
+		b.relabel(i, to[q])
+	}
+	b.board.Report.Crowded++
 }
 
 // split cuts a junction's middle of more neighbours than a cell may have in two, straight
@@ -425,8 +588,8 @@ type axis struct{ at, way xy }
 var oppositeCos = math.Cos(math.Pi / 4)
 
 // axes are the lines a junction's middle may be cut along, the widest first: through the mean
-// of its places, along each pair of its arms leaving within 45 degrees of straight on, else
-// along each arm
+// of its places, then through each of them, along each pair of its arms leaving within 45
+// degrees of straight on, else along each arm
 func (b *builder) axes(j *junc) []axis {
 	var c xy
 	for _, p := range j.j.Places {
@@ -470,9 +633,19 @@ func (b *builder) axes(j *junc) []axis {
 		}
 		return 0
 	})
-	out := make([]axis, len(ps))
-	for i, p := range ps {
-		out[i] = axis{c, p.way}
+	// through the mean first, then through each place: a junction of several places is cut
+	// where one of them stands, the mean falling between them
+	centres := []xy{c}
+	if len(j.j.Places) > 1 {
+		for _, p := range j.j.Places {
+			centres = append(centres, xyOf(b.net.Places[p].At))
+		}
+	}
+	out := make([]axis, 0, len(ps)*len(centres))
+	for _, at := range centres {
+		for _, p := range ps {
+			out = append(out, axis{at, p.way})
+		}
 	}
 	return out
 }
