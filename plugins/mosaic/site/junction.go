@@ -301,6 +301,7 @@ func (b *builder) island(j *junc, n int, is []xy, mid func(xy, float64, int)) {
 	}
 	loop := lineOf(append(append([]xy(nil), is...), is[0]))
 	steps := max(6, int(math.Round(loop.total/cornerApart)))
+	laid := false
 	for q := range steps {
 		at, dir := loop.frame((float64(q) + 0.5) * loop.total / float64(steps))
 		// the junction lies on the island's edge's left
@@ -311,15 +312,21 @@ func (b *builder) island(j *junc, n int, is []xy, mid func(xy, float64, int)) {
 		}
 		mid(in, 0.5, turnMiddle)
 		put(out, 0.5)
+		laid = true
 	}
 	lo, hi := box(is, 0)
-	for x := math.Floor(lo.x/fillStep) * fillStep; x <= hi.x; x += fillStep {
-		for y := math.Floor(lo.y/fillStep) * fillStep; y <= hi.y; y += fillStep {
+	for x := lo.x; x <= hi.x; x += fillStep {
+		for y := lo.y; y <= hi.y; y += fillStep {
 			p := xy{x + 0.37, y + 0.61}
 			if inside(is, p) && edgeDist(is, p) >= guard {
 				put(p, 2.2)
+				laid = true
 			}
 		}
+	}
+	if !laid {
+		// an island too small for its rows is its innermost place
+		put(inmost(is), 2.2)
 	}
 }
 
@@ -350,7 +357,14 @@ func (b *builder) cutRing(j *junc, mid func(xy, float64, int)) {
 		for t < far && carriageway(centre.add(d.mul(t))) {
 			t += 0.25
 		}
-		for x := t0 + 1.75; x < t-1.75; x += cornerApart {
+		along := []float64{(t0 + t) / 2}
+		if t-t0 > 3.5 {
+			along = nil
+			for x := t0 + 1.75; x < t-1.75; x += cornerApart {
+				along = append(along, x)
+			}
+		}
+		for _, x := range along {
 			at := centre.add(d.mul(x))
 			for _, sign := range []float64{1, -1} {
 				p := at.add(d.left().mul(sign * ringRow))
@@ -410,9 +424,9 @@ func (j *junc) nearCut(p xy) bool {
 
 // fill fills a junction's middle away from its outline, its islands and a ring's cuts
 func (b *builder) fill(j *junc, mid func(xy, float64, int)) {
-	for x := math.Floor(j.lo.x/fillStep) * fillStep; x <= j.hi.x; x += fillStep {
+	for x := j.lo.x; x <= j.hi.x; x += fillStep {
 	next:
-		for y := math.Floor(j.lo.y/fillStep) * fillStep; y <= j.hi.y; y += fillStep {
+		for y := j.lo.y; y <= j.hi.y; y += fillStep {
 			p := xy{x + 0.37, y + 0.61}
 			if !inside(j.outline, p) || edgeDist(j.outline, p) < guard || j.nearCut(p) {
 				continue
@@ -446,8 +460,8 @@ func (b *builder) plainJunction(j *junc) {
 		l.Offsets = []float32{-half / 2}
 		b.plain(l, Bank)
 	}
-	for x := math.Floor(j.lo.x/plainFill) * plainFill; x <= j.hi.x; x += plainFill {
-		for y := math.Floor(j.lo.y/plainFill) * plainFill; y <= j.hi.y; y += plainFill {
+	for x := j.lo.x; x <= j.hi.x; x += plainFill {
+		for y := j.lo.y; y <= j.hi.y; y += plainFill {
 			p := xy{x + 0.37, y + 0.61}
 			if !inside(j.outline, p) || edgeDist(j.outline, p) < float64(half) {
 				continue

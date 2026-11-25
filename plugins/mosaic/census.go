@@ -26,7 +26,8 @@ type Census struct {
 	Bare   int
 	Ground int
 	// Unlaid counts the junctions of the ground the board lays no shape of, Rings the
-	// roundabouts of the ground and Open those whose sectors close round no island.
+	// roundabouts of the ground and Open those whose sectors, each all its cells, close round no
+	// island.
 	Unlaid int
 	Rings  int
 	Open   int
@@ -988,30 +989,37 @@ func area2(r []geom.Vec) float64 {
 }
 
 // closes reports whether a roundabout's sectors are each the next's neighbour and its
-// island's, all round, or its one sector its island's
+// island's, all round, or its one sector its island's: a sector or an island the board left
+// in pieces standing apart is all its cells
 func (k *counting) closes(ids map[plane.Group]uid.UID64, ji int, j roads.Junction) bool {
 	g := k.g
-	sectors := map[int]uid.UID64{}
-	var island uid.UID64
+	sectors := map[int][]uid.UID64{}
+	island := map[uid.UID64]bool{}
 	for _, gr := range k.juncs[ji] {
 		switch c := k.b.Cells[gr-1]; {
 		case c.Kind == site.Sector:
-			sectors[c.Piece] = ids[gr]
+			sectors[c.Piece] = append(sectors[c.Piece], ids[gr])
 		case c.Kind == site.Island && len(j.Islands[c.Piece]) == len(j.Ring.Island):
-			island = ids[gr]
+			island[ids[gr]] = true
 		}
 	}
 	// a ring with no cuts, of one arm, is one sector all round
-	if len(sectors) != max(1, len(j.Ring.Cuts)) || island == 0 {
+	if len(sectors) != max(1, len(j.Ring.Cuts)) || len(island) == 0 {
 		return false
 	}
 	var buf []uid.UID64
 	for i := range len(sectors) {
-		buf = g.plane.Neighbours(sectors[i], buf[:0])
+		after := map[uid.UID64]bool{}
+		for _, id := range sectors[(i+1)%len(sectors)] {
+			after[id] = true
+		}
 		next, round := len(sectors) == 1, false
-		for _, id := range buf {
-			next = next || id == sectors[(i+1)%len(sectors)]
-			round = round || id == island
+		for _, cell := range sectors[i] {
+			buf = g.plane.Neighbours(cell, buf[:0])
+			for _, id := range buf {
+				next = next || after[id]
+				round = round || island[id]
+			}
 		}
 		if !next || !round {
 			return false

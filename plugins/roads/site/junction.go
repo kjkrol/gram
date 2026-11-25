@@ -92,12 +92,16 @@ type met struct {
 // shape works a junction's shape out: each place's meeting by the mosaic's Meet, its arms
 // ending where their stretches let them, and the meetings composed along the inner roads; a
 // junction whose outline crosses itself so takes in the stretches between two of its places
-// and is composed again
+// and is composed again, and one crossing itself still is composed with two arms meeting amid
+// them where either reaches into the other, its outline its widest loop
 func (n *Network) shape(j int, t Table, fit map[int]float64) {
 	m := n.meetings(j, t, fit)
-	n.compose(j, m)
+	n.compose(j, m, false)
 	if n.Junctions[j].Refused != "" && n.swallow(j) {
-		n.compose(j, m)
+		n.compose(j, m, false)
+	}
+	if n.Junctions[j].Refused != "" {
+		n.compose(j, m, true)
 	}
 	if n.Junctions[j].Refused == "" {
 		n.ring(j)
@@ -169,8 +173,9 @@ func (n *Network) swallow(j int) bool {
 
 // compose walks the corners of a junction's places into its outline and islands: along each
 // end's left edge in to its place one turns into the next end's right edge, and is then on that
-// road, an arm back from its end or an inner road on to its far place
-func (n *Network) compose(j int, m met) {
+// road, an arm back from its end or an inner road on to its far place; either has two arms
+// meet amid them where either reaches into the other, and keeps the outline's widest loop
+func (n *Network) compose(j int, m met, either bool) {
 	jn := &n.Junctions[j]
 	jn.Arms, jn.Corners, jn.Outline, jn.Islands, jn.Refused = nil, nil, nil, nil, ""
 	corners, reach := maps.Clone(m.corners), maps.Clone(m.reach)
@@ -259,7 +264,7 @@ func (n *Network) compose(j int, m met) {
 			if ends(c) {
 				k := len(jn.Corners)
 				kerb, pockets := pocketed(acc)
-				if p, ok := amid(jn.Arms[k], jn.Arms[(k+1)%len(jn.Arms)]); ok {
+				if p, ok := amid(jn.Arms[k], jn.Arms[(k+1)%len(jn.Arms)], either); ok {
 					kerb, pockets = []xy{p}, nil
 				}
 				loops = append(loops, pockets...)
@@ -288,6 +293,9 @@ func (n *Network) compose(j int, m met) {
 		}
 	}
 	outline = trimmed(outline)
+	if either {
+		outline = widestLoop(outline)
+	}
 	at, crossed := tangled(outline)
 	switch {
 	case len(outline) < 3:
@@ -310,17 +318,48 @@ func (n *Network) compose(j int, m met) {
 }
 
 // amid is where two arms of a junction, the second next round it, meet where each one's
-// carriageway reaches into the other's at their end lines: one place amid their lines, the
-// corner between them; none where they part
-func amid(a, b Arm) (xy, bool) {
+// carriageway reaches into the other's at their end lines, or either into the other's: one
+// place amid their lines, the corner between them; none where they part
+func amid(a, b Arm, either bool) (xy, bool) {
 	la, lb := lineOf(xys(a.Path)), lineOf(xys(b.Path))
 	ha, hb := float64(a.Half), float64(b.Half)
 	ra, rb := float64(a.Reach), float64(b.Reach)
-	if lb.depth(la.edge(1, ha, ra), hb) <= amidDepth ||
-		la.depth(lb.edge(-1, hb, rb), ha) <= amidDepth {
+	da, db := lb.depth(la.edge(1, ha, ra), hb), la.depth(lb.edge(-1, hb, rb), ha)
+	if either && max(da, db) <= amidDepth || !either && min(da, db) <= amidDepth {
 		return xy{}, false
 	}
 	return la.point(ra).add(lb.point(rb)).mul(0.5), true
+}
+
+// widestLoop is a closed path that crosses itself cut at its crossings into loops, the widest
+// turning left kept
+func widestLoop(p []xy) []xy {
+	for range 64 {
+		i, j, x, ok := 0, 0, xy{}, false
+		n := len(p)
+		for a := 0; a < n && !ok; a++ {
+			for b := a + 2; b < n; b++ {
+				if a == 0 && b == n-1 {
+					continue
+				}
+				if t, _, hit := meet(p[a], p[(a+1)%n], p[b], p[(b+1)%n]); hit {
+					i, j, x, ok = a, b, p[a].add(p[(a+1)%n].sub(p[a]).mul(t)), true
+					break
+				}
+			}
+		}
+		if !ok {
+			return p
+		}
+		inner := append([]xy{x}, p[i+1:j+1]...)
+		outer := append(append(append([]xy(nil), p[:i+1]...), x), p[j+1:]...)
+		if areaOf(inner) > areaOf(outer) {
+			p = inner
+		} else {
+			p = outer
+		}
+	}
+	return p
 }
 
 // covered is the hull of the ground a junction's inner roads cover, their ends rounded off
@@ -504,27 +543,38 @@ func (n *Network) joint(a []xy, road cornerOf, b []xy) (keep int, mid []xy, from
 	e := n.Places[road.place].Ends[road.k]
 	v := n.outward(e).both()
 	half := float64(n.Stretches[e.Stretch].Across.Half())
-	on := func(p xy) (float64, bool) {
-		s, off := v.foot(p)
+	// a road that comes back to its place passes it twice: a's tail is read along its first
+	// half, b's head along its second
+	va, vb, shift := v, v, 0.0
+	if st := n.Stretches[e.Stretch]; st.Places[0] == st.Places[1] {
+		shift = v.total / 2
+		va, vb = lineOf(v.between(0, shift)), lineOf(v.between(shift, v.total))
+	}
+	onA := func(p xy) (float64, bool) {
+		s, off := va.foot(p)
 		return s, math.Abs(off+half) < 2*onEdge+1e-3
+	}
+	onB := func(p xy) (float64, bool) {
+		s, off := vb.foot(p)
+		return s + shift, math.Abs(off+half) < 2*onEdge+1e-3
 	}
 	// the run of a's tail and of b's head along the road's right edge, unbroken along it: a
 	// road that comes back to its place has its edge there twice
-	runs := func(p, q xy) bool {
+	runs := func(on func(xy) (float64, bool), p, q xy) bool {
 		sp, ok := on(p)
 		sq, _ := on(q)
 		return ok && math.Abs(sp-sq) <= p.sub(q).len()+onEdge
 	}
 	ta := len(a) - 1
-	for ta > 0 && runs(a[ta-1], a[ta]) {
+	for ta > 0 && runs(onA, a[ta-1], a[ta]) {
 		ta--
 	}
 	hb := 0
-	for hb < len(b)-1 && runs(b[hb+1], b[hb]) {
+	for hb < len(b)-1 && runs(onB, b[hb+1], b[hb]) {
 		hb++
 	}
-	ga, _ := on(a[ta])
-	gb, _ := on(b[hb])
+	ga, _ := onA(a[ta])
+	gb, _ := onB(b[hb])
 	if ga <= gb {
 		return ta, v.side(nil, -1, half, ga, gb), hb + 1
 	}
@@ -546,7 +596,7 @@ func (n *Network) joint(a []xy, road cornerOf, b []xy) (keep int, mid []xy, from
 	if bi < 0 {
 		// no crossing: b taken up past where a reaches along the road, never back
 		for from = hb; from < len(b)-1; from++ {
-			if s, _ := v.foot(b[from]); s >= ga {
+			if s, _ := onB(b[from]); s >= ga {
 				break
 			}
 		}
@@ -596,7 +646,8 @@ func trimmed(p []xy) []xy {
 }
 
 // ring makes a junction whose inner roads are a roundabout's ring its Ring: closed where every
-// place of the ring has two of its ends and they hold together, its centre its widest island's
+// place of the ring has two of its ends and they hold together, its centre its widest island's,
+// its island where its kerbs close round none the ground its carriageway's inner edge does
 func (n *Network) ring(j int) {
 	jn := &n.Junctions[j]
 	count := map[int]int{}
@@ -636,6 +687,12 @@ func (n *Network) ring(j int) {
 			widest, r.Island, centre = a, is, centroid(xys(is))
 		}
 	}
+	if r.Island == nil && r.Closed {
+		if is := n.within(rings); is != nil {
+			jn.Islands = append(jn.Islands, vecs(is))
+			r.Island, centre = jn.Islands[len(jn.Islands)-1], centroid(is)
+		}
+	}
 	r.Centre = centre.vec()
 	angle := func(p xy) float64 {
 		at := p.sub(centre)
@@ -662,6 +719,64 @@ func (n *Network) ring(j int) {
 	}
 	slices.Sort(r.Cuts)
 	jn.Ring = r
+}
+
+// within is the ground a closed ring's carriageway closes round, its inner edge from stretch to
+// stretch, the junction on its left; nil where that is no island
+func (n *Network) within(rings []int) []xy {
+	var mid xy
+	count := 0
+	for _, si := range rings {
+		for _, p := range xys(n.Stretches[si].Path) {
+			mid, count = mid.add(p), count+1
+		}
+	}
+	mid = mid.mul(1 / float64(count))
+	var edge []xy
+	first := 0
+	used := map[int]bool{}
+	si, at := rings[0], n.Stretches[rings[0]].Places[0]
+	for len(used) < len(rings) {
+		used[si] = true
+		s := n.Stretches[si]
+		l := n.outward(End{si, s.Places[0] == at})
+		half, side := float64(s.Across.Half()), 1.0
+		if l.edge(-1, half, l.total/2).sub(mid).len() < l.edge(1, half, l.total/2).sub(mid).len() {
+			side = -1
+		}
+		edge = l.side(edge, side, half, 0, l.total)
+		if first == 0 {
+			first = len(edge) / 2
+		}
+		if s.Places[0] == at {
+			at = s.Places[1]
+		} else {
+			at = s.Places[0]
+		}
+		next := -1
+		for _, o := range rings {
+			if !used[o] && (n.Stretches[o].Places[0] == at || n.Stretches[o].Places[1] == at) {
+				next = o
+				break
+			}
+		}
+		if next < 0 {
+			break
+		}
+		si = next
+	}
+	if len(used) < len(rings) {
+		return nil
+	}
+	// begun amid a stretch, so where two meet the edges' crossing is within the path
+	edge = untangled(trimmed(append(edge[first:], edge[:first]...)))
+	if areaOf(edge) > 0 {
+		reverse(edge)
+	}
+	if _, crossed := tangled(edge); crossed || -areaOf(edge) < islandLeast {
+		return nil
+	}
+	return edge
 }
 
 // nose is where a kerb comes nearest a place, the middle along it of its run within noseSlack

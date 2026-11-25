@@ -251,6 +251,7 @@ func NewNetwork(features []mapfile.Feature, t Table) (*Network, error) {
 		}
 	}
 	n.join(kept)
+	n.crumbs(t)
 	n.place(t)
 	n.crossings()
 	for _, level := range n.levels() {
@@ -503,6 +504,26 @@ func (n *Network) join(ps []piece) {
 			chain(pend{pi, true})
 		}
 	}
+}
+
+// crumbs drops the stretches ending loose that are shorter than their carriageway is wide: a
+// map's crumb, lying whole within the ground of the road it leaves, where a junction would take
+// it in and its end's cap stand past that road's far kerb
+func (n *Network) crumbs(t Table) {
+	ends := map[point]int{}
+	for _, s := range n.Stretches {
+		ends[pointOf(xyOf(s.Path[0]))]++
+		ends[pointOf(xyOf(s.Path[len(s.Path)-1]))]++
+	}
+	loose := func(v geom.Vec) bool { return ends[pointOf(xyOf(v))] == 1 && !onEdgeOf(v, t.Size) }
+	kept := n.Stretches[:0]
+	for _, s := range n.Stretches {
+		if s.Ring || lengthOf(xys(s.Path)) >= 2*float64(s.Across.Half()) ||
+			!loose(s.Path[0]) && !loose(s.Path[len(s.Path)-1]) {
+			kept = append(kept, s)
+		}
+	}
+	n.Stretches = kept
 }
 
 // common is the tags two sets share alike, the first set taken whole

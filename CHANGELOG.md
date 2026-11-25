@@ -112,9 +112,23 @@
 **Fixed**
 - `mosaic.CensusOf` lays a window as far as the cells it counts reach: a cell reaching more
   than half a kilometre past its window failed the census.
+- `roads/site`: junctions whose outlines crossed themselves are shaped. A road ending loose
+  shorter than it is wide is a crumb of the map, no road; two arms of a junction of several
+  places meet amid them where either reaches into the other at its end line and the outline
+  would cross itself, an outline crossing itself still keeping its widest loop; a road coming
+  back to its place, a turning loop, has its kerbs read on each of its passes apart.
+- `roads/site`: a roundabout whose kerbs close round no island has for one the ground its
+  carriageway's inner edge closes round.
+- `mosaic/site`: every cut of a ring is held by a pair of rows however narrow its carriageway,
+  an island too small for its rows stands its innermost point, and a junction's middle and
+  islands are filled from their own corner, not the world's, so a junction is laid alike
+  wherever it lies.
+- `mosaic.CensusOf`: a roundabout's sector or island the board leaves in pieces standing apart
+  is all its cells: a ring closing round its island was counted open where a piece of a sector
+  stood off it.
 
 **Changed**
-- `mosaic/site.Rules` is 3: a board kept by older rules is laid anew. A group of the board with
+- `mosaic/site.Rules` is 4: a board kept by older rules is laid anew. A group of the board with
   no point of the game's is none: the picture's own points of it are of no group.
 - `mosaic.Load` of a level in tiles reads the pavement lines of the finest tier beside the
   overview's roads.

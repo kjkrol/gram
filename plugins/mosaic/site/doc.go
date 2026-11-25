@@ -8,7 +8,9 @@
 // cell from junction to junction, cut across every 400 m at most; every cut across, a
 // junction's end line, a change of the cross-section or a cut of its length, is a straight
 // line held by a pair of rows mirrored in it. A junction's middle is one cell within its
-// outline, a roundabout's ring its sectors round its island. A pedestrian street is one strip.
+// outline, a roundabout's ring its sectors round its island, each cut held by a pair of rows
+// however narrow the ring, an island too small for its rows its innermost point. A
+// pedestrian street is one strip.
 //
 // A footway, a pavement the map draws as a line of its own, is one cell from end to end, cut
 // every 400 m at most and where another ends on it, its verge beyond each edge but where a

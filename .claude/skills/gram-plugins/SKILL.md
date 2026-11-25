@@ -1489,6 +1489,16 @@ the board on the mosaic, roads and navigation).
   `CensusOf` counts (`Split`). The board's count and the census's differ at the level's edge
   (a middle there counts 33 in the census, 32 in `settle`). One cut is the rule: a middle no
   one cut brings under stays over (Warsaw's biggest).
+- **A roundabout's sector is all its cells** (2026-11-25, stage 12d): a place of a junction far
+  from its ring takes its sector by angle, and the pieces rule makes such a piece standing
+  apart a cell of its own of the same description; `closes` took the last group of a sector,
+  that piece, and counted four of the island's rings open, the one that opened as the frame
+  moved among them. The junction's middle, its islands and its plain fill stand on a grid from
+  their own box's corner, not the world's; a ring's cut narrower than its rows' room gets one
+  pair amid its carriageway; an island too small for its rows its innermost point (a turning
+  loop's). Left open on Madeira: a ring half of it on a bridge (stage 7's levels) and Machico's,
+  its junction running on into a corridor of several places and down an arm, where three
+  narrow sectors cut by angle from its centre lie off its island.
 
 ## roads, with site
 
@@ -1593,7 +1603,21 @@ the board on the mosaic, roads and navigation).
   lies past either place's angle: the mid-angle cut let an islet's or a separator's nose part
   a sector, and an oblique arm's end line lies past its own place's angle. A road coming back
   to its place (a turning loop) is its edge twice at the place: the joint's run along the
-  edge must be unbroken along it, else no island.
+  edge must be unbroken along it, else no island; a's tail is read on the road's first half and
+  b's head on its second (`foot` took the start's pass for the end's corner, the loop's kerb
+  cutting across it).
+- **The island's junctions** (2026-11-25, stage 12d): a road ending loose shorter than it is
+  wide is dropped before the places (`crumbs`): taken into a junction, its dead end's cap stood
+  past the far kerb of the road it leaves and the outline crossed itself. A junction still
+  crossing itself after `swallow` is composed a third time, two arms meeting `amid` where either
+  reaches into the other (a service road drawn along a secondary road from another place) and
+  its outline its widest loop; only there, so every other junction stays as it was. A
+  roundabout whose kerbs close round no island has the ground its carriageway's inner edge
+  closes round (`within`, begun amid a stretch so the edges' crossing at a place lies within
+  the path). Traps: one of the island's six, and Faial's ring, failed only at the island's
+  coordinates (float32 at ~48 km; millimetres flip a joint), so a case is cut exactly (a point
+  less its corner, north up as mapfile reads it) and laid at its corner and where it lies;
+  centimetres hid both.
 
 ## telemetry
 

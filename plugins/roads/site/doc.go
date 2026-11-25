@@ -37,9 +37,13 @@
 // less than a metre of, each shaped: its arms' ends, the kerbs round its corners by the
 // mosaic's meetings, composed along its inner roads where it has several places, two arms
 // whose carriageways reach into each other at their end lines meeting at one place amid their
-// lines, its outline and islands, a roundabout's ring cut into sectors where the land between
-// two arms comes nearest its middle. A stretch between two junctions is what is left between
-// their end lines ([Stretch.Laid]), so another package lays a road as cells knowing no road.
+// lines (where the outline would cross itself, one reaching into the other is enough), its
+// outline and islands (an outline crossing itself still is its widest loop), a roundabout's
+// ring cut into sectors where the land between two arms comes nearest its middle, round the
+// ground its carriageway's inner edge closes round where its kerbs close round no island. A
+// road ending loose shorter than it is wide is a crumb of the map, no road. A stretch between
+// two junctions is what is left between their end lines ([Stretch.Laid]), so another package
+// lays a road as cells knowing no road.
 //
 // A road on a bridge over another road runs on a level of its own, one in a tunnel below,
 // each level's junctions its own: such a road is no arm of a junction on the ground, its ends
