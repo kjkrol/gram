@@ -101,6 +101,13 @@
   `Mouths`), and the middles cut (`Census.Split`); a `Look` colours a square's ground, the land
   between roads, a footway, a green strip and a track each its own (`Square`, `Separator`,
   `Footway`, `Green`, `Track`).
+- `mosaic`: the ground in the frame's air: the clouds' shadows lie on it as the atmosphere casts
+  them, worked out a pixel at a time, and under an `Atmosphere` (`Plugin.WithAtmosphere`) the
+  air hazes it when asked, off by default (`Haze`, `Write.SetHaze`, `Read.Hazes`, `Settings`
+  saved with the game, on the settings screen). A `Look` says which shade each kind takes and
+  whether the lamps light it (`Look.Takes`).
+- `atmosphere`: the low clouds hang over a ground no board holds, their bands fitted to the
+  relief it tells (`Plugin.OverRelief`).
 
 **Fixed**
 - `mosaic.CensusOf` lays a window as far as the cells it counts reach: a cell reaching more

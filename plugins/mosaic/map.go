@@ -6,6 +6,7 @@ import (
 	"github.com/kjkrol/aabbworld/geom"
 	"github.com/kjkrol/gram/plugins/board/mapfile"
 	roads "github.com/kjkrol/gram/plugins/roads/site"
+	"github.com/kjkrol/gram/render"
 )
 
 // Map is a ground: its heights and the roads laid over it.
@@ -69,9 +70,11 @@ const (
 	Kinds
 )
 
-// Look is the colour each kind of surface is drawn in.
+// Look is the colour each kind of surface is drawn in, and which shade each takes and whether
+// the lamps light it (render.Taking): zero all, render.Shines none.
 type Look struct {
 	Colors [Kinds]color.RGBA
+	Takes  [Kinds]render.Taking
 }
 
 // DefaultLook is a green ground under grey roads.

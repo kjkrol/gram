@@ -16,6 +16,9 @@ func (r *Read) HeightAt(x, y float32) float32 {
 	return h
 }
 
+// Hazes reports whether the air hazes the ground.
+func (r *Read) Hazes() bool { return r.p.Res.Settings.Haze }
+
 // Free reports whether (x, y, z) lies over the ground: where a camera may be.
 func (r *Read) Free(x, y, z float32) bool { return z > r.HeightAt(x, y) }
 
@@ -51,3 +54,10 @@ func (r *Read) Parts() (inFull, inOutline, all int) {
 	}
 	return g.full, inOutline, len(g.parts)
 }
+
+// Write changes the ground's settings, on the game's goroutine.
+type Write struct{ p *Plugin }
+
+// SetHaze has the air haze the ground as thick as the weather makes it, through any camera: far
+// off from an eye, over the ground from above; off by default, all clear (Settings.Haze).
+func (w *Write) SetHaze(on bool) { w.p.Res.Settings.Haze = on }

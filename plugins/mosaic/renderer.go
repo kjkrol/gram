@@ -18,6 +18,8 @@ var groundShader = render.NewMeshShaderWith("mosaic ground",
 		{Name: "MosaicViewProj", Size: 16},
 		{Name: "MosaicEye", Size: 3},
 		{Name: "MosaicBend", Size: 1},
+		{Name: "MosaicHazeWay", Size: 3},
+		{Name: "MosaicHazeUp", Size: 1},
 	}).Instanced(6)
 
 // renderer draws the sectors' triangles, each sector's kept on the GPU till laid anew
@@ -33,6 +35,12 @@ type renderer struct {
 	proj   []float32
 	eye    []float32
 	bend   []float32
+	// how far one sees through the air, and from above how high it hazes and along which way
+	seeing []float32
+	hazeUp []float32
+	way    []float32
+	// whether the air hazes the ground, as the ticks left it and as the frame drawn has it
+	hazes, hazed bool
 }
 
 // laid is a sector's triangles and what they cover: its cells reach past its rectangle
@@ -65,6 +73,7 @@ var (
 // Publish follows the sectors' levels and lays the triangles of those that changed, shown
 // together once all of a batch are laid.
 func (r *renderer) Publish() {
+	r.hazes = r.p.Res.Settings.Haze
 	r.p.ground.step(r.p.worldPlugin.Read(0), func(i int, triangles []float32) {
 		l := &laid{}
 		if len(triangles) > 0 {
@@ -82,8 +91,9 @@ func (r *renderer) Publish() {
 	})
 }
 
-// Swap has the triangles laid last drawn.
+// Swap has the triangles laid last drawn, hazed as the settings were.
 func (r *renderer) Swap() {
+	r.hazed = r.hazes
 	for i, l := range r.next {
 		if old := r.shown[i]; old != nil && old.kept != nil {
 			old.kept.Release()
@@ -127,13 +137,27 @@ func (r *renderer) Draw(t render.Target, cam camera.Camera, u render.Uniforms) {
 	}
 	if r.own == nil {
 		r.proj, r.eye, r.bend = make([]float32, 16), make([]float32, 3), make([]float32, 1)
-		r.own = map[string]any{"MosaicViewProj": r.proj, "MosaicEye": r.eye, "MosaicBend": r.bend}
+		r.seeing, r.hazeUp, r.way = make([]float32, 1), make([]float32, 1), make([]float32, 3)
+		r.own = map[string]any{
+			"MosaicViewProj": r.proj,
+			"MosaicEye":      r.eye,
+			"MosaicBend":     r.bend,
+			"Visibility":     r.seeing,
+			"MosaicHazeUp":   r.hazeUp,
+			"MosaicHazeWay":  r.way,
+		}
 		r.opts.Uniforms = map[string]any{}
 	}
 	u.Into(r.opts.Uniforms)
 	copy(r.proj, tr.M[:])
 	copy(r.eye, tr.Eye[:])
 	r.bend[0] = tr.Bend
+	var way [3]float32
+	r.seeing[0], r.hazeUp[0] = 0, 0
+	if r.p.sky != nil {
+		r.seeing[0], r.hazeUp[0], way = r.p.sky.DrawnAir().Seen(cam, r.hazed)
+	}
+	copy(r.way, way[:])
 	for name, v := range r.own {
 		r.opts.Uniforms[name] = v
 	}

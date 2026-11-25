@@ -15,7 +15,8 @@
 //
 // [Plugin.Over], as the plugin is made, has the low clouds hang over a board's ground, their bands
 // fitted to its relief: under the peaks, covering them and over them, whatever height they
-// reach. [Plugin.WithWeathering] does that too and lays the weather on the board
+// reach; [Plugin.OverRelief] over a ground no board holds, by the relief it tells.
+// [Plugin.WithWeathering] does what Over does and lays the weather on the board
 // (plugins/atmosphere/weathering): snow, ice and what sways, as effects on the cells; the ground
 // standing up into the low clouds holds them back, piling up before it and clearing past it, and
 // the rules of its cells let rain fall out of the air over them and gather its damp into clouds.

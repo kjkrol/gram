@@ -25,6 +25,14 @@
 // surface its colour: a square's, the land between roads, a footway, a green strip and a track
 // each their own.
 //
+// # Light and air
+//
+// The ground is lit by the light plugin's sun and lamps and shaded by the clouds as the
+// atmosphere casts their shadows on the ground, each kind taking what its [Look] says. Under an
+// [Atmosphere] ([Plugin.WithAtmosphere]) the air hazes the ground only when asked
+// ([Write.SetHaze], [Haze]): far off from an eye, over the ground from above, all clear by
+// default.
+//
 // # Config
 //
 // [Config] says how far the ground drawn may lie from the map's at each level of the ladder,
@@ -33,5 +41,6 @@
 //
 // # Vocabulary
 //
-// The plugin gives no moments, facts, knobs or commands.
+// Commands, a player's: [Haze]. Settings ([Settings], saved with the game, in [Resources]): the
+// haze.
 package mosaic

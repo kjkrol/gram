@@ -634,9 +634,10 @@ Madeira at 100 m a cell, gram's own examples till v0.22.0.
 - **Two layers of clouds** (reshaped at the user's eye, 2026-10-16). The low heaps lie in
   **three bands over the relief** (the user's design, 2026-10-17: the same show over peaks of
   1900 m or 4000 m): under the peaks, covering them, over them, as shares of the relief from its
-  low ground to its highest (`Plugin.Over`); a relief under 1 km counts as 1 km, so hills never
-  pierce. The heaps are lumpy, never flat. The high shreds are sheets, each at its own height,
-  crossed, never marched.
+  low ground to its highest (`Plugin.Over`; `OverRelief` for a ground no board holds, the
+  mosaic's island, 2026-11-25: unfitted, its peaks of 1862 m pierced every band); a relief under
+  1 km counts as 1 km, so hills never pierce. The heaps are lumpy, never flat. The high shreds
+  are sheets, each at its own height, crossed, never marched.
 - Trap: a hand-built `air.Weather` (tests) without a `Relief` has one deck on `Bases[Low]`, and
   without `Bases` its clouds lie at 0: tests set them. `Weather.Base` and `Share` answer for
   `OneLayer` (the flat demo) too.
@@ -1416,8 +1417,14 @@ the board on the mosaic, roads and navigation).
   empty ground by (the first frame of 8 km fell from 4.4 s to 1.2 s). Measured: a 512 m part
   made full among outlines costs 0.37 s of updates at tolerance 0, spread by `Config.Cells`.
 - Not there yet: the ground's baked shade and height image (`render.GroundHeights`) for other
-  plugins' shaders, the air's haze, settings, a saved state, a part's points kept between
-  runs.
+  plugins' shaders, settings but the haze, a part's points kept between runs.
+- **The air** (2026-11-25, stage 12c): the clouds' shadow is worked out a pixel at a time, not
+  at the corners as the topography's: the ground lays 2.5 to 4.7 M triangles of three corners
+  each, a far view drawing most of them, against a million pixels. It costs some 8 ms a frame
+  on an Intel iGPU under clouds (the island's start view, 140 FPS down to 66); a coarse image of
+  the shade worked out once a frame and read once a pixel is the way down. The haze, as the
+  topography's, needs the world's `Scale`: on a world without one the air sees without end
+  (`air.Sight` 0) and nothing is hazed.
 - A pixel may show through where many slivers meet at a corner's middle: the cells' corners are
   kept to a millimetre.
 - **The land beyond a kerb is told station by station** (stage 5, 2026-11-24): a stretch's and

@@ -275,10 +275,10 @@ What is left to do. Take an item out when it lands.
   low at night and at dawn.
 - **The weather over a unit, for rules** — the board's cells hear the air over them
   (`weathering.Overhead`); a rule about the rain over a unit (taking shelter) needs it too.
-- **The mosaic, what is left** — the ground laid as a mosaic (`plugins/mosaic`) is drawn and
-  nothing more: its baked shade, its height image for the other plugins' shaders and the air's
-  haze; settings (the cells' lines, the sectors' levels); the ground's own points of a tile
-  kept between runs (the board's are kept in the level's tiles), and a part laid by the rungs
+- **The mosaic, what is left** — the ground laid as a mosaic (`plugins/mosaic`) is drawn in the
+  frame's light and air and nothing more: its baked shade and its height image for the other
+  plugins' shaders; settings (the cells' lines, the sectors' levels); the ground's own points of
+  a tile kept between runs (the board's are kept in the level's tiles), and a part laid by the rungs
   it is looked at with; the level's other features on the mosaic (car parks and other areas,
   buildings, what stands); smooth shading across cells; the close scale's own detail. Then the third grid
   itself: the grid's contract without shared directions (`grid.Grid`: a cell's i-th neighbour,

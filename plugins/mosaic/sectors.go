@@ -10,6 +10,7 @@ import (
 	"github.com/kjkrol/aabbworld/geom"
 	"github.com/kjkrol/gram/lod"
 	"github.com/kjkrol/gram/plugins/mosaic/site"
+	"github.com/kjkrol/gram/render"
 	"github.com/kjkrol/mosaic/plane"
 )
 
@@ -68,7 +69,7 @@ type sector struct {
 }
 
 // floats a triangle: its three corners, a colour's channel riding with each, and the way up
-// off the ground at each
+// off the ground at each, the shade its kind takes riding with them
 const triangleFloats = 24
 
 func newGround(m Map, width, height float32, cfg Config) *ground {
@@ -375,16 +376,30 @@ func (g *ground) surface(box geom.AABB) []float32 {
 	m := g.plane.Surface(box, nil)
 	out := make([]float32, 0, len(m.Tags)*triangleFloats)
 	for t, tag := range m.Tags {
-		c := g.look.Colors[kindOf(tag)]
+		k := kindOf(tag)
+		c := g.look.Colors[k]
 		rgb := [3]float32{float32(c.R) / 255, float32(c.G) / 255, float32(c.B) / 255}
+		taken := float32(takenOf(g.look.Takes[k]))
 		for v := 0; v < 3; v++ {
 			p := m.Positions[9*t+3*v:]
 			out = append(out, p[0], p[1], p[2], rgb[v])
 		}
 		for v := 0; v < 3; v++ {
 			n := m.Normals[9*t+3*v:]
-			out = append(out, n[0], n[1], n[2], 0)
+			out = append(out, n[0], n[1], n[2], taken)
 		}
 	}
 	return out
+}
+
+// takenOf is the shade a kind taking t takes: every bit for none said, no bit for one that
+// Shines
+func takenOf(t render.Taking) render.Taking {
+	switch {
+	case t == 0:
+		return render.TakesAll
+	case t&render.Shines != 0:
+		return 0
+	}
+	return t
 }
