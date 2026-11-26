@@ -275,18 +275,18 @@ What is left to do. Take an item out when it lands.
   low at night and at dawn.
 - **The weather over a unit, for rules** — the board's cells hear the air over them
   (`weathering.Overhead`); a rule about the rain over a unit (taking shelter) needs it too.
-- **The mosaic, what is left** — the ground laid as a mosaic (`plugins/mosaic`) is drawn in the
-  frame's light and air and nothing more: its baked shade and its height image for the other
-  plugins' shaders; settings (the cells' lines, the sectors' levels); the ground drawn and its
-  cells played from what the level's tiles keep (`mosaic.Bake`); the level's other features on
-  the mosaic (other areas, buildings, what stands); the walkable cells round the junctions'
-  corners, across the mouths of the roads with no pavement and to the crossings meeting nothing
-  on a side; smooth shading across cells; the close scale's own detail. Then the third grid
-  itself: the grid's contract without shared directions (`grid.Grid`: a cell's i-th neighbour,
-  wider `Links`), the board on the mosaic (cells entities from the standard scale, born and gone
-  while the game runs, the tables by ordinal on a pool's indices, a save refused across geometry
-  versions), and roads laid and removed with the tool, HPA* without a rectangle, clearance in
-  place of footprints.
+- **The mosaic, what is left** — the ground of a mapped grid (`grid.Mapped`, the topography's
+  meshes) is drawn in the frame's light and air and nothing more: its baked shade and its
+  height image for the other plugins' shaders; settings (the cells' lines, the sectors'
+  levels); the level's other features on the mosaic (other areas, buildings, what stands); the
+  walkable cells round the junctions' corners, across the mouths of the roads with no pavement
+  and to the crossings meeting nothing on a side; smooth shading across cells; the close
+  scale's own detail; `plugins/mosaic`'s run time, which `examples/look/ground` alone still
+  draws by. Then the third grid itself: the grid's contract without shared directions
+  (`grid.Grid`: a cell's i-th neighbour, wider `Links`), the board on the mosaic (cells
+  entities from the standard scale, born and gone while the game runs, a save refused across
+  geometry versions), and roads laid and removed with the tool, HPA* without a rectangle,
+  clearance in place of footprints.
 
 ## Open questions
 

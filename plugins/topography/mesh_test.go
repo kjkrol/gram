@@ -1,0 +1,131 @@
+package topography_test
+
+import (
+	"math"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/kjkrol/aabbworld/geom"
+	"github.com/kjkrol/gram/internal/f32"
+	"github.com/kjkrol/gram/plugins/board"
+	"github.com/kjkrol/gram/plugins/board/cell"
+	"github.com/kjkrol/gram/plugins/board/grid"
+	"github.com/kjkrol/gram/plugins/board/mapfile"
+	"github.com/kjkrol/gram/plugins/topography"
+	"github.com/kjkrol/gram/plugins/world"
+)
+
+// the ground of a level of 512 x 256 m told from afar, a plane leaning east and south
+func leaning(x, y float32) float32 { return 20 + 0.1*x + 0.05*y }
+
+const heightStep = 0.05
+
+// mappedLevel is a level of three cells over 512 x 256 m in two tiles of 256 m, keeping its
+// ground from afar alone: the overview's tile, the leaning plane as two triangles
+func mappedLevel(t *testing.T) *mapfile.File {
+	t.Helper()
+	dir := t.TempDir()
+	ring := func(pts ...float32) [][]mapfile.Corner {
+		var r []mapfile.Corner
+		for i := 0; i < len(pts); i += 2 {
+			r = append(r, mapfile.Corner{At: geom.NewVec(pts[i], pts[i+1])})
+		}
+		return [][]mapfile.Corner{r}
+	}
+	box := func(x0, y0, x1, y1 float32) geom.AABB {
+		return geom.NewAABB(geom.NewVec(x0, y0), geom.NewVec(x1, y1))
+	}
+	left := []mapfile.Cell{{ID: 0, Kind: 17, Anchor: geom.NewVec(50, 50),
+		Box: box(0, 0, 300, 256), Rings: ring(0, 0, 300, 0, 200, 256, 0, 256)}}
+	right := []mapfile.Cell{
+		{ID: 1, Kind: 0, Anchor: geom.NewVec(400, 50), Box: box(250, 0, 512, 128),
+			Rings: ring(300, 0, 512, 0, 512, 128, 250, 128)},
+		{ID: 2, Kind: 18, Anchor: geom.NewVec(400, 200), Box: box(200, 128, 512, 256),
+			Rings: ring(250, 128, 512, 128, 512, 256, 200, 256)},
+	}
+	for col, cells := range [][]mapfile.Cell{left, right} {
+		if err := mapfile.KeepCells(dir, col, 0, 7, cells); err != nil {
+			t.Fatal(err)
+		}
+	}
+	m := mapfile.GroundMesh{Square: box(0, 0, 512, 256), Finest: 5, Coarsest: 5}
+	for _, c := range []geom.Vec{geom.NewVec(0, 0), geom.NewVec(512, 0), geom.NewVec(0, 256),
+		geom.NewVec(512, 256)} {
+		w, ok := mapfile.PackVertex(mapfile.GroundVertex{At: c, Height: leaning(c.X, c.Y),
+			Up: [3]float32{0, 0, 1}}, geom.Vec{}, 0, heightStep)
+		if !ok {
+			t.Fatal("a corner the mesh cannot tell")
+		}
+		m.Vertices = append(m.Vertices, w[:]...)
+	}
+	m.Indices = []uint32{0, 1, 2, 1, 3, 2}
+	g := &mapfile.Ground{Step: heightStep, Meshes: []mapfile.GroundMesh{m}}
+	if err := mapfile.KeepGround(dir, 3, 0, 0, g); err != nil {
+		t.Fatal(err)
+	}
+	manifest := "size: [512, 256]\ntiles: {side: 256, tiers: [0, 3], board: {rules: 7}, " +
+		"ground: {format: 1, tolerances: {L5: 4}}}\n"
+	if err := os.WriteFile(filepath.Join(dir, "level.yaml"), []byte(manifest), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	level, err := mapfile.Load(os.DirFS(dir), "level.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return level
+}
+
+func TestAReliefOfPointsIsTheGroundTheLevelsMeshesTell(t *testing.T) {
+	level := mappedLevel(t)
+	g, err := grid.DefaultGrids{}.Mosaic(level, 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := world.NewPlugin(world.Config{
+		Space:    world.SpaceCfg{Width: 512, Height: 256},
+		Entities: world.EntitiesCfg{MaxCount: 8, MinSize: 1, MaxSize: 16},
+		Heights:  true,
+	})
+	brd := board.NewPlugin(g, &cell.MultipleOccupancy{}, w)
+	topo := topography.NewPlugin(w, brd, nil, topography.Config{})
+	near := func(a, b float32) bool { return f32.Abs(a-b) <= heightStep/2+f32.Eps(a) }
+	relief := topo.Write().Relief()
+	for _, p := range []geom.Vec{geom.NewVec(3, 4), geom.NewVec(260, 128), geom.NewVec(511, 255),
+		geom.NewVec(100, 230)} {
+		if got := relief.At(p); !near(got, leaning(p.X, p.Y)) {
+			t.Errorf("the ground at %v %v, want %v", p, got, leaning(p.X, p.Y))
+		}
+	}
+	if low, high := topo.Read(0).Span(); !near(low, 0) || !near(high, leaning(512, 256)) {
+		t.Errorf("the span %v to %v, want the sea's level to %v", low, high, leaning(512, 256))
+	}
+	for c := range cell.ID(3) {
+		at := g.CellCenter(c)
+		want := leaning(at.X, at.Y)
+		if got := relief.Altitude(c); !near(got, want) {
+			t.Errorf("the cell %d's level %v, want the ground at its anchor %v", c, got, want)
+		}
+		corners, level := topo.Top(c, 2)
+		if !near(level, want) || corners != [4]float32{level + 2, level + 2, level + 2, level + 2} {
+			t.Errorf("the cell %d's top %v at %v, want all 2 over its level %v", c, corners,
+				level, want)
+		}
+	}
+	// from anchor to anchor: east 350 m up 35, south 150 m up 7.5
+	for _, s := range []struct {
+		from, to cell.ID
+		want     float64
+	}{{0, 1, 0.1}, {1, 0, -0.1}, {1, 2, 0.05}} {
+		if got := topo.Rise(s.from, s.to); math.Abs(got-s.want) > 1e-3 {
+			t.Errorf("the rise from %d to %d %v, want %v", s.from, s.to, got, s.want)
+		}
+	}
+	read := topo.Read(0)
+	if read.Free(100, 100, leaning(100, 100)-1) || !read.Free(100, 100, leaning(100, 100)+1) {
+		t.Error("the cage stands otherwise than the ground")
+	}
+	if topo.Write().Grade(0, []float32{1, 2, 3, 4}) {
+		t.Error("a cell of a map's ground graded")
+	}
+}

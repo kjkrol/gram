@@ -30,6 +30,74 @@ type levelGeography struct {
 	Bridges map[string]string `yaml:"bridges"`
 	Tunnels map[string]string `yaml:"tunnels"`
 	Fords   string            `yaml:"fords"`
+	// over a grid a map laid (grid.Mapped): the kind of cell each of its cells is by the map
+	// maker's number for its kind, and the kind of cell each kind of its ground is drawn as
+	Board    map[uint8]string `yaml:"board"`
+	Surfaces map[uint8]string `yaml:"surfaces"`
+}
+
+// layMapped lays a board whose grid a map laid as the level's geography names its kinds: every
+// cell of the kind of cell its board table gives the map's kind, its ground drawn as its
+// surfaces table says; a drawing, a relief or ways of the level's own are refused, and so is a
+// world whose unit is not the map's metre
+func (p *Plugin) layMapped(path string, file *levelFile, m grid.Mapped) (*Level, error) {
+	geo := file.Geography
+	if geo == nil || len(geo.Board) == 0 {
+		return nil, fmt.Errorf("board: %s: a board of a map's cells is laid by its "+
+			"geography's board table", path)
+	}
+	if geo.File != "" || len(geo.Roads)+len(geo.Rivers)+len(geo.Areas) > 0 ||
+		len(geo.Bridges)+len(geo.Tunnels) > 0 || geo.Fords != "" ||
+		file.Board != nil && (file.Board.Default != "" || file.Board.Cells.Kind != 0 ||
+			len(file.Board.Legend) > 0) ||
+		file.Relief.Cells.Kind != 0 || file.Relief.Corners.Kind != 0 ||
+		len(file.Ways.Roads)+len(file.Ways.Rivers) > 0 {
+		return nil, fmt.Errorf("board: %s: a board of a map's cells takes its ground, its "+
+			"kinds and its ways from the map alone", path)
+	}
+	if u := p.worldPlugin.Read(0).Scale().Units(1); u != 1 {
+		return nil, fmt.Errorf("board: %s: a board of a map's cells, in metres, stands in a "+
+			"world of a unit a metre, not %g a metre", path, u)
+	}
+	for _, table := range []map[uint8]string{geo.Board, geo.Surfaces} {
+		for _, k := range slices.Sorted(maps.Keys(table)) {
+			if _, ok := p.kinds.Get(table[k]); !ok {
+				return nil, fmt.Errorf("board: %s: the map's kind %d is laid as %q, no kind of "+
+					"cell", path, k, table[k])
+			}
+		}
+	}
+	layout := Layout{Cells: make([]cell.Entry, 0, m.CellCount())}
+	var missing error
+	m.EachCell(func(c cell.ID) {
+		k, _ := m.KindOf(c)
+		name, ok := geo.Board[k]
+		if !ok && missing == nil {
+			missing = fmt.Errorf("board: %s: the geography's board table lays nothing of the "+
+				"map's kind %d (its cell %d)", path, k, c)
+		}
+		layout.Cells = append(layout.Cells, cell.Entry{Cell: c, Kind: name})
+	})
+	if missing != nil {
+		return nil, missing
+	}
+	l := &leveler{p: p, path: path, names: map[string]int{}, forded: map[cell.ID]bool{}}
+	level := &Level{l: l, laid: layout}
+	var standing []yaml.Node
+	if file.Board != nil {
+		standing = file.Board.Entities
+	}
+	for _, n := range append(standing, file.Units...) {
+		w, err := l.waiting(&n)
+		if err != nil {
+			return nil, err
+		}
+		level.waiting = append(level.waiting, w)
+	}
+	p.drawnAs = maps.Clone(geo.Surfaces)
+	p.write.Seed(layout)
+	p.level = level
+	return level, nil
 }
 
 // geography is a map in files a level lays its ground by, and how: its metres as the

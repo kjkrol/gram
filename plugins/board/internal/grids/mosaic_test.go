@@ -1,0 +1,213 @@
+package grids_test
+
+import (
+	"os"
+	"path/filepath"
+	"slices"
+	"testing"
+
+	"github.com/kjkrol/aabbworld/geom"
+	"github.com/kjkrol/gram/plugins/board/cell"
+	"github.com/kjkrol/gram/plugins/board/internal/grids"
+	"github.com/kjkrol/gram/plugins/board/mapfile"
+)
+
+const rules = 7
+
+// a map of 512 x 256 m in two tiles: a quad on the left, the right half cut across at y 128
+// into two, the lower one holding a square island, the ground at its anchors as they lie
+func cellsOfTheMap() []mapfile.Cell {
+	ring := func(pts ...float32) []mapfile.Corner {
+		var r []mapfile.Corner
+		for i := 0; i < len(pts); i += 2 {
+			r = append(r, mapfile.Corner{At: geom.NewVec(pts[i], pts[i+1])})
+		}
+		return r
+	}
+	box := func(x0, y0, x1, y1 float32) geom.AABB {
+		return geom.NewAABB(geom.NewVec(x0, y0), geom.NewVec(x1, y1))
+	}
+	near := func(ids ...uint32) []mapfile.Neighbour {
+		var out []mapfile.Neighbour
+		for _, id := range ids {
+			out = append(out, mapfile.Neighbour{ID: id})
+		}
+		return out
+	}
+	return []mapfile.Cell{
+		{ID: 0, Kind: 17, Anchor: geom.NewVec(50, 50), Box: box(0, 0, 300, 256),
+			Rings:      [][]mapfile.Corner{ring(0, 0, 300, 0, 200, 256, 0, 256)},
+			Neighbours: near(1, 2)},
+		{ID: 1, Kind: 0, Anchor: geom.NewVec(400, 50), Box: box(250, 0, 512, 128),
+			Rings:      [][]mapfile.Corner{ring(300, 0, 512, 0, 512, 128, 250, 128)},
+			Neighbours: near(0, 2)},
+		{ID: 2, Kind: 18, Anchor: geom.NewVec(400, 200), Box: box(200, 128, 512, 256),
+			Rings: [][]mapfile.Corner{
+				ring(250, 128, 512, 128, 512, 256, 200, 256),
+				ring(420, 170, 420, 210, 460, 210, 460, 170),
+			},
+			Neighbours: near(0, 1, 3)},
+		{ID: 3, Kind: 9, Anchor: geom.NewVec(430, 180), Box: box(420, 170, 460, 210),
+			Rings:      [][]mapfile.Corner{ring(420, 170, 460, 170, 460, 210, 420, 210)},
+			Neighbours: near(2)},
+	}
+}
+
+// keep writes cells as a level's tiles of 256 m in dir, each in the tile its anchor lies in
+func keep(t *testing.T, dir string, cells []mapfile.Cell) {
+	t.Helper()
+	byTile := map[int][]mapfile.Cell{}
+	for _, c := range cells {
+		col := int(c.Anchor.X / 256)
+		byTile[col] = append(byTile[col], c)
+	}
+	for col, cs := range byTile {
+		if err := mapfile.KeepCells(dir, col, 0, rules, cs); err != nil {
+			t.Fatal(err)
+		}
+	}
+	manifest := "size: [512, 256]\ntiles: {side: 256, tiers: [0], board: {rules: 7}}\n"
+	if err := os.WriteFile(filepath.Join(dir, "level.yaml"), []byte(manifest), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func readMosaic(t *testing.T, cells []mapfile.Cell) *grids.Mosaic {
+	t.Helper()
+	dir := t.TempDir()
+	keep(t, dir, cells)
+	level, err := mapfile.Load(os.DirFS(dir), "level.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := grids.ReadMosaic(level, rules)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return m
+}
+
+func TestAMosaicIsTheCellsItsLevelsTilesKeep(t *testing.T) {
+	cells := cellsOfTheMap()
+	m := readMosaic(t, cells)
+	if m.CellCount() != len(cells) {
+		t.Fatalf("%d cells, want %d", m.CellCount(), len(cells))
+	}
+	for _, c := range cells {
+		id := cell.ID(c.ID)
+		if o, ok := m.Ordinal(id); !ok || o != int(c.ID) {
+			t.Errorf("cell %d's ordinal %d, %v", c.ID, o, ok)
+		}
+		if got := m.CellCenter(id); got != c.Anchor {
+			t.Errorf("cell %d's middle %v, want its anchor %v", c.ID, got, c.Anchor)
+		}
+		if k, ok := m.KindOf(id); !ok || k != c.Kind {
+			t.Errorf("cell %d's kind %d, %v, want %d", c.ID, k, ok, c.Kind)
+		}
+		var want []cell.ID
+		for _, n := range c.Neighbours {
+			want = append(want, cell.ID(n.ID))
+		}
+		if got := m.Neighbors(id); !slices.Equal(got, want) {
+			t.Errorf("cell %d's neighbours %v, want %v", c.ID, got, want)
+		}
+		var outline []geom.Vec
+		for _, k := range c.Rings[0] {
+			outline = append(outline, k.At)
+		}
+		if got := m.CellOutline(id, nil); !slices.Equal(got, outline) {
+			t.Errorf("cell %d's outline %v, want %v", c.ID, got, outline)
+		}
+		if b := m.CellBoxes(id, nil); len(b) != 1 || b[0] != c.Box {
+			t.Errorf("cell %d's boxes %v, want %v", c.ID, b, c.Box)
+		}
+	}
+	if _, ok := m.Ordinal(cell.ID(len(cells))); ok {
+		t.Error("a cell past the count has an ordinal")
+	}
+	if _, ok := m.Toward(0, 0); ok {
+		t.Error("a cell has a neighbour in a direction")
+	}
+}
+
+func TestAMosaicFindsTheCellWhoseOutlineHoldsAPlace(t *testing.T) {
+	m := readMosaic(t, cellsOfTheMap())
+	for _, c := range []struct {
+		at   geom.Vec
+		want cell.ID
+	}{
+		{geom.NewVec(10, 10), 0},
+		{geom.NewVec(240, 20), 0},
+		{geom.NewVec(295, 20), 1},
+		{geom.NewVec(280, 120), 1},
+		{geom.NewVec(220, 200), 0},
+		{geom.NewVec(240, 200), 2},
+		{geom.NewVec(500, 250), 2},
+		// in the island, and in the ring round it
+		{geom.NewVec(440, 190), 3},
+		{geom.NewVec(415, 190), 2},
+		{geom.NewVec(465, 190), 2},
+		// on the edge between the two right cells: the one below it, as a ray across tells
+		{geom.NewVec(400, 128), 2},
+	} {
+		got, ok := m.CellAt(c.at)
+		if !ok || got != c.want {
+			t.Errorf("at %v the cell %d (%v), want %d", c.at, got, ok, c.want)
+		}
+	}
+	for _, off := range []geom.Vec{geom.NewVec(-1, 10), geom.NewVec(10, 256), geom.NewVec(512, 0)} {
+		if c, ok := m.CellAt(off); ok {
+			t.Errorf("off the map at %v the cell %d", off, c)
+		}
+	}
+}
+
+func TestAMosaicTellsEveryCellUnderABoxOnce(t *testing.T) {
+	m := readMosaic(t, cellsOfTheMap())
+	under := func(b geom.AABB) []cell.ID {
+		var got []cell.ID
+		m.CellsUnder(b, func(c cell.ID) { got = append(got, c) })
+		slices.Sort(got)
+		return got
+	}
+	all := geom.NewAABB(geom.NewVec(0, 0), geom.NewVec(512, 256))
+	if got := under(all); !slices.Equal(got, []cell.ID{0, 1, 2, 3}) {
+		t.Errorf("under the whole map %v", got)
+	}
+	island := geom.NewAABB(geom.NewVec(430, 180), geom.NewVec(440, 190))
+	if got := under(island); !slices.Equal(got, []cell.ID{2, 3}) {
+		t.Errorf("under the island %v, want the island and the cell round it", got)
+	}
+	var each []cell.ID
+	m.EachCell(func(c cell.ID) { each = append(each, c) })
+	if !slices.Equal(each, []cell.ID{0, 1, 2, 3}) {
+		t.Errorf("each cell %v", each)
+	}
+}
+
+func TestAMosaicOfALevelLaidOtherwiseIsRefused(t *testing.T) {
+	cells := cellsOfTheMap()
+	dir := t.TempDir()
+	keep(t, dir, cells)
+	level, err := mapfile.Load(os.DirFS(dir), "level.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := grids.ReadMosaic(level, rules+1); err == nil {
+		t.Error("a level of other rules read")
+	}
+	twice := cellsOfTheMap()
+	twice[3].ID = 2
+	if _, err := grids.NewMosaic(twice, 512, 256); err == nil {
+		t.Error("a cell numbered twice taken")
+	}
+	dir = t.TempDir()
+	keep(t, dir, twice)
+	level, err = mapfile.Load(os.DirFS(dir), "level.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := grids.ReadMosaic(level, rules); err == nil {
+		t.Error("a level numbering a cell twice read")
+	}
+}

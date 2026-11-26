@@ -409,6 +409,15 @@ Madeira at 100 m a cell, gram's own examples till v0.22.0.
   line); one broken later is not built, said in the log.
 - Occupancy: every unit holds the cell it stands on, on its level (a walker on a deck and one
   under it share a cell); one mid-step holds both cells and is left to navigation.
+- **A board over a map's cells** (`grid.DefaultGrids.Mosaic`, 2026-11-26, stage W1b): the
+  grid is the level's cells read whole at the start (the island's 407 342, 14 M corners: about
+  1.1 s on eight cores, ~180 MB), every cell an entity at Setup as on a square board; a cell's
+  middle is its anchor, `CellAt` a square of 32 m of the index then the outline (a place on an
+  edge two share is the cell a ray across leaves it in, so none is in two), `CellSpan` the
+  index's side; no direction holds a neighbour till the grid's contract (W4). `Lay` takes the
+  kinds from the level's `geography: board:` table and the drawn surfaces' from `surfaces:`
+  (`Read.Surface`, the topography's colours); a level of its own ground, kinds or ways is
+  refused there, and so is a world whose unit is not the map's metre.
 - **A hex board keeps to a rectangle** (the user's word, 2026-11-21: the parallelogram was a
   bug): every other row half a cell east. A cell's id stays axial and so does all geometry
   (`CellCenter`, `CellAt`, `Step`, `Offset`); only which cells exist and their numbering
@@ -579,6 +588,21 @@ Madeira at 100 m a cell, gram's own examples till v0.22.0.
   even in tests.
 - The haze is off by default through every camera (`topography.Haze`, the user's choice,
   2026-10-18); the camera trap behind it is the atmosphere's.
+- **Over a mapped grid (`grid.Mapped`, the mosaic's cells) the ground is the level's meshes**
+  (2026-11-26, stage W1b): `irelief.Over` (a third relief, heights at the diagram's points
+  through `Points`) and the drawer `internal/mesh`. A tile's meshes are read on workers of
+  their own by unit (a tile at the standard scale or the strategic one) as a camera first sees
+  a sector, the coarser drawn till they are, the ground from afar (the overview's tier, read
+  whole at the start) at L5 and in every sector seen whose own mesh is not read, cut away by a
+  texel a sector (`meshDrawn`: drawn of its own, seen, the neighbours drawn) but a 16 m band;
+  units undrawn 600 frames are let go. A height is read through the finest mesh read there,
+  never by loading one on the asker's goroutine. Nothing is seeded, shaped or saved; the
+  painter, the sea, the sheets, the minimap and the shade wait (W7–W12). The ground from afar
+  is joined into one mesh as it is read (its tiles' vertices told from one corner and base),
+  drawn in one call: 170 draws a frame cost the drawing thread ~2.8 ms. Trap met: the island's
+  ground from afar is 4.2 M triangles, sub-pixel from the whole island's height, so that view
+  is bound by the GPU (57–59 FPS, 123 without it, the mosaic's 128 m grid 92) till the level
+  carries a sparser one.
 - A unit bigger than a cell stands on the highest ground under its box, its middle and four
   corners (the ground alone, never a deck): its figure is drawn flat at its altitude, so a slope
   under a corner higher than the middle showed through it. A body within a cell reads the ground
@@ -1570,6 +1594,9 @@ the board on the mosaic, roads and navigation).
   a stretch whole counted as one: an upper bound, held to the board laid without crossings on
   the cuts (`TestTheIslandsCrossingsStepsAndCarParksAreLaid`).
 
+- **The island's demo draws by the topography** (stage W1b, 2026-11-26): the board over the
+  level's cells (`grid.DefaultGrids.Mosaic`) and the topography over its meshes, the plugin's
+  run time drawing `examples/look/ground` alone till W3.
 - **The level carries the ground baked** (stage W1a, 2026-11-26): gramap runs `Bake` after the
   census; every window of the census's shape (core 2048 m, reach 512 m, widened by its cells'
   boxes) is laid on a plane of its own, a few at once (a dense window ~3 GB), and writes its

@@ -9,8 +9,11 @@ import (
 )
 
 // KeepRoads runs shape and takes back all it did when it broke a road that lay well before
-// (ground.RoadFits), reporting whether it kept it.
+// (ground.RoadFits), reporting whether it kept it; a ground of points is shaped by no one.
 func (r *Relief) KeepRoads(shape func()) bool {
+	if r.points != nil {
+		return false
+	}
 	if r.board == nil {
 		shape()
 		return true

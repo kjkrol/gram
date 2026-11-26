@@ -89,6 +89,9 @@ func (p *Plugin) Lay(fsys fs.FS, path string) (*Level, error) {
 	if err := dec.Decode(&file); err != nil {
 		return nil, fmt.Errorf("board: %s: %w", path, err)
 	}
+	if m, ok := p.board.Grid.(grid.Mapped); ok {
+		return p.layMapped(path, &file, m)
+	}
 	shape, ok := grid.ShapeOf(p.board.Grid)
 	if !ok {
 		return nil, fmt.Errorf("board: %s: a level lays a board of grid.DefaultGrids only", path)

@@ -85,6 +85,13 @@ func (r *Read) Sloped() bool { return r.p.board.mapping.Heights() != nil }
 // Atlas is the sprite sheet the board's renderer draws the cells from; nil before it is closed.
 func (r *Read) Atlas() render.AtlasSource { return r.p.atlas }
 
+// Surface is the kind of cell the ground of the map maker's kind k is drawn as, as the
+// geography of a level laid over a grid a map laid names it; false where it names none.
+func (r *Read) Surface(k uint8) (string, bool) {
+	name, ok := r.p.drawnAs[k]
+	return name, ok
+}
+
 // GridShown reports whether the grid is drawn.
 func (r *Read) GridShown() bool { return r.p.Res.Settings.Grid }
 

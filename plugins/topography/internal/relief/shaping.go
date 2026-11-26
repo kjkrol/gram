@@ -15,6 +15,9 @@ const shapeTolerance = 1e-3
 // Lift moves the ground at the corner nearest p by `by`, then the ground round it until no two
 // corners along a cell's edge differ by more than maxStep (zero: any).
 func (r *Relief) Lift(p geom.Vec, by, maxStep float32) {
+	if r.points != nil {
+		return
+	}
 	v, ok := r.vertexAt(p)
 	if !ok || by == 0 {
 		return
@@ -28,6 +31,9 @@ func (r *Relief) Lift(p geom.Vec, by, maxStep float32) {
 // Flatten brings the corners nearest from and to and those between them to the height of the one
 // nearest from, then the ground round them within maxStep, as Lift.
 func (r *Relief) Flatten(from, to geom.Vec, maxStep float32) {
+	if r.points != nil {
+		return
+	}
 	v0, ok := r.vertexAt(from)
 	if !ok {
 		return
@@ -59,6 +65,9 @@ func (r *Relief) Flatten(from, to geom.Vec, maxStep float32) {
 
 // Level lays the cell c flat at h, then the ground round it within maxStep, as Lift.
 func (r *Relief) Level(c cell.ID, h, maxStep float32) {
+	if r.points != nil {
+		return
+	}
 	var set []vertex
 	if !r.square {
 		vs, n, _ := r.corners(c)
@@ -85,6 +94,9 @@ func (r *Relief) Level(c cell.ID, h, maxStep float32) {
 // the ground round them within maxStep as Lift does, c's own corners staying put, and reports
 // whether the ground moved. It panics for heights of another count.
 func (r *Relief) Grade(c cell.ID, heights []float32, maxStep float32) bool {
+	if r.points != nil {
+		return false
+	}
 	vs, n, ok := r.outline(c)
 	if !ok {
 		return false

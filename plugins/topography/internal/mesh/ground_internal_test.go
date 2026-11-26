@@ -1,0 +1,183 @@
+package mesh
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/kjkrol/aabbworld/geom"
+	"github.com/kjkrol/gram/internal/f32"
+	"github.com/kjkrol/gram/plugins/board/mapfile"
+	"github.com/kjkrol/gram/render/gputest"
+)
+
+// a level of 512 x 256 m in two tiles of 256 m, each keeping its ground at the standard scale
+// and the strategic one, the overview's tile the whole of it from afar: three planes leaning
+// alike, a metre apart, so a height tells which mesh it was read through
+func plane(lift float32) func(x, y float32) float32 {
+	return func(x, y float32) float32 { return 20 + lift + 0.1*x + 0.05*y }
+}
+
+var (
+	fine   = plane(0)
+	coarse = plane(1)
+	afar   = plane(2)
+)
+
+const step = 0.05
+
+// square is the ground over a box as two triangles of its corners, its heights as at says
+func square(box geom.AABB, origin geom.Vec, at func(x, y float32) float32, finest,
+	coarsest uint8) mapfile.GroundMesh {
+	m := mapfile.GroundMesh{Square: box, Finest: finest, Coarsest: coarsest}
+	m.Base = mapfile.StepOf(at(box.TopLeft.X, box.TopLeft.Y), step) - 10
+	for _, c := range [4]geom.Vec{box.TopLeft, geom.NewVec(box.BottomRight.X, box.TopLeft.Y),
+		geom.NewVec(box.TopLeft.X, box.BottomRight.Y), box.BottomRight} {
+		w, ok := mapfile.PackVertex(mapfile.GroundVertex{At: c, Height: at(c.X, c.Y),
+			Up: [3]float32{0, 0, 1}, Kind: 3}, origin, m.Base, step)
+		if !ok {
+			panic("a corner the mesh cannot tell")
+		}
+		m.Vertices = append(m.Vertices, w[:]...)
+	}
+	m.Indices = []uint32{0, 1, 2, 1, 3, 2}
+	return m
+}
+
+func keepLevel(t *testing.T) *mapfile.File {
+	t.Helper()
+	dir := t.TempDir()
+	for col := range 2 {
+		origin := geom.NewVec(float32(256*col), 0)
+		box := geom.NewAABB(origin, geom.NewVec(origin.X+256, 256))
+		g := &mapfile.Ground{Origin: origin, Step: step, Meshes: []mapfile.GroundMesh{
+			square(box, origin, fine, 2, 3),
+			square(box, origin, coarse, 4, 4),
+		}}
+		if err := mapfile.KeepGround(dir, 0, col, 0, g); err != nil {
+			t.Fatal(err)
+		}
+	}
+	whole := geom.NewAABB(geom.NewVec(0, 0), geom.NewVec(512, 256))
+	g := &mapfile.Ground{Step: step, Meshes: []mapfile.GroundMesh{
+		square(whole, geom.Vec{}, afar, 5, 5),
+	}}
+	if err := mapfile.KeepGround(dir, 3, 0, 0, g); err != nil {
+		t.Fatal(err)
+	}
+	manifest := "size: [512, 256]\ntiles: {side: 256, tiers: [0, 3], " +
+		"ground: {format: 1, tolerances: {L2: 0.25, L4: 2, L5: 4}}}\n"
+	if err := os.WriteFile(filepath.Join(dir, "level.yaml"), []byte(manifest), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	level, err := mapfile.Load(os.DirFS(dir), "level.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return level
+}
+
+func near(a, b float32) bool { return f32.Abs(a-b) <= step/2+f32.Eps(a) }
+
+// read has the meshes of u read and waits for them
+func read(t *testing.T, g *Ground, u unit) {
+	t.Helper()
+	g.ask(u)
+	for range 500 {
+		if g.meshesOf(u, 1) != nil {
+			return
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+	t.Fatalf("the meshes of %v never read", u)
+}
+
+func TestTheGroundIsReadThroughTheFinestMeshReadThere(t *testing.T) {
+	g, err := New(keepLevel(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if low, high := g.Span(); !near(low, afar(0, 0)) || !near(high, afar(512, 256)) {
+		t.Errorf("the span %v to %v, want the ground from afar's %v to %v", low, high,
+			afar(0, 0), afar(512, 256))
+	}
+	places := []geom.Vec{geom.NewVec(10, 20), geom.NewVec(200, 37), geom.NewVec(300, 250),
+		geom.NewVec(511, 1), geom.NewVec(128, 128)}
+	check := func(what string, want func(x, y float32) float32) {
+		t.Helper()
+		for _, p := range places {
+			if got := g.HeightAt(p); !near(got, want(p.X, p.Y)) {
+				t.Errorf("%s: the ground at %v %v, want %v", what, p, got, want(p.X, p.Y))
+			}
+		}
+	}
+	check("from afar", afar)
+	read(t, g, unit{0, 0, true})
+	read(t, g, unit{1, 0, true})
+	check("at the strategic scale", coarse)
+	read(t, g, unit{0, 0, false})
+	read(t, g, unit{1, 0, false})
+	check("at the standard scale", fine)
+	g.forget(2)
+	check("its meshes let go", afar)
+	if h := g.HeightAt(geom.NewVec(600, 10)); h != 0 {
+		t.Errorf("off the map the ground at %v", h)
+	}
+}
+
+func TestALevelKeepingNoGroundIsRefused(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "0"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	manifest := "size: [512, 256]\ntiles: {side: 256, tiers: [0]}\n"
+	if err := os.WriteFile(filepath.Join(dir, "level.yaml"), []byte(manifest), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	level, err := mapfile.Load(os.DirFS(dir), "level.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := New(level); err == nil {
+		t.Error("a level keeping no ground read")
+	}
+}
+
+func TestTheGroundsShaderCompiles(t *testing.T) {
+	gputest.Need(t)
+	if err := groundShader.Compile(); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestTheGroundFromAfarJoinedTellsEveryVertexWhereItsOwnMeshDoes(t *testing.T) {
+	g, err := New(keepLevel(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	read(t, g, unit{0, 0, false})
+	read(t, g, unit{1, 0, false})
+	parts := append(g.meshesOf(unit{0, 0, false}, 1), g.meshesOf(unit{1, 0, false}, 1)...)
+	j, words, indices := joinWords(parts, geom.NewVec(300, 100))
+	if j == nil || len(j.ranges) != len(parts) {
+		t.Fatalf("joined %v", j)
+	}
+	at := &part{tile: j.tile, words: words}
+	for k, p := range parts {
+		r := j.ranges[k]
+		for n, i := range p.indices {
+			x, y, h := p.at(i)
+			jx, jy, jh := at.at(indices[r.first+n])
+			if jx != x || jy != y || !near(jh, h) {
+				t.Fatalf("the mesh %d's vertex %d at %v,%v,%v, joined at %v,%v,%v", k, i, x, y,
+					h, jx, jy, jh)
+			}
+		}
+	}
+	far := &part{tile: parts[0].tile, words: parts[0].words, indices: parts[0].indices}
+	far.tile[0] += 70000
+	if j, _, _ := joinWords([]*part{parts[0], far}, geom.Vec{}); j != nil {
+		t.Error("a vertex too far from the corner joined")
+	}
+}

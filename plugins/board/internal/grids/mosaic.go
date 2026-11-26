@@ -1,0 +1,367 @@
+package grids
+
+import (
+	"fmt"
+	"math"
+	"runtime"
+	"sync"
+
+	"github.com/kjkrol/aabbworld/geom"
+	"github.com/kjkrol/gram/internal/f32"
+	"github.com/kjkrol/gram/plugins/board/cell"
+	"github.com/kjkrol/gram/plugins/board/mapfile"
+)
+
+// Mosaic is a grid of a map's own cells round points, read from a level's tiles: each cell a
+// polygon of its own numbered as the level numbers it, found at a place through squares of
+// IndexSide, which are an index alone. No cell has a neighbour in any of its directions.
+type Mosaic struct {
+	width, height float32
+	level         *mapfile.File
+	anchors       []geom.Vec
+	boxes         []geom.AABB
+	kinds         []uint8
+	// by cell the first of its rings, by ring one past its last corner: a cell's rings run
+	// from rings[c] to rings[c+1]
+	rings   []uint32
+	ends    []uint32
+	corners []geom.Vec
+	// by cell the first of its neighbours in nears
+	near  []uint32
+	nears []uint32
+	// the index: the squares row by row, the cells whose boxes meet each from squares[i] to
+	// squares[i+1] in inSquare
+	cols, rows int
+	squares    []uint32
+	inSquare   []uint32
+}
+
+// MosaicDirections is the most neighbours a cell of a Mosaic has.
+const MosaicDirections = 32
+
+// IndexSide is the side of a Mosaic's squares, world units: the index its cells are found by
+// at a place, and the span a cell is told as.
+const IndexSide = 32
+
+// ReadMosaic is the grid of the cells the tiles of level keep, laid by the rules of the version
+// rules, read on every processor at once; a level whose cells are not each numbered once, from
+// zero on, is refused.
+func ReadMosaic(level *mapfile.File, rules uint32) (*Mosaic, error) {
+	side, ok := level.Tiled()
+	if !ok {
+		return nil, fmt.Errorf("board: a level in one piece keeps no cells")
+	}
+	boarded, err := level.Boarded(rules)
+	if err != nil {
+		return nil, err
+	}
+	if !boarded {
+		return nil, fmt.Errorf("board: the level carries no board")
+	}
+	cols, rows := int(f32.Ceil(level.Width/side)), int(f32.Ceil(level.Height/side))
+	tiles := make([][]mapfile.Cell, cols*rows)
+	errs := make([]error, len(tiles))
+	next := make(chan int)
+	var wg sync.WaitGroup
+	for range runtime.GOMAXPROCS(0) {
+		wg.Go(func() {
+			for i := range next {
+				tiles[i], errs[i] = level.CellsOf(i%cols, i/cols, rules)
+			}
+		})
+	}
+	for i := range tiles {
+		next <- i
+	}
+	close(next)
+	wg.Wait()
+	n := 0
+	for i, t := range tiles {
+		if errs[i] != nil {
+			return nil, errs[i]
+		}
+		n += len(t)
+	}
+	all := make([]*mapfile.Cell, n)
+	for _, t := range tiles {
+		for k := range t {
+			c := &t[k]
+			if int(c.ID) >= n || all[c.ID] != nil {
+				return nil, fmt.Errorf("board: the level's cell %d is out of its %d or twice",
+					c.ID, n)
+			}
+			all[c.ID] = c
+		}
+	}
+	m := newMosaic(all, level.Width, level.Height)
+	m.level = level
+	return m, nil
+}
+
+// NewMosaic is the grid of cells, each numbered by its place among them, over a map width by
+// height.
+func NewMosaic(cells []mapfile.Cell, width, height float32) (*Mosaic, error) {
+	all := make([]*mapfile.Cell, len(cells))
+	for i := range cells {
+		if cells[i].ID != uint32(i) {
+			return nil, fmt.Errorf("board: the cell numbered %d lies %d-th", cells[i].ID, i)
+		}
+		all[i] = &cells[i]
+	}
+	return newMosaic(all, width, height), nil
+}
+
+func newMosaic(all []*mapfile.Cell, width, height float32) *Mosaic {
+	n := len(all)
+	m := &Mosaic{width: width, height: height, anchors: make([]geom.Vec, n),
+		boxes: make([]geom.AABB, n), kinds: make([]uint8, n), rings: make([]uint32, n+1),
+		near: make([]uint32, n+1)}
+	var rings, corners, nears int
+	for _, c := range all {
+		rings += len(c.Rings)
+		for _, r := range c.Rings {
+			corners += len(r)
+		}
+		nears += len(c.Neighbours)
+	}
+	m.ends = make([]uint32, 0, rings)
+	m.corners = make([]geom.Vec, 0, corners)
+	m.nears = make([]uint32, 0, nears)
+	for i, c := range all {
+		m.anchors[i], m.boxes[i], m.kinds[i] = c.Anchor, c.Box, c.Kind
+		for _, r := range c.Rings {
+			for _, k := range r {
+				m.corners = append(m.corners, k.At)
+			}
+			m.ends = append(m.ends, uint32(len(m.corners)))
+		}
+		m.rings[i+1] = uint32(len(m.ends))
+		for _, nb := range c.Neighbours {
+			m.nears = append(m.nears, nb.ID)
+		}
+		m.near[i+1] = uint32(len(m.nears))
+	}
+	m.index()
+	return m
+}
+
+// index lists every cell in the squares its box meets
+func (m *Mosaic) index() {
+	m.cols = max(int(f32.Ceil(m.width/IndexSide)), 1)
+	m.rows = max(int(f32.Ceil(m.height/IndexSide)), 1)
+	m.squares = make([]uint32, m.cols*m.rows+1)
+	for c := range m.boxes {
+		x0, y0, x1, y1 := m.squaresOf(m.boxes[c])
+		for y := y0; y <= y1; y++ {
+			for x := x0; x <= x1; x++ {
+				m.squares[y*m.cols+x+1]++
+			}
+		}
+	}
+	for i := 1; i < len(m.squares); i++ {
+		m.squares[i] += m.squares[i-1]
+	}
+	m.inSquare = make([]uint32, m.squares[len(m.squares)-1])
+	fill := append([]uint32(nil), m.squares[:len(m.squares)-1]...)
+	for c := range m.boxes {
+		x0, y0, x1, y1 := m.squaresOf(m.boxes[c])
+		for y := y0; y <= y1; y++ {
+			for x := x0; x <= x1; x++ {
+				i := y*m.cols + x
+				m.inSquare[fill[i]] = uint32(c)
+				fill[i]++
+			}
+		}
+	}
+}
+
+// the squares a box meets, clamped to the grid
+func (m *Mosaic) squaresOf(b geom.AABB) (x0, y0, x1, y1 int) {
+	at := func(v float32, n int) int {
+		return min(max(int(math.Floor(float64(v/IndexSide))), 0), n-1)
+	}
+	return at(b.TopLeft.X, m.cols), at(b.TopLeft.Y, m.rows), at(b.BottomRight.X, m.cols),
+		at(b.BottomRight.Y, m.rows)
+}
+
+// File is the level the grid's cells were read from; nil for a grid made of cells given.
+func (m *Mosaic) File() *mapfile.File { return m.level }
+
+// KindOf is c's kind as the map maker numbers it; false for no cell.
+func (m *Mosaic) KindOf(c cell.ID) (uint8, bool) {
+	if c >= cell.ID(len(m.kinds)) {
+		return 0, false
+	}
+	return m.kinds[c], true
+}
+
+// Size is the map's width and height the cells lie over.
+func (m *Mosaic) Size() (w, h float32) { return m.width, m.height }
+
+func (m *Mosaic) Neighbors(c cell.ID) []cell.ID {
+	if c >= cell.ID(len(m.kinds)) {
+		return nil
+	}
+	out := make([]cell.ID, 0, m.near[c+1]-m.near[c])
+	for _, n := range m.nears[m.near[c]:m.near[c+1]] {
+		out = append(out, cell.ID(n))
+	}
+	return out
+}
+
+// Toward is false: a cell's neighbours are no grid's directions yet.
+func (m *Mosaic) Toward(cell.ID, int) (cell.ID, bool) { return 0, false }
+
+func (m *Mosaic) Directions() int { return MosaicDirections }
+
+func (m *Mosaic) Opposite(i int) int { return i }
+
+func (m *Mosaic) Offset(int) (int, int) { return 0, 0 }
+
+func (m *Mosaic) Step(int) geom.Vec { return geom.Vec{} }
+
+func (m *Mosaic) Corner(int) bool { return false }
+
+func (m *Mosaic) Flanks(int) (int, int, bool) { return 0, 0, false }
+
+// CellCenter is c's anchor, the least of its points of the map's.
+func (m *Mosaic) CellCenter(c cell.ID) geom.Vec {
+	if c >= cell.ID(len(m.anchors)) {
+		return geom.Vec{}
+	}
+	return m.anchors[c]
+}
+
+// CellAt is the cell whose outline holds pos, one alone on an edge two share; where none does,
+// as a crumb between two outlines may, the cell of the nearest anchor among those whose boxes
+// hold it; false off the map.
+func (m *Mosaic) CellAt(pos geom.Vec) (cell.ID, bool) {
+	if pos.X < 0 || pos.Y < 0 || pos.X >= m.width || pos.Y >= m.height {
+		return 0, false
+	}
+	x, y := int(pos.X/IndexSide), int(pos.Y/IndexSide)
+	i := min(y, m.rows-1)*m.cols + min(x, m.cols-1)
+	best, near := -1, float32(math.MaxFloat32)
+	for _, c := range m.inSquare[m.squares[i]:m.squares[i+1]] {
+		if !holds(m.boxes[c], pos) {
+			continue
+		}
+		if m.inside(c, pos) {
+			return cell.ID(c), true
+		}
+		if d := m.anchors[c].Sub(pos); d.X*d.X+d.Y*d.Y < near {
+			best, near = int(c), d.X*d.X+d.Y*d.Y
+		}
+	}
+	if best < 0 {
+		return 0, false
+	}
+	return cell.ID(best), true
+}
+
+func holds(b geom.AABB, p geom.Vec) bool {
+	return p.X >= b.TopLeft.X && p.X <= b.BottomRight.X && p.Y >= b.TopLeft.Y &&
+		p.Y <= b.BottomRight.Y
+}
+
+// inside reports whether p lies within c's rings, each crossed by a ray towards +x
+func (m *Mosaic) inside(c uint32, p geom.Vec) bool {
+	in := false
+	first := uint32(0)
+	if r := m.rings[c]; r > 0 {
+		first = m.ends[r-1]
+	}
+	for _, end := range m.ends[m.rings[c]:m.rings[c+1]] {
+		ring := m.corners[first:end]
+		j := len(ring) - 1
+		for i := range ring {
+			a, b := ring[i], ring[j]
+			if (a.Y > p.Y) != (b.Y > p.Y) &&
+				p.X < (b.X-a.X)*(p.Y-a.Y)/(b.Y-a.Y)+a.X {
+				in = !in
+			}
+			j = i
+		}
+		first = end
+	}
+	return in
+}
+
+func (m *Mosaic) At(a, b uint32) cell.ID {
+	panic(fmt.Sprintf("board: a mosaic's cells have no column and row (%d, %d)", a, b))
+}
+
+// NeighborCost is how far apart the anchors of a and b lie.
+func (m *Mosaic) NeighborCost(a, b cell.ID) float64 { return m.Distance(a, b) }
+
+func (m *Mosaic) DiagonalNeighbors(cell.ID, cell.ID) (cell.ID, cell.ID, bool) {
+	return 0, 0, false
+}
+
+// Distance is how far apart the anchors of a and b lie.
+func (m *Mosaic) Distance(a, b cell.ID) float64 {
+	d := m.CellCenter(a).Sub(m.CellCenter(b))
+	return math.Hypot(float64(d.X), float64(d.Y))
+}
+
+// CellSpan is the side of the index's squares.
+func (m *Mosaic) CellSpan() float32 { return IndexSide }
+
+// CellBounds is the index's square.
+func (m *Mosaic) CellBounds() (w, h float32) { return IndexSide, IndexSide }
+
+// CellOutline appends c's outline, the first ring of its first piece.
+func (m *Mosaic) CellOutline(c cell.ID, dst []geom.Vec) []geom.Vec {
+	if c >= cell.ID(len(m.kinds)) || m.rings[c] == m.rings[c+1] {
+		return dst
+	}
+	first := uint32(0)
+	if r := m.rings[c]; r > 0 {
+		first = m.ends[r-1]
+	}
+	return append(dst, m.corners[first:m.ends[m.rings[c]]]...)
+}
+
+// CellBoxes appends the box round c.
+func (m *Mosaic) CellBoxes(c cell.ID, dst []geom.AABB) []geom.AABB {
+	if c >= cell.ID(len(m.boxes)) {
+		return dst
+	}
+	return append(dst, m.boxes[c])
+}
+
+// CellsUnder calls fn for every cell whose box meets box, each once: from the first square
+// both boxes meet.
+func (m *Mosaic) CellsUnder(box geom.AABB, fn func(c cell.ID)) {
+	x0, y0, x1, y1 := m.squaresOf(box)
+	for y := y0; y <= y1; y++ {
+		for x := x0; x <= x1; x++ {
+			i := y*m.cols + x
+			for _, c := range m.inSquare[m.squares[i]:m.squares[i+1]] {
+				b := m.boxes[c]
+				if b.TopLeft.X > box.BottomRight.X || b.BottomRight.X < box.TopLeft.X ||
+					b.TopLeft.Y > box.BottomRight.Y || b.BottomRight.Y < box.TopLeft.Y {
+					continue
+				}
+				cx, cy, _, _ := m.squaresOf(b)
+				if max(cx, x0) == x && max(cy, y0) == y {
+					fn(cell.ID(c))
+				}
+			}
+		}
+	}
+}
+
+func (m *Mosaic) EachCell(fn func(c cell.ID)) {
+	for c := range m.kinds {
+		fn(cell.ID(c))
+	}
+}
+
+// Ordinal is c itself.
+func (m *Mosaic) Ordinal(c cell.ID) (int, bool) { return int(c), c < cell.ID(len(m.kinds)) }
+
+// Coords is false: a mosaic's cells have no column and row.
+func (m *Mosaic) Coords(cell.ID) (uint32, uint32, bool) { return 0, 0, false }
+
+func (m *Mosaic) CellCount() int { return len(m.kinds) }

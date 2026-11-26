@@ -137,6 +137,16 @@
 // the cells whose middles it holds as its tag's kind, under the level's drawing. The level's
 // own ways lie beside the map's.
 //
+// Over a grid a map laid in a level's tiles (grid.DefaultGrids.Mosaic: the level's own cells
+// round points, grid.Mapped) a level lays its cells as the kinds its geography's tables name,
+// by the map maker's number for a cell's kind and for a kind of the ground drawn ahead
+// ([Read.Surface], what the topography draws it in); the ground, the kinds and the ways are
+// the map's alone, in a world of a unit a metre:
+//
+//	geography:
+//	  board: {0: lane, 1: pavement, 17: ground, 18: sea}
+//	  surfaces: {0: ground, 1: lane, 2: pavement}
+//
 // A highway's line tagged bridge, tunnel or ford (any value but no) runs from the cell before
 // what it crosses to the cell after, three cells at least: no road is laid between its ends,
 // the roads lead onto it there as a path's {onto} does, and it is a row of the level's

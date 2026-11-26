@@ -150,6 +150,22 @@
   `File.GroundOf`, `Ground.Read`), a vertex three 32-bit words, the triangles three indices
   each; the manifest's `tiles.ground` (`KeepGrounded`, `File.GroundKept`) and
   `File.HeightStep`.
+- `board/grid`: a grid of the cells round points a map laid in a level's tiles
+  (`DefaultGrids.Mosaic`, `Mapped`): each cell the level's own, numbered as the level numbers
+  it, its anchor its middle, found at a place through squares of 32 m that are an index alone;
+  read on every processor at once, a level of other rules refused.
+- `board`: a level laid over such a grid lays every cell as the kind its geography's `board`
+  table names for the map's kind, and says which kind of cell each kind of the map's ground is
+  drawn as (`surfaces`, `Read.Surface`); the ground, the kinds and the ways are the map's alone.
+- `topography`: over a mapped grid the relief is the level's meshes of its ground: the height at
+  a place through the triangle of the finest mesh read there, the ground from afar where none
+  is, a cell's level the ground at its anchor, a step's rise from anchor to anchor; the ground
+  drawn sector by sector as the level keeps it, read on workers of its own as a camera first
+  sees it, the coarser drawn till it is and the ground from afar at L5 (its tiles one mesh,
+  drawn in one call), in the frame's light, the clouds' shade a pixel at a time and the haze;
+  nothing of it worked out at play.
+- `render`: a mesh's own vertices of 32-bit words kept on the GPU (`Vertices`, `NewVertices`,
+  `DrawMeshOptions.Mesh`, `Shader.Vertexed`), numbered by its indices.
 
 **Fixed**
 - `mosaic.CensusOf` lays a window as far as the cells it counts reach: a cell reaching more

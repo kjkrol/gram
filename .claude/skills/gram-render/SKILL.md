@@ -267,7 +267,11 @@ CLAUDE.md's; what a frame costs is `gram-perf-picture`.
   frame: a `[]float32` put into a map is boxed anew, an allocation a call.
 - All pipelines share one layout, so `bindFrame` sets group 3 once a pass. A draw has four image
   slots of its own, the terrain using all four. A mesh drawn in parts goes by
-  `DrawMeshOptions.Ranges`, one call.
+  `DrawMeshOptions.Ranges`, one call. A mesh's own vertices (`render.Vertices`,
+  `Shader.Vertexed(words)`, 2026-11-26) take the first vertex buffer, u32 vectors at locations 0
+  up, an instance's vec4s after them in the second; drawn without them, or given them unasked,
+  the draw panics. A buffer is uploaded at its first draw: upload what a frame takes as it takes
+  it, never all at once.
 - **The sky is the game's look** (a `backdrop.Dome`'s parts an `atmosphere.Sky` sets) **and its
   colours come from one place** (2026-10-15, `skyAt`): a vault far from the air's colour at the
   horizon shows a seam with the fog; the water reflects the air, never the vault; the clouds'

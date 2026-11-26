@@ -14,6 +14,9 @@ type Indices = gfx.Indices
 // IndexRange is Count of a mesh's indices from First.
 type IndexRange = gfx.IndexRange
 
+// Vertices are a mesh's vertices of its own words, kept on the GPU once drawn.
+type Vertices = gfx.Vertices
+
 // Instances are an instanced mesh's instances, kept on the GPU once drawn.
 type Instances = gfx.Instances
 
@@ -70,6 +73,10 @@ func NewDepth() *Depth { return gfx.NewDepth() }
 
 // NewIndices keeps the triangles of indices.
 func NewIndices(indices []uint32) *Indices { return gfx.NewIndices(indices) }
+
+// NewVertices keeps the vertices of words, to be drawn as DrawMeshOptions.Mesh by a Vertexed
+// shader.
+func NewVertices(words []uint32) *Vertices { return gfx.NewVertices(words) }
 
 // NewInstances keeps the instances of data, to be drawn as DrawMeshOptions.Kept.
 func NewInstances(data []float32) *Instances { return gfx.NewInstances(data) }

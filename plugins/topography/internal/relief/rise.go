@@ -7,7 +7,8 @@ import (
 )
 
 // Rise is how steep the step from one cell to its neighbour is: the ground's rise between their
-// middles over the run, negative downhill; 0 where the run is none.
+// middles over the run, negative downhill; 0 where the run is none. Over a grid of cells round
+// points the middles are their anchors.
 func (r *Relief) Rise(from, to cell.ID) float64 {
 	if r.square {
 		fx, fy, _ := r.grid.Coords(from)
@@ -21,6 +22,13 @@ func (r *Relief) Rise(from, to cell.ID) float64 {
 			return 0
 		}
 		return rise / run
+	}
+	if r.points != nil {
+		run := r.grid.Distance(from, to)
+		if run <= 0 {
+			return 0
+		}
+		return float64(r.Altitude(to)-r.Altitude(from)) / run
 	}
 	run := r.grid.NeighborCost(from, to) * float64(r.Step())
 	if run <= 0 {

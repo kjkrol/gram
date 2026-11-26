@@ -2,6 +2,7 @@ package topography
 
 import (
 	"fmt"
+	"image"
 	"strings"
 	"time"
 
@@ -21,6 +22,7 @@ import (
 	"github.com/kjkrol/gram/plugins/light"
 	"github.com/kjkrol/gram/plugins/topography/internal/billboards"
 	"github.com/kjkrol/gram/plugins/topography/internal/hexes"
+	"github.com/kjkrol/gram/plugins/topography/internal/mesh"
 	ipainter "github.com/kjkrol/gram/plugins/topography/internal/painter"
 	irelief "github.com/kjkrol/gram/plugins/topography/internal/relief"
 	"github.com/kjkrol/gram/plugins/topography/internal/terrain"
@@ -80,9 +82,12 @@ type Plugin struct {
 	shaper      *shaper
 	seeded      func(p geom.Vec) float32
 
-	// nil off a square grid, where hexes draws the ground
+	// nil off a square grid, where hexes draws the ground, or off a lattice, where meshes do
 	ground *terrain.Renderer
 	hexes  *hexes.Ground
+	meshes *mesh.Renderer
+	// the colour of each kind of a mapped level's ground, made once the board's atlas is
+	colours *render.Image
 
 	hazing  command.Queue[Haze]
 	kept    *plugin.Kept[Settings]
@@ -188,9 +193,12 @@ func (p *Plugin) mouths(dst []terrain.Mouth) []terrain.Mouth {
 func (p *Plugin) Swap() {
 	p.drawn.Swap()
 	p.swapped = true
-	if p.ground != nil {
+	switch {
+	case p.ground != nil:
 		p.levels = p.ground.Levels()
-	} else {
+	case p.meshes != nil:
+		p.levels = p.meshes.Levels()
+	default:
 		p.levels = p.hexes.Levels()
 	}
 }
@@ -285,13 +293,29 @@ func NewPlugin(worldPlugin *world.Plugin, boardPlugin *board.Plugin, lightPlugin
 		w, h := brd.CellBounds()
 		shaping.Step = min(w, h) / 4
 	}
-	p.relief = irelief.New(brd, boardPlugin.Write().Board().Touch)
+	var ground *mesh.Ground
+	if mapped, ok := brd.Grid.(grid.Mapped); ok {
+		var err error
+		if ground, err = mesh.New(mapped.File()); err != nil {
+			panic(err)
+		}
+		p.relief = irelief.Over(brd, ground)
+	} else {
+		p.relief = irelief.New(brd, boardPlugin.Write().Board().Touch)
+	}
 	p.shaper = &shaper{relief: p.relief, cfg: shaping}
 	p.painter = ipainter.New(p.drawnBoard, p.drawnRelief, true, map[cell.Name]painter.Style{}).
 		WithKinds(boardPlugin.Read(0).CellKinds())
 	boardPlugin.WithMap(p)
 	worldPlugin.Sheets()
-	if _, _, _, _, square := p.relief.Lattice(); square {
+	if ground != nil {
+		p.meshes = mesh.NewRenderer(ground, mesh.Config{
+			Seen:    worldPlugin.Read(0).ViewFor,
+			Air:     func() air.Weather { return p.sky.DrawnAir() },
+			Hazed:   func() bool { return p.drawnSettings().Haze },
+			Colours: p.surfaceColours,
+		})
+	} else if _, _, _, _, square := p.relief.Lattice(); square {
 		p.ground = terrain.New(drawnGround{p}, boardSurface{p}, liveSky{p}, terrain.Config{
 			Scale:   worldPlugin.Read(0).Scale(),
 			Seen:    worldPlugin.Read(0).ViewFor,
@@ -312,6 +336,34 @@ func NewPlugin(worldPlugin *world.Plugin, boardPlugin *board.Plugin, lightPlugin
 		lightPlugin.OverRelief(lightRelief{p})
 	}
 	return p
+}
+
+// surfaceColours is the colour each kind of a mapped level's ground is drawn in, a texel a
+// kind: its kind of cell's look's middle pixel on the board's atlas, black for a kind of none;
+// nil till the atlas is closed
+func (p *Plugin) surfaceColours() *render.Image {
+	if p.colours != nil {
+		return p.colours
+	}
+	b := p.boardPlugin.Read(0)
+	atlas := b.Atlas()
+	if atlas == nil || atlas.Atlas() == nil {
+		return nil
+	}
+	p.colours = render.NewImage(256, 1)
+	for k := range 256 {
+		name, ok := b.Surface(uint8(k))
+		if !ok {
+			continue
+		}
+		x0, y0, x1, y1 := atlas.UV(b.CellKinds().Named(name).SpriteID())
+		x, y := int((x0+x1)/2), int((y0+y1)/2)
+		var op render.DrawImageOptions
+		op.GeoM.Translate(float64(k), 0)
+		p.colours.SubImage(image.Rect(k, 0, k+1, 1)).
+			DrawImage(atlas.Atlas().SubImage(image.Rect(x, y, x+1, y+1)), &op)
+	}
+	return p.colours
 }
 
 type boardSurface struct{ p *Plugin }
@@ -427,6 +479,10 @@ func (r reporter) Report(line func(label, value string)) {
 		fmt.Fprintf(&b, "L%d %d", k, n)
 	}
 	line("Ground", b.String())
+	if r.p.meshes != nil {
+		read, asked := r.p.meshes.Counts()
+		line("Meshes", fmt.Sprintf("read %d\nreading %d", read, asked))
+	}
 }
 
 // Populate raises the seeded heights.
@@ -475,9 +531,12 @@ func (p *Plugin) Install(ctx plugin.Installer) error {
 	// the ground shaped after the heights ran, by a command or in a step of the simulation (a
 	// road graded, a bridge's head levelled), is on the entities before a save between ticks
 	p.worldPlugin.Write().Clock().Replayed(p.module.heights.Fill)
-	if p.ground != nil {
+	switch {
+	case p.ground != nil:
 		ctx.Draws(p.ground)
-	} else {
+	case p.meshes != nil:
+		ctx.Draws(p.meshes)
+	default:
 		ctx.Draws(p.hexes)
 	}
 	ctx.Draws(stillFrame{p})

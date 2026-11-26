@@ -76,7 +76,9 @@ type Plugin struct {
 	tiles       []Tile
 	surfaces    []Surface
 	where       map[cell.ID]string // the file and line a level laid the entity on a cell by
-	mini        miniature
+	// the kind of cell each kind of a mapped level's ground is drawn as, by the map's number
+	drawnAs map[uint8]string
+	mini    miniature
 }
 
 // Bridges is what a bridge keeps to besides running straight and level from a head to a head:

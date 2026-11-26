@@ -1,10 +1,15 @@
 package grid
 
-import "github.com/kjkrol/gram/plugins/board/internal/grids"
+import (
+	"github.com/kjkrol/gram/plugins/board/cell"
+	"github.com/kjkrol/gram/plugins/board/internal/grids"
+	"github.com/kjkrol/gram/plugins/board/mapfile"
+)
 
 var (
-	_ Grid = (*grids.Square)(nil)
-	_ Grid = (*grids.Hex)(nil)
+	_ Grid   = (*grids.Square)(nil)
+	_ Grid   = (*grids.Hex)(nil)
+	_ Mapped = (*grids.Mosaic)(nil)
 )
 
 // DefaultGrids makes the grids gram ships; a board wraps them along the axes its world's edges
@@ -20,4 +25,20 @@ func (DefaultGrids) Square(width, height, cellSize uint32) Grid {
 // half a cell east of the one over it.
 func (DefaultGrids) Hex(width, height uint32, size float32) Grid {
 	return grids.NewHex(width, height, size)
+}
+
+// Mosaic is the grid of the cells a map laid in the tiles of level by the rules of the version
+// rules, each the level's own, numbered as it numbers them; a level of other rules is refused.
+func (DefaultGrids) Mosaic(level *mapfile.File, rules uint32) (Mapped, error) {
+	return grids.ReadMosaic(level, rules)
+}
+
+// Mapped is a grid a map laid in a level's tiles: its cells and the ground under them the
+// level's own.
+type Mapped interface {
+	Grid
+	// File is the level the cells were read from.
+	File() *mapfile.File
+	// KindOf is c's kind as the map maker numbers it; false for no cell.
+	KindOf(c cell.ID) (uint8, bool)
 }

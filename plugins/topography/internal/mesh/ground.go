@@ -1,0 +1,455 @@
+package mesh
+
+import (
+	"fmt"
+	"log"
+	"math"
+	"runtime"
+	"sync"
+
+	"github.com/kjkrol/aabbworld/geom"
+	"github.com/kjkrol/gram/internal/f32"
+	"github.com/kjkrol/gram/plugins/board/mapfile"
+	"github.com/kjkrol/gram/render"
+)
+
+// farTier is the tier of a level's tiles keeping its ground told from afar
+const farTier = 3
+
+// Ground is a level's ground as its tiles keep it drawn ahead (board/mapfile's ground.bin): its
+// meshes read on workers of their own as the frames ask for them, the ground from afar all
+// read as it is made, and the ground's height anywhere through the finest mesh read there.
+// Safe for concurrent use.
+type Ground struct {
+	level      *mapfile.File
+	side       float32
+	cols, rows int
+	far        []*part
+	// the ground from afar in one mesh, drawn by the ranges of its tiles; nil where its
+	// vertices cannot be told from one corner and base
+	afar      *joined
+	low, high float32
+
+	mu sync.Mutex
+	// the tiles' meshes read, a tile's at the standard scale or the strategic one each, those
+	// asked for and not read yet, and those that failed, never asked again
+	read   map[unit]*meshes
+	asked  map[unit]bool
+	broken map[unit]bool
+	jobs   chan unit
+}
+
+// unit is a tile's meshes of the standard scale, or of the strategic one
+type unit struct {
+	col, row int
+	coarse   bool
+}
+
+// meshes are the meshes of a unit read, and the frame they were last drawn in
+type meshes struct {
+	parts []*part
+	used  uint64
+}
+
+// part is a mesh read: what the GPU draws and what a height is read through
+type part struct {
+	square    geom.AABB
+	reach     geom.AABB
+	low, high float32
+	// the tile's origin, a height's step and the mesh's base: the vertices' frame
+	tile     [4]float32
+	words    []uint32
+	indices  []uint32
+	vertices *render.Vertices
+	drawn    *render.Indices
+	// the Compose that last took it to be drawn, so a frame takes it once
+	taken uint64
+	// the triangles by the squares of their reach, made as a height is first read through it
+	once    sync.Once
+	buckets buckets
+}
+
+// New is the ground the tiles of level keep, the ground from afar read whole on every
+// processor; a level whose tiles keep none, or keep it in another format, is refused.
+func New(level *mapfile.File) (*Ground, error) {
+	if _, ok, err := level.GroundKept(); err != nil || !ok {
+		if err == nil {
+			err = fmt.Errorf("topography: the level's tiles keep no ground drawn ahead")
+		}
+		return nil, err
+	}
+	side, _ := level.Tiled()
+	g := &Ground{level: level, side: side, cols: int(f32.Ceil(level.Width / side)),
+		rows: int(f32.Ceil(level.Height / side)), read: map[unit]*meshes{},
+		asked: map[unit]bool{}, broken: map[unit]bool{}, jobs: make(chan unit, 4096)}
+	far := side * (1 << farTier)
+	fc, fr := int(f32.Ceil(level.Width/far)), int(f32.Ceil(level.Height/far))
+	tiles := make([][]*part, fc*fr)
+	errs := make([]error, len(tiles))
+	next := make(chan int)
+	var wg sync.WaitGroup
+	for range runtime.GOMAXPROCS(0) {
+		wg.Go(func() {
+			for i := range next {
+				tiles[i], errs[i] = g.parts(farTier, i%fc, i/fc, func(*mapfile.GroundMesh) bool {
+					return true
+				})
+			}
+		})
+	}
+	for i := range tiles {
+		next <- i
+	}
+	close(next)
+	wg.Wait()
+	g.low, g.high = float32(math.MaxFloat32), -float32(math.MaxFloat32)
+	for i, t := range tiles {
+		if errs[i] != nil {
+			return nil, errs[i]
+		}
+		for _, p := range t {
+			g.far = append(g.far, p)
+			g.low, g.high = min(g.low, p.low), max(g.high, p.high)
+		}
+	}
+	if len(g.far) == 0 {
+		g.low, g.high = 0, 0
+	}
+	g.afar = join(g.far, geom.NewVec(f32.Round(level.Width/2), f32.Round(level.Height/2)))
+	for range max(runtime.GOMAXPROCS(0)/2, 1) {
+		go g.work()
+	}
+	return g, nil
+}
+
+// Span is the lowest and the highest the ground from afar lies.
+func (g *Ground) Span() (low, high float32) { return g.low, g.high }
+
+// HeightAt is the ground's height at p through the finest mesh read there: a tile's mesh of
+// the standard scale, of the strategic one, or the ground from afar; 0 where none lies.
+func (g *Ground) HeightAt(p geom.Vec) float32 {
+	col, row := int(p.X/g.side), int(p.Y/g.side)
+	g.mu.Lock()
+	var best *part
+	for _, coarse := range [2]bool{false, true} {
+		if m := g.read[unit{col, row, coarse}]; m != nil && best == nil {
+			for _, q := range m.parts {
+				if within(q.square, p) {
+					best = q
+					break
+				}
+			}
+		}
+	}
+	g.mu.Unlock()
+	if best != nil {
+		if h, ok := best.heightAt(p); ok {
+			return h
+		}
+	}
+	for _, q := range g.far {
+		if within(q.square, p) {
+			h, _ := q.heightAt(p)
+			return h
+		}
+	}
+	return 0
+}
+
+func within(b geom.AABB, p geom.Vec) bool {
+	return p.X >= b.TopLeft.X && p.X < b.BottomRight.X && p.Y >= b.TopLeft.Y &&
+		p.Y < b.BottomRight.Y
+}
+
+// ask has the meshes of u read, unless they are, are being read or failed to be
+func (g *Ground) ask(u unit) {
+	if u.col < 0 || u.row < 0 || u.col >= g.cols || u.row >= g.rows {
+		return
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.read[u] != nil || g.asked[u] || g.broken[u] {
+		return
+	}
+	select {
+	case g.jobs <- u:
+		g.asked[u] = true
+	default: // full: asked again by a later frame
+	}
+}
+
+// meshesOf is the meshes of u read, nil where they are not yet, marked drawn in frame
+func (g *Ground) meshesOf(u unit, frame uint64) []*part {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	m := g.read[u]
+	if m == nil {
+		return nil
+	}
+	m.used = frame
+	return m.parts
+}
+
+// forget lets go of the meshes not drawn since frame, their GPU's buffers released
+func (g *Ground) forget(frame uint64) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	for u, m := range g.read {
+		if m.used < frame {
+			for _, p := range m.parts {
+				p.release()
+			}
+			delete(g.read, u)
+		}
+	}
+}
+
+// count is how many units of meshes are read and asked for
+func (g *Ground) count() (read, asked int) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return len(g.read), len(g.asked)
+}
+
+func (g *Ground) work() {
+	for u := range g.jobs {
+		parts, err := g.parts(0, u.col, u.row, func(m *mapfile.GroundMesh) bool {
+			return (m.Finest >= 4) == u.coarse
+		})
+		g.mu.Lock()
+		delete(g.asked, u)
+		if err != nil {
+			g.broken[u] = true
+			log.Printf("topography: the ground from afar stands for a tile's: %v", err)
+		} else {
+			g.read[u] = &meshes{parts: parts}
+		}
+		g.mu.Unlock()
+	}
+}
+
+// parts are the meshes of a tile which takes, read
+func (g *Ground) parts(tier, col, row int, takes func(*mapfile.GroundMesh) bool) ([]*part,
+	error) {
+	t, err := g.level.GroundOf(tier, col, row)
+	if err != nil || t == nil {
+		return nil, err
+	}
+	var out []*part
+	for i := range t.Meshes {
+		m := &t.Meshes[i]
+		if !takes(m) {
+			continue
+		}
+		if err := t.Read(i); err != nil {
+			return nil, fmt.Errorf("topography: the ground of tile %d %d_%d: %w", tier, col,
+				row, err)
+		}
+		p := &part{square: m.Square, words: m.Vertices, indices: m.Indices,
+			tile: [4]float32{t.Origin.X, t.Origin.Y, t.Step, float32(m.Base)}}
+		p.measure(t, m)
+		m.Vertices, m.Indices = nil, nil
+		out = append(out, p)
+	}
+	return out, nil
+}
+
+// measure finds what p's triangles cover and how low and high they lie
+func (p *part) measure(t *mapfile.Ground, m *mapfile.GroundMesh) {
+	n := len(m.Vertices) / mapfile.VertexWords
+	if n == 0 {
+		p.reach = m.Square
+		return
+	}
+	lo, hi := geom.NewVec(math.MaxFloat32, math.MaxFloat32), geom.NewVec(-math.MaxFloat32,
+		-math.MaxFloat32)
+	p.low, p.high = math.MaxFloat32, -math.MaxFloat32
+	for i := range n {
+		v := t.Vertex(m, i)
+		lo = geom.NewVec(min(lo.X, v.At.X), min(lo.Y, v.At.Y))
+		hi = geom.NewVec(max(hi.X, v.At.X), max(hi.Y, v.At.Y))
+		p.low, p.high = min(p.low, v.Height), max(p.high, v.Height)
+	}
+	p.reach = geom.NewAABB(lo, hi)
+}
+
+// at is the place and height of p's i-th vertex
+func (p *part) at(i uint32) (x, y, h float32) {
+	w := p.words[mapfile.VertexWords*i:]
+	ix, iy := int32(w[0]<<8)>>8, int32(w[1]<<8)>>8
+	return p.tile[0] + float32(ix)*placeUnit, p.tile[1] + float32(iy)*placeUnit,
+		(p.tile[3] + float32(w[2]&0xffff)) * p.tile[2]
+}
+
+// release lets go of p's GPU buffers
+func (p *part) release() {
+	if p.vertices != nil {
+		p.vertices.Release()
+		p.drawn.Release()
+		p.vertices, p.drawn = nil, nil
+	}
+}
+
+// gpu is p's buffers, made as it is first drawn
+func (p *part) gpu() (*render.Vertices, *render.Indices) {
+	if p.vertices == nil {
+		p.vertices, p.drawn = render.NewVertices(p.words), render.NewIndices(p.indices)
+	}
+	return p.vertices, p.drawn
+}
+
+// buckets are a mesh's triangles by squares of side from the corner of its reach, the
+// triangles of square i from first[i] to first[i+1] in tris
+type buckets struct {
+	corner     geom.Vec
+	side       float32
+	cols, rows int
+	first      []uint32
+	tris       []uint32
+}
+
+// heightAt is the ground at p on the triangle of p's mesh holding it; false where none does
+func (p *part) heightAt(at geom.Vec) (float32, bool) {
+	p.once.Do(p.bucket)
+	b := &p.buckets
+	if b.cols == 0 {
+		return 0, false
+	}
+	x := int((at.X - b.corner.X) / b.side)
+	y := int((at.Y - b.corner.Y) / b.side)
+	if x < 0 || y < 0 || x >= b.cols || y >= b.rows {
+		return 0, false
+	}
+	i := y*b.cols + x
+	for _, t := range b.tris[b.first[i]:b.first[i+1]] {
+		ax, ay, ah := p.at(p.indices[3*t])
+		bx, by, bh := p.at(p.indices[3*t+1])
+		cx, cy, ch := p.at(p.indices[3*t+2])
+		d := (by-cy)*(ax-cx) + (cx-bx)*(ay-cy)
+		if d == 0 {
+			continue
+		}
+		u := ((by-cy)*(at.X-cx) + (cx-bx)*(at.Y-cy)) / d
+		v := ((cy-ay)*(at.X-cx) + (ax-cx)*(at.Y-cy)) / d
+		const eps = 1e-4
+		if u < -eps || v < -eps || u+v > 1+eps {
+			continue
+		}
+		return u*ah + v*bh + (1-u-v)*ch, true
+	}
+	return 0, false
+}
+
+// bucket lays p's triangles out by the squares of their boxes, some four a square
+func (p *part) bucket() {
+	n := len(p.indices) / 3
+	if n == 0 {
+		return
+	}
+	b := &p.buckets
+	w, h := p.reach.BottomRight.X-p.reach.TopLeft.X, p.reach.BottomRight.Y-p.reach.TopLeft.Y
+	b.corner = p.reach.TopLeft
+	b.side = max(f32.Sqrt(w*h*4/float32(n)), 0.5)
+	b.cols, b.rows = int(w/b.side)+1, int(h/b.side)+1
+	b.first = make([]uint32, b.cols*b.rows+1)
+	each := func(t int, fn func(i int)) {
+		ax, ay, _ := p.at(p.indices[3*t])
+		bx, by, _ := p.at(p.indices[3*t+1])
+		cx, cy, _ := p.at(p.indices[3*t+2])
+		x0 := int((min(ax, bx, cx) - b.corner.X) / b.side)
+		x1 := int((max(ax, bx, cx) - b.corner.X) / b.side)
+		y0 := int((min(ay, by, cy) - b.corner.Y) / b.side)
+		y1 := int((max(ay, by, cy) - b.corner.Y) / b.side)
+		for y := max(y0, 0); y <= min(y1, b.rows-1); y++ {
+			for x := max(x0, 0); x <= min(x1, b.cols-1); x++ {
+				fn(y*b.cols + x)
+			}
+		}
+	}
+	for t := range n {
+		each(t, func(i int) { b.first[i+1]++ })
+	}
+	for i := 1; i < len(b.first); i++ {
+		b.first[i] += b.first[i-1]
+	}
+	b.tris = make([]uint32, b.first[len(b.first)-1])
+	fill := append([]uint32(nil), b.first[:len(b.first)-1]...)
+	for t := range n {
+		each(t, func(i int) {
+			b.tris[fill[i]] = uint32(t)
+			fill[i]++
+		})
+	}
+}
+
+// joined is meshes told from one corner and base in one mesh, drawn by the ranges of their
+// indices
+type joined struct {
+	tile     [4]float32
+	vertices *render.Vertices
+	drawn    *render.Indices
+	ranges   []joinedRange
+}
+
+// joinedRange is a mesh's indices in a joined one, and what its triangles cover
+type joinedRange struct {
+	first, count int
+	reach        geom.AABB
+	low, high    float32
+}
+
+// join is parts told from corner, an integer metre, and the least of their bases, the GPU's
+// buffers made of them at once: one draw for every one; nil where a vertex lies too far from
+// the corner or its base to be told so
+func join(parts []*part, corner geom.Vec) *joined {
+	j, words, indices := joinWords(parts, corner)
+	if j != nil {
+		j.vertices, j.drawn = render.NewVertices(words), render.NewIndices(indices)
+	}
+	return j
+}
+
+// joinWords is join's mesh and its words and indices, before they go to the GPU
+func joinWords(parts []*part, corner geom.Vec) (*joined, []uint32, []uint32) {
+	if len(parts) == 0 {
+		return nil, nil, nil
+	}
+	base := parts[0].tile[3]
+	for _, p := range parts {
+		base = min(base, p.tile[3])
+	}
+	var words, indices []uint32
+	j := &joined{tile: [4]float32{corner.X, corner.Y, parts[0].tile[2], base}}
+	for _, p := range parts {
+		if p.tile[2] != j.tile[2] {
+			return nil, nil, nil
+		}
+		dx := int32(math.Round(float64(p.tile[0]-corner.X) / placeUnit))
+		dy := int32(math.Round(float64(p.tile[1]-corner.Y) / placeUnit))
+		dh := int32(p.tile[3] - base)
+		first := uint32(len(words) / mapfile.VertexWords)
+		for v := 0; v < len(p.words); v += mapfile.VertexWords {
+			w := p.words[v : v+mapfile.VertexWords]
+			x, y := int32(w[0]<<8)>>8+dx, int32(w[1]<<8)>>8+dy
+			h := int32(w[2]&0xffff) + dh
+			if x < -placeMost || x > placeMost || y < -placeMost || y > placeMost ||
+				h > math.MaxUint16 {
+				return nil, nil, nil
+			}
+			words = append(words, uint32(x)&0xffffff|w[0]&0xff000000,
+				uint32(y)&0xffffff|w[1]&0xff000000, uint32(h)|w[2]&0xffff0000)
+		}
+		j.ranges = append(j.ranges, joinedRange{first: len(indices), count: len(p.indices),
+			reach: p.reach, low: p.low, high: p.high})
+		for _, i := range p.indices {
+			indices = append(indices, first+i)
+		}
+	}
+	return j, words, indices
+}
+
+const (
+	// a place's unit in a vertex, metres, and the most of them a vertex tells (ground.bin's)
+	placeUnit = 1.0 / 128
+	placeMost = 1<<23 - 1
+)

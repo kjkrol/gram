@@ -1,0 +1,340 @@
+package mesh
+
+import (
+	"embed"
+	"image"
+
+	"github.com/kjkrol/aabbworld/geom"
+	"github.com/kjkrol/gram/camera"
+	"github.com/kjkrol/gram/lod"
+	"github.com/kjkrol/gram/plugins/atmosphere/air"
+	"github.com/kjkrol/gram/plugins/world/view"
+	"github.com/kjkrol/gram/render"
+)
+
+//go:embed shaders
+var shaders embed.FS
+
+var groundShader = render.NewMeshShaderWith("topography mesh",
+	render.Files(shaders, "shaders/ground.wgsl"),
+	[]render.Uniform{
+		{Name: "MeshViewProj", Size: 16},
+		{Name: "MeshEye", Size: 3},
+		{Name: "MeshBend", Size: 1},
+		{Name: "MeshHazeWay", Size: 3},
+		{Name: "MeshHazeUp", Size: 1},
+		{Name: "MeshTile", Size: 4},
+		{Name: "MeshSectors", Size: 4},
+	}).Vertexed(3)
+
+// Config is what the meshes are drawn by: the sectors each camera sees and at which level, the
+// air hazing them and whether it does, and the colour each kind of surface is drawn in.
+type Config struct {
+	Seen  func(camera.Camera) *view.View
+	Air   func() air.Weather
+	Hazed func() bool
+	// Colours is the colour of each kind of surface, a texel a kind from the left, nil till
+	// there is one.
+	Colours func() *render.Image
+}
+
+// forgetAfter is how many frames a tile's meshes stay read undrawn
+const forgetAfter = 600
+
+// Renderer draws a Ground: each sector a camera sees at its level, in its own mesh where it is
+// read, else in its coarser one, else in the ground from afar, so no frame lacks ground.
+type Renderer struct {
+	ground *Ground
+	cfg    Config
+	frame  uint64
+	// by camera, the meshes its last Compose drew and its sectors' word to the ground from afar
+	seen map[camera.Camera]*sight
+	// the sectors' word drawn last, and the image it is written in
+	written []byte
+	sectors *render.Image
+	counts  [lod.Levels]int
+	ranges  []render.IndexRange
+	opts    render.DrawMeshOptions
+	own     map[string]any
+	proj    []float32
+	eye     []float32
+	bend    []float32
+	seeing  []float32
+	hazeUp  []float32
+	way     []float32
+	tile    []float32
+	word    []float32
+}
+
+// sight is what a camera's Compose found: the meshes to draw, its sectors' word to the ground
+// from afar and its grid of them, and whether any sector seen is left to the ground from afar
+type sight struct {
+	parts      []*part
+	word       []byte
+	cols, rows int
+	side       float32
+	afar       bool
+	counts     [lod.Levels]int
+}
+
+var _ render.Direct = (*Renderer)(nil)
+
+// NewRenderer draws g as cfg says.
+func NewRenderer(g *Ground, cfg Config) *Renderer {
+	return &Renderer{ground: g, cfg: cfg, seen: map[camera.Camera]*sight{}}
+}
+
+// Levels is how many sectors the last frame drew at each level.
+func (r *Renderer) Levels() [lod.Levels]int { return r.counts }
+
+// Counts is how many tiles' meshes are read and how many are being read.
+func (r *Renderer) Counts() (read, asked int) { return r.ground.count() }
+
+// Compose asks for the opaque pass and for the meshes of every sector cam sees at the level
+// it sees it, each drawn where it is read and the coarser in its place till then.
+func (r *Renderer) Compose(f *render.Frame, cam camera.Camera) {
+	if r.cfg.Seen == nil {
+		return
+	}
+	v := r.cfg.Seen(cam)
+	if v == nil {
+		return
+	}
+	grid := v.Grid()
+	if grid == nil || grid.Len() == 0 {
+		return
+	}
+	r.frame++
+	key := camera.OriginOf(cam)
+	s := r.seen[key]
+	if s == nil {
+		s = &sight{}
+		r.seen[key] = s
+	}
+	s.cols = grid.Cols()
+	s.rows = grid.Len() / s.cols
+	b := grid.Box(0)
+	s.side = b.BottomRight.X - b.TopLeft.X
+	if n := 4 * grid.Len(); len(s.word) != n {
+		s.word = make([]byte, n)
+	}
+	clear(s.word)
+	s.parts, s.afar, s.counts = s.parts[:0], false, [lod.Levels]int{}
+	v.Sectors(func(i int, box geom.AABB, level lod.Level) {
+		s.word[4*i+1] = 255
+		s.counts[level]++
+		if level >= lod.L5 {
+			s.afar = true
+			return
+		}
+		if r.take(box, level >= lod.L4, s) {
+			s.word[4*i] = 255
+			return
+		}
+		if level < lod.L4 && r.take(box, true, s) {
+			s.word[4*i] = 255
+			return
+		}
+		s.afar = true
+	})
+	r.neighbours(s)
+	r.counts = s.counts
+	if r.frame%60 == 0 && r.frame > forgetAfter {
+		r.ground.forget(r.frame - forgetAfter)
+	}
+	f.DrawOpaque()
+}
+
+// take adds the meshes of the scale coarse or not of the tiles box meets to s's, those whose
+// squares meet box, once every one of them is read; it asks for those not read and is false
+// till they are
+func (r *Renderer) take(box geom.AABB, coarse bool, s *sight) bool {
+	g := r.ground
+	const hair = 1e-3
+	x0, y0 := int((box.TopLeft.X+hair)/g.side), int((box.TopLeft.Y+hair)/g.side)
+	x1, y1 := int((box.BottomRight.X-hair)/g.side), int((box.BottomRight.Y-hair)/g.side)
+	all := true
+	for y := y0; y <= y1; y++ {
+		for x := x0; x <= x1; x++ {
+			if u := (unit{x, y, coarse}); g.meshesOf(u, r.frame) == nil {
+				g.ask(u)
+				all = false
+			}
+		}
+	}
+	if !all {
+		return false
+	}
+	for y := y0; y <= y1; y++ {
+		for x := x0; x <= x1; x++ {
+			for _, p := range g.meshesOf(unit{x, y, coarse}, r.frame) {
+				if meets(p.square, box) && p.taken != r.frame {
+					p.taken = r.frame
+					s.parts = append(s.parts, p)
+				}
+			}
+		}
+	}
+	return true
+}
+
+func meets(a, b geom.AABB) bool {
+	return a.TopLeft.X < b.BottomRight.X && a.BottomRight.X > b.TopLeft.X &&
+		a.TopLeft.Y < b.BottomRight.Y && a.BottomRight.Y > b.TopLeft.Y
+}
+
+// neighbours tells each sector which of its eight neighbours are drawn of their own, those off
+// the world as though they were
+func (r *Renderer) neighbours(s *sight) {
+	ways := [8][2]int{{-1, 0}, {1, 0}, {0, -1}, {0, 1}, {-1, -1}, {1, -1}, {-1, 1}, {1, 1}}
+	for y := range s.rows {
+		for x := range s.cols {
+			i := y*s.cols + x
+			if s.word[4*i] == 0 || s.word[4*i+1] == 0 {
+				continue
+			}
+			var bits byte
+			for k, d := range ways {
+				nx, ny := x+d[0], y+d[1]
+				if nx < 0 || ny < 0 || nx >= s.cols || ny >= s.rows ||
+					s.word[4*(ny*s.cols+nx)] != 0 {
+					bits |= 1 << k
+				}
+			}
+			s.word[4*i+2] = bits
+		}
+	}
+}
+
+// Draw draws the meshes cam's Compose took into the target, and the ground from afar where any
+// sector seen is left to it, under the frame's uniforms u.
+func (r *Renderer) Draw(t render.Target, cam camera.Camera, u render.Uniforms) {
+	s := r.seen[camera.OriginOf(cam)]
+	if t.Screen == nil || t.Depth == nil || s == nil || r.cfg.Colours == nil {
+		return
+	}
+	colours := r.cfg.Colours()
+	if colours == nil {
+		return
+	}
+	rays, ok := cam.(camera.Rays)
+	if !ok {
+		return
+	}
+	field, ok := rays.Rays()
+	if !ok {
+		return
+	}
+	w, h := cam.Viewport()
+	tr, ok := camera.SceneTransform(field, w, h)
+	if !ok {
+		return
+	}
+	r.uniforms(cam, tr, u)
+	r.opts.Images = [4]*render.Image{colours, nil, nil, nil}
+	hole, holed := camera.Inner(cam)
+	r.opts.Depth, r.opts.WriteDepth = t.Depth, true
+	r.word[3] = 0
+	for _, p := range s.parts {
+		r.draw(t, tr, p, w, h, hole, holed)
+	}
+	if !s.afar {
+		return
+	}
+	r.write(s)
+	r.word[0], r.word[1], r.word[2], r.word[3] = float32(s.cols), float32(s.rows), s.side, 1
+	r.opts.Images[1] = r.sectors
+	if j := r.ground.afar; j != nil {
+		r.drawJoined(t, tr, j, w, h, hole, holed)
+	} else {
+		for _, p := range r.ground.far {
+			r.draw(t, tr, p, w, h, hole, holed)
+		}
+	}
+	r.opts.Images[1] = nil
+}
+
+// drawJoined draws the ranges of j cam shows, in one draw
+func (r *Renderer) drawJoined(t render.Target, tr camera.Transform, j *joined, w, h float32,
+	hole camera.Window, holed bool) {
+	r.ranges = r.ranges[:0]
+	for _, g := range j.ranges {
+		if g.count == 0 || !tr.Shows(g.reach, 0, g.low-1, g.high+1, w, h, hole, holed) {
+			continue
+		}
+		if n := len(r.ranges); n > 0 && r.ranges[n-1].First+r.ranges[n-1].Count == g.first {
+			r.ranges[n-1].Count += g.count
+			continue
+		}
+		r.ranges = append(r.ranges, render.IndexRange{First: g.first, Count: g.count})
+	}
+	if len(r.ranges) == 0 {
+		return
+	}
+	copy(r.tile, j.tile[:])
+	r.opts.Mesh, r.opts.Ranges = j.vertices, r.ranges
+	t.Screen.DrawMesh(j.drawn, groundShader, &r.opts)
+	r.opts.Ranges = nil
+}
+
+func (r *Renderer) draw(t render.Target, tr camera.Transform, p *part, w, h float32,
+	hole camera.Window, holed bool) {
+	if len(p.indices) == 0 || !tr.Shows(p.reach, 0, p.low-1, p.high+1, w, h, hole, holed) {
+		return
+	}
+	copy(r.tile, p.tile[:])
+	vertices, indices := p.gpu()
+	r.opts.Mesh = vertices
+	t.Screen.DrawMesh(indices, groundShader, &r.opts)
+}
+
+// write lays s's sectors' word in the image the ground from afar reads, where it changed
+func (r *Renderer) write(s *sight) {
+	if r.sectors != nil {
+		b := r.sectors.Bounds()
+		if b.Dx() != s.cols || b.Dy() != s.rows {
+			r.sectors, r.written = nil, nil
+		}
+	}
+	if r.sectors == nil {
+		r.sectors = render.NewImage(s.cols, s.rows)
+	}
+	if string(r.written) == string(s.word) {
+		return
+	}
+	r.sectors.SubImage(image.Rect(0, 0, s.cols, s.rows)).WritePixels(s.word)
+	r.written = append(r.written[:0], s.word...)
+}
+
+func (r *Renderer) uniforms(cam camera.Camera, tr camera.Transform, u render.Uniforms) {
+	if r.own == nil {
+		r.proj, r.eye, r.bend = make([]float32, 16), make([]float32, 3), make([]float32, 1)
+		r.seeing, r.hazeUp, r.way = make([]float32, 1), make([]float32, 1), make([]float32, 3)
+		r.tile, r.word = make([]float32, 4), make([]float32, 4)
+		r.own = map[string]any{
+			"MeshViewProj": r.proj,
+			"MeshEye":      r.eye,
+			"MeshBend":     r.bend,
+			"Visibility":   r.seeing,
+			"MeshHazeUp":   r.hazeUp,
+			"MeshHazeWay":  r.way,
+			"MeshTile":     r.tile,
+			"MeshSectors":  r.word,
+		}
+		r.opts.Uniforms = map[string]any{}
+	}
+	u.Into(r.opts.Uniforms)
+	copy(r.proj, tr.M[:])
+	copy(r.eye, tr.Eye[:])
+	r.bend[0] = tr.Bend
+	var way [3]float32
+	r.seeing[0], r.hazeUp[0] = 0, 0
+	if r.cfg.Air != nil {
+		hazed := r.cfg.Hazed != nil && r.cfg.Hazed()
+		r.seeing[0], r.hazeUp[0], way = r.cfg.Air().Seen(cam, hazed)
+	}
+	copy(r.way, way[:])
+	for name, v := range r.own {
+		r.opts.Uniforms[name] = v
+	}
+}

@@ -27,6 +27,12 @@
 // saved with the game, and are there as each tick ends: a save between ticks holds the ground
 // shaped in it, by a command or in a step of the simulation.
 //
+// Over a board whose grid a map laid (grid.Mapped, a level's cells round points) the relief is
+// the level's own: its tiles' meshes of the ground drawn ahead (board/mapfile's ground.bin),
+// the height at a place read through the triangle of the finest mesh read there, the ground
+// from afar where none is, a cell's level the ground at its anchor, a step's rise from anchor to
+// anchor; nothing of it is worked out, seeded, shaped or saved.
+//
 // # Cage
 //
 // Read(0) is a cameras.Cage for a game to hand its cameras (cameras.Config.Cage): a point is
@@ -73,7 +79,9 @@
 // (board.Surface), and under no atmosphere hands the frame its still sky, giving way to a sky
 // some other source hands it. In a world cut into sectors the ground drawn is that of the
 // sectors a camera sees, each at the level it sees it at as the lod package's words for the
-// ground say (on a hex board the cells' tops alone from L3, a quad a sector at L5), the skirt to
+// ground say (on a hex board the cells' tops alone from L3, a quad a sector at L5; over a mapped
+// grid the level's mesh of the sector's square at the standard scale or the strategic one, read
+// as it is first seen, the coarser drawn till it is, the ground from afar at L5), the skirt to
 // the horizon as at L5, turning into the fog before its sight's end; from L4 the sheet of what
 // stands there (world.Read.Sheet) rises over the ground as relief in the frame's light, at L5
 // in half, the skirt bare; a camera with an eye, riding or free in the perspective, sees no
@@ -84,7 +92,8 @@
 // light and leant with the wind's gusts. What a look has uncovered (world.Slot.Uncovered) shows
 // through what gives way before it (world.Slot.GivesWay), a billboard, a card, a body or what
 // lies, left out in part round it, unless the ground hides it.
-// [Read.Reporter] is the panel's line on how many sectors a frame drew at each level.
+// [Read.Reporter] is the panel's line on how many sectors a frame drew at each level, and over a
+// mapped grid how many tiles' meshes are read.
 // [Write.Miniature] is the board painted flat as one picture, a minimap's ground. It is a
 // plugin.CommandHandler for the shaping's and the haze's commands ([Plugin.Queues],
 // [Plugin.DefaultBindings]); call [Plugin.RunPlan] after the world has moved and before the
