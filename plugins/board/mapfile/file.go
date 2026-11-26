@@ -60,8 +60,15 @@ type manifest struct {
 		Board  *struct {
 			Rules uint32 `yaml:"rules"`
 		} `yaml:"board"`
+		Ground *groundPart `yaml:"ground"`
 	} `yaml:"tiles"`
 	Parts map[string]yaml.Node `yaml:",inline"`
+}
+
+// groundPart is what a manifest says of the ground its tiles keep
+type groundPart struct {
+	Format     uint32             `yaml:"format"`
+	Tolerances map[string]float32 `yaml:"tolerances"`
 }
 
 // DefaultCorner is the radius of a junction's corners where the manifest sets none.
@@ -130,6 +137,17 @@ func (l *File) Part(name string, into any) (bool, error) {
 		return true, fmt.Errorf("board: the manifest's %s: %w", name, err)
 	}
 	return true, nil
+}
+
+// HeightStep is the metres a step of the level's heights, zero where it has none.
+func (l *File) HeightStep() float32 {
+	switch {
+	case l.tiles != nil:
+		return l.tiles.step
+	case l.Heights != nil:
+		return l.Heights.Step
+	}
+	return 0
 }
 
 // Grounded is whether the level has heights of its own.
@@ -209,6 +227,20 @@ func (l *File) Boarded(rules uint32) (bool, error) {
 		return true, rulesRefused(l.tiles.rules, rules)
 	}
 	return true, nil
+}
+
+// GroundKept is the tolerances, by a level's name, the meshes a level's tiles keep of its
+// ground were drawn at (Ground), and whether they keep any; a ground of another format is
+// refused.
+func (l *File) GroundKept() (map[string]float32, bool, error) {
+	if l.tiles == nil || l.tiles.ground == nil {
+		return nil, false, nil
+	}
+	if f := l.tiles.ground.Format; f != groundFormat {
+		return nil, true, fmt.Errorf("board: the level's ground is of format %d, where this "+
+			"reader reads %d: bake it anew", f, groundFormat)
+	}
+	return l.tiles.ground.Tolerances, true, nil
 }
 
 // BoardWithin is the board the tiles a box overlaps carry, laid by the rules of the version

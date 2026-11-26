@@ -277,8 +277,8 @@ What is left to do. Take an item out when it lands.
   (`weathering.Overhead`); a rule about the rain over a unit (taking shelter) needs it too.
 - **The mosaic, what is left** — the ground laid as a mosaic (`plugins/mosaic`) is drawn in the
   frame's light and air and nothing more: its baked shade and its height image for the other
-  plugins' shaders; settings (the cells' lines, the sectors' levels); the ground's own points of a
-  tile kept between runs (the board's are kept in the level's tiles); the level's other features on
+  plugins' shaders; settings (the cells' lines, the sectors' levels); the ground drawn and its
+  cells played from what the level's tiles keep (`mosaic.Bake`); the level's other features on
   the mosaic (other areas, buildings, what stands); the walkable cells round the junctions'
   corners, across the mouths of the roads with no pavement and to the crossings meeting nothing
   on a side; smooth shading across cells; the close scale's own detail. Then the third grid

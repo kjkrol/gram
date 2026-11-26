@@ -20,4 +20,12 @@
 // A [Board] laid over a level ahead by a map maker is kept in its tiles by [CutBoard]: its
 // points, each of a group the level's, and what each group is, with the version of the rules
 // that laid it. [File.BoardWithin] reads it a tile at a time, refusing a board of other rules.
+//
+// # Ground
+//
+// What a board's ground is drawn and played by, baked once, is kept in its tiles beside the
+// board: a tile's [Cell]s of the game's, outlines, neighbours and portals ([KeepCells],
+// [File.CellsOf]), and its [Ground], meshes a sector and level in the layout a GPU draws them in
+// ([KeepGround], [File.GroundOf], [Ground.Read], [PackVertex]); the manifest says the
+// tolerances they were drawn at ([KeepGrounded], [File.GroundKept]).
 package mapfile

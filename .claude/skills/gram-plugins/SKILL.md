@@ -1570,6 +1570,21 @@ the board on the mosaic, roads and navigation).
   a stretch whole counted as one: an upper bound, held to the board laid without crossings on
   the cuts (`TestTheIslandsCrossingsStepsAndCarParksAreLaid`).
 
+- **The level carries the ground baked** (stage W1a, 2026-11-26): gramap runs `Bake` after the
+  census; every window of the census's shape (core 2048 m, reach 512 m, widened by its cells'
+  boxes) is laid on a plane of its own, a few at once (a dense window ~3 GB), and writes its
+  tiles' `cells.bin` and `ground.bin`, the overview's the ground from afar (mapfile's README).
+  Traps: **a plane draws by its history** — once shown at a finer tolerance it draws a coarser
+  one otherwise than shown it fresh (corners' heights kept once worked out, a few cells; on
+  Funchal's test 97 of 2 193 triangles at L4 after L3), so a window is laid fresh and shown at L4
+  before L3, never reused; the same plane laid in another order still differs at L4 by up to
+  10 cm in a few corners and turns the ways up off slivers (0.1 % of the triangles), the
+  standard scale exactly, so the tests match within a unit and count the rest. The plane snaps
+  its sites: an anchor is the plane's lead, never the board point's place. A board's cell is
+  told across windows by its group, found through any of its points laid, never by its lead in
+  the window: a neighbour reaching past the window laid has another lead there. A step's face
+  is the cell's the plane numbers first: its kind and facing follow the order of laying.
+
 ## roads, with site
 
 - Made after the board and the topography (it grades through the topography's `Write`), before

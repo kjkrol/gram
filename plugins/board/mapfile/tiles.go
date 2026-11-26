@@ -34,6 +34,8 @@ type tiling struct {
 	// whether the finest tier's tiles carry a board, and the version of the rules it was laid by
 	boarded bool
 	rules   uint32
+	// what the manifest says of the ground the tiles keep, nil none
+	ground *groundPart
 }
 
 func newTiling(fsys fs.FS, dir, name string, m *manifest) (*tiling, error) {
@@ -46,6 +48,7 @@ func newTiling(fsys fs.FS, dir, name string, m *manifest) (*tiling, error) {
 	if b := m.Tiles.Board; b != nil {
 		t.boarded, t.rules = true, b.Rules
 	}
+	t.ground = m.Tiles.Ground
 	if t.side <= 0 || len(t.tiers) == 0 {
 		return nil, fmt.Errorf("board: %s: its tiles have no side or no tier", name)
 	}

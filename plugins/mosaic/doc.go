@@ -24,9 +24,13 @@
 // laid it, its pieces judged among the ground's own points the game holds; a level
 // whose tiles carry its board is laid from them, nothing of its roads worked out, the ground's
 // own points alone worked out as each part is laid; the census tells too what the crossings
-// cost and join, and how far the walkable cells hold together. A [Look] gives each kind of the
-// board's surface its colour: a junction's middle, a square's, the land between roads, a
-// footway, a green strip, a track, a crossing, steps and a car park each their own.
+// cost and join, and how far the walkable cells hold together. [Bake] then lays the whole ground
+// once, a window at a time, and keeps in the level's tiles what a game draws and plays it by:
+// the cells of the game's, the ground's own among them ([GroundCell], [SeaCell]), with their
+// outlines and neighbours, and the meshes of the ground a sector and level, the overview's the
+// ground told from afar with the main roads over it ([Baking], [MainRoad]). A [Look] gives each
+// kind of the board's surface its colour: a junction's middle, a square's, the land between
+// roads, a footway, a green strip, a track, a crossing, steps and a car park each their own.
 //
 // # Light and air
 //

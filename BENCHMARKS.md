@@ -272,6 +272,16 @@ change costs the whole copy, 3 allocations.
 The ground under 64 points a quarter cell apart along a diagonal of a 256×256 board of hills, as
 sight samples it along one ray: 2.2 µs the 64 reads, 34 ns a read, 0 allocs/op.
 
+## A sector's ground from its tile — `Benchmark_Ground_Sector`
+
+The densest sector's mesh of the standard scale read from its tile's `ground.bin` (the file read,
+its table and the mesh's stream inflated, its columns of differences undone) into the words the
+GPU takes: the stretch of Funchal in `roads/site`'s testdata baked by `mosaic.Bake`, 23 584
+triangles: 2.9–3.1 ms, 1.8 MB and 329 allocations a read (2026-11-26, idle machine). On the
+island's level, baked whole, every sector of every fourth tile read so: half of them in 26 µs (the
+sea's, 90 triangles), 90 % in 1.4 ms (10 325 triangles), 99 % in 4.5 ms (36 019), the densest
+(111 280 triangles, Funchal) in 13.0 ms; the inflating is most of it.
+
 ## Standing — `Benchmark_Board_Altitude`, `Benchmark_Gravity_Standing`
 
 A tick of a 64×64 board of hills with a deck over one row, with walkers standing still at their

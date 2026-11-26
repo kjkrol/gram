@@ -1,0 +1,268 @@
+package mapfile
+
+import (
+	"bytes"
+	"compress/zlib"
+	"encoding/binary"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"math"
+
+	"github.com/kjkrol/aabbworld/geom"
+)
+
+// Cell is a cell of the game's a level keeps, of the board's or of the ground's own: its number
+// in the level, its kind, a number of the rules' (the board's kinds, then the ground's own),
+// the stretch, strip, junction and piece of the level's roads it is of, -1 where none, its
+// anchor, the least of its points of the game's, and the ground's height there.
+type Cell struct {
+	ID       uint32
+	Kind     uint8
+	Stretch  int32
+	Strip    int32
+	Junction int32
+	Piece    int32
+	Anchor   geom.Vec
+	Height   float32
+	// Box holds its outline; Rings are the outline in the game's diagram, round each piece the
+	// way round that turns left and round each hole the other way.
+	Box   geom.AABB
+	Rings [][]Corner
+	// Neighbours are the cells sharing an edge with it.
+	Neighbours []Neighbour
+}
+
+// Corner is a corner of a cell's outline and the ground's height there on the cell's side.
+type Corner struct {
+	At     geom.Vec
+	Height float32
+}
+
+// Neighbour is a cell beside another: its number, the ends of the longest stretch of edge the
+// two share and how much higher the ground lies on its side of it than on the other's, metres.
+type Neighbour struct {
+	ID     uint32
+	Portal [2]geom.Vec
+	Kerb   float32
+}
+
+const (
+	cellsFile   = "cells.bin"
+	cellsFormat = 1
+)
+
+var cellsMagic = [4]byte{'G', 'R', 'C', 'L'}
+
+func encodeCells(rules uint32, cells []Cell) ([]byte, error) {
+	var out bytes.Buffer
+	out.Write(cellsMagic[:])
+	if err := binary.Write(&out, binary.LittleEndian, [2]uint32{cellsFormat, rules}); err != nil {
+		return nil, err
+	}
+	z, err := zlib.NewWriterLevel(&out, zlib.BestCompression)
+	if err != nil {
+		return nil, err
+	}
+	var rings, corners, near int
+	for _, c := range cells {
+		rings += len(c.Rings)
+		for _, r := range c.Rings {
+			corners += len(r)
+		}
+		near += len(c.Neighbours)
+	}
+	w := &writer{w: z}
+	w.put(uint32(len(cells)), uint32(rings), uint32(corners), uint32(near))
+	col := make([]uint32, 0, max(len(cells), rings, corners, near))
+	each := func(n int, get func(int) uint32) {
+		col = col[:0]
+		for i := range n {
+			col = append(col, get(i))
+		}
+		w.column(col)
+	}
+	bits := math.Float32bits
+	for _, get := range []func(*Cell) uint32{
+		func(c *Cell) uint32 { return c.ID },
+		func(c *Cell) uint32 { return uint32(c.Stretch) },
+		func(c *Cell) uint32 { return uint32(c.Strip) },
+		func(c *Cell) uint32 { return uint32(c.Junction) },
+		func(c *Cell) uint32 { return uint32(c.Piece) },
+		func(c *Cell) uint32 { return bits(c.Anchor.X) },
+		func(c *Cell) uint32 { return bits(c.Anchor.Y) },
+		func(c *Cell) uint32 { return bits(c.Height) },
+		func(c *Cell) uint32 { return bits(c.Box.TopLeft.X) },
+		func(c *Cell) uint32 { return bits(c.Box.TopLeft.Y) },
+		func(c *Cell) uint32 { return bits(c.Box.BottomRight.X) },
+		func(c *Cell) uint32 { return bits(c.Box.BottomRight.Y) },
+		func(c *Cell) uint32 { return uint32(len(c.Rings)) },
+		func(c *Cell) uint32 { return uint32(len(c.Neighbours)) },
+	} {
+		each(len(cells), func(i int) uint32 { return get(&cells[i]) })
+	}
+	kinds := make([]uint8, len(cells))
+	for i, c := range cells {
+		kinds[i] = c.Kind
+	}
+	w.put(kinds)
+	var ringsOf [][]Corner
+	var allCorners []Corner
+	var allNear []Neighbour
+	for _, c := range cells {
+		ringsOf = append(ringsOf, c.Rings...)
+		for _, r := range c.Rings {
+			allCorners = append(allCorners, r...)
+		}
+		allNear = append(allNear, c.Neighbours...)
+	}
+	each(rings, func(i int) uint32 { return uint32(len(ringsOf[i])) })
+	each(corners, func(i int) uint32 { return bits(allCorners[i].At.X) })
+	each(corners, func(i int) uint32 { return bits(allCorners[i].At.Y) })
+	each(corners, func(i int) uint32 { return bits(allCorners[i].Height) })
+	each(near, func(i int) uint32 { return allNear[i].ID })
+	each(near, func(i int) uint32 { return bits(allNear[i].Portal[0].X) })
+	each(near, func(i int) uint32 { return bits(allNear[i].Portal[0].Y) })
+	each(near, func(i int) uint32 { return bits(allNear[i].Portal[1].X) })
+	each(near, func(i int) uint32 { return bits(allNear[i].Portal[1].Y) })
+	each(near, func(i int) uint32 { return bits(allNear[i].Kerb) })
+	if w.err != nil {
+		return nil, w.err
+	}
+	if err := z.Close(); err != nil {
+		return nil, err
+	}
+	return out.Bytes(), nil
+}
+
+func decodeCells(raw []byte) (rules uint32, cells []Cell, err error) {
+	if len(raw) < 12 || !bytes.Equal(raw[:4], cellsMagic[:]) {
+		return 0, nil, errors.New("no cells' file")
+	}
+	if f := binary.LittleEndian.Uint32(raw[4:]); f != cellsFormat {
+		return 0, nil, fmt.Errorf("cells of format %d, where this reader reads %d", f,
+			cellsFormat)
+	}
+	rules = binary.LittleEndian.Uint32(raw[8:])
+	z, err := zlib.NewReader(bytes.NewReader(raw[12:]))
+	if err != nil {
+		return 0, nil, err
+	}
+	r := &reader{r: z}
+	var counts [4]uint32
+	r.get(&counts)
+	for _, n := range counts {
+		if n > boardMost {
+			return 0, nil, fmt.Errorf("cells of %d of something", n)
+		}
+	}
+	n, rings, corners, near := int(counts[0]), int(counts[1]), int(counts[2]), int(counts[3])
+	cells = make([]Cell, n)
+	float := math.Float32frombits
+	for _, set := range []func(*Cell, uint32){
+		func(c *Cell, v uint32) { c.ID = v },
+		func(c *Cell, v uint32) { c.Stretch = int32(v) },
+		func(c *Cell, v uint32) { c.Strip = int32(v) },
+		func(c *Cell, v uint32) { c.Junction = int32(v) },
+		func(c *Cell, v uint32) { c.Piece = int32(v) },
+		func(c *Cell, v uint32) { c.Anchor.X = float(v) },
+		func(c *Cell, v uint32) { c.Anchor.Y = float(v) },
+		func(c *Cell, v uint32) { c.Height = float(v) },
+		func(c *Cell, v uint32) { c.Box.TopLeft.X = float(v) },
+		func(c *Cell, v uint32) { c.Box.TopLeft.Y = float(v) },
+		func(c *Cell, v uint32) { c.Box.BottomRight.X = float(v) },
+		func(c *Cell, v uint32) { c.Box.BottomRight.Y = float(v) },
+		func(c *Cell, v uint32) { c.Rings = make([][]Corner, v) },
+		func(c *Cell, v uint32) { c.Neighbours = make([]Neighbour, v) },
+	} {
+		for i, v := range r.column(n) {
+			set(&cells[i], v)
+		}
+	}
+	kinds := make([]uint8, n)
+	r.get(kinds)
+	sizes := r.column(rings)
+	xs, ys, hs := r.column(corners), r.column(corners), r.column(corners)
+	ids := r.column(near)
+	ax, ay, bx, by, kerbs := r.column(near), r.column(near), r.column(near), r.column(near),
+		r.column(near)
+	if r.err != nil {
+		return 0, nil, r.err
+	}
+	if _, err := io.Copy(io.Discard, z); err != nil {
+		return 0, nil, err
+	}
+	ring, corner, nb := 0, 0, 0
+	for i := range cells {
+		c := &cells[i]
+		c.Kind = kinds[i]
+		for k := range c.Rings {
+			if ring >= rings || corner+int(sizes[ring]) > corners {
+				return 0, nil, errors.New("cells of more rings or corners than they count")
+			}
+			c.Rings[k] = make([]Corner, sizes[ring])
+			for j := range c.Rings[k] {
+				c.Rings[k][j] = Corner{At: geom.NewVec(float(xs[corner]), float(ys[corner])),
+					Height: float(hs[corner])}
+				corner++
+			}
+			ring++
+		}
+		for k := range c.Neighbours {
+			if nb >= near {
+				return 0, nil, errors.New("cells of more neighbours than they count")
+			}
+			c.Neighbours[k] = Neighbour{ID: ids[nb], Kerb: float(kerbs[nb]), Portal: [2]geom.Vec{
+				geom.NewVec(float(ax[nb]), float(ay[nb])),
+				geom.NewVec(float(bx[nb]), float(by[nb])),
+			}}
+			nb++
+		}
+	}
+	if ring != rings || corner != corners || nb != near {
+		return 0, nil, errors.New("cells of fewer rings, corners or neighbours than they count")
+	}
+	return rules, cells, z.Close()
+}
+
+// CellsOf are the cells of the game's whose anchors lie in the tile of the finest tier at a
+// column and row, by their numbers, laid by the rules of the version rules; none where the
+// tile keeps none. A level whose tiles carry no board is refused, as is one laid by other
+// rules.
+func (l *File) CellsOf(col, row int, rules uint32) ([]Cell, error) {
+	ok, err := l.Boarded(rules)
+	if err != nil {
+		return nil, err
+	}
+	if !ok {
+		return nil, fmt.Errorf("board: the level carries no board")
+	}
+	file := l.tiles.file(tileKey{0, col, row}, cellsFile)
+	raw, err := fs.ReadFile(l.tiles.fsys, file)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	laid, cells, err := decodeCells(raw)
+	if err != nil {
+		return nil, fmt.Errorf("board: %s: %w", file, err)
+	}
+	if laid != rules {
+		return nil, fmt.Errorf("board: %s: %w", file, rulesRefused(laid, rules))
+	}
+	return cells, nil
+}
+
+// KeepCells writes the cells whose anchors lie in the tile of the finest tier at a column and
+// row into the level in tiles in dir, laid by the rules of the version rules; the tile's folder
+// is made where it had none (the sea's).
+func KeepCells(dir string, col, row int, rules uint32, cells []Cell) error {
+	data, err := encodeCells(rules, cells)
+	if err != nil {
+		return err
+	}
+	return keepTileFile(dir, 0, col, row, cellsFile, data)
+}

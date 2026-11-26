@@ -137,6 +137,19 @@
   cells fall in with the crossings and with none (`Walks`, `Joined`, `WalksApart`,
   `JoinedApart`) and the car parks' area (`Parked`); a `Look` colours a crossing, steps and a car
   park each its own (`Crossing`, `Steps`, `CarPark`).
+- `mosaic.Bake`: the ground of a level whose tiles carry its board laid once in full, a window at
+  a time on every processor, and kept in its tiles as what a game draws and plays it by: the
+  cells of the game's, the ground's own and the sea's among them (`GroundCell`, `SeaCell`), with
+  their outlines, corners' heights, neighbours and portals; the ground's meshes a sector and
+  level (the standard scale's at L3's tolerance, L4's), the triangles touching the sector grown
+  by 16 m; the overview's tiles the ground told from afar, the sparsest of the relief's points
+  with the main roads over them as ribbons (`Baking`, `MainRoad`).
+- `board/mapfile`: a tile's cells of the game's (`cells.bin`: `Cell`, `Corner`, `Neighbour`,
+  `KeepCells`, `File.CellsOf`) and its ground's meshes in the layout a GPU draws them in
+  (`ground.bin`: `Ground`, `GroundMesh`, `GroundVertex`, `PackVertex`, `StepOf`, `KeepGround`,
+  `File.GroundOf`, `Ground.Read`), a vertex three 32-bit words, the triangles three indices
+  each; the manifest's `tiles.ground` (`KeepGrounded`, `File.GroundKept`) and
+  `File.HeightStep`.
 
 **Fixed**
 - `mosaic.CensusOf` lays a window as far as the cells it counts reach: a cell reaching more

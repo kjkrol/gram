@@ -413,6 +413,12 @@ func CutBoard(dir, name string, b *Board) error {
 
 // boardedManifest is a manifest of a level in tiles saying the rules its board was laid by
 func boardedManifest(raw []byte, rules uint32) ([]byte, error) {
+	return tilesSaying(raw, "board", map[string]uint32{"rules": rules})
+}
+
+// tilesSaying is a manifest of a level in tiles whose tiles' part says value under key, in
+// place of what it said there
+func tilesSaying(raw []byte, key string, value any) ([]byte, error) {
 	var doc yaml.Node
 	if err := yaml.Unmarshal(raw, &doc); err != nil {
 		return nil, err
@@ -430,19 +436,27 @@ func boardedManifest(raw []byte, rules uint32) ([]byte, error) {
 	if tiles == nil || tiles.Kind != yaml.MappingNode {
 		return nil, fmt.Errorf("no tiles")
 	}
-	var board yaml.Node
-	if err := board.Encode(map[string]uint32{"rules": rules}); err != nil {
+	var said yaml.Node
+	if err := said.Encode(value); err != nil {
 		return nil, err
 	}
-	board.Style = yaml.FlowStyle
+	var flow func(n *yaml.Node)
+	flow = func(n *yaml.Node) {
+		if n.Kind != yaml.ScalarNode {
+			n.Style = yaml.FlowStyle
+		}
+		for _, c := range n.Content {
+			flow(c)
+		}
+	}
+	flow(&said)
 	for i := 0; i+1 < len(tiles.Content); i += 2 {
-		if tiles.Content[i].Value == "board" {
+		if tiles.Content[i].Value == key {
 			tiles.Content = append(tiles.Content[:i], tiles.Content[i+2:]...)
 			break
 		}
 	}
-	tiles.Content = append(tiles.Content, &yaml.Node{Kind: yaml.ScalarNode, Value: "board"},
-		&board)
+	tiles.Content = append(tiles.Content, &yaml.Node{Kind: yaml.ScalarNode, Value: key}, &said)
 	var b bytes.Buffer
 	enc := yaml.NewEncoder(&b)
 	enc.SetIndent(2)

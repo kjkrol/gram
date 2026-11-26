@@ -296,3 +296,77 @@ A cell of land no road's, a separator's, an islet's, a square's, a footway's, st
 footway's verge's, a green strip's, a car park's or the verge of a small block or of a square,
 is of no stretch, strip or junction: its piece is its number among its kind's. A crossing's is
 of its stretch, its piece the crossing's number in the network.
+
+## The ground and the cells in the tiles
+
+A board's ground is drawn and played by cells worked out of its points by a plane (the
+mosaic's), which takes long, so a map maker bakes them once (`mosaic.Bake`) and keeps them in the
+level's tiles beside the board: a reader draws the meshes as they are and plays the cells as they
+are, working none of it out.
+
+```
+out/
+  level.yaml                      tiles: {..., board: {rules: 7}, ground: {format: 1, tolerances: {...}}}
+  0/<column>_<row>/cells.bin      the cells of the game's anchored in the tile
+  0/<column>_<row>/ground.bin     the tile's ground, a mesh a sector and level
+  3/<column>_<row>/ground.bin     the ground told from afar
+```
+
+- `ground.tolerances` says, by a level's name (`L2`…`L5`), how far the meshes drawn at it may lie
+  from the map's ground; `ground.format` is the version of `ground.bin`'s layout, a reader
+  refusing another. A level whose tiles keep no ground has no `ground:`.
+- Every tile of the finest tier has both files, a tile of the sea's too: its folder holds them
+  alone, no heights and no features, and is still the sea.
+- `KeepGround` and `KeepCells` write a tile's, `KeepGrounded` the manifest's part;
+  `File.GroundKept`, `File.GroundOf` and `File.CellsOf` read them.
+
+`cells.bin`, little-endian: `GRCL`, the format's version `1` and the rules' version (`uint32`
+each), then a zlib stream of the body: four counts (`uint32`): cells, rings, corners, neighbours;
+then the cells, each a column of their count, the 32-bit ones as differences as `board.bin`'s:
+
+| column | what |
+|---|---|
+| id | the cell's number in the level, `0` to the count of the level's cells less one: the board's by their groups' order, the ground's own after them tile by tile |
+| stretch, strip, junction, piece | of the level's roads, as `board.bin`'s cells (`int32`, -1 none); the ground's own all -1 |
+| anchor x, y, height | the least of its points of the game's, by x and then y, and the ground's height there (`float32`) |
+| box | its outline's least x, least y, greatest x, greatest y (`float32`) |
+| rings, neighbours | how many of each it has (`uint32`) |
+| kind | the rules' kind (`uint8`, a column of bytes); past the rules' own the ground's own and the sea's (the mosaic's: `17` and `18`) |
+
+then a column of each ring's corners' count; then the corners, x, y and the ground's height at
+the corner on the cell's side (`float32` columns), ring after ring, cell after cell: round each
+piece the way round that turns left, round each hole the other way; then the neighbours, cell
+after cell: the neighbour's id (`uint32`), the ends of the longest stretch of edge the two share
+(x, y of one, x, y of the other, `float32`) and how much higher the ground lies on the
+neighbour's side of it (the kerb, metres, `float32`). A neighbour sharing a corner alone has its
+portal's ends both at that corner, and one all round a ring of the cell's both at the ring's
+first corner.
+
+`ground.bin`, little-endian:
+
+| bytes | what |
+|---|---|
+| 4 | `GRGD` |
+| 4 | the format's version, `1`; a reader refuses another |
+| 4 | the meshes' count |
+| 8 | the tile's origin, its north-west corner, x and y (`float32`, the level's metres) |
+| 4 | the metres a step of a height (`float32`) |
+| 36 a mesh | its square (least x, least y, greatest x, greatest y, `float32`), the finest and the coarsest level it is drawn at (`uint8` each), two bytes of zero, its base, a height in steps (`int32`), its vertices', indices' and stream's counts (`uint32` each) |
+| the rest | each mesh's stream, one after another |
+
+A mesh is the triangles of the ground drawn at its levels that touch its square grown by 16 m:
+neighbouring squares overlap in that band, the depth deciding where they meet at levels apart.
+A tile of the finest tier keeps two for each world sector of it, the standard scale's (L2 to L3)
+and the strategic one's L4; one of the overview's keeps one, the whole tile from afar (L5).
+Read, a mesh is the GPU's: its vertices, three 32-bit words each, and its triangles, three
+vertex numbers each (`uint32`), to be uploaded as they are:
+
+| word | bits | what |
+|---|---|---|
+| 0 | 0–23, 24–31 | x from the origin in 1/128 m, signed; the surface's kind, a number of the map maker's (the mosaic's `Kind`) |
+| 1 | 0–23, 24–31 | y from the origin in 1/128 m, signed; the shade it takes (`render.Taking`, zero every one) |
+| 2 | 0–15, 16–23, 24–31 | the height in steps over the mesh's base; the way up off the ground, z no less than zero, on an octahedron unfolded over a square turned by an eighth, a byte a side: (x + y, x − y) for (x, y) over \|x\| + \|y\| + z, from −1 at 0 to 1 at 255 |
+
+A mesh's stream is zlib of its words as columns: each of a vertex's three words a column, then
+the indices one, each value as its difference from the one before, zigzagged (a difference d as
+`d << 1 ^ d >> 31`), a column's lowest bytes first and its highest last.
