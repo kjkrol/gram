@@ -114,7 +114,7 @@ func ringsAt(t *testing.T, f *mapfile.File, at geom.Vec, side float32) (Census, 
 	ground := func(v geom.Vec) float32 { return f.HeightAt(v.X-at.X, v.Y-at.Y) }
 	m := Map{Ground: ground, Roads: n, Seed: f.Seed}
 	w, h := at.X+side, at.Y+side
-	g := newGround(m, w, h, Config{}.filled())
+	g := newGround(m, w, h)
 	var c Census
 	k := newCounting(g, g.board, n, w, h)
 	k.all(&c)

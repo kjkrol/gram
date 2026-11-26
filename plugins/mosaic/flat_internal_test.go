@@ -23,7 +23,7 @@ func TestTheFlatGroundIsACellASquare(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	g := newGround(m, side, side, Config{}.filled())
+	g := newGround(m, side, side)
 	settled(g)
 	if g.board == nil {
 		t.Fatal("the flat ground has no board")

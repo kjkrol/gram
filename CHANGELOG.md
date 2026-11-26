@@ -3,11 +3,9 @@
 ## Unreleased
 
 **Added**
-- `mosaic`: the ground is laid part by part as the cameras move, a part a square of the map's
-  tile: in full where a sector of it is seen closely, in outline (the sparser points, the
-  roads as ribbons) farther off, nothing where no camera looks. A level in tiles is read a
-  tile at a time, so a game starts as fast whatever its map's size; `Map.Far` and `Map.Tile`,
-  `Config.Points`, `Config.Full` and `Config.Linger`, `Read.Parts` and `Read.Reporter`.
+- `mosaic`: the ground is laid a part at a time, a part a square of the map's tile
+  (`Map.Tile`), a level in tiles read a tile at a time, its heights told from afar by its
+  overview (`Map.Far`).
 - `board/mapfile`: `File.Tiled`, `File.Tier`, `File.NetworkAt` and `File.Hold`, which bounds
   the heights of the tiles kept read.
 - `board/mapfile`: a feature's kind by its tags and shape, as OpenStreetMap tells it
@@ -98,22 +96,11 @@
   `CensusOf` counts the footways' ends short of what they meet (`Census.Ends`, `Short`,
   `Pointed`), how far the pavement lines run with nothing walkable by them, a line another
   pavement stands for walked by it as far as the rules let it stand (`Census.Unwalked`,
-  `Mouths`), and the middles cut (`Census.Split`); a `Look` colours a square's ground, the land
-  between roads, a footway, a green strip and a track each its own (`Square`, `Separator`,
-  `Footway`, `Green`, `Track`).
-- `mosaic`: the ground in the frame's air: the clouds' shadows lie on it as the atmosphere casts
-  them, worked out a pixel at a time, and under an `Atmosphere` (`Plugin.WithAtmosphere`) the
-  air hazes it when asked, off by default (`Haze`, `Write.SetHaze`, `Read.Hazes`, `Settings`
-  saved with the game, on the settings screen). A `Look` says which shade each kind takes and
-  whether the lamps light it (`Look.Takes`).
+  `Mouths`), and the middles cut (`Census.Split`); the ground's surface of a square, the land
+  between roads, a footway, a green strip and a track each a kind of its own (`Square`,
+  `Separator`, `Footway`, `Green`, `Track`).
 - `atmosphere`: the low clouds hang over a ground no board holds, their bands fitted to the
   relief it tells (`Plugin.OverRelief`).
-- `mosaic`: the ground told from afar, the map's overview heights as a grid twice as wide as its
-  sparsest points stand apart, drawn on the GPU wherever a part is seen and nothing of it laid: from
-  the level `Config.Afar` says on (an island's whole far off, cheap enough to stand at once), and
-  wherever a part waits to be laid, so a camera's jump finds ground at once. The plane is drawn only
-  in the parts laid and a band past them, the ground from afar in the others: no part's side stands
-  as a wall. `Read.HeightAt` tells the heights from afar where nothing is laid.
 - `camera.Reaching`, a camera bounding the boxes `Visible` shows (`ReachOf`): the cameras' views
   from above, isometric, turned and tilted tell their reach, a perspective none.
 - `roads/site`, `mosaic/site`: the map's crossings laid across the carriageways where the level's
@@ -135,8 +122,8 @@
   `FlightsShort`, `FlightsPointed`), the crossings by the sides they reach a walkable cell on and
   what they cost the board (`Census.Crossings`, `Cost`, `Costliest`), the parts the walkable
   cells fall in with the crossings and with none (`Walks`, `Joined`, `WalksApart`,
-  `JoinedApart`) and the car parks' area (`Parked`); a `Look` colours a crossing, steps and a car
-  park each its own (`Crossing`, `Steps`, `CarPark`).
+  `JoinedApart`) and the car parks' area (`Parked`); the ground's surface of a crossing, steps
+  and a car park each a kind of its own (`Crossing`, `Steps`, `CarPark`).
 - `mosaic.Bake`: the ground of a level whose tiles carry its board laid once in full, a window at
   a time on every processor, and kept in its tiles as what a game draws and plays it by: the
   cells of the game's, the ground's own and the sea's among them (`GroundCell`, `SeaCell`), with
@@ -225,22 +212,22 @@
   no point of the game's is none: the picture's own points of it are of no group.
 - `mosaic.Load` of a level in tiles reads the pavement lines, crossings, steps and car parks of
   the finest tier beside the overview's roads.
-- `mosaic.Look`'s junction's carriageway is `Middle`; `Crossing` is a pedestrian crossing's.
+- `mosaic.Kind`: a junction's carriageway is `Middle`; `Crossing` is a pedestrian crossing's.
 - **`mosaic.Map.Roads` is a network of roads in metres (`roads/site`), laid as the board by
   `mosaic/site`**; `Section`, `Road` and `Junction` are gone. `Load` lays a level's roads of
   every section its table has, meeting at any angle, a roundabout and a junction of several
   places among them. A road's strips are each a cell from junction to junction, 400 m at the
   most, where its cells stood 96 m apart: a kilometre of a straight road of two lanes is 18
   cells where it was some 50. A cell lies in every part of the ground its points do; a road is
-  no longer cut where it leaves a part. A ground in outline has no cells of the game's.
-- `mosaic.Cut` gives every road to the overview, whatever `Cutting.Overview` says: the ground
-  reads its roads from there.
+  no longer cut where it leaves a part.
+- `mosaic.Cut` gives every road to the overview, whatever `Cutting.Overview` says: `Load` reads
+  the roads from there.
 - `board/mapfile`: the network is the roadways and the pedestrian streets: a pavement, a
   crossing and steps cut, join and meet no road, and two lines are joined only of the same
   tags. `Cut` gives every road and every square to the overview and no way to walk, whatever
   `Cutting.Overview` says.
-- `examples/look/ground` is eight kilometres a side, cut into tiles in the user's cache the
-  first time it runs.
+- `examples/look/ground` is eight kilometres a side, drawn by the board and the topography from
+  its level baked into the user's cache (`make level-look-ground`).
 - mosaic v0.2.0: the ground's points differ from before, scattered rung by rung so a part of
   the ground is the same part of the whole.
 - `mosaic`: the flat ground is one cell of the game's a square of 256 m, of the ground's own
@@ -248,6 +235,12 @@
   lies in it, no cell of it wider than 384 m: an island's sea in some 15 cells a square
   kilometre where it had some 130. `CensusOf` counts such a cell once and judges the ground's
   own cells, in pieces or of more than 32 neighbours, as it judges the board's.
+
+**Removed**
+- `mosaic`'s plugin and all it worked out as a game ran (`Plugin`, `NewPlugin`, `Config`,
+  `Look`, `DefaultLook`, `Read`, `Write`, `Haze`, `Settings`, `Resources`): a game plays and
+  draws a mosaic's level through the board and the topography, from what `Bake` keeps in its
+  tiles. `DefaultTolerances` is `Baking`'s.
 
 **Improved**
 - `roads/site`: a footway's end is led on to what it meets straight on among the footways near

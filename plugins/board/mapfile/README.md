@@ -14,7 +14,9 @@ level/
 
 `mapfile.Load(fsys, "level/level.yaml")` reads one; the files it names lie beside the manifest.
 The package lays nothing: a board takes its geography from the `File`, a square or hex one by
-its level's `geography:` (`board.Lay`, the board's `doc.go`), the mosaic by `mosaic.Load`. A level that works is `testdata/level` here and `examples/look/ground/level`.
+its level's `geography:` (`board.Lay`, the board's `doc.go`), a mosaic's by the cells its tiles
+keep (`grid.DefaultGrids`' `Mosaic`), laid and baked by a map maker from `mosaic.Load`. A level
+that works is `testdata/level` here and `examples/look/ground/level`.
 
 ## Units and axes
 
@@ -231,15 +233,15 @@ tiles: {side: 1024, margin: 32, tiers: [0, 3]}
 A reader takes a level in tiles as it needs it: `File.Tiled` and `File.Tier` say what there
 is, `Within` and `HeightAtTier` read the tiles a place asks for, `NetworkAt` the roads of a
 tier, `BoardWithin` the board, and `File.Hold` bounds how many tiles' heights stay read. The
-mosaic lays its ground so, a tile at a time as the cameras move.
+mosaic's census and bake lay its ground so, a tile at a time.
 
 ## A board in the tiles
 
 A board is worked out of a level by rules that take long (the mosaic's: `roads/site` and
-`mosaic/site`), so a map maker lays it once and keeps it in the level's tiles; a game reads it
-a tile at a time and works none of it out. What is kept is the board's points, never its cells'
-shapes: a reader puts the points on its plane and the plane makes the same cells of the same
-points. `mapfile.CutBoard(dir, "level.yaml", board)` writes one into a level in tiles,
+`mosaic/site`), so a map maker lays it once and keeps it in the level's tiles, where its census
+and its bake read it a tile at a time and work none of it out. What is kept is the board's
+points, never its cells' shapes: a reader puts the points on its plane and the plane makes the
+same cells of the same points. `mapfile.CutBoard(dir, "level.yaml", board)` writes one into a level in tiles,
 `File.Boarded(rules)` says whether a level has one, `File.BoardWithin(box, rules)` reads it.
 
 ```

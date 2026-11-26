@@ -134,14 +134,13 @@ func TestABoardReadFromTheTilesIsTheBoardWorkedOut(t *testing.T) {
 		t.Fatalf("a level whose tiles carry its board: roads %v, the level %v", read.Roads,
 			read.level)
 	}
-	cfg := Config{}.filled()
-	fromTiles := newGround(read, side, side, cfg)
+	fromTiles := newGround(read, side, side)
 	if len(fromTiles.parts) != 9 {
 		t.Fatalf("the ground is laid in %d parts, want 9", len(fromTiles.parts))
 	}
 	settled(fromTiles)
 	networkOf, layOf = network, lay
-	workedOut := newGround(worked, side, side, cfg)
+	workedOut := newGround(worked, side, side)
 	settled(workedOut)
 	if a, w := fromTiles.plane.Cells(), workedOut.plane.Cells(); a != w || a == 0 {
 		t.Errorf("%d cells of the game's laid from the tiles, %d worked out", a, w)
@@ -314,7 +313,7 @@ func TestACensusCountedAWindowAtATimeIsTheCensusOfTheWhole(t *testing.T) {
 	defer func(side, reach float32) { censusSide, censusReach = side, reach }(censusSide,
 		censusReach)
 	censusSide, censusReach = 128, 256
-	g := newGround(m, side, side, Config{}.filled())
+	g := newGround(m, side, side)
 	if k := newCounting(g, g.board, m.Roads, side, side); k.cols*k.rows != 25 ||
 		k.reach != 2 {
 		t.Fatalf("%d windows laid %d parts round their own, want 25 laid 2 round", k.cols*k.rows,
@@ -337,12 +336,13 @@ func TestACensusCountedAWindowAtATimeIsTheCensusOfTheWhole(t *testing.T) {
 	}
 }
 
+// whole has every part of the ground stand, here and now
+func whole(g *ground) { g.stand(func(int) bool { return true }) }
+
 // settled is a ground laid in full and its plane worked out
 func settled(g *ground) {
-	whole(g, full)
-	for g.plane.Pending() {
-		g.plane.Update(math.MaxInt)
-	}
+	whole(g)
+	updated(g.plane)
 }
 
 // sameRings reports whether every corner of one cell's rings has one of the other's within

@@ -92,7 +92,7 @@ type Census struct {
 // stretches, junctions and roundabouts.
 func CensusOf(m Map, n *roads.Network, width, height float32) (Census, error) {
 	var c Census
-	g := newGround(m, width, height, Config{}.filled())
+	g := newGround(m, width, height)
 	b := g.board
 	if m.level != nil {
 		kept, err := m.level.BoardWithin(geom.NewAABB(geom.NewVec(0, 0),
@@ -413,18 +413,11 @@ func (k *counting) lay(wx, wy int) {
 		k.lo = [2]int{min(k.lo[0], f[0]), min(k.lo[1], f[1])}
 		k.hi = [2]int{max(k.hi[0], f[2]), max(k.hi[1], f[3])}
 	}
-	for i := range g.parts {
+	g.stand(func(i int) bool {
 		x, y := i%g.pcols, i/g.pcols
-		g.parts[i].want = bare
-		if x >= k.lo[0] && x < k.hi[0] && y >= k.lo[1] && y < k.hi[1] {
-			g.parts[i].want = full
-		}
-	}
-	g.order(true)
-	g.turn(math.MaxInt)
-	for g.plane.Pending() {
-		g.plane.Update(math.MaxInt)
-	}
+		return x >= k.lo[0] && x < k.hi[0] && y >= k.lo[1] && y < k.hi[1]
+	})
+	updated(g.plane)
 }
 
 // laidAt reports whether a place's part stands in full
@@ -1007,15 +1000,6 @@ func inside(poly []geom.Vec, p geom.Vec) bool {
 		}
 	}
 	return in
-}
-
-// whole has every part of the ground stand at a state, here and now
-func whole(g *ground, s state) {
-	for i := range g.parts {
-		g.parts[i].want = s
-	}
-	g.order(true)
-	g.turn(math.MaxInt)
 }
 
 // boardRead is a board read whole from a level's tiles, a group g's cell its Cells[g-1]

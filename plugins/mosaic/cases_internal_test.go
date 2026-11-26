@@ -59,7 +59,7 @@ func TestTheExceptionsOfMapsAreLaidWithinTheirOutlines(t *testing.T) {
 			if j.Refused != "" {
 				t.Fatalf("the junction refused: %s", j.Refused)
 			}
-			g := newGround(m, side, side, Config{}.filled())
+			g := newGround(m, side, side)
 			settled(g)
 			laid := false
 			for _, cell := range g.board.Cells {

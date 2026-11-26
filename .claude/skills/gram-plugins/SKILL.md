@@ -610,7 +610,15 @@ Madeira at 100 m a cell, gram's own examples till v0.22.0.
   that mesh alike (a unit holding no mesh is never told read). Trap met: the ground from afar
   baked as the relief's sparsest rung with the main roads' ribbons was 4.2 M triangles, sub-pixel
   from the whole island's height (57–59 FPS there, 123 without it); thinned to the pixel at the
-  cameras' floor and without roads, 0.23 M (117 FPS).
+  cameras' floor and without roads, 0.23 M (117 FPS). A ground with a nearer floor bakes it
+  nearer (`Baking.Far`; `examples/look/ground` 16 m): at the island's 128 m an 8 km ground's
+  banks spread round its roads from afar. Tried for the mosaic's own drawing before (12g): a
+  bilinear mask of the parts in place of a texel a sector, four parts blending near a corner
+  and the ground from afar covering a lone part's corners for ~200 m. The clouds' shade is
+  worked out a pixel at a time, not at the corners as the lattice's: the meshes lay millions of
+  triangles, a far view drawing most of them (some 8 ms a frame on an Intel iGPU under clouds;
+  a coarse image of the shade a frame, read once a pixel, is the way down); the haze needs the
+  world's `Scale`.
 - **The cells' lines over a mapped grid are the board's grid** (stage W2): drawn as the routes
   are (an instance a piece of an edge no longer than 4 m, its quad laid along it on the screen
   in the vertex stage, a pixel's ground point from the ground's depth, `ReadGround`), each
@@ -1304,21 +1312,21 @@ Madeira at 100 m a cell, gram's own examples till v0.22.0.
 
 ## mosaic
 
-The ground as a mosaic of cells round points (`github.com/kjkrol/mosaic`, joined by `go.work`):
-stage 2A of gram's third grid (2026-11-21), the ground and its drawing alone. No board stands on
-it, no cell is an entity, nothing walks it yet: those are the stages after (the grid's contract,
-the board on the mosaic, roads and navigation).
+The ground as a mosaic of cells round points (`github.com/kjkrol/mosaic`, joined by `go.work`),
+gram's third grid. The package is the map maker's and no plugin (stage W3, 2026-11-26): it lays
+a level's board (`Map.Lay`), counts it (`CensusOf`) and bakes its ground into the level's tiles
+(`Bake`); a game plays and draws what the tiles keep through the board
+(`grid.DefaultGrids.Mosaic`) and the topography, nothing of the diagram worked out as it runs.
+`examples/look/ground` does so too, its level baked by `make level-look-ground` (the demo's
+`-bake`) into the user's cache.
 
-- Made with the world alone, `NewPlugin(w, Map, Config)`; a world with heights. It sets the
-  world's ground (`Write.SetGround`) and is a `cameras.Cage`.
-- **The library speaks metres, gram levels**: `Config.Tolerances` is the one place a level
-  becomes a tolerance. A sector is shown at its ticked level's, so one diagram serves every
-  camera; the ladder is the world's, untouched.
+- **The library speaks metres, gram levels**: `Baking.Tolerances` is the one place a level
+  becomes a tolerance; the ladder is the world's, untouched.
 - **The board is `mosaic/site`'s** (2026-11-24, stage 3): `site.Lay` lays the map's network
-  (`roads/site`) once, as the ground is made, the proof's rules written anew; the plugin keeps
-  the loading, the paging and the drawing, and maps the board's kinds onto its own looks. A
-  road is still laid twice on one path, in full up to `fullUpTo` and plainly from `plainly`
-  (the board's `Plain`, ribbons in outline), a junction the same.
+  (`roads/site`), the proof's rules written anew; the package maps the board's kinds onto the
+  kinds of the ground's surface its meshes carry (`shownAs`, `Kind`). A road is laid twice on
+  one path, in full up to `fullUpTo` and plainly from `plainly` (the board's `Plain`, ribbons
+  at the strategic scale), a junction the same.
 - **A strip's rows hold its edges**: each strip's row is the mirror of the row inside it
   across its inner edge, from the carriageway's lanes outward, and where that would stand past
   the strip's far edge the strip inside gets a row as near the edge as the narrower lets
@@ -1355,21 +1363,12 @@ the board on the mosaic, roads and navigation).
   an edge of millimetres it goes astray. Points past the world's edge are dropped
   (`Config.Area`): the plane holds none, and a verge on the edge came out in pieces. Judge the
   rule on the true diagram (the board and the relief, groups put), never on the board's own.
-- The work is the publisher's, within `Config.Cells` and `Config.Sectors` a frame: a sector
-  whose level changed is shown anew, the cells that changes are worked out, and the sectors the
-  plane says were redrawn get their triangles laid anew. **A batch is swapped whole**
-  (`Config.Shown` sectors shown, every sector that redraws laid, then all drawn at once): laid
-  one by one, neighbours were of two states of the plane and the ground showed holes while the
-  levels changed (2026-11-21).
-- **A sector is culled by what its triangles cover** (`laid.box`), never by its rectangle: a
-  coarse cell reaches well past its sector, and every laid sector is tried, seen by the view or
-  not.
 - **A level is files** (the user's word, 2026-11-21), read by `board/mapfile` (the user's
   choice of place: the mosaic is the board's third grid, so a map's format is the board's; no
   package of its own in gram's root). `Load` and `Cut` are thin entries over it: the network
   by `roads/site` from the level's road table, the manifest's `mosaic:` part. The ground's own
-  points are worked out from the level, never stored in it; the board's are, where a map
-  maker laid it (below). The tests load their map from a level's files
+  points are worked out from the level as it is laid, never stored in it; the board's are
+  (below). The tests load their map from a level's files
   (`board/mapfile/testdata/level`, `roads/site/testdata/funchal`), never a `Map` built in Go
   (the user's word); a network of one road built in Go serves the count of cells a kilometre.
 - **The board is laid by the map maker, never by the engine** (the user's word, 2026-11-24:
@@ -1429,71 +1428,32 @@ the board on the mosaic, roads and navigation).
   ceiling). Dropped: quarters of 128 m for the coast (at most 900 of
   Madeira's cells: its sea points lie where the shoreline crosses). Paul da Serra is not flat
   at 4 m (its squares span 15–65 m).
-- A triangle is an instance of six vec4 (its corners with its colour's channels, the ways up
-  off the ground), a sector a `render.Instances` of its own: `render` has no vertex buffers.
 - **A level in tiles** (`Cut`, the layout in the README): two tiers, `0` and the overview `3`
   (eight times the side, every eighth pixel, the roads and the squares, no way to walk, and
   what `Cutting.Overview` says is seen from far off: the network is read from it). A feature whole in every tile it touches
   within the margin, read once by its id; an area wider than a tile clipped; a tile absent the
   sea, so a level's land lies over zero.
-- **The ground is laid part by part** (`parts.go`, 2026-11-22): one plane for the whole world,
-  which is what leaves no seam, its points put and taken as the cameras move. A part is a
-  square of `Map.Tile` (a level's tile; 512 for a map made in Go) in one of three states:
-  bare, an outline (the relief's rungs from the third, `plane.Coarse`, from the overview's
-  heights, and the roads as ribbons) or full. `survey` wants a part full where a sector of it
-  is seen finer than a ribbon, outlined where one is seen at all; a part stands finer than
-  wanted `Config.Linger` frames, `Config.Full` of them at the most. A part is worked out off
-  the frame (`make`: one worker, every processor for the first frame) and laid
-  `Config.Points` a frame (`begin`, `carry`), nothing else done to the plane meanwhile; the
-  batch's rule holds, the picture is of one state. **A sector is shown no finer than a ribbon
-  till its part is full**: its road would be neither. A part puts the board's points that lie
-  in it and every mask that reaches it, an origin a kind: a cell lies in every part its points
-  do (a group is the plane's, not an origin's), so no road is cut where it leaves a part. The
-  roads' network is read from the overview, which `Cut` always gives them to.
-  The tests step a ground under an observer that moves (`parts_internal_test.go`, a `levels`
-  of their own in place of the world's read). A ground as large as an island lays its outlines
-  within a ring (`Ladder.Rings[L4]`, the island's demo 4 km, no `Sight`) and is told from afar
-  past it (`Config.Afar` L5, below): with every part outlined Madeira's 6 270 were some 2 M
-  cells, 12 M triangles and 7 GB, its first frame 85 s; and its sectors at 256 m, 128 m
-  quadrupling them and tripling the world's tick.
-- **The ground told from afar is no part of the plane** (2026-11-26, stage 12g, the whole island
-  seen): a grid of the map's `Far` heights twice as wide as its sparsest points stand apart (128 m),
-  laid once in chunks of the overview's tile and drawn with the plane's shader wherever a part is
-  seen and the picture has nothing of it laid: from `Config.Afar` on, and in every part waiting to
-  be laid (a jump). The island's sparsest rung put in the plane was 307 000 points, 12 s and 1.4 GB,
-  8.6 s of it the surface (the Sibson corners of points 90 m apart in buckets of 10 m): no first
-  frame or jump carries that. Each draw discards by the parts' word, a texel a part read once
-  (`mosaicDrawn`): the plane where it is laid, the ground from afar where it is not, both a band of
-  16 m past their edges so no line of sight slips through the step between them; the laid neighbours
-  ride as bits in the texel. A bilinear mask of the parts failed: four parts blend near a corner,
-  and the ground from afar covered a lone laid part's corners for ~200 m. The plane's cells past its
-  last laid part (the walls, up to 640 m) are cut so too. The word follows the picture swapped
-  (`part.drawn` at the batch's swap), never the live plane; `Read.HeightAt` is the heights from afar
-  where a part is not drawn laid. No roads from afar yet: past `Afar` a road is gone, at L4 a
-  ribbon.
+- **The ground is laid a few parts at a time** (`ground.go`): one plane, which is what leaves
+  no seam; a part is a square of `Map.Tile` (a level's tile; 512 for a map made in Go), and the
+  census and the bake have the parts of a window and its reach stand in full (`stand`), the
+  rest taken off, the parts worked out on every processor and put in their order. A part puts
+  the board's points that lie in it and every mask that reaches it, an origin a kind: a cell
+  lies in every part its points do (a group is the plane's, not an origin's), so no road is cut
+  where it leaves a part. The roads' network is read from the overview, which `Cut` always
+  gives them to. The run time that laid the parts as the cameras moved (an outline, the ground
+  told from afar as a grid, a batch swapped whole) went in W3, `examples/look/ground` with it.
 - **Few cells of the game's is the point of the mosaic** (the user's word, 2026-11-22: dense
   where needed, as few as can be elsewhere; a road built of cells every 12 m "kills the
   optimisation"). With groups a strip is one cell however close its points stand: a
   kilometre of a straight road of two lanes is 18 cells (`TestARoadIsFewCellsOfTheGames`;
   the 96 m spacing was the stopgap before groups). The verge's row is the game's: it closes
   the pavement's outer edge, and drawn alone it let a pavement's cell spread over the ground
-  beside the road. An outline's terrain is `Drawn`: no cells of the game's where no part is
-  full. Look at the game's diagram, never the view's, when judging it.
+  beside the road. Look at the game's diagram, never the view's, when judging it.
 - What the library was given for it (mosaic v0.2.0): the points scattered rung by rung from
   the sparsest down, so a part's are the whole's (the greedy thinning before depended on the
   area asked); `TerrainPart` origins under masks found by place; a kept queue of the cells
   waiting, so an update costs its budget; buckets in blocks, so a sparse cell's cut passes the
-  empty ground by (the first frame of 8 km fell from 4.4 s to 1.2 s). Measured: a 512 m part
-  made full among outlines costs 0.37 s of updates at tolerance 0, spread by `Config.Cells`.
-- Not there yet: the ground's baked shade and height image (`render.GroundHeights`) for other
-  plugins' shaders, settings but the haze, a part's points kept between runs.
-- **The air** (2026-11-25, stage 12c): the clouds' shadow is worked out a pixel at a time, not
-  at the corners as the topography's: the ground lays 2.5 to 4.7 M triangles of three corners
-  each, a far view drawing most of them, against a million pixels. It costs some 8 ms a frame
-  on an Intel iGPU under clouds (the island's start view, 140 FPS down to 66); a coarse image of
-  the shade worked out once a frame and read once a pixel is the way down. The haze, as the
-  topography's, needs the world's `Scale`: on a world without one the air sees without end
-  (`air.Sight` 0) and nothing is hazed.
+  empty ground by. Measured: a 512 m part made full costs 0.37 s of updates at tolerance 0.
 - A pixel may show through where many slivers meet at a corner's middle: the cells' corners are
   kept to a millimetre.
 - **The land beyond a kerb is told station by station** (stage 5, 2026-11-24): a stretch's and
@@ -1611,9 +1571,6 @@ the board on the mosaic, roads and navigation).
   a stretch whole counted as one: an upper bound, held to the board laid without crossings on
   the cuts (`TestTheIslandsCrossingsStepsAndCarParksAreLaid`).
 
-- **The island's demo draws by the topography** (stage W1b, 2026-11-26): the board over the
-  level's cells (`grid.DefaultGrids.Mosaic`) and the topography over its meshes, the plugin's
-  run time drawing `examples/look/ground` alone till W3.
 - **The level carries the ground baked** (stage W1a, 2026-11-26): gramap runs `Bake` after the
   census; every window of the census's shape (core 2048 m, reach 512 m, widened by its cells'
   boxes) is laid on a plane of its own, a few at once (a dense window ~3 GB), and writes its
@@ -1623,11 +1580,16 @@ the board on the mosaic, roads and navigation).
   Funchal's test 97 of 2 193 triangles at L4 after L3), so a window is laid fresh and shown at L4
   before L3, never reused; the same plane laid in another order still differs at L4 by up to
   10 cm in a few corners and turns the ways up off slivers (0.1 % of the triangles), the
-  standard scale exactly, so the tests match within a unit and count the rest. The plane snaps
-  its sites: an anchor is the plane's lead, never the board point's place. A board's cell is
-  told across windows by its group, found through any of its points laid, never by its lead in
-  the window: a neighbour reaching past the window laid has another lead there. A step's face
-  is the cell's the plane numbers first: its kind and facing follow the order of laying.
+  standard scale exactly, so the tests match within a unit and count the rest. **Not even one
+  binary bakes alike twice where a window's plane is sparse** (met in W3): a plane showing a box
+  of more squares than its store holds walks the store's map (the library's `refresh`), in the
+  order Go gives it, so the step faces of the kerbs there go to either cell run to run (the
+  flat testdata's standard meshes, 1–2 % of their triangles); compare bakes as the tests do,
+  never byte for byte, there. The plane snaps its sites: an anchor is the plane's lead, never
+  the board point's place. A board's cell is told across windows by its group, found through
+  any of its points laid, never by its lead in the window: a neighbour reaching past the window
+  laid has another lead there. A step's face is the cell's the plane numbers first: its kind and
+  facing follow the order of laying.
 - **The level is lean** (stage W1c, the user's word, 2026-11-26): the view's own stations of a
   line stand only as far as the drawing needs them (`mosaic/site`'s `needs`: the height and the
   rows' places, out to the line's reach, against the line through the game's stations either

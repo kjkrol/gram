@@ -1,7 +1,6 @@
 package mosaic
 
 import (
-	"image/color"
 	"math"
 	"os"
 	"slices"
@@ -12,26 +11,9 @@ import (
 	"github.com/kjkrol/gram/plugins/board/mapfile"
 	"github.com/kjkrol/gram/plugins/mosaic/site"
 	roads "github.com/kjkrol/gram/plugins/roads/site"
-	"github.com/kjkrol/gram/render"
+	lib "github.com/kjkrol/mosaic"
 	"github.com/kjkrol/mosaic/plane"
 )
-
-// everywhere is a world of square sectors side a side over a ground, all seen at one level
-type everywhere struct {
-	level      lod.Level
-	side, edge float32
-}
-
-var _ levels = (*everywhere)(nil)
-
-func (e *everywhere) SectorsLen() int {
-	n := int(math.Ceil(float64(e.edge / e.side)))
-	return n * n
-}
-
-func (e *everywhere) SectorSide() float32 { return e.side }
-
-func (e *everywhere) LevelAt(float32, float32) lod.Level { return e.level }
 
 // bakedFunchal is the stretch of Funchal in roads/site's testdata (© OpenStreetMap
 // contributors, under the ODbL) cut into tiles of 256 m, its board laid and kept in them, and
@@ -66,8 +48,28 @@ func bakedFunchal(t *testing.T) (m Map, n *roads.Network, dir string) {
 
 const funchalSide = 592
 
+// drawnTriangle is a triangle a plane draws: its corners, the ways up off them and its kind
+type drawnTriangle struct {
+	at, up [3][3]float32
+	kind   Kind
+}
+
+func trianglesOf(s lib.Mesh) []drawnTriangle {
+	out := make([]drawnTriangle, s.Triangles())
+	for t := range out {
+		for v := range 3 {
+			copy(out[t].at[v][:], s.Positions[9*t+3*v:])
+			copy(out[t].up[v][:], s.Normals[9*t+3*v:])
+		}
+		out[t].kind = kindOf(s.Tags[t])
+	}
+	return out
+}
+
+func (tr drawnTriangle) corner(v int) geom.Vec { return geom.NewVec(tr.at[v][0], tr.at[v][1]) }
+
 // TestABakedLevelKeepsTheGroundAsItIsDrawn holds the meshes a level's tiles keep, baked a
-// window at a time, to what the ground draws laid whole: each sector's triangles at the
+// window at a time, to what the ground laid whole draws: each sector's triangles at the
 // standard scale and at L4 those its sector and its neighbours draw touching it within the
 // band, to the files' 1/128 m and steps of a height.
 func TestABakedLevelKeepsTheGroundAsItIsDrawn(t *testing.T) {
@@ -81,42 +83,30 @@ func TestABakedLevelKeepsTheGroundAsItIsDrawn(t *testing.T) {
 		said["L5"] != 4 {
 		t.Fatalf("the manifest keeps the ground at %v (%v, %v)", said, ok, err)
 	}
-	kinds := map[color.RGBA]Kind{}
-	for k, c := range DefaultLook.Colors {
-		kinds[c] = Kind(k)
-	}
 	const side = 128
 	cols := int(math.Ceil(float64(funchalSide) / side))
+	var sectors []geom.AABB
+	for row := range cols {
+		for col := range cols {
+			x, y := float32(col)*side, float32(row)*side
+			sectors = append(sectors, geom.NewAABB(geom.NewVec(x, y),
+				geom.NewVec(min(x+side, funchalSide), min(y+side, funchalSide))))
+		}
+	}
 	for _, level := range []lod.Level{lod.L3, lod.L4} {
 		// the plane shown at the level fresh: one once shown finer keeps some of then
-		g := newGround(m, funchalSide, funchalSide, Config{Linger: math.MaxInt32}.filled())
-		r := &everywhere{level: lod.L3, side: side, edge: funchalSide}
-		if level == lod.L3 {
-			settle(t, g, r, nil)
-		} else {
-			g.lay(r)
-			settled(g)
-		}
-		drawn := map[int][]float32{}
-		for i := range g.sectors {
-			if level == lod.L4 {
-				g.plane.Show(g.sectors[i].box, g.cfg.Tolerances[level])
-			} else if g.parts[g.sectors[i].part].state != full ||
-				g.sectors[i].tolerance != g.cfg.Tolerances[level] {
-				t.Fatalf("the sector %d stands at %g", i, g.sectors[i].tolerance)
-			}
+		g := newGround(m, funchalSide, funchalSide)
+		settled(g)
+		for _, box := range sectors {
+			g.plane.Show(box, DefaultTolerances[level])
 		}
 		updated(g.plane)
-		for i := range g.sectors {
-			drawn[i] = g.surface(g.sectors[i].box)
-		}
-		var all []float32
-		for i := range len(g.sectors) {
-			all = append(all, drawn[i]...)
+		var all []drawnTriangle
+		for _, box := range sectors {
+			all = append(all, trianglesOf(g.plane.Surface(box, nil))...)
 		}
 		meshes, kept, strict, flat, coarser := 0, 0, 0, 0, 0
-		for i := range g.sectors {
-			box := g.sectors[i].box
+		for _, box := range sectors {
 			col, row := int(box.TopLeft.X/256), int(box.TopLeft.Y/256)
 			tile, err := read.GroundOf(0, col, row)
 			if err != nil || tile == nil {
@@ -137,7 +127,7 @@ func TestABakedLevelKeepsTheGroundAsItIsDrawn(t *testing.T) {
 			grownBox := grown(box, meshBand)
 			if level < lod.L4 && lod.Level(ms.Coarsest) >= lod.L4 {
 				// the strategic scale's mesh serves where the standard scale draws no board
-				if drawsBoardWithin(all, grownBox, kinds) {
+				if drawsBoardWithin(all, grownBox) {
 					t.Errorf("the sector %v draws the board at %v, its tile keeps its mesh "+
 						"of L%d to L%d", box, level, ms.Finest, ms.Coarsest)
 				}
@@ -145,29 +135,21 @@ func TestABakedLevelKeepsTheGroundAsItIsDrawn(t *testing.T) {
 				continue
 			}
 			var want [][9]uint32
-			for k := 0; k < len(all); k += triangleFloats {
-				tr := all[k : k+triangleFloats]
-				a, b, c := geom.NewVec(tr[0], tr[1]), geom.NewVec(tr[4], tr[5]),
-					geom.NewVec(tr[8], tr[9])
-				if !touches(a, b, c, grownBox) {
+			for _, tr := range all {
+				if !touches(tr.corner(0), tr.corner(1), tr.corner(2), grownBox) {
 					continue
 				}
-				kind, ok := kinds[color.RGBA{R: uint8(math.Round(float64(tr[3]) * 255)),
-					G: uint8(math.Round(float64(tr[7]) * 255)),
-					B: uint8(math.Round(float64(tr[11]) * 255)), A: 255}]
-				if !ok || takenOf(0) != render.Taking(tr[15]) {
-					t.Fatalf("a triangle of no kind: %v", tr)
+				if tr.kind >= Kinds {
+					t.Fatalf("a triangle of no kind: %+v", tr)
 				}
 				var key [9]uint32
 				for v := range 3 {
 					w, ok := mapfile.PackVertex(mapfile.GroundVertex{
-						At: geom.NewVec(tr[4*v], tr[4*v+1]), Height: tr[4*v+2],
-						Up:   [3]float32{tr[12+4*v], tr[13+4*v], tr[14+4*v]},
-						Kind: uint8(kind),
+						At: tr.corner(v), Height: tr.at[v][2], Up: tr.up[v], Kind: uint8(tr.kind),
 					}, tile.Origin, ms.Base, tile.Step)
 					if !ok {
 						t.Errorf("a vertex at %v, %g high, under the sector %v's mesh",
-							geom.NewVec(tr[4*v], tr[4*v+1]), tr[4*v+2], box)
+							tr.corner(v), tr.at[v][2], box)
 					}
 					copy(key[3*v:], w[:])
 				}
@@ -311,14 +293,9 @@ func TestTheGroundFromAfarStandsOnTheReliefsSparsePointsTheHeightsNeed(t *testin
 }
 
 // drawsBoardWithin reports whether any of a drawing's triangles touching a box is of the board
-func drawsBoardWithin(all []float32, box geom.AABB, kinds map[color.RGBA]Kind) bool {
-	for k := 0; k < len(all); k += triangleFloats {
-		tr := all[k : k+triangleFloats]
-		a, b, c := geom.NewVec(tr[0], tr[1]), geom.NewVec(tr[4], tr[5]), geom.NewVec(tr[8], tr[9])
-		kind := kinds[color.RGBA{R: uint8(math.Round(float64(tr[3]) * 255)),
-			G: uint8(math.Round(float64(tr[7]) * 255)),
-			B: uint8(math.Round(float64(tr[11]) * 255)), A: 255}]
-		if kind != Ground && touches(a, b, c, box) {
+func drawsBoardWithin(all []drawnTriangle, box geom.AABB) bool {
+	for _, tr := range all {
+		if tr.kind != Ground && touches(tr.corner(0), tr.corner(1), tr.corner(2), box) {
 			return true
 		}
 	}
@@ -483,7 +460,7 @@ func TestABakedLevelKeepsTheCellsOfTheGame(t *testing.T) {
 		t.Errorf("%d cells of the ground's own kept, the census counts %d; %d numbers of %d",
 			g, c.Ground, len(byID), len(cells))
 	}
-	g := newGround(m, funchalSide, funchalSide, Config{}.filled())
+	g := newGround(m, funchalSide, funchalSide)
 	settled(g)
 	most := 0
 	for _, cell := range cells {

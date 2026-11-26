@@ -59,6 +59,10 @@ func MainRoad(highway string) bool {
 	return false
 }
 
+// DefaultTolerances bakes the standard scale to a quarter of a metre, the strategic to 2 m and
+// the ground told from afar to 4 m.
+var DefaultTolerances = [lod.Levels]float32{0, 0, 0, 0.25, 2, 4, 4}
+
 func (b Baking) filled(m Map) Baking {
 	if b.Tolerances == ([lod.Levels]float32{}) {
 		b.Tolerances = DefaultTolerances
@@ -265,7 +269,7 @@ func (k *baking) windows(dir string) error {
 	close(rows)
 	for range min(bakeWorkers, k.rows) {
 		all.Go(func() {
-			g := newGround(k.m, k.width, k.height, Config{Tolerances: k.b.Tolerances}.filled())
+			g := newGround(k.m, k.width, k.height)
 			for wy := range rows {
 				for wx := range k.cols {
 					if err := k.window(g, wx, wy, dir); err != nil {
@@ -292,15 +296,10 @@ func (k *baking) window(g *ground, wx, wy int, dir string) error {
 		lo = [2]int{min(lo[0], f[0]), min(lo[1], f[1])}
 		hi = [2]int{max(hi[0], f[2]), max(hi[1], f[3])}
 	}
-	for i := range g.parts {
+	g.stand(func(i int) bool {
 		x, y := i%g.pcols, i/g.pcols
-		g.parts[i].want = bare
-		if x >= lo[0] && x < hi[0] && y >= lo[1] && y < hi[1] {
-			g.parts[i].want = full
-		}
-	}
-	g.order(true)
-	g.turn(math.MaxInt)
+		return x >= lo[0] && x < hi[0] && y >= lo[1] && y < hi[1]
+	})
 	updated(g.plane)
 	t := k.m.Tile
 	core := clip(geom.NewAABB(
@@ -390,24 +389,6 @@ func drawsBoard(g *mapfile.Ground, ms *mapfile.GroundMesh) bool {
 		}
 	}
 	return false
-}
-
-// fresh has the ground laid anew on an empty plane, every part bare
-func (g *ground) fresh() {
-	edge := geom.NewAABB(geom.NewVec(0, 0), geom.NewVec(g.width, g.height))
-	g.plane = plane.New(edge, bucket, fullUpTo)
-	g.plane.Show(edge, float32(math.Inf(1)))
-	for i := range g.parts {
-		p := &g.parts[i]
-		p.state, p.want, p.building, p.origins = bare, bare, bare, nil
-	}
-	g.full, g.ready, g.applying = 0, nil, nil
-}
-
-func updated(p *plane.Plane) {
-	for p.Pending() {
-		p.Update(math.MaxInt)
-	}
 }
 
 func (k *baking) tileOf(at geom.Vec) int {

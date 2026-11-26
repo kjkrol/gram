@@ -69,8 +69,8 @@ func shownAs(k site.Kind) Kind {
 	return Middle
 }
 
-// laying is what a part of the ground is made of, worked out apart from the plane and put
-// into it step by step: the terrain's points, then the masks and the board's points by kind
+// laying is what a part of the ground is made of, worked out apart from the plane: the
+// terrain's points, the masks over it and the board's points by kind
 type laying struct {
 	terrain []plane.Point
 	steps   []step
@@ -84,14 +84,6 @@ type step struct {
 	mask    bool
 }
 
-func (l *laying) points() int {
-	n := len(l.terrain)
-	for _, s := range l.steps {
-		n += len(s.points)
-	}
-	return n
-}
-
 // the rules run where a level carries no board of its own, which the tests of a level that
 // does hold to running none
 var (
@@ -101,10 +93,10 @@ var (
 	layOf = site.Lay
 )
 
-// Lay is the board the map's roads are laid as over a ground width by height, as the ground
-// lays it where its level carries none, a block at a time where the ground is wider than one
-// (the board laid whole, but telling no Report): what a map maker keeps in the level's tiles.
-// A map of no roads has none.
+// Lay is the board the map's roads are laid as over a ground width by height, a block at a
+// time where the ground is wider than one (the board laid whole, but telling no Report): what
+// a map maker keeps in the level's tiles, and the census lays where they keep none. A map of
+// no roads has none.
 func (m Map) Lay(width, height float32) *site.Board {
 	if m.Roads == nil {
 		return nil
@@ -472,18 +464,16 @@ func pointOf(p mapfile.BoardPoint) site.Point {
 		Drawn: p.Drawn, Step: p.Step, Group: plane.Group(p.Group)}, Kind: site.Kind(p.Kind)}
 }
 
-// stepsOf are the steps that lay what of the board a part holds at a state: the masks, then in
-// full the board's points and the roads told plainly, in outline those alone
-func stepsOf(b partBoard, s state) []step {
+// stepsOf are the steps that lay what of the board a part holds: the masks, then the board's
+// points and the roads told plainly
+func stepsOf(b partBoard) []step {
 	var steps []step
 	for _, outline := range b.masks {
 		steps = append(steps, step{outline: outline, mask: true})
 	}
 	var by [Kinds][]plane.Point
-	if s == full {
-		for _, pt := range b.points {
-			by[shownAs(pt.Kind)] = append(by[shownAs(pt.Kind)], pt.Point)
-		}
+	for _, pt := range b.points {
+		by[shownAs(pt.Kind)] = append(by[shownAs(pt.Kind)], pt.Point)
 	}
 	for _, pt := range b.plain {
 		by[shownAs(pt.Kind)] = append(by[shownAs(pt.Kind)], pt.Point)

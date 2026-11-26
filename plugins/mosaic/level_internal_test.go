@@ -56,7 +56,7 @@ func TestALevelsRoadsAreTheGroundsNetwork(t *testing.T) {
 	if !sections[1] || !sections[2] || m.Apart != 3 || m.Rungs != 4 {
 		t.Errorf("the roads' lanes are %v, apart %g, rungs %d", sections, m.Apart, m.Rungs)
 	}
-	whole(newGround(m, 100, 100, Config{}.filled()), full)
+	whole(newGround(m, 100, 100))
 }
 
 func TestALevelSaysWhatTheGroundCannotLay(t *testing.T) {

@@ -23,6 +23,10 @@ const (
 // where two of its points' regions meet, near it, a finer point farther cuts nothing
 const flatBand float32 = 64
 
+// the rung the sparser points a square is told among past flatBand begin at: eight times as far
+// apart as the finest
+const sparseFrom = 3
+
 // flatGroup is the group of the flat square at a column and row, past every group of the
 // board's, which its tiles keep in 32 bits
 func flatGroup(col, row int) plane.Group {
@@ -71,7 +75,7 @@ func (g *ground) flatten(i int, terrain []plane.Point, b partBoard) map[plane.Gr
 			}
 		}
 		for _, p := range plane.Coarse(clip(grown(all, flatSide), world), g.m.Apart, g.m.Seed,
-			g.m.Ground, g.m.Rungs, min(outlineFrom, g.m.Rungs-1)) {
+			g.m.Ground, g.m.Rungs, min(sparseFrom, g.m.Rungs-1)) {
 			if p.Keep >= g.within {
 				far = append(far, p.At)
 			}
