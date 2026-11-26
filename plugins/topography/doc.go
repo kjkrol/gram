@@ -81,7 +81,8 @@
 // sectors a camera sees, each at the level it sees it at as the lod package's words for the
 // ground say (on a hex board the cells' tops alone from L3, a quad a sector at L5; over a mapped
 // grid the level's mesh of the sector's square drawn at the level, read as it is first seen,
-// the coarser drawn till it is, the ground from afar at L5), the skirt to
+// the coarser drawn till it is, the ground from afar at L5, the cells' edges the level keeps
+// drawn on it from L2 in as the board's grid), the skirt to
 // the horizon as at L5, turning into the fog before its sight's end; from L4 the sheet of what
 // stands there (world.Read.Sheet) rises over the ground as relief in the frame's light, at L5
 // in half, the skirt bare; a camera with an eye, riding or free in the perspective, sees no

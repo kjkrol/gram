@@ -88,7 +88,7 @@ func (r *Read) Atlas() render.AtlasSource { return r.p.atlas }
 // Surface is the kind of cell the ground of the map maker's kind k is drawn as, as the
 // geography of a level laid over a grid a map laid names it; false where it names none.
 func (r *Read) Surface(k uint8) (string, bool) {
-	name, ok := r.p.drawnAs[k]
+	name, ok := r.p.Res.Laid.Surfaces[k]
 	return name, ok
 }
 

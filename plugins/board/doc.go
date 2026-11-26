@@ -147,6 +147,10 @@
 //	  board: {0: lane, 1: pavement, 17: ground, 18: sea}
 //	  surfaces: {0: ground, 1: lane, 2: pavement}
 //
+// What such a level lays besides its cells ([Laid]) is saved with the game, and so is the
+// number of the grid's cells (grid.Mapped.Geometry): a game saved over other cells, a level
+// written anew, is refused as it is read.
+//
 // A highway's line tagged bridge, tunnel or ford (any value but no) runs from the cell before
 // what it crosses to the cell after, three cells at least: no road is laid between its ends,
 // the roads lead onto it there as a path's {onto} does, and it is a row of the level's

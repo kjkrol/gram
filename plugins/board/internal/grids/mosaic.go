@@ -1,7 +1,9 @@
 package grids
 
 import (
+	"encoding/binary"
 	"fmt"
+	"hash/fnv"
 	"math"
 	"runtime"
 	"sync"
@@ -34,6 +36,9 @@ type Mosaic struct {
 	cols, rows int
 	squares    []uint32
 	inSquare   []uint32
+	// the number of the cells, worked out as it is first asked for
+	geometry     uint64
+	geometryOnce sync.Once
 }
 
 // MosaicDirections is the most neighbours a cell of a Mosaic has.
@@ -320,6 +325,95 @@ func (m *Mosaic) CellOutline(c cell.ID, dst []geom.Vec) []geom.Vec {
 		first = m.ends[r-1]
 	}
 	return append(dst, m.corners[first:m.ends[m.rings[c]]]...)
+}
+
+// Rings calls fn with each ring of c's outline, round each of its pieces and each of its holes;
+// fn keeps none of them.
+func (m *Mosaic) Rings(c cell.ID, fn func(ring []geom.Vec)) {
+	if c >= cell.ID(len(m.kinds)) {
+		return
+	}
+	first := uint32(0)
+	if r := m.rings[c]; r > 0 {
+		first = m.ends[r-1]
+	}
+	for _, end := range m.ends[m.rings[c]:m.rings[c+1]] {
+		fn(m.corners[first:end])
+		first = end
+	}
+}
+
+// Geometry is a number of the cells, of their kinds, anchors, boxes, outlines and neighbours,
+// the same on every run for the same cells.
+func (m *Mosaic) Geometry() uint64 {
+	m.geometryOnce.Do(func() {
+		n := len(m.kinds)
+		size := (n + geometryRuns - 1) / geometryRuns
+		var runs [geometryRuns]uint64
+		next := make(chan int)
+		var wg sync.WaitGroup
+		for range runtime.GOMAXPROCS(0) {
+			wg.Go(func() {
+				for k := range next {
+					runs[k] = m.geometryOf(min(k*size, n), min((k+1)*size, n))
+				}
+			})
+		}
+		for k := range runs {
+			next <- k
+		}
+		close(next)
+		wg.Wait()
+		h := fnv.New64a()
+		var buf []byte
+		buf = binary.LittleEndian.AppendUint64(buf, uint64(n))
+		for _, r := range runs {
+			buf = binary.LittleEndian.AppendUint64(buf, r)
+		}
+		h.Write(buf)
+		m.geometry = h.Sum64()
+	})
+	return m.geometry
+}
+
+// the runs of cells, by their numbers, the geometry is worked out over apart: as many whatever
+// the processors, so the number is the same on every machine
+const geometryRuns = 256
+
+// geometryOf is a number of the cells from one up to another
+func (m *Mosaic) geometryOf(from, to int) uint64 {
+	h := fnv.New64a()
+	buf := make([]byte, 0, 1<<14)
+	put := func(v uint32) {
+		if len(buf)+4 > cap(buf) {
+			h.Write(buf)
+			buf = buf[:0]
+		}
+		buf = binary.LittleEndian.AppendUint32(buf, v)
+	}
+	vec := func(v geom.Vec) {
+		put(math.Float32bits(v.X))
+		put(math.Float32bits(v.Y))
+	}
+	for c := from; c < to; c++ {
+		put(uint32(m.kinds[c]))
+		vec(m.anchors[c])
+		vec(m.boxes[c].TopLeft)
+		vec(m.boxes[c].BottomRight)
+		put(m.rings[c+1] - m.rings[c])
+		m.Rings(cell.ID(c), func(ring []geom.Vec) {
+			put(uint32(len(ring)))
+			for _, k := range ring {
+				vec(k)
+			}
+		})
+		put(m.near[c+1] - m.near[c])
+		for _, n := range m.nears[m.near[c]:m.near[c+1]] {
+			put(n)
+		}
+	}
+	h.Write(buf)
+	return h.Sum64()
 }
 
 // CellBoxes appends the box round c.

@@ -417,7 +417,12 @@ Madeira at 100 m a cell, gram's own examples till v0.22.0.
   index's side; no direction holds a neighbour till the grid's contract (W4). `Lay` takes the
   kinds from the level's `geography: board:` table and the drawn surfaces' from `surfaces:`
   (`Read.Surface`, the topography's colours); a level of its own ground, kinds or ways is
-  refused there, and so is a world whose unit is not the map's metre.
+  refused there, and so is a world whose unit is not the map's metre. Saved whole (stage W2):
+  what `Lay` laid besides the cells (`Laid`, kept as the Settings are, else a load drew the
+  ground black) and the grid's number (`Mapped.Geometry`) as a gob target of its own whose
+  `GobDecode` refuses other cells: the refusal must come as the resources are decoded, before
+  `ecs.Load` puts the saved cells' entities over a grid they are not of; the engine ends the
+  game on any load it cannot carry out.
 - **A hex board keeps to a rectangle** (the user's word, 2026-11-21: the parallelogram was a
   bug): every other row half a cell east. A cell's id stays axial and so does all geometry
   (`CellCenter`, `CellAt`, `Step`, `Offset`); only which cells exist and their numbering
@@ -606,6 +611,15 @@ Madeira at 100 m a cell, gram's own examples till v0.22.0.
   baked as the relief's sparsest rung with the main roads' ribbons was 4.2 M triangles, sub-pixel
   from the whole island's height (57–59 FPS there, 123 without it); thinned to the pixel at the
   cameras' floor and without roads, 0.23 M (117 FPS).
+- **The cells' lines over a mapped grid are the board's grid** (stage W2): drawn as the routes
+  are (an instance a piece of an edge no longer than 4 m, its quad laid along it on the screen
+  in the vertex stage, a pixel's ground point from the ground's depth, `ReadGround`), each
+  cell's rings cut to the sector, an edge two cells share once, the heights at a piece's ends
+  from the mesh the sector is drawn in, made on a worker of their own (a dense sector of the
+  island took 10–27 ms, a hitch on the frame's thread), culled by `Shows`. Trap: the
+  quad's widening for the ground's rise between the ends is bounded (`lineRiseMost`): in the
+  perspective a piece beside the picture near the eye's plane was told a rise as wide as the
+  screen, and the lines took 40 ms of the GPU's frame.
 - A unit bigger than a cell stands on the highest ground under its box, its middle and four
   corners (the ground alone, never a deck): its figure is drawn flat at its altitude, so a slope
   under a corner higher than the middle showed through it. A body within a cell reads the ground

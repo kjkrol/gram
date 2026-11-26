@@ -173,6 +173,12 @@
   nothing of it worked out at play.
 - `render`: a mesh's own vertices of 32-bit words kept on the GPU (`Vertices`, `NewVertices`,
   `DrawMeshOptions.Mesh`, `Shader.Vertexed`), numbered by its indices.
+- `board`: a board over a map's cells is saved whole: what its level laid besides the cells
+  (`Laid`: the kinds its ground is drawn as) and the number of its cells (`grid.Mapped.Geometry`),
+  a game saved over other cells refused as it is read.
+- `board/grid`: every ring of a mapped cell's outline (`Mapped.Rings`).
+- `topography`: over a mapped grid the cells' edges are the board's grid, drawn at L2 and closer
+  under its setting and in its line, on the ground the frame drew.
 
 **Fixed**
 - `mosaic.CensusOf` lays a window as far as the cells it counts reach: a cell reaching more

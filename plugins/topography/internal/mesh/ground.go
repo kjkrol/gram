@@ -158,6 +158,29 @@ func (g *Ground) HeightAt(p geom.Vec) float32 {
 	return 0
 }
 
+// heightIn is the ground's height at p in the sector box, as its mesh of the strategic scale
+// tells it or not as coarse says, where that is read; the finest read there where it is not.
+func (g *Ground) heightIn(box geom.AABB, coarse bool, p geom.Vec) float32 {
+	col, row := int((box.TopLeft.X+1e-3)/g.side), int((box.TopLeft.Y+1e-3)/g.side)
+	g.mu.Lock()
+	var in *part
+	if m := g.read[unit{col, row, coarse}]; m != nil {
+		for _, q := range m.parts {
+			if meets(q.square, box) && within(q.square, p) {
+				in = q
+				break
+			}
+		}
+	}
+	g.mu.Unlock()
+	if in != nil {
+		if h, ok := in.heightAt(p); ok {
+			return h
+		}
+	}
+	return g.HeightAt(p)
+}
+
 func within(b geom.AABB, p geom.Vec) bool {
 	return p.X >= b.TopLeft.X && p.X < b.BottomRight.X && p.Y >= b.TopLeft.Y &&
 		p.Y < b.BottomRight.Y

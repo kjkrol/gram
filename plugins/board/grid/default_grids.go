@@ -1,6 +1,7 @@
 package grid
 
 import (
+	"github.com/kjkrol/aabbworld/geom"
 	"github.com/kjkrol/gram/plugins/board/cell"
 	"github.com/kjkrol/gram/plugins/board/internal/grids"
 	"github.com/kjkrol/gram/plugins/board/mapfile"
@@ -41,4 +42,10 @@ type Mapped interface {
 	File() *mapfile.File
 	// KindOf is c's kind as the map maker numbers it; false for no cell.
 	KindOf(c cell.ID) (uint8, bool)
+	// Rings calls fn with each ring of c's outline, round each of its pieces and each of its
+	// holes; fn keeps none of them.
+	Rings(c cell.ID, fn func(ring []geom.Vec))
+	// Geometry is a number of the cells, the same on every run for the same cells: a game
+	// saved over other cells is refused by it.
+	Geometry() uint64
 }

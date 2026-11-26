@@ -94,7 +94,7 @@ func (p *Plugin) layMapped(path string, file *levelFile, m grid.Mapped) (*Level,
 		}
 		level.waiting = append(level.waiting, w)
 	}
-	p.drawnAs = maps.Clone(geo.Surfaces)
+	p.Res.Laid = Laid{Surfaces: maps.Clone(geo.Surfaces)}
 	p.write.Seed(layout)
 	p.level = level
 	return level, nil

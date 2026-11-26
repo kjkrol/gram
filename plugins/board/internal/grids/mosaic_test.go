@@ -211,3 +211,55 @@ func TestAMosaicOfALevelLaidOtherwiseIsRefused(t *testing.T) {
 		t.Error("a level numbering a cell twice read")
 	}
 }
+
+func TestAMosaicWalksEveryRingOfACell(t *testing.T) {
+	cells := cellsOfTheMap()
+	m := readMosaic(t, cells)
+	for _, c := range cells {
+		var got [][]geom.Vec
+		m.Rings(cell.ID(c.ID), func(r []geom.Vec) { got = append(got, slices.Clone(r)) })
+		if len(got) != len(c.Rings) {
+			t.Fatalf("cell %d: %d rings, want %d", c.ID, len(got), len(c.Rings))
+		}
+		for k, r := range c.Rings {
+			var want []geom.Vec
+			for _, corner := range r {
+				want = append(want, corner.At)
+			}
+			if !slices.Equal(got[k], want) {
+				t.Errorf("cell %d's ring %d %v, want %v", c.ID, k, got[k], want)
+			}
+		}
+	}
+	m.Rings(cell.ID(len(cells)), func([]geom.Vec) { t.Error("a ring of no cell") })
+}
+
+func TestAMosaicsGeometryIsItsCellsAlone(t *testing.T) {
+	read := readMosaic(t, cellsOfTheMap()).Geometry()
+	if again := readMosaic(t, cellsOfTheMap()).Geometry(); again != read {
+		t.Errorf("the same cells read twice: geometry %x, then %x", read, again)
+	}
+	given, err := grids.NewMosaic(cellsOfTheMap(), 512, 256)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if g := given.Geometry(); g != read {
+		t.Errorf("the cells given %x, read from the tiles %x", g, read)
+	}
+	for name, change := range map[string]func(cs []mapfile.Cell){
+		"a corner moved":      func(cs []mapfile.Cell) { cs[1].Rings[0][2].At.X = 511 },
+		"a kind changed":      func(cs []mapfile.Cell) { cs[3].Kind = 10 },
+		"an anchor moved":     func(cs []mapfile.Cell) { cs[0].Anchor.Y = 51 },
+		"a box grown":         func(cs []mapfile.Cell) { cs[2].Box.BottomRight.Y = 257 },
+		"a hole filled":       func(cs []mapfile.Cell) { cs[2].Rings = cs[2].Rings[:1] },
+		"a neighbour gone":    func(cs []mapfile.Cell) { cs[0].Neighbours = cs[0].Neighbours[:1] },
+		"a neighbour other":   func(cs []mapfile.Cell) { cs[3].Neighbours[0].ID = 1 },
+		"a corner's ring cut": func(cs []mapfile.Cell) { cs[0].Rings[0] = cs[0].Rings[0][:3] },
+	} {
+		cs := cellsOfTheMap()
+		change(cs)
+		if g := readMosaic(t, cs).Geometry(); g == read {
+			t.Errorf("%s: the geometry the same, %x", name, g)
+		}
+	}
+}

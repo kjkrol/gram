@@ -314,6 +314,11 @@ func NewPlugin(worldPlugin *world.Plugin, boardPlugin *board.Plugin, lightPlugin
 			Air:     func() air.Weather { return p.sky.DrawnAir() },
 			Hazed:   func() bool { return p.drawnSettings().Haze },
 			Colours: p.surfaceColours,
+			Cells:   brd.Grid.(grid.Mapped),
+			Lines: func() ([4]float32, float32, bool) {
+				g := p.drawnGrid()
+				return g.Grid()
+			},
 		})
 	} else if _, _, _, _, square := p.relief.Lattice(); square {
 		p.ground = terrain.New(drawnGround{p}, boardSurface{p}, liveSky{p}, terrain.Config{

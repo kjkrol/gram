@@ -3,6 +3,7 @@ package mesh
 import (
 	"embed"
 	"image"
+	"sync"
 
 	"github.com/kjkrol/aabbworld/geom"
 	"github.com/kjkrol/gram/camera"
@@ -36,6 +37,11 @@ type Config struct {
 	// Colours is the colour of each kind of surface, a texel a kind from the left, nil till
 	// there is one.
 	Colours func() *render.Image
+	// Cells are the cells whose edges are drawn over the sectors seen at the standard scale's
+	// exact level or closer while Lines says so: in the line it gives, premultiplied, as many
+	// pixels wide. Either nil, none.
+	Cells Cells
+	Lines func() (line [4]float32, width float32, shown bool)
 }
 
 // forgetAfter is how many frames a tile's meshes stay read undrawn
@@ -64,12 +70,22 @@ type Renderer struct {
 	way     []float32
 	tile    []float32
 	word    []float32
+	// the cells' lines of the sectors drawn at the exact standard scale, by sector, those asked
+	// to be made, and the lines' worker's queues, made as it is first asked for
+	lines    map[linesKey]*lines
+	asked    map[linesKey]bool
+	liner    sync.Once
+	toLine   chan lining
+	lineMade chan lining
+	lineOwn  map[string]any
+	lineOpts render.DrawMeshOptions
 }
 
 // sight is what a camera's Compose found: the meshes to draw, its sectors' word to the ground
 // from afar and its grid of them, and whether any sector seen is left to the ground from afar
 type sight struct {
 	parts      []*part
+	lines      []*lines
 	word       []byte
 	cols, rows int
 	side       float32
@@ -81,7 +97,8 @@ var _ render.Direct = (*Renderer)(nil)
 
 // NewRenderer draws g as cfg says.
 func NewRenderer(g *Ground, cfg Config) *Renderer {
-	return &Renderer{ground: g, cfg: cfg, seen: map[camera.Camera]*sight{}}
+	return &Renderer{ground: g, cfg: cfg, seen: map[camera.Camera]*sight{},
+		lines: map[linesKey]*lines{}, asked: map[linesKey]bool{}}
 }
 
 // Levels is how many sectors the last frame drew at each level.
@@ -91,7 +108,8 @@ func (r *Renderer) Levels() [lod.Levels]int { return r.counts }
 func (r *Renderer) Counts() (read, asked int) { return r.ground.count() }
 
 // Compose asks for the opaque pass and for the meshes of every sector cam sees at the level
-// it sees it, each drawn where it is read and the coarser in its place till then.
+// it sees it, each drawn where it is read and the coarser in its place till then, and for the
+// cells' lines over those it sees at the standard scale's exact level or closer.
 func (r *Renderer) Compose(f *render.Frame, cam camera.Camera) {
 	if r.cfg.Seen == nil {
 		return
@@ -119,7 +137,9 @@ func (r *Renderer) Compose(f *render.Frame, cam camera.Camera) {
 		s.word = make([]byte, n)
 	}
 	clear(s.word)
-	s.parts, s.afar, s.counts = s.parts[:0], false, [lod.Levels]int{}
+	s.parts, s.lines, s.afar, s.counts = s.parts[:0], s.lines[:0], false, [lod.Levels]int{}
+	_, _, lined := r.lined()
+	r.takeLines()
 	v.Sectors(func(i int, box geom.AABB, level lod.Level) {
 		s.word[4*i+1] = 255
 		s.counts[level]++
@@ -129,10 +149,16 @@ func (r *Renderer) Compose(f *render.Frame, cam camera.Camera) {
 		}
 		if r.take(box, level >= lod.L4, s) {
 			s.word[4*i] = 255
+			if lined && level <= lod.L2 {
+				r.lineUp(s, box, false)
+			}
 			return
 		}
 		if level < lod.L4 && r.take(box, true, s) {
 			s.word[4*i] = 255
+			if lined && level <= lod.L2 {
+				r.lineUp(s, box, true)
+			}
 			return
 		}
 		s.afar = true
@@ -141,8 +167,13 @@ func (r *Renderer) Compose(f *render.Frame, cam camera.Camera) {
 	r.counts = s.counts
 	if r.frame%60 == 0 && r.frame > forgetAfter {
 		r.ground.forget(r.frame - forgetAfter)
+		r.forgetLines(r.frame - forgetAfter)
 	}
 	f.DrawOpaque()
+	if len(s.lines) > 0 {
+		f.ReadGround()
+		f.DrawAt(f.OnGround(lineLift))
+	}
 }
 
 // take adds the meshes of the scale coarse or not of the tiles box meets to s's, those whose
@@ -207,8 +238,13 @@ func (r *Renderer) neighbours(s *sight) {
 }
 
 // Draw draws the meshes cam's Compose took into the target, and the ground from afar where any
-// sector seen is left to it, under the frame's uniforms u.
+// sector seen is left to it, under the frame's uniforms u; among what is seen through, the
+// cells' lines over them.
 func (r *Renderer) Draw(t render.Target, cam camera.Camera, u render.Uniforms) {
+	if t.Pass == render.SeeThrough {
+		r.drawLines(t, cam)
+		return
+	}
 	s := r.seen[camera.OriginOf(cam)]
 	if t.Screen == nil || t.Depth == nil || s == nil || r.cfg.Colours == nil {
 		return

@@ -1,6 +1,7 @@
 package board
 
 import (
+	"encoding/binary"
 	"fmt"
 	"log"
 	"reflect"
@@ -39,6 +40,13 @@ import (
 type Resources struct {
 	Render   *look.RenderState
 	Settings Settings
+	Laid     Laid
+}
+
+// Laid is what a level laid over a grid a map laid holds beyond its cells, saved with the game:
+// the kind of cell each kind of the map's ground is drawn as, by the map maker's number.
+type Laid struct {
+	Surfaces map[uint8]string
 }
 
 // Plugin wires a Board into a Game; it depends on world, and hands collision its solid ground.
@@ -69,6 +77,7 @@ type Plugin struct {
 	holds       command.Queue[Holds]
 	holdsView   *occupancy.View
 	kept        *plugin.Kept[Settings]
+	laid        *plugin.Kept[Laid]
 	bridges     Bridges
 	cellOf      map[string]func(row any) cell.ID
 	unitKinds   []UnitKind
@@ -76,9 +85,7 @@ type Plugin struct {
 	tiles       []Tile
 	surfaces    []Surface
 	where       map[cell.ID]string // the file and line a level laid the entity on a cell by
-	// the kind of cell each kind of a mapped level's ground is drawn as, by the map's number
-	drawnAs map[uint8]string
-	mini    miniature
+	mini        miniature
 }
 
 // Bridges is what a bridge keeps to besides running straight and level from a head to a head:
@@ -105,6 +112,7 @@ func NewPlugin(g grid.Grid, occupancy cell.Occupancy, worldPlugin *world.Plugin)
 	}
 	p.Res.Settings.Grid = true
 	p.kept = plugin.Keep(&p.Res.Settings)
+	p.laid = plugin.Keep(&p.Res.Laid)
 	p.Self = world.NewSelf(worldPlugin, p)
 	p.kinds.Guard = func(name string) {
 		if err := worldPlugin.InSection(fmt.Sprintf("cell kind %q defined", name),
@@ -266,15 +274,51 @@ func (p *Plugin) keepBridges() {
 // EventHandler is nil: the board handles no input of its own.
 func (p *Plugin) EventHandler() control.EventHandler { return nil }
 
-// Serializable is the board's Settings, kept whole; the terrain is the cells' entities, saved
-// with the ECS.
-func (p *Plugin) Serializable() plugin.Serializable { return p.kept }
+// Serializable is the board's Settings and what a level laid of a map's cells holds besides
+// them, each kept whole, and the number of the cells of a grid a map laid; the terrain is the
+// cells' entities, saved with the ECS. A game saved over other cells is refused as it is read.
+func (p *Plugin) Serializable() plugin.Serializable { return saved{p} }
 
-// Restore takes the Settings loaded and shows what they say.
+// Restore takes the Settings loaded and shows what they say, and what the level laid.
 func (p *Plugin) Restore() {
 	p.kept.Restore()
+	p.laid.Restore()
 	p.write.ShowGrid(p.Res.Settings.Grid)
 	p.write.ShowHolds(p.Res.Settings.Holds)
+}
+
+// saved is the board's part of a save
+type saved struct{ p *Plugin }
+
+func (s saved) Persisted() []any {
+	return append(append(s.p.kept.Persisted(), s.p.laid.Persisted()...), &geometry{s.p})
+}
+
+// geometry is the number of the cells a game is saved over (grid.Mapped.Geometry), none on a
+// grid no map laid
+type geometry struct{ p *Plugin }
+
+func (g *geometry) own() uint64 {
+	if m, ok := g.p.board.Grid.(grid.Mapped); ok {
+		return m.Geometry()
+	}
+	return 0
+}
+
+func (g *geometry) GobEncode() ([]byte, error) { return binary.AppendUvarint(nil, g.own()), nil }
+
+// GobDecode refuses a game saved over other cells than the grid's.
+func (g *geometry) GobDecode(b []byte) error {
+	was, n := binary.Uvarint(b)
+	if n <= 0 {
+		return fmt.Errorf("board: the save tells no number of its cells")
+	}
+	if own := g.own(); was != own {
+		return fmt.Errorf("board: the game was saved over other cells (their number %016x) "+
+			"than the level's (%016x): a level written anew is played from its start", was,
+			own)
+	}
+	return nil
 }
 
 // WithMap has the board drawn and priced by m in place of the simple map. Call before Use.
