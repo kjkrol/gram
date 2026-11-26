@@ -1406,10 +1406,26 @@ the board on the mosaic, roads and navigation).
   do (a group is the plane's, not an origin's), so no road is cut where it leaves a part. The
   roads' network is read from the overview, which `Cut` always gives them to.
   The tests step a ground under an observer that moves (`parts_internal_test.go`, a `levels`
-  of their own in place of the world's read). A ground as large as an island wants its
-  ladder's `Sight` bounded (2026-11-25, the island's demo: 4 km): without one every part stands
-  outlined, Madeira's 6 270 some 2 M cells, 12 M triangles and 7 GB, its first frame 85 s; and
-  its sectors at 256 m, 128 m quadrupling them and tripling the world's tick.
+  of their own in place of the world's read). A ground as large as an island lays its outlines
+  within a ring (`Ladder.Rings[L4]`, the island's demo 4 km, no `Sight`) and is told from afar
+  past it (`Config.Afar` L5, below): with every part outlined Madeira's 6 270 were some 2 M
+  cells, 12 M triangles and 7 GB, its first frame 85 s; and its sectors at 256 m, 128 m
+  quadrupling them and tripling the world's tick.
+- **The ground told from afar is no part of the plane** (2026-11-26, stage 12g, the whole island
+  seen): a grid of the map's `Far` heights twice as wide as its sparsest points stand apart (128 m),
+  laid once in chunks of the overview's tile and drawn with the plane's shader wherever a part is
+  seen and the picture has nothing of it laid: from `Config.Afar` on, and in every part waiting to
+  be laid (a jump). The island's sparsest rung put in the plane was 307 000 points, 12 s and 1.4 GB,
+  8.6 s of it the surface (the Sibson corners of points 90 m apart in buckets of 10 m): no first
+  frame or jump carries that. Each draw discards by the parts' word, a texel a part read once
+  (`mosaicDrawn`): the plane where it is laid, the ground from afar where it is not, both a band of
+  16 m past their edges so no line of sight slips through the step between them; the laid neighbours
+  ride as bits in the texel. A bilinear mask of the parts failed: four parts blend near a corner,
+  and the ground from afar covered a lone laid part's corners for ~200 m. The plane's cells past its
+  last laid part (the walls, up to 640 m) are cut so too. The word follows the picture swapped
+  (`part.drawn` at the batch's swap), never the live plane; `Read.HeightAt` is the heights from afar
+  where a part is not drawn laid. No roads from afar yet: past `Afar` a road is gone, at L4 a
+  ribbon.
 - **Few cells of the game's is the point of the mosaic** (the user's word, 2026-11-22: dense
   where needed, as few as can be elsewhere; a road built of cells every 12 m "kills the
   optimisation"). With groups a strip is one cell however close its points stand: a

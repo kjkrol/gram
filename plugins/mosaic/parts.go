@@ -21,8 +21,9 @@ const (
 const outlineFrom = 3
 
 // part is a square of the ground laid on its own: what stands of it, what is wanted, what is
-// being worked out, how long it has stood finer than wanted, and the board's points, plain
-// roads' points and masks that are its
+// being worked out, how long it has stood finer than wanted, whether any camera sees it and
+// whether the picture shown has the plane standing in it, and the board's points, plain roads'
+// points and masks that are its
 type part struct {
 	box      geom.AABB
 	state    state
@@ -31,6 +32,8 @@ type part struct {
 	origins  []plane.Origin
 	sectors  []int
 	idle     int
+	seen     bool
+	drawn    bool
 	points   []int
 	plain    []int
 	masks    []int

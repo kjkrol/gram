@@ -10,9 +10,14 @@ import (
 // Read reads the ground.
 type Read struct{ p *Plugin }
 
-// HeightAt is the ground's height at (x, y) as it is drawn there.
+// HeightAt is the ground's height at (x, y) as it is drawn there: the map's told from afar
+// where nothing of it is laid.
 func (r *Read) HeightAt(x, y float32) float32 {
-	h, _ := r.p.ground.plane.HeightAt(geom.NewVec(x, y))
+	g, at := r.p.ground, geom.NewVec(x, y)
+	if !g.parts[g.partAt(at)].drawn {
+		return g.m.Far(at)
+	}
+	h, _ := g.plane.HeightAt(at)
 	return h
 }
 

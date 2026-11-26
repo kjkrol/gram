@@ -1,9 +1,9 @@
 // Package mosaic brings a ground laid as a mosaic of cells round points
 // (github.com/kjkrol/mosaic): hills as fine as their shape asks, roads whose lines the cells'
 // edges lie on, drawn sector by sector as finely as the world's ladder sees each and laid part
-// by part as the cameras move: in full where one looks closely, in outline farther off,
-// nothing where none looks. A game gives it a [Map] as the Stage is made, and its colours as
-// a [Look] in its scene.
+// by part as the cameras move: in full where one looks closely, in outline farther off, told
+// from afar where nothing of it is laid, nothing where none looks. A game gives it a [Map] as
+// the Stage is made, and its colours as a [Look] in its scene.
 //
 // # Map
 //
@@ -37,8 +37,11 @@
 // # Config
 //
 // [Config] says how far the ground drawn may lie from the map's at each level of the ladder,
-// how much of it is worked out anew a frame and how much stays laid in full; [Read.Parts] and
-// [Read.Reporter] tell how much is.
+// how much of it is worked out anew a frame, how much stays laid in full and from which level
+// it is told from afar alone: the map's heights from afar as a grid drawn on the GPU, nothing
+// of it laid, so a ground as wide as an island stands whole however far off it is seen, and a
+// part not laid yet stands so till it is; [Read.Parts] and [Read.Reporter] tell how much is
+// laid.
 //
 // # Vocabulary
 //

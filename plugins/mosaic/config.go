@@ -20,6 +20,9 @@ type Config struct {
 	// finer than it is looked at; zero, 24 and 180.
 	Full   int
 	Linger int
+	// Afar is the level from which a sector is drawn from the map's heights told from afar
+	// (Map.Far) alone, nothing of its part laid; zero, none: every level seen is laid.
+	Afar lod.Level
 }
 
 // DefaultTolerances draws the standard scale whole and the strategic one in outline.
@@ -46,6 +49,9 @@ func (c Config) filled() Config {
 	}
 	if c.Linger == 0 {
 		c.Linger = 180
+	}
+	if c.Afar == 0 {
+		c.Afar = lod.Omitted
 	}
 	return c
 }

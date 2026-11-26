@@ -108,6 +108,12 @@
   whether the lamps light it (`Look.Takes`).
 - `atmosphere`: the low clouds hang over a ground no board holds, their bands fitted to the
   relief it tells (`Plugin.OverRelief`).
+- `mosaic`: the ground told from afar, the map's overview heights as a grid twice as wide as its
+  sparsest points stand apart, drawn on the GPU wherever a part is seen and nothing of it laid: from
+  the level `Config.Afar` says on (an island's whole far off, cheap enough to stand at once), and
+  wherever a part waits to be laid, so a camera's jump finds ground at once. The plane is drawn only
+  in the parts laid and a band past them, the ground from afar in the others: no part's side stands
+  as a wall. `Read.HeightAt` tells the heights from afar where nothing is laid.
 
 **Fixed**
 - `mosaic.CensusOf` lays a window as far as the cells it counts reach: a cell reaching more

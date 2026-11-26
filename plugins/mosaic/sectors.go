@@ -49,6 +49,10 @@ type ground struct {
 	jobs     chan built
 	done     chan built
 	asked    int
+	// whether the ground told from afar is laid for the look, and whether the parts' word to
+	// the shaders changed since the renderer took it
+	farLaid bool
+	marked  bool
 }
 
 // levels is where the world's sectors lie and how finely each is seen
@@ -92,6 +96,7 @@ func newGround(m Map, width, height float32, cfg Config) *ground {
 
 func (g *ground) paint(look Look) {
 	g.look = look
+	g.farLaid = false
 	for i := range g.sectors {
 		g.sectors[i].stale = true
 	}
@@ -125,21 +130,27 @@ func middle(box geom.AABB) geom.Vec {
 }
 
 // survey says what each part is wanted as, by the finest any of its sectors is seen: full
-// where one is seen finer than a road's ribbon, outlined where one is seen at all. A part
-// stands finer than wanted a while, and of the full ones no more than the config holds.
+// where one is seen finer than a road's ribbon, outlined where one is seen at all short of the
+// config's Afar, bare where none is (drawn from afar where one is seen). A part stands finer
+// than wanted a while, and of the full ones no more than the config holds.
 func (g *ground) survey(r levels) {
 	for i := range g.parts {
 		p := &g.parts[i]
-		want := bare
+		want, seen := bare, false
 		for _, k := range p.sectors {
 			mid := middle(g.sectors[k].box)
 			level := min(r.LevelAt(mid.X, mid.Y), lod.Omitted)
+			seen = seen || level < lod.Omitted
 			switch {
+			case level >= g.cfg.Afar:
 			case g.cfg.Tolerances[level] < plainly:
 				want = full
 			case level < lod.Omitted && want < outlined:
 				want = outlined
 			}
+		}
+		if seen != p.seen {
+			p.seen, g.marked = seen, true
 		}
 		switch {
 		case want >= p.want:
@@ -352,6 +363,11 @@ func (g *ground) step(r levels, laid func(i int, triangles []float32), swap func
 	}
 	if g.stale == 0 && g.staged {
 		g.staged = false
+		for i := range g.parts {
+			if p := &g.parts[i]; p.drawn != (p.state != bare) {
+				p.drawn, g.marked = p.state != bare, true
+			}
+		}
 		swap()
 	}
 }
