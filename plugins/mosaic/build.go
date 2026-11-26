@@ -59,8 +59,14 @@ func shownAs(k site.Kind) Kind {
 		return Green
 	case site.Track:
 		return Track
+	case site.Crossing:
+		return Crossing
+	case site.Steps:
+		return Steps
+	case site.CarPark:
+		return CarPark
 	}
-	return Crossing
+	return Middle
 }
 
 // laying is what a part of the ground is made of, worked out apart from the plane and put

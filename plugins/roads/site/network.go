@@ -75,13 +75,20 @@ type Network struct {
 	// its kerbs where the land across is narrower than both sides' room.
 	Lands   []Land
 	Reaches []Reach
-	// Footways are the map's pavement lines laid where the table has a section for footways,
-	// Walked what became of each of them.
+	// Footways are the map's pavement lines laid where the table has a section for footways and
+	// its flights of steps where it has one for steps, Walked what became of each of them.
 	Footways []Footway
 	Walked   Walked
-	Aside    Aside
-	kerbs    map[Kerb]*kerbLine
-	order    []*kerbLine
+	// Crossings are the map's crossings laid across the stretches of the ground where the table
+	// has a section for crossings, Crossed what became of each the map draws.
+	Crossings []Crossing
+	Crossed   Crossed
+	// Parks are the map's car parks on the ground, laid where the table has a section for
+	// parking.
+	Parks []Square
+	Aside Aside
+	kerbs map[Kerb]*kerbLine
+	order []*kerbLine
 	// over are the stretches of the ground each stretch of another level passes over or under
 	over map[int][]int
 }
@@ -158,10 +165,11 @@ func (s Stretch) Laid() []geom.Vec {
 
 // Aside is what the level holds that the network lays no road of yet.
 type Aside struct {
-	// Kinds counts the features of the kinds of ways to walk and car parks, and the pedestrian
-	// streets, squares and pavement lines of a level whose table has no section for them, none
-	// a road of the network yet.
+	// Kinds counts the features the network lays none of: the pedestrian streets, squares,
+	// pavement lines, flights of steps, crossings and car parks of a level whose table has no
+	// section for them, and the car parks it leaves out; Parks those car parks by why.
 	Kinds map[mapfile.Kind]int
+	Parks map[string]int
 	// Under counts the roads the map says lie under the ground or within, with no tunnel.
 	Under int
 	// Apart counts the roads' sides whose pavement the map draws as a line of its own.
@@ -169,6 +177,8 @@ type Aside struct {
 	// Squared counts the pieces of pedestrian street the map draws across a square's own
 	// ground, laid as the square.
 	Squared int
+	// Aisles counts the service roads the map draws within a car park, its own ground.
+	Aisles int
 }
 
 // piece is a road of the level's network as mapfile gives it, read
@@ -196,21 +206,36 @@ func pointOf(p xy) point {
 // square's. One whose table has a section for footways lays the map's pavement lines as
 // footways, a road's pavements by its kerbs as the footways beside it say.
 func NewNetwork(features []mapfile.Feature, t Table) (*Network, error) {
-	n := &Network{Aside: Aside{Kinds: map[mapfile.Kind]int{}}}
+	n := &Network{Aside: Aside{Kinds: map[mapfile.Kind]int{}, Parks: map[string]int{}}}
 	_, streets := t.Sections[pedestrian]
+	_, parks := t.Sections[parking]
 	for _, f := range features {
 		switch k := f.Kind(); k {
 		case mapfile.Pedestrian, mapfile.Square:
 			if !streets {
 				n.Aside.Kinds[k]++
 			}
-		case mapfile.Crossing, mapfile.Steps, mapfile.Parking:
-			n.Aside.Kinds[k]++
+		case mapfile.Crossing:
+			if !t.laysCrossings() {
+				n.Aside.Kinds[k]++
+			}
+		case mapfile.Parking:
+			if why := parkedOff(f.Tags); !parks || why != "" {
+				n.Aside.Kinds[k]++
+				if parks {
+					n.Aside.Parks[why]++
+				}
+			}
 		}
 	}
 	lines := n.pavementLines(features, t)
 	if streets {
-		n.Squares = squaresOf(features)
+		n.Squares = squaresOf(features, mapfile.Square, func(mapfile.Feature) bool { return true })
+	}
+	if parks {
+		n.Parks = squaresOf(features, mapfile.Parking, func(f mapfile.Feature) bool {
+			return parkedOff(f.Tags) == ""
+		})
 	}
 	roads, _ := (&mapfile.File{Features: features}).Network()
 	var pieces []piece
@@ -236,6 +261,10 @@ func NewNetwork(features []mapfile.Feature, t Table) (*Network, error) {
 				p.lines = false
 				n.Aside.Squared++
 			}
+			if r.Highway == service && squared(p.pts, float64(a.Half()), n.Parks) {
+				p.lines = false
+				n.Aside.Aisles++
+			}
 		}
 		pieces = append(pieces, p)
 	}
@@ -246,9 +275,9 @@ func NewNetwork(features []mapfile.Feature, t Table) (*Network, error) {
 			kept = append(kept, p)
 		}
 	}
-	if len(lines) > 0 {
+	if walks := sidewalks(lines); len(walks) > 0 {
 		var err error
-		if kept, err = n.besides(kept, lines, t); err != nil {
+		if kept, err = n.besides(kept, walks, t); err != nil {
 			return nil, err
 		}
 	}
@@ -267,7 +296,22 @@ func NewNetwork(features []mapfile.Feature, t Table) (*Network, error) {
 		n.Reaches = nil
 		n.reach(n.order)
 	}
+	if t.laysCrossings() {
+		n.walkCrossings(features, t)
+	}
 	return n, nil
+}
+
+// sidewalks are the pavement lines among footways' lines, its flights of steps left out: a
+// flight is never a road's pavement
+func sidewalks(lines []footLine) []footLine {
+	var out []footLine
+	for _, l := range lines {
+		if !l.flight {
+			out = append(out, l)
+		}
+	}
+	return out
 }
 
 // under reports whether the map says a road lies under the ground or within, with no tunnel

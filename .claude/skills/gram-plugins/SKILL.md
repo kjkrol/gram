@@ -1548,6 +1548,28 @@ the board on the mosaic, roads and navigation).
   (`cast` keeps the first of two hits alike far) and the ground's own points (`Fill`, by
   design).
 
+- **Crossings, steps and car parks** (stage 6b, 2026-11-26, the island's board under the user's
+  ceiling of 409 600 cells): a crossing is one cell across its stretch's whole carriageway (one a
+  lane cost a cell a lane), at an arm's end line where the map draws it within its width and 8 m,
+  the lanes shortened there, not cut (a stub between it and the middle costs every lane a cell);
+  midway it cuts every lane in two, the costliest (three on two lanes). A link through a green
+  strip is the footway's own cell, a refuge through the land between two carriageways the
+  crossing's own: a cell of their own cost one more each. A flight's verges and a car park's
+  closing row are their own cells. A crossing meeting nothing walkable past a kerb (the
+  network's `Sides`) is none: on Funchal's 2 km 251 of 489, the board reaching nothing past nine
+  in ten of those either. With them all and every flight the island was 1 043 cells over its
+  ceiling (410 643): a crossing costing more than two cells is none (`Crossed.Dear`, the user's
+  word made a rule) and a flight meeting nothing to walk on at either end too
+  (`Footway.Laid`; the old town's stairs meet alleys the board lays none of, so most are loose).
+  Traps: a car park cut into pieces by its aisles was a dozen cells,
+  their necks flipping as the map moved: a service road within a car park is its ground, as a
+  pedestrian street in a square; the corners' land a car park gives way to was asked of the
+  junctions in the square of `segCell` a place lies in, and a corner's land past the junction's
+  box was missed or not as the squares fell (`juncsWithin`, by a reach). The census tells a
+  crossing's cost on the plane, its cell and one of every strip with a cell either side of it,
+  a stretch whole counted as one: an upper bound, held to the board laid without crossings on
+  the cuts (`TestTheIslandsCrossingsStepsAndCarParksAreLaid`).
+
 ## roads, with site
 
 - Made after the board and the topography (it grades through the topography's `Write`), before
@@ -1669,6 +1691,13 @@ the board on the mosaic, roads and navigation).
   whose nose lies more than `noseOff` past the ring's carriageway (between two places of the
   junction farther on, Machico's corridor and arm) cut a sector by angle that never reached
   the island.
+
+- **Crossings, steps, car parks in the network** (stage 6b, 2026-11-26): a crossing's sides are
+  told twice, the crossings across numbered anew once those meeting nothing past a kerb are gone
+  (`Crossed.Idle`); a car park's service roads are its ground by `squared`, as a pedestrian
+  street in a square. Trap: a footway's end led on (`leadOn`) read every footway piece's line
+  for every probe; the island's flights of steps took its network from 7 to 23 minutes, so the
+  pieces are found by place (`piecesNear`), met in their order as before.
 
 ## telemetry
 

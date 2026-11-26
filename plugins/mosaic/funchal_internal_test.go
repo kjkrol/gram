@@ -19,7 +19,8 @@ import (
 // full in every part: every junction of the ground laid as its shape says and near its
 // outline, every roundabout's sectors closing round its island, no cell in pieces nor with more
 // than 32 neighbours, every lane's own line in that lane's cell, the squares' edges on the
-// map's lines, the footways' ends on what they meet and the pavement lines walkable.
+// map's lines, the footways' ends on what they meet and the pavement lines walkable; its
+// crossings, flights of steps and car parks laid, a crossing costing two cells at the most.
 func TestTheBoardOfFunchal(t *testing.T) {
 	m, err := Load(os.DirFS("../roads/site/testdata/funchal"), "level.yaml")
 	if err != nil {
@@ -42,9 +43,10 @@ func TestTheBoardOfFunchal(t *testing.T) {
 	if c.Unlaid != 0 {
 		t.Errorf("%d junctions of the ground not laid", c.Unlaid)
 	}
-	want := map[site.Kind]int{site.Lane: 144, site.Pavement: 48, site.Verge: 285,
-		site.Middle: 60, site.Sector: 6, site.Island: 1, site.Separator: 5, site.Islet: 1,
-		site.Square: 6, site.Pedestrian: 9, site.Footway: 22, site.Green: 23}
+	want := map[site.Kind]int{site.Lane: 129, site.Pavement: 47, site.Verge: 264,
+		site.Middle: 52, site.Sector: 6, site.Island: 1, site.Separator: 3, site.Islet: 3,
+		site.Square: 6, site.Pedestrian: 9, site.Footway: 22, site.Green: 23, site.Crossing: 12,
+		site.Steps: 2, site.CarPark: 5}
 	for k, n := range want {
 		if c.Kinds[k] != n {
 			t.Errorf("%d cells of %vs, want %d", c.Kinds[k], k, n)
@@ -73,10 +75,24 @@ func TestTheBoardOfFunchal(t *testing.T) {
 	// one end short, where a piece of footway laid in narrow land meets the pavement beyond
 	// it, one at a point; the pavement lines unwalked where they cross a junction's corners or
 	// where crossings meet them
-	if c.Ends != 30 || c.Short > 1 || c.Pointed > 1 || c.Unwalked > 40 {
+	if c.Ends != 30 || c.Short > 1 || c.Pointed > 1 || c.Unwalked > 34 {
 		t.Errorf("of %d footways' ends meeting something %d short of it, %d at a point; %.1f m "+
 			"of pavement lines with no walkable cell by them", c.Ends, c.Short, c.Pointed,
 			c.Unwalked)
+	}
+	if c.Flights != 2 || c.FlightsShort+c.FlightsPointed > 0 {
+		t.Errorf("of %d flights' ends meeting something %d short, %d at a point", c.Flights,
+			c.FlightsShort, c.FlightsPointed)
+	}
+	// a crossing reaching a walkable cell on one side alone crosses a street with a pavement on
+	// one side
+	if c.Crossings != [3]int{0, 1, 11} || c.Cost > 15 || c.Costliest > 2 {
+		t.Errorf("crossings by the sides they reach a walkable cell on %v, costing %d cells, "+
+			"the most %d", c.Crossings, c.Cost, c.Costliest)
+	}
+	if c.Walks != 44 || c.WalksApart != 53 || c.Parked < 12000 {
+		t.Errorf("the walkable cells in %d parts, %d with no crossing; car parks of %.0f m²",
+			c.Walks, c.WalksApart, c.Parked)
 	}
 	if b := m.Lay(side, side); b.Report.Pieces[site.Green] != 0 ||
 		b.Report.Pieces[site.Footway] > 1 {

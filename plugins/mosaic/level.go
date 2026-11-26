@@ -62,13 +62,22 @@ func Load(fsys fs.FS, name string) (Map, error) {
 		return Map{}, err
 	}
 	if tier > 0 {
-		// the pavement lines lie in the level as it is alone, and the network lays them too
+		// the ways to walk lie in the level as it is alone, a car park smaller than the overview
+		// keeps there too, and the network lays them
 		fine, err := l.Within(all, 0)
 		if err != nil {
 			return Map{}, err
 		}
+		far := map[string]bool{}
+		for _, f := range features {
+			if f.Kind() == mapfile.Parking {
+				far[f.ID] = true
+			}
+		}
 		for _, f := range fine {
-			if f.Kind() == mapfile.Pavement {
+			switch k := f.Kind(); {
+			case k == mapfile.Pavement || k == mapfile.Crossing || k == mapfile.Steps,
+				k == mapfile.Parking && !far[f.ID]:
 				features = append(features, f)
 			}
 		}

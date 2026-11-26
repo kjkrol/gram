@@ -56,19 +56,23 @@ type Kind uint8
 // The kinds: the ground itself, a road's lanes, its pavement, its verge and a junction's
 // island, the ground a road keeps beside it, and a junction's carriageway; a square's or a
 // pedestrian street's ground, the land between roads, a footway, the green strip between a
-// footway and a carriageway, and a track's way.
+// footway and a carriageway, and a track's way; a pedestrian crossing, a flight of steps and a
+// car park.
 const (
 	Ground Kind = iota
 	Carriageway
 	Pavement
 	Verge
 	Roadside
-	Crossing
+	Middle
 	Square
 	Separator
 	Footway
 	Green
 	Track
+	Crossing
+	Steps
+	CarPark
 	Kinds
 )
 
@@ -86,10 +90,13 @@ var DefaultLook = Look{Colors: [Kinds]color.RGBA{
 	Pavement:    {R: 176, G: 170, B: 158, A: 255},
 	Verge:       {R: 120, G: 150, B: 84, A: 255},
 	Roadside:    {R: 104, G: 144, B: 80, A: 255},
-	Crossing:    {R: 84, G: 86, B: 90, A: 255},
+	Middle:      {R: 84, G: 86, B: 90, A: 255},
 	Square:      {R: 188, G: 178, B: 156, A: 255},
 	Separator:   {R: 110, G: 146, B: 80, A: 255},
 	Footway:     {R: 168, G: 162, B: 150, A: 255},
 	Green:       {R: 108, G: 156, B: 74, A: 255},
 	Track:       {R: 138, G: 118, B: 92, A: 255},
+	Crossing:    {R: 206, G: 206, B: 200, A: 255},
+	Steps:       {R: 150, G: 140, B: 128, A: 255},
+	CarPark:     {R: 112, G: 112, B: 116, A: 255},
 }}

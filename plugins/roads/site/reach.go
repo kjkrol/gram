@@ -35,7 +35,8 @@ type Facing struct {
 	Kerb   Kerb
 	Square int
 	// Footway is the footway whose edge lies across instead, -1 where none: its left edge as the
-	// world lies where FootwayLeft, met Along its path so far.
+	// world lies where FootwayLeft. Along is how far along the path of the kerb or the footway
+	// across the place meets it.
 	Footway     int
 	FootwayLeft bool
 	Along       float32
@@ -253,7 +254,9 @@ func (n *Network) facing(ix kerbIndex, kl *kerbLine, s float64) (Facing, bool) {
 	if hit.kerb != nil {
 		f.Kerb = hit.kerb.k
 		room, walk = hit.kerb.room, hit.kerb.walk
-		_, way = hit.kerb.path.frame(hit.s0 + u*(hit.s1-hit.s0))
+		at := hit.s0 + u*(hit.s1-hit.s0)
+		f.Along = float32(at)
+		_, way = hit.kerb.path.frame(at)
 	} else {
 		f.Square = hit.square
 	}

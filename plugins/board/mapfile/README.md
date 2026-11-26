@@ -68,7 +68,21 @@ A level whose table has a section for `footway` lays its pavement lines (`footwa
 as footways, each as wide as its `width` says or as the section's `lanes` of `lane`, standing
 as high as its `kerb`, with its `verge` either side; a road's side has its pavement by the kerb
 where such a line lies on the kerb, and none where one runs beside it farther off, the land
-between a green strip.
+between a green strip. A section for `steps` lays the flights of steps alike, footways of their
+own kind that never stand for a road's pavement, none meeting nothing to walk on at either end.
+
+```yaml
+  steps: {lane: 2, kerb: 0.12, verge: 0.5}
+  crossing: {lane: 4}          # a crossing's width along the road, where the map gives none
+  parking: {}                  # car parks laid
+```
+
+A level whose table has a section for `crossing` lays its crossings across its carriageways, as
+wide along the road as the crossing way's `width` says or as the section's `lanes` of `lane`,
+none where nothing walkable lies past a kerb or where it would cost more than two cells; one for
+`parking` lays its car parks on the ground, a service road within one its ground, those the map
+says lie under it, in a building of storeys, on a roof, along a carriageway's lane
+(`parking=lane`) or beside it (`parking=street_side`) left out.
 
 `size` is required. `heights` and `features` are each optional: a level without the first is
 flat at zero, without the second bare.
@@ -131,7 +145,7 @@ rules read these tags alone (`mapfile.Keys`), so a map maker writes it with thes
 | `sidewalk`, `sidewalk:both`, `sidewalk:left`, `sidewalk:right` | a pavement beside the road: `yes`, `both`, `left`, `right`, `no`, `none`, or `separate`, drawn as a line of its own |
 | `bridge`, `tunnel`, `layer` | over or under: a bridge, a tunnel, and the layer it lies on |
 | `location`, `indoor` | `location=underground` or `indoor`: under the ground or within, with no tunnel |
-| `parking` | a car park's: `surface`, `underground`, `multi-storey`, `rooftop` |
+| `parking` | a car park's: `surface`, `street_side`, `lane`, `underground`, `multi-storey`, `rooftop` |
 
 ### Readers
 
@@ -146,16 +160,20 @@ What a feature becomes is its reader's:
 | `ford=yes` | `Point` | a square or hex board | a ford of the river it lies on |
 | a square, `highway=pedestrian` | `Polygon` | the mosaic | a square, a cell within its outline, where the table has a section for pedestrian streets |
 | a pavement, `highway=footway`, `footway=sidewalk` | `LineString` | the mosaic | a footway along its line, where the table has a section for footways, or the pavement by the kerb of the road it lies on |
+| a crossing, `footway=crossing` or `highway=crossing` | `LineString`, `Point` | the mosaic | one cell across the carriageway it crosses, between two lines across, where the table has a section for crossings; past a kerb the footway beyond a green strip goes on to it, and it goes on through the land between two carriageways |
+| steps, `highway=steps` | `LineString` | the mosaic | a flight of steps along its line, where the table has a section for steps |
+| a car park, `amenity=parking` | `Polygon` | the mosaic | a car park, a cell within its outline past the roads' land, where the table has a section for parking |
 | any tag the level's table names | `Polygon` | a square or hex board | the kind of the cells whose middles it holds |
 
 The mosaic refuses a road the manifest names no section for, never skips it: a road missing
 from the picture is harder to find than a message. It lays a road of every section the table
-has, by its tags as `roads/site` reads them, and no crossing, steps or car park yet. The
-pedestrian streets and the squares it lays where the table has a section for pedestrian
-streets, and leaves aside where not; a piece of pedestrian street lying for half its length
-or more in a square, its whole width within, is the square's. The pavement lines it lays where
-the table has a section for footways, and leaves aside where not. A level whose tiles carry a
-board it lays from them, working out nothing of its roads.
+has, by its tags as `roads/site` reads them. The pedestrian streets and the squares it lays
+where the table has a section for pedestrian streets, and leaves aside where not; a piece of
+pedestrian street lying for half its length or more in a square, its whole width within, is
+the square's, and a service road so in a car park the car park's. The pavement lines, the
+crossings, the flights of steps and the car parks it lays where the table has a section for
+each, and leaves aside where not. A level whose tiles carry a board it lays from them, working
+out nothing of its roads.
 
 ### Where roads meet
 
@@ -270,9 +288,11 @@ two such columns. A cell is its group (`uint32`), its kind (`uint8`), and the st
 junction and piece of the level's roads it is of (`int32` each, -1 none), as the rules number
 them.
 
-The kinds of the mosaic's rules (`mosaic/site`, rules 3): `0` a lane, `1` a pavement, `2` a
+The kinds of the mosaic's rules (`mosaic/site`, rules 7): `0` a lane, `1` a pavement, `2` a
 verge, `3` a junction's middle, `4` a roundabout's sector, `5` an island, `6` the bank beside a
 verge, drawn alone, `7` a separator, `8` an islet, `9` a square, `10` a pedestrian street, `11`
-a footway, `12` a green strip, `13` a track's way. A cell of land no road's, a separator's, an
-islet's, a square's, a footway's or its verge's, a green strip's or the verge of a small block
-or of a square, is of no stretch, strip or junction: its piece is its number among its kind's.
+a footway, `12` a green strip, `13` a track's way, `14` a crossing, `15` steps, `16` a car park.
+A cell of land no road's, a separator's, an islet's, a square's, a footway's, steps' or a
+footway's verge's, a green strip's, a car park's or the verge of a small block or of a square,
+is of no stretch, strip or junction: its piece is its number among its kind's. A crossing's is
+of its stretch, its piece the crossing's number in the network.

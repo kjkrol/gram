@@ -14,10 +14,10 @@ import (
 )
 
 // TestABoardIsTheSameWhereverItsMapLies lays small cuts of Madeira's level, roads/site's
-// testdata/cases (© OpenStreetMap contributors, under the ODbL), at their own corner, a
-// kilometre on, where they lie on the island and at a corner of no whole metre: as many cells
-// of each kind every time, none in pieces, every point where it stood at the corner moved,
-// within a centimetre.
+// testdata/cases (© OpenStreetMap contributors, under the ODbL), their crossings, steps and car
+// parks among them, at their own corner, a kilometre on, where they lie on the island and at a
+// corner of no whole metre: as many cells of each kind every time, none in pieces, every point
+// where it stood at the corner moved, within a centimetre.
 func TestABoardIsTheSameWhereverItsMapLies(t *testing.T) {
 	for _, c := range []struct {
 		name string
@@ -33,6 +33,9 @@ func TestABoardIsTheSameWhereverItsMapLies(t *testing.T) {
 		{"loop", geom.NewVec(13370, 21437)},
 		{"long-ring", geom.NewVec(35472, 31357)},
 		{"machico", geom.NewVec(52342, 23596)},
+		{"crossings", geom.NewVec(39600, 30704)},
+		{"steps", geom.NewVec(39776, 30896)},
+		{"car-park", geom.NewVec(39952, 30864)},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			f, err := mapfile.Load(os.DirFS("../../roads/site/testdata/cases/"+c.name),

@@ -128,6 +128,9 @@ func ringsAt(t *testing.T, f *mapfile.File, at geom.Vec, side float32) (Census, 
 			}
 		}
 	}
+	c.Walks, c.Joined = k.parts[0].count()
+	c.WalksApart, c.JoinedApart = k.parts[1].count()
+	c.Parked = float32(k.parked)
 	sectors := map[[2]int]bool{}
 	var kinds [3]int
 	for _, cell := range g.board.Cells {

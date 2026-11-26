@@ -2,6 +2,7 @@ package site
 
 import (
 	"math"
+	"slices"
 
 	roads "github.com/kjkrol/gram/plugins/roads/site"
 	"github.com/kjkrol/mosaic/plane"
@@ -136,15 +137,21 @@ func (b *builder) joinLands() {
 }
 
 // landCell is the cell of a land's of a kind a place lies in: its piece along the land's
-// spine, cut as a strip is
+// spine, cut as a strip is and where a crossing's refuge cuts it
 func (b *builder) landCell(k Kind, li int, at xy) Cell {
 	piece := 0
 	if li >= 0 {
 		li = b.lands[li].as
-		if sp := b.spineOf(li); sp != nil && sp.total > longest {
+		sp := b.spineOf(li)
+		if sp != nil && sp.total > longest {
 			n := int(math.Ceil(sp.total / longest))
 			s, _ := sp.foot(at)
 			piece = max(0, min(n-1, int(s*float64(n)/sp.total)))
+		}
+		if cuts := b.refugeBreaks[li]; len(cuts) > 0 && sp != nil {
+			s, _ := sp.foot(at)
+			passed, _ := slices.BinarySearch(cuts, s)
+			piece = piece*(len(cuts)+1) + passed
 		}
 	}
 	return b.numberOf(k, li, piece)
@@ -224,6 +231,8 @@ type side struct {
 	walk       float64
 	bank       row
 	lift       float32
+	// edge is how far from the path its strips reach
+	edge float64
 }
 
 // rowsBeyond are a kerb's rows at a station: its own strips where the land has room for
@@ -232,12 +241,24 @@ type side struct {
 // place's thing the station's, other things' rows naming theirs
 func (b *builder) rowsBeyond(sd side, bs beyond, at, left xy) []row {
 	if !bs.narrow {
-		out := make([]row, 0, len(sd.strips)+1)
+		out := make([]row, 0, len(sd.strips)+2)
+		far := 0.0
 		for _, r := range sd.strips {
 			if r.kind == Verge && bs.yard != nil {
 				r.cell = *bs.yard
 			}
 			out = append(out, r)
+			far = math.Max(far, sd.sign*float64(r.off))
+		}
+		// a car park beyond the strips holds their far edge by the mirror of their last row, or
+		// past it where the row stands past the edge
+		if m := math.Max(2*sd.edge-far, far+rowsApart); sd.edge > 0 && far > 0 &&
+			len(b.parks) > 0 {
+			q := at.add(left.mul(sd.sign * m))
+			if pk := b.parkAt(q); pk != nil {
+				out = append(out, row{off: float32(sd.sign * m), kind: CarPark,
+					cell: b.areaCell(pk, q), turn: turnPark, park: pk.q + 1})
+			}
 		}
 		return append(out, sd.bank)
 	}
@@ -317,7 +338,7 @@ func (b *builder) facingRow(f roads.Facing, at xy) (row, bool) {
 			return row{}, false
 		}
 		s, _ := ft.path.foot(at)
-		return row{kind: Footway, cell: b.footCell(ft, s), turn: turnPavement, foot: ft.fi + 1,
+		return row{kind: ft.kind, cell: b.footCell(ft, s), turn: turnPavement, foot: ft.fi + 1,
 			lift: ft.f.Across.Kerb}, true
 	case f.Square >= 0:
 		c, ok := b.squareCell(f.Square, at)
@@ -341,10 +362,8 @@ func (b *builder) facingRow(f roads.Facing, at xy) (row, bool) {
 			return row{}, false
 		}
 		s, _ := o.path.foot(at)
-		k := kindOf(o.s.Across.Strips[strip].Kind)
-		return row{kind: k, turn: turnOf(k), owner: o.si + 1,
-			cell: Cell{Kind: k, Stretch: o.si, Strip: strip, Junction: -1,
-				Piece: o.pieceAt(s)}}, true
+		c := o.stripCell(strip, s)
+		return row{kind: c.Kind, turn: turnOf(c.Kind), owner: o.si + 1, cell: c}, true
 	case f.Kerb.Junction >= 0:
 		j := b.juncs[f.Kerb.Junction]
 		if j == nil {
@@ -365,28 +384,30 @@ func (r *road) pieceAt(s float64) int {
 	return k
 }
 
-// sideOfRoad is what a road keeps beyond its kerb on a side, the left where sign > 0
-func (r *road) sideOfRoad(sign float64, piece int) side {
+// sideOfRoad is what a road keeps beyond its kerb on a side at a place s along it, the left
+// where sign > 0
+func (r *road) sideOfRoad(sign, s float64) side {
 	sd := side{sign: sign, kerb: float64(r.rows.half), lift: r.s.Across.Kerb,
 		walk: r.walk[sideOf(sign)], inner: row{off: 0}}
 	best := math.Inf(-1)
-	for i, s := range r.s.Across.Strips {
-		kind := kindOf(s.Kind)
-		cell := Cell{Kind: kind, Stretch: r.si, Strip: i, Junction: -1, Piece: piece}
+	for i, st := range r.s.Across.Strips {
+		cell := r.stripCell(i, s)
+		kind := cell.Kind
 		for _, o := range r.rows.strips[i] {
 			rw := row{off: o, kind: kind, cell: cell, lift: lift(kind, r.s.Across.Kerb),
 				turn: turnOf(kind)}
 			switch {
-			case s.Kind.Within():
+			case st.Kind.Within():
 				if d := sign * float64(o); d > best {
 					best, sd.inner = d, rw
 				}
-			case float64(s.Offset)*sign > 0:
+			case float64(st.Offset)*sign > 0:
 				sd.strips = append(sd.strips, rw)
 			}
 		}
 	}
 	sd.bank = row{off: r.rows.banks[sideOf(sign)], kind: Bank, turn: turnBank, drawn: true}
+	sd.edge = r.edge(sign)
 	return sd
 }
 
@@ -499,7 +520,8 @@ func (b *builder) put(st station, r row, path *line, thing int, along, apart flo
 	p.Drawn = p.Drawn || r.drawn
 	p.Step = stepOf(r.kind)
 	c := cand{p: p, kind: r.kind, cell: r.cell, thing: thing, apart: apart, turn: r.turn,
-		test: r.kind, along: along, side: math.Copysign(1, float64(r.off)), square: r.square}
+		test: r.kind, along: along, side: math.Copysign(1, float64(r.off)), square: r.square,
+		park: r.park}
 	if fi := b.footOf(thing); fi >= 0 {
 		c.foot = fi + 1
 	}
@@ -523,6 +545,11 @@ func (b *builder) put(st station, r row, path *line, thing int, along, apart flo
 	if (r.kind == Middle || r.kind == Sector) && c.thing < 0 && r.square == 0 {
 		c.cell = b.juncs[-1-c.thing].middle(xyOf(p.At))
 		c.kind = c.cell.Kind
+	}
+	if pa := b.passageAt(at, r.kind); pa != nil {
+		c.cell, c.kind = pa.cell, pa.cell.Kind
+		c.p.Height += lift(c.kind, pa.r.s.Across.Kerb) - r.lift
+		c.p.Step = stepOf(c.kind)
 	}
 	b.add(c)
 }

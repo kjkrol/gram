@@ -22,15 +22,17 @@ func kindOf(k roads.StripKind) Kind {
 		return Track
 	case roads.Walkway:
 		return Footway
+	case roads.Flight:
+		return Steps
 	}
 	return Verge
 }
 
 func turnOf(k Kind) int {
 	switch k {
-	case Lane, Pedestrian, Track:
+	case Lane, Pedestrian, Track, Crossing:
 		return turnLane
-	case Pavement, Footway:
+	case Pavement, Footway, Steps:
 		return turnPavement
 	}
 	return turnVerge
@@ -39,17 +41,17 @@ func turnOf(k Kind) int {
 // lift is how far over the ground a cell of a kind stands: what stands past a kerb, its height
 func lift(k Kind, kerb float32) float32 {
 	switch k {
-	case Pavement, Verge, Island, Separator, Islet, Footway, Green:
+	case Pavement, Verge, Island, Separator, Islet, Footway, Green, Steps:
 		return kerb
 	}
 	return 0
 }
 
 // stepOf is the step a cell of a kind stands apart in height at: the carriageway's from what
-// stands past its kerb
+// stands past its kerb, a crossing's way on through the land between roads with it
 func stepOf(k Kind) uint32 {
 	switch k {
-	case Lane, Middle, Sector, Pedestrian, Track:
+	case Lane, Middle, Sector, Pedestrian, Track, Crossing:
 		return 1
 	}
 	return 0
@@ -67,9 +69,7 @@ func (b *builder) heightOn(ground func(xy) float32) func(geom.Vec) float32 {
 func (b *builder) layRoad(r *road) {
 	reach := r.rows.reach()
 	for k := range r.pieces() {
-		bounds := append(append([]float64{r.cuts[k]}, b.changes(r, r.cuts[k], r.cuts[k+1])...),
-			r.cuts[k+1])
-		sides := [2]side{r.sideOfRoad(-1, k), r.sideOfRoad(1, k)}
+		bounds := b.bounds(r, r.cuts[k], r.cuts[k+1])
 		for q := 0; q+1 < len(bounds); q++ {
 			head, tail := float32(2*cutHalf), float32(2*cutHalf)
 			if k == 0 && q == 0 {
@@ -78,6 +78,9 @@ func (b *builder) layRoad(r *road) {
 			if k == r.pieces()-1 && q+2 == len(bounds) {
 				tail = float32(2 * r.half[1])
 			}
+			if length := float32(bounds[q+1] - bounds[q]); head+tail > length-0.2 {
+				head, tail = min(head, length/2), min(tail, length/2)
+			}
 			l := plane.Line{
 				Path: vecs(r.path.between(bounds[q], bounds[q+1])), Spacing: float32(r.spacing[k]),
 				Fine: fineApart, Within: strays, Smooth: smooth, Reach: reach, Head: head,
@@ -85,25 +88,7 @@ func (b *builder) layRoad(r *road) {
 			}
 			for _, st := range stationsOf(l) {
 				s, _ := r.path.foot(st.at)
-				for i, strip := range r.s.Across.Strips {
-					if !strip.Kind.Within() {
-						continue
-					}
-					kind := kindOf(strip.Kind)
-					cell := Cell{Kind: kind, Stretch: r.si, Strip: i, Junction: -1, Piece: k}
-					for _, o := range r.rows.strips[i] {
-						b.put(st, row{off: o, kind: kind, cell: cell, turn: turnOf(kind)}, r.path,
-							r.si, s, 0.5)
-					}
-				}
-				for _, sd := range sides {
-					kerb := roads.Kerb{Stretch: r.si, Left: sd.sign > 0, Junction: -1, Corner: -1}
-					out := st.left.mul(sd.sign)
-					bs := b.beyondAt(kerb, s+r.from, st.at.add(out.mul(sd.kerb)), out)
-					for _, rw := range b.rowsBeyond(sd, bs, st.at, st.left) {
-						b.put(st, rw, r.path, r.si, s, 0.5)
-					}
-				}
+				b.station(r, st, s, 0.5)
 			}
 		}
 		path := r.path.between(r.cuts[k], r.cuts[k+1])
@@ -130,6 +115,29 @@ func (b *builder) layRoad(r *road) {
 	b.plain(plain, Bank)
 }
 
+// station lays a road's rows across it at a station s along its path: its carriageway's, and
+// beyond each kerb what stands there, each point standing apart from another thing's
+func (b *builder) station(r *road, st station, s, apart float64) {
+	for i, strip := range r.s.Across.Strips {
+		if !strip.Kind.Within() {
+			continue
+		}
+		cell := r.stripCell(i, s)
+		for _, o := range r.rows.strips[i] {
+			b.put(st, row{off: o, kind: cell.Kind, cell: cell, turn: turnOf(cell.Kind)}, r.path,
+				r.si, s, apart)
+		}
+	}
+	for _, sd := range [2]side{r.sideOfRoad(-1, s), r.sideOfRoad(1, s)} {
+		kerb := roads.Kerb{Stretch: r.si, Left: sd.sign > 0, Junction: -1, Corner: -1}
+		out := st.left.mul(sd.sign)
+		bs := b.beyondAt(kerb, s+r.from, st.at.add(out.mul(sd.kerb)), out)
+		for _, rw := range b.rowsBeyond(sd, bs, st.at, st.left) {
+			b.put(st, rw, r.path, r.si, s, apart)
+		}
+	}
+}
+
 // row is a row of points laid along a path: its offset, what it is and when it is laid; a
 // row of another thing's than the line's names its road (1 the first) or, below zero, its
 // junction (-1 the first), a square's its square (1 the first), a footway's its footway (1 the
@@ -144,6 +152,7 @@ type row struct {
 	owner  int
 	square int
 	foot   int
+	park   int
 }
 
 // along notes the points of rows laid along one path at its stations, worked out once
@@ -277,17 +286,17 @@ func (b *builder) layJoints() {
 					return
 				}
 			}
-			piece := 0
+			end := 0.0
 			if e == 1 {
-				piece = r.pieces() - 1
+				end = r.path.total
 			}
-			s := r.s.Across.Strips[i]
-			kind := kindOf(s.Kind)
+			cell := r.stripCell(i, end)
+			kind := cell.Kind
 			at := mid.add(t.mul(along)).add(n.mul(u))
 			pt := b.point(at, kind, lift(kind, r.s.Across.Kerb))
 			pt.Height += b.ground(mid)
-			b.add(cand{p: pt, kind: kind, thing: r.si, apart: 0.3, turn: turnJoint, test: kind,
-				cell: Cell{Kind: kind, Stretch: r.si, Strip: i, Junction: -1, Piece: piece}})
+			b.add(cand{p: pt, kind: kind, thing: r.si, apart: 0.3, turn: turnJoint,
+				test: kindOf(r.s.Across.Strips[i].Kind), cell: cell})
 		}
 		for _, u := range us {
 			side(ra, ea, fa, u, -ra.half[ea])

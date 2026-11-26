@@ -18,3 +18,6 @@ roads:
   service: {lanes: 1, lane: 3, walk: 2, kerb: 0.12, verge: 1.5, sidewalk: no}
   pedestrian: {lanes: 1, lane: 4, verge: 1.5}
   footway: {lane: 2, kerb: 0.12, verge: 0.5}
+  steps: {lane: 2, kerb: 0.12, verge: 0.5}
+  crossing: {lane: 4}
+  parking: {}

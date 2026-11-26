@@ -93,6 +93,8 @@ type road struct {
 	from float64
 	// where a road that ends runs into this one with no place of the map there, along it
 	mouths [][2]float64
+	// the crossings across it, in order along it
+	crossings []crossAt
 }
 
 func (r *road) pieces() int { return len(r.cuts) - 1 }
@@ -152,6 +154,7 @@ type cand struct {
 	end    bool
 	foot   int
 	target bool
+	park   int
 }
 
 // The turns things are laid in: what is laid first keeps its place where another's would
@@ -164,9 +167,11 @@ const (
 	turnSquare
 	turnPavement
 	turnCornerPavement
+	turnPassage
 	turnLand
 	turnVerge
 	turnCornerVerge
+	turnPark
 	turnCap
 	turnIsland
 	turnBank
@@ -188,6 +193,7 @@ type builder struct {
 	reaches map[roads.Kerb][]int
 	lands   []landInfo
 	squares []*square
+	parks   []*square
 	numbers map[numbered]int
 	counts  map[Kind]int
 	// the footways laid and by place, where a green strip's cell is cut along its reach and
@@ -199,6 +205,12 @@ type builder struct {
 	endsOn   map[roads.Kerb][]float64
 	// the junctions by the squares of segCell their boxes reach, made the first time asked
 	juncSegs map[[2]int][]*junc
+	// where the crossings go on past their kerbs, by the squares of segCell they reach, and
+	// where they cut a reach's green strip and a land's cells along its spine
+	passages     []*passage
+	passageSegs  map[[2]int][]*passage
+	linkBreaks   map[int][]float64
+	refugeBreaks map[int][]float64
 }
 
 // the side of the squares the roads are found by place in
@@ -234,6 +246,26 @@ func (b *builder) juncsNear(p xy) []*junc {
 		}
 	}
 	return b.juncSegs[cellAt(p)]
+}
+
+// juncsWithin are the junctions whose boxes lie within reach of a place, in their order: what
+// the squares of segCell happen to hold of them must not decide
+func (b *builder) juncsWithin(p xy, reach float64) []*junc {
+	b.juncsNear(p)
+	lo, hi := cellAt(p.sub(xy{reach, reach})), cellAt(p.add(xy{reach, reach}))
+	var out []*junc
+	for x := lo[0]; x <= hi[0]; x++ {
+		for y := lo[1]; y <= hi[1]; y++ {
+			for _, j := range b.juncSegs[[2]int{x, y}] {
+				if p.x >= j.lo.x-reach && p.y >= j.lo.y-reach && p.x <= j.hi.x+reach &&
+					p.y <= j.hi.y+reach && !slices.Contains(out, j) {
+					out = append(out, j)
+				}
+			}
+		}
+	}
+	slices.SortFunc(out, func(a, c *junc) int { return a.ji - c.ji })
+	return out
 }
 
 // rank is how much a road of a highway has the say over another where both would lie
@@ -359,6 +391,7 @@ func (b *builder) plan() {
 			r.cuts = append(r.cuts, r.path.total*float64(k)/float64(n))
 		}
 	}
+	b.planCrossings()
 	// two roads end to end stand their pairs as far either side of the line they meet on
 	for _, r := range b.roads {
 		for e := range 2 {
@@ -377,6 +410,7 @@ func (b *builder) plan() {
 	b.planLands()
 	b.planSquares()
 	b.planFootways()
+	b.planPassages()
 	for _, r := range b.roads {
 		if r != nil {
 			b.space(r)
@@ -530,7 +564,7 @@ func (b *builder) space(r *road) {
 	// junction's ground lie beside it, and where a square does, its spacing else
 	near := func(s float64) float64 {
 		at := r.path.point(s)
-		for _, sq := range b.squares {
+		for _, sq := range slices.Concat(b.squares, b.parks) {
 			if sq == nil || at.x < sq.lo.x-reach-margin || at.y < sq.lo.y-reach-margin ||
 				at.x > sq.hi.x+reach+margin || at.y > sq.hi.y+reach+margin {
 				continue
@@ -701,6 +735,9 @@ func (b *builder) gives(c cand, at xy) string {
 		if b.inFootway(at, c.foot-1, footSlack) {
 			return c.test.String() + ": inside a footway"
 		}
+	}
+	if c.park > 0 {
+		return b.parkGives(at)
 	}
 	if c.foot > 0 {
 		return b.footGives(c, at)

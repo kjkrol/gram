@@ -2,12 +2,17 @@ package site
 
 import (
 	"math"
+	"slices"
 
 	roads "github.com/kjkrol/gram/plugins/roads/site"
 )
 
 // The rules of the squares, from the mosaic's proof, lengths in metres.
 const (
+	// a car park's point stands no nearer a road's land, a junction's ground or a footway than
+	// parkClear; a corner's land lies within parkReach of its junction's box
+	parkClear = 0.3
+	parkReach = 8.0
 	// a square's points along its outline, how far either side of it they stand, its points
 	// within and how near its outline they come at the most
 	sqApart  = 1.5
@@ -25,8 +30,9 @@ const (
 // sqCorner is the cosine of the turn past which a square's outline has a pair of its own
 var sqCorner = math.Cos(30 * math.Pi / 180)
 
-// square is a square of the network as the board lays it: its outline, the square on its
-// left, its box, and the way its length runs, along which it is cut as a strip is
+// square is a square of the network as the board lays it, or a car park where park: its
+// outline, the area on its left, its box, and the way its length runs, along which it is cut as a
+// strip is; its thing among the points waiting
 type square struct {
 	q      int
 	poly   []xy
@@ -35,17 +41,29 @@ type square struct {
 	u      xy
 	a, b   float64
 	parts  int
+	park   bool
+	thing  int
 }
 
-// planSquares notes the network's squares large enough to be cells
+// planSquares notes the network's squares and car parks large enough to be cells, the car
+// parks' things past the footways'
 func (b *builder) planSquares() {
-	b.squares = make([]*square, len(b.net.Squares))
-	for q, s := range b.net.Squares {
+	b.squares = b.areasOf(b.net.Squares, false)
+	b.parks = b.areasOf(b.net.Parks, true)
+}
+
+func (b *builder) areasOf(areas []roads.Square, park bool) []*square {
+	out := make([]*square, len(areas))
+	for q, s := range areas {
 		poly := xys(s.Outline)
 		if s.Deep < sqThin || area(poly) < sqLeast || b.away(box(poly, 0)) {
 			continue
 		}
-		sq := &square{q: q, poly: poly, inmost: xyOf(s.Inmost)}
+		sq := &square{q: q, poly: poly, inmost: xyOf(s.Inmost), park: park,
+			thing: -1 - len(b.net.Junctions) - q}
+		if park {
+			sq.thing = -1 - len(b.net.Junctions) - len(b.net.Squares) - len(b.net.Footways) - q
+		}
 		sq.lo, sq.hi = box(poly, 0)
 		// its length's way: the way its outline's points spread the most
 		var c xy
@@ -65,8 +83,9 @@ func (b *builder) planSquares() {
 			sq.a, sq.b = math.Min(sq.a, p.dot(sq.u)), math.Max(sq.b, p.dot(sq.u))
 		}
 		sq.parts = max(1, int(math.Ceil((sq.b-sq.a)/longest)))
-		b.squares[q] = sq
+		out[q] = sq
 	}
+	return out
 }
 
 func (sq *square) partOf(p xy) int {
@@ -87,7 +106,73 @@ func (b *builder) squareCell(q int, at xy) (Cell, bool) {
 	if sq == nil {
 		return Cell{}, false
 	}
-	return b.numberOf(Square, q, sq.partOf(at)), true
+	return b.areaCell(sq, at), true
+}
+
+// areaCell is the cell of a square or a car park a place lies in
+func (b *builder) areaCell(sq *square, at xy) Cell {
+	if sq.park {
+		return b.numberOf(CarPark, sq.q, sq.partOf(at))
+	}
+	return b.numberOf(Square, sq.q, sq.partOf(at))
+}
+
+// parkAt is the car park a place lies in, nil for none
+func (b *builder) parkAt(p xy) *square {
+	for _, pk := range b.parks {
+		if pk != nil && pk.holds(p) {
+			return pk
+		}
+	}
+	return nil
+}
+
+// parkGives says why a car park's point gives way, empty where it does not: on a square, a
+// junction's ground, a road's land, its carriageway, pavement and verge, a corner's, or a
+// footway's way and verge
+func (b *builder) parkGives(at xy) string {
+	if b.squareAt(at) != nil {
+		return "car park: inside a square"
+	}
+	for _, j := range b.juncsWithin(at, parkReach) {
+		if j.in(at, -parkClear) {
+			return "car park: on a junction's ground"
+		}
+		for c, cn := range j.j.Corners {
+			l := lineOf(xys(cn.Path))
+			if len(l.pts) < 2 || inside(j.outline, at) {
+				continue
+			}
+			e, sideOn := b.net.Owner(j.ji, c)
+			_, off := l.foot(at)
+			edge := float64(b.net.Stretches[e.Stretch].Across.Beyond(sideOn))
+			if math.Abs(off) < edge+parkClear {
+				return "car park: on a corner's land"
+			}
+		}
+	}
+	why := ""
+	b.others(at, -1, 30, func(o *road, off, along float64) {
+		if why == "" && along >= -parkClear && along <= o.path.total+parkClear &&
+			math.Abs(off) < o.edge(off)+parkClear {
+			why = "car park: on a road's land"
+		}
+	})
+	if why == "" {
+		b.footsNear(at, -1, 8, func(f *foot, off, along float64) {
+			if why == "" && along > 0 && along < f.path.total &&
+				math.Abs(off) < float64(f.rows.half)+float64(f.f.Across.Beyond(1))+parkClear {
+				why = "car park: on a footway"
+			}
+		})
+	}
+	return why
+}
+
+// edge is how far from a road's line its land reaches on a side, the left where positive: the
+// verge's far edge
+func (r *road) edge(side float64) float64 {
+	return float64(r.rows.half) + float64(r.s.Across.Beyond(float32(math.Copysign(1, side))))
 }
 
 // squareAt is the square a place lies in, nil for none
@@ -244,44 +329,69 @@ func (sq *square) across(k, in xy) float64 {
 	return best
 }
 
-// laySquares lays every square: a pair of rows either side of its outline, the inner the
-// square's, the outer another square's where one lies there, none where a road's kerb holds
-// the land beyond, else its closing row; a pair on the bisector where the outline turns
-// sharply; its inside filled; its innermost place; and its ground masked
+// laySquares lays every square and car park: a pair of rows either side of its outline, the
+// inner its own, the outer another's where one lies there, none where a road's kerb holds the
+// land beyond, else its closing row; a pair on the bisector where the outline turns sharply; its
+// inside filled; its innermost place; and its ground masked. A car park lies past every road's
+// land and every footway, whose rows hold its edge there.
 func (b *builder) laySquares() {
-	for _, sq := range b.squares {
+	for _, sq := range slices.Concat(b.squares, b.parks) {
 		if sq == nil {
 			continue
 		}
-		thing := -1 - len(b.net.Junctions) - sq.q
+		turn, of := turnSquare, sq.q+1
+		if sq.park {
+			turn, of = turnPark, 0
+		}
+		// a square's closing row is a verge round it, a car park's its own: a cell the fewer
+		closing := func(at xy) Cell {
+			if sq.park {
+				return b.areaCell(sq, at)
+			}
+			return b.numberOf(Verge, -1-sq.q, 0)
+		}
 		put := func(at xy, cell Cell, apart float64) {
 			p := b.point(at, cell.Kind, 0)
 			p.Height += b.ground(at)
-			b.add(cand{p: p, kind: cell.Kind, cell: cell, thing: thing, apart: apart,
-				turn: turnSquare, test: cell.Kind, square: sq.q + 1})
+			c := cand{p: p, kind: cell.Kind, cell: cell, thing: sq.thing, apart: apart,
+				turn: turn, test: cell.Kind, square: of}
+			if sq.park {
+				c.park = sq.q + 1
+			}
+			b.add(c)
+		}
+		// off is whether a place is no square's or car park's of the board: a square's lies on
+		// no carriageway, a car park's on no road's land
+		off := func(p xy, slack float64) bool {
+			if sq.park {
+				return b.parkGives(p) != ""
+			}
+			return b.onRoad(p, slack)
 		}
 		// a pair across the outline at a place, the way in given
 		pair := func(k, in xy, h float64, both bool) {
-			if b.onRoad(k, roads.LandLeast) {
+			if off(k, roads.LandLeast) {
 				return
 			}
 			outer := k.sub(in.mul(h))
-			switch o := b.squareAt(outer); {
+			o := b.squareAt(outer)
+			if o == nil && sq.park {
+				o = b.parkAt(outer)
+			}
+			switch {
 			case o == sq:
 				return
 			case o != nil:
-				c, _ := b.squareCell(o.q, outer)
-				put(outer, c, 0.5)
+				put(outer, b.areaCell(o, outer), 0.5)
 			case b.roadAlong(k, in.mul(-1), sqReach) <= sqReach:
 				if c, ok := b.kerbsLand(k, in.mul(-1)); ok {
 					put(outer, c, 0.5)
 				}
 			default:
-				put(outer, b.numberOf(Verge, -1-sq.q, 0), 0.5)
+				put(outer, closing(k), 0.5)
 			}
 			if inner := k.add(in.mul(h)); both && sq.holds(inner) {
-				c, _ := b.squareCell(sq.q, inner)
-				put(inner, c, 0.5)
+				put(inner, b.areaCell(sq, inner), 0.5)
 			}
 		}
 		n := len(sq.poly)
@@ -335,16 +445,14 @@ func (b *builder) laySquares() {
 		for x := sq.lo.x; x <= sq.hi.x; x += sqFill {
 			for y := sq.lo.y; y <= sq.hi.y; y += sqFill {
 				p := xy{x + 0.41, y + 0.57}
-				if !sq.holds(p) || edgeDist(sq.poly, p) < sqInside || b.onRoad(p, sqInside) {
+				if !sq.holds(p) || edgeDist(sq.poly, p) < sqInside || off(p, sqInside) {
 					continue
 				}
-				c, _ := b.squareCell(sq.q, p)
-				put(p, c, 2.0)
+				put(p, b.areaCell(sq, p), 2.0)
 			}
 		}
-		if !b.onRoad(sq.inmost, 0.5) {
-			c, _ := b.squareCell(sq.q, sq.inmost)
-			put(sq.inmost, c, 1.0)
+		if !off(sq.inmost, 0.5) {
+			put(sq.inmost, b.areaCell(sq, sq.inmost), 1.0)
 		}
 		b.board.Masks = append(b.board.Masks, vecs(sq.poly))
 	}

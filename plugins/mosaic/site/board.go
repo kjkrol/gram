@@ -12,7 +12,7 @@ import (
 
 // Rules is the version of the rules a board is laid by: a change that moves a point of a board
 // is a new version, and a board kept in a level's tiles by other rules is refused.
-const Rules = 6
+const Rules = 7
 
 // Kind is what a cell of the board is, or what a point laid for the picture alone shows.
 type Kind uint8
@@ -22,7 +22,9 @@ type Kind uint8
 // keeps beside its verge, in the picture alone; the separator, land between kerbs too narrow
 // for their verges, the islet, an island between roads, a square and a pedestrian street; a
 // footway, a pavement the map draws as a line of its own, the green strip between it and a
-// carriageway beside it, and a track's way.
+// carriageway beside it, and a track's way; a crossing, its stretch's carriageway shared by
+// traffic and pedestrians with the land between roads it goes on through, a flight of steps
+// and a car park.
 const (
 	Lane Kind = iota
 	Pavement
@@ -38,13 +40,16 @@ const (
 	Footway
 	Green
 	Track
+	Crossing
+	Steps
+	CarPark
 	Kinds
 )
 
 func (k Kind) String() string {
 	return [...]string{"lane", "pavement", "verge", "middle", "sector", "island", "bank",
 		"separator", "islet", "square", "pedestrian street", "footway", "green strip",
-		"track"}[k]
+		"track", "crossing", "steps", "car park"}[k]
 }
 
 // Cell is what a group of the board's points is: its kind and whose it is, -1 where none.
@@ -56,8 +61,8 @@ type Cell struct {
 	Strip    int
 	Junction int
 	// Piece is which of a strip's pieces the cell is from its path's start, a junction's
-	// sector or island, or, of a cell of land no road's, a footway's or a green strip's, its
-	// number among those of its kind.
+	// sector or island, a crossing's number in the network, or, of a cell of land no road's, a
+	// footway's or a green strip's, its number among those of its kind.
 	Piece int
 }
 
@@ -174,6 +179,7 @@ func Lay(n *roads.Network, cfg Config) *Board {
 			b.layFootway(f)
 		}
 	}
+	b.layPassages()
 	b.accept()
 	b.mirrors()
 	b.settle()

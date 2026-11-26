@@ -116,6 +116,27 @@
   as a wall. `Read.HeightAt` tells the heights from afar where nothing is laid.
 - `camera.Reaching`, a camera bounding the boxes `Visible` shows (`ReachOf`): the cameras' views
   from above, isometric, turned and tilted tell their reach, a perspective none.
+- `roads/site`, `mosaic/site`: the map's crossings laid across the carriageways where the level's
+  table has a section for them (`Network.Crossings`, `Crossing`, `Placed`, `CrossSide`,
+  `Crossed`): one cell across its stretch's whole carriageway, as wide along the road as the map
+  or the section says, at an arm's end line where the map draws it near one, no lane left
+  between, at the nearest end line of its road where the map draws it on a junction's inner
+  road, over the whole of a stretch too short for it; past a kerb the footway's own cell goes on
+  to it through a green strip, its own cell through the land between two carriageways. A
+  crossing meeting nothing to walk on past a kerb joins nothing and is none (`Crossed.Idle`),
+  and so is one that would cost the board more than two cells (`Crossed.Dear`).
+- `roads/site`, `mosaic/site`: the map's flights of steps laid as footways of their own kind,
+  their way and verges one cell, those meeting nothing to walk on at either end none
+  (`Flight`, `Footway.Flight`, `Footway.Laid`, `Steps`); its car parks one cell of
+  their outline past the roads' land, a service road within one its ground (`Network.Parks`,
+  `Aside.Aisles`, `CarPark`), those under the ground, in a building of storeys, on a roof, along
+  a carriageway's lane or beside it left out (`Aside.Parks`).
+- `mosaic.CensusOf` counts the flights' ends short of what they meet (`Census.Flights`,
+  `FlightsShort`, `FlightsPointed`), the crossings by the sides they reach a walkable cell on and
+  what they cost the board (`Census.Crossings`, `Cost`, `Costliest`), the parts the walkable
+  cells fall in with the crossings and with none (`Walks`, `Joined`, `WalksApart`,
+  `JoinedApart`) and the car parks' area (`Parked`); a `Look` colours a crossing, steps and a car
+  park each its own (`Crossing`, `Steps`, `CarPark`).
 
 **Fixed**
 - `mosaic.CensusOf` lays a window as far as the cells it counts reach: a cell reaching more
@@ -158,10 +179,11 @@
   leaves it over.
 
 **Changed**
-- `mosaic/site.Rules` is 6: a board kept by older rules is laid anew. A group of the board with
+- `mosaic/site.Rules` is 7: a board kept by older rules is laid anew. A group of the board with
   no point of the game's is none: the picture's own points of it are of no group.
-- `mosaic.Load` of a level in tiles reads the pavement lines of the finest tier beside the
-  overview's roads.
+- `mosaic.Load` of a level in tiles reads the pavement lines, crossings, steps and car parks of
+  the finest tier beside the overview's roads.
+- `mosaic.Look`'s junction's carriageway is `Middle`; `Crossing` is a pedestrian crossing's.
 - **`mosaic.Map.Roads` is a network of roads in metres (`roads/site`), laid as the board by
   `mosaic/site`**; `Section`, `Road` and `Junction` are gone. `Load` lays a level's roads of
   every section its table has, meeting at any angle, a roundabout and a junction of several
@@ -186,6 +208,9 @@
   own cells, in pieces or of more than 32 neighbours, as it judges the board's.
 
 **Improved**
+- `roads/site`: a footway's end is led on to what it meets straight on among the footways near
+  it alone, found by place: each probe read every footway of the map, and the island's network
+  with its flights of steps took some 23 minutes (a window of 6 km: 3.7 minutes, 1.2 so).
 - `mosaic.Map.Lay` keeps every tile of a level read while it lays and works each square's
   relief out once for all the blocks round it: the blocks asking heights all over themselves
   read the tiles' images again and again, an 8 km board taking minutes to start.

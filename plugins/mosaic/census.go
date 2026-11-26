@@ -54,15 +54,37 @@ type Census struct {
 	Off   int
 	// Ends counts the footways' ends that meet something; Short those where nothing they meet
 	// lies past their own cell across their width, a cell of something else between, and
-	// Pointed those meeting it along less than half their width.
-	Ends    int
-	Short   int
-	Pointed int
+	// Pointed those meeting it along less than half their width; Flights, FlightsShort and
+	// FlightsPointed the same of the flights of steps'.
+	Ends           int
+	Short          int
+	Pointed        int
+	Flights        int
+	FlightsShort   int
+	FlightsPointed int
 	// Unwalked is how far the map's pavement lines on the ground run with no walkable cell of
-	// the board, a pavement, a footway, a square or a pedestrian street, within reach, metres;
-	// Mouths how much of it lies on a junction's ground, across a road's mouth.
+	// the board within reach, metres; Mouths how much of it lies on a junction's ground, across
+	// a road's mouth.
 	Unwalked float32
 	Mouths   float32
+	// Crossings counts the crossings laid by the sides of their road a walkable cell is reached
+	// on straight out from their middle: none, one, both. Cost is the cells they cost the board
+	// together, each its own and one more of every strip it cuts in two (a lane, the green strip
+	// its link goes through, the land its refuge goes through), Costliest the most one does and
+	// Dearer how many cost more than two.
+	Crossings [3]int
+	Cost      int
+	Costliest int
+	Dearer    int
+	// Walks counts the parts the walkable cells fall in, neighbour by neighbour, Joined the
+	// largest's share of their area; WalksApart and JoinedApart the same with no crossing
+	// walkable.
+	Walks       int
+	Joined      float32
+	WalksApart  int
+	JoinedApart float32
+	// Parked is the area of the car parks' cells, square metres.
+	Parked float32
 }
 
 // CensusOf lays the ground of a map in full over width by height, a window of its parts at a
@@ -101,6 +123,9 @@ func CensusOf(m Map, n *roads.Network, width, height float32) (Census, error) {
 		}
 	}
 	c.Ground += k.ground(idle)
+	c.Walks, c.Joined = k.parts[0].count()
+	c.WalksApart, c.JoinedApart = k.parts[1].count()
+	c.Parked = float32(k.parked)
 	return c, nil
 }
 
@@ -184,6 +209,11 @@ type counting struct {
 	strips map[strip][]plane.Group
 	reachs map[strip][2]float32
 	paths  map[int][]geom.Vec
+	// the crossings' cells, the walkable cells' parts with them and with none, and the car
+	// parks' area
+	crossed []plane.Group
+	parts   [2]parts
+	parked  float64
 	// what the squares' edges and the pavement lines are read against
 	roadsNear func(geom.Vec, float32) bool
 	stood     func(geom.Vec) bool
@@ -261,22 +291,27 @@ func newCounting(g *ground, b *site.Board, n *roads.Network, w, h float32) *coun
 		if c.Kind == site.Middle || c.Kind == site.Sector {
 			k.laid[c.Junction] = true
 		}
-		if c.Kind == site.Lane || c.Kind == site.Track {
-			key := strip{c.Stretch, c.Strip}
+		// a crossing's cell is every lane's of its stretch where it stands
+		for _, key := range k.lanesOf(c) {
 			if k.strips[key] == nil {
 				k.reachs[key] = [2]float32{float32(math.Inf(1)), float32(math.Inf(-1))}
 			}
 			k.strips[key] = append(k.strips[key], gr)
 		}
+		if c.Kind == site.Crossing {
+			k.crossed = append(k.crossed, gr)
+		}
 	}
 	for _, p := range b.Points {
-		if p.Group == 0 || p.Drawn || p.Kind != site.Lane && p.Kind != site.Track {
+		if p.Group == 0 || p.Drawn || p.Kind != site.Lane && p.Kind != site.Track &&
+			p.Kind != site.Crossing {
 			continue
 		}
 		c := b.Cells[p.Group-1]
-		key := strip{c.Stretch, c.Strip}
 		s := along(k.path(c.Stretch), p.At)
-		k.reachs[key] = [2]float32{min(k.reachs[key][0], s), max(k.reachs[key][1], s)}
+		for _, key := range k.lanesOf(c) {
+			k.reachs[key] = [2]float32{min(k.reachs[key][0], s), max(k.reachs[key][1], s)}
+		}
 	}
 	k.roadsNear = carriageways(n)
 	k.stood = standing(n)
@@ -297,6 +332,24 @@ func newCounting(g *ground, b *site.Board, n *roads.Network, w, h float32) *coun
 
 // the side of the squares the junctions' outlines are sought in, metres
 const outlineSide = 64
+
+// lanesOf are the lanes' strips a cell is of: a lane's or a track's way its own, a crossing's
+// every lane of its stretch
+func (k *counting) lanesOf(c site.Cell) []strip {
+	switch c.Kind {
+	case site.Lane, site.Track:
+		return []strip{{c.Stretch, c.Strip}}
+	case site.Crossing:
+		var out []strip
+		for i, st := range k.n.Stretches[c.Stretch].Across.Strips {
+			if st.Kind == roads.Lane || st.Kind == roads.Track {
+				out = append(out, strip{c.Stretch, i})
+			}
+		}
+		return out
+	}
+	return nil
+}
 
 // path is a stretch's laid path, worked out once
 func (k *counting) path(si int) []geom.Vec {
@@ -458,13 +511,19 @@ func (k *counting) count(wx, wy int, c *Census) error {
 	edges, off := k.squaresOff(ids)
 	c.Edges += edges
 	c.Off += off
-	ends, short, pointed := k.footEnds(ids)
+	ends, short, pointed := k.footEnds(ids, false)
 	c.Ends += ends
 	c.Short += short
 	c.Pointed += pointed
+	ends, short, pointed = k.footEnds(ids, true)
+	c.Flights += ends
+	c.FlightsShort += short
+	c.FlightsPointed += pointed
 	lost, mouths := k.unwalked(ids)
 	c.Unwalked += lost
 	c.Mouths += mouths
+	k.crossings(ids, c)
+	k.walks(ids, c)
 	return nil
 }
 
@@ -516,12 +575,17 @@ const (
 	endBack  = 1.5
 )
 
-// footEnds counts the footways' ends in the window's core that meet something, and of them
-// those where what they meet lies past their own cell nowhere across their width, and along
-// less than metAlong of it
-func (k *counting) footEnds(ids map[plane.Group]uid.UID64) (ends, short, pointed int) {
+// footEnds counts the footways' ends in the window's core that meet something, the flights' of
+// steps where flights, and of them those where what they meet lies past their own cell nowhere
+// across their width, and along less than metAlong of it
+func (k *counting) footEnds(
+	ids map[plane.Group]uid.UID64, flights bool,
+) (ends, short, pointed int) {
 	kinds := kindsOf(k.b, ids)
 	for _, f := range k.n.Footways {
+		if f.Flight() != flights || !f.Laid() {
+			continue
+		}
 		for e, end := range f.Ends {
 			if end.Meets == roads.Loose || end.Meets == roads.OnEdge || len(f.Path) < 2 {
 				continue
@@ -575,9 +639,9 @@ func endMet(
 		switch m {
 		case roads.OnKerb:
 			return k == site.Lane || k == site.Track || k == site.Middle ||
-				k == site.Sector || k == site.Pavement
+				k == site.Sector || k == site.Pavement || k == site.Crossing
 		case roads.OnFootway:
-			return k == site.Footway
+			return k == site.Footway || k == site.Steps
 		case roads.OnStreet:
 			return k == site.Pedestrian
 		case roads.OnSquare:
@@ -592,7 +656,7 @@ func endMet(
 	for o := -half; o <= half+1e-3; o += 0.1 {
 		samples++
 		own, ok := g.plane.CellAt(place(-back, o))
-		if !ok || kinds[own] != site.Footway {
+		if k := kinds[own]; !ok || k != site.Footway && k != site.Steps {
 			continue
 		}
 		for a := -back; a <= 1.0; a += 0.02 {
@@ -623,14 +687,7 @@ func (k *counting) unwalked(ids map[plane.Group]uid.UID64) (lost, mouths float32
 	kinds := kindsOf(k.b, ids)
 	walkable := func(p geom.Vec) bool {
 		id, ok := g.plane.CellAt(p)
-		if !ok {
-			return false
-		}
-		switch kinds[id] {
-		case site.Pavement, site.Footway, site.Square, site.Pedestrian:
-			return true
-		}
-		return false
+		return ok && walksOn(kinds[id], true)
 	}
 	for _, line := range k.n.Walked.Lines {
 		if len(line) == 0 || !k.reaches(boxOf(line), 0) {

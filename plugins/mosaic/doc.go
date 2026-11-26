@@ -10,21 +10,23 @@
 // A [Map] is the ground's heights and its roads, a network in metres (roads/site), laid as the
 // mosaic's board by mosaic/site: each strip of a road one cell from junction to junction, each
 // junction's middle one, the land between roads, the islets and the squares each theirs, a
-// footway and the green strip between it and its carriageway each one, and the flat ground,
-// the sea's among it, one a square of 256 m where nothing of the board lies, the cells' points
-// put as the parts they lie in are laid. [Load] reads one from a level kept in files, as
-// board/mapfile's README.md says: heights as an image, lines tagged highway and pavement lines
-// as its road table lays them. [Cut] writes such a level as tiles, which Load reads alike, a
-// tile at a time as the ground is laid.
+// footway and the green strip between it and its carriageway each one, a crossing one across
+// its carriageway, a flight of steps and a car park each one, and the flat ground, the sea's
+// among it, one a square of 256 m where nothing of the board lies, the cells' points put as the
+// parts they lie in are laid. [Load] reads one from a level kept in files, as board/mapfile's
+// README.md says: heights as an image, lines tagged highway, pavement lines, crossings, steps
+// and car parks as its road table lays them. [Cut] writes such a level as tiles, which Load
+// reads alike, a tile at a time as the ground is laid.
 //
 // A map maker lays the board ahead ([Map.Lay]), keeps it in the level's tiles
 // (board/mapfile's CutBoard) and holds it to its [Census] first, a ground as wide as an island
 // laid a block and counted a window at a time, a cell as the block holding its least point
 // laid it, its pieces judged among the ground's own points the game holds; a level
 // whose tiles carry its board is laid from them, nothing of its roads worked out, the ground's
-// own points alone worked out as each part is laid. A [Look] gives each kind of the board's
-// surface its colour: a square's, the land between roads, a footway, a green strip and a track
-// each their own.
+// own points alone worked out as each part is laid; the census tells too what the crossings
+// cost and join, and how far the walkable cells hold together. A [Look] gives each kind of the
+// board's surface its colour: a junction's middle, a square's, the land between roads, a
+// footway, a green strip, a track, a crossing, steps and a car park each their own.
 //
 // # Light and air
 //

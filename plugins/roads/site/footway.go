@@ -39,15 +39,26 @@ const (
 // alongCos is the cosine of the angle within which a footway runs along a road
 var alongCos = 0.7
 
-// Footway is a pavement the map draws as a line of its own, laid along that line: its path from
-// end to end, its cross-section, and what each end meets.
+// Footway is a pavement the map draws as a line of its own, or a flight of steps, laid along
+// that line: its path from end to end, its cross-section, and what each end meets.
 type Footway struct {
 	Path   []geom.Vec
 	Length float32
 	Across Across
 	Ends   [2]FootEnd
-	// Line is the map's line it is laid of, the first of those joined, in Walked.Lines.
+	// Line is the map's line it is laid of, the first of those joined, in Walked.Lines; -1 for
+	// a flight of steps.
 	Line int
+}
+
+// Flight reports whether the footway is a flight of steps.
+func (f Footway) Flight() bool {
+	for _, s := range f.Across.Strips {
+		if s.Kind == Flight {
+			return true
+		}
+	}
+	return false
 }
 
 // Meets is what a footway's end stands on.
@@ -84,6 +95,13 @@ func endOf(m Meets) FootEnd {
 	return FootEnd{Meets: m, Stretch: -1, Junction: -1, Footway: -1, Square: -1}
 }
 
+// Joins reports whether the end meets something to walk on.
+func (e FootEnd) Joins() bool { return e.Meets != Loose && e.Meets != OnEdge }
+
+// Laid reports whether a board lays the footway: a pavement line always, a flight of steps where
+// an end of it meets something to walk on, else it joins nothing.
+func (f Footway) Laid() bool { return !f.Flight() || f.Ends[0].Joins() || f.Ends[1].Joins() }
+
 // Walked is what the network made of the map's pavement lines, their lengths in metres.
 type Walked struct {
 	// Lines are the map's pavement lines on the ground; Length is how long all its lines are,
@@ -102,6 +120,10 @@ type Walked struct {
 	// Stood are the pieces of the lines another pavement stands for: a road's by the kerb, or
 	// a footway's they run along.
 	Stood [][]geom.Vec
+	// Flights counts the map's flights of steps the network reads, FlightsOff those of them on
+	// a bridge or in a tunnel, laid none.
+	Flights    int
+	FlightsOff int
 }
 
 // Why a piece of a pavement line is laid as no footway.
@@ -117,40 +139,57 @@ const (
 	whyFootway = "on another footway"
 )
 
-// footLine is a pavement line of the map on the ground, as its footway lies across
+// footLine is a pavement line of the map on the ground, or a flight of steps, as its footway
+// lies across
 type footLine struct {
 	pts    []xy
 	across Across
 	half   float64
 	line   int
+	flight bool
 }
 
 // pavementLines are the level's pavement lines the network lays, where its table has a section
-// for footways: those on the ground, the rest refused
+// for footways, and its flights of steps, where it has one for steps: those on the ground, the
+// rest refused. A flight is told apart from the pavement lines in Walked.
 func (n *Network) pavementLines(features []mapfile.Feature, t Table) []footLine {
 	n.Walked = Walked{Refused: map[string]float32{}, Gone: map[string]int{}}
 	var out []footLine
 	for _, f := range features {
-		if f.Kind() != mapfile.Pavement || f.Shape != mapfile.Line || len(f.Path) < 2 {
+		k := f.Kind()
+		if k != mapfile.Pavement && k != mapfile.Steps || f.Shape != mapfile.Line ||
+			len(f.Path) < 2 {
 			continue
 		}
-		a, ok := t.footwayAcross(f.Tags)
+		flight := k == mapfile.Steps
+		a, ok := t.footwayAcross(f.Tags, flight)
 		if !ok {
-			n.Aside.Kinds[mapfile.Pavement]++
+			n.Aside.Kinds[k]++
 			continue
 		}
 		pts := xys(f.Path)
 		l := float32(lengthOf(pts))
+		off := tagged(f.Tags, "bridge") || tagged(f.Tags, "tunnel") || under(f.Tags)
+		if flight {
+			n.Walked.Flights++
+			if off {
+				n.Walked.FlightsOff++
+				continue
+			}
+			out = append(out, footLine{pts: smoothed(pts, fillet), across: a,
+				half: float64(a.Half()), line: -1, flight: true})
+			continue
+		}
 		n.Walked.Length += l
-		if tagged(f.Tags, "bridge") || tagged(f.Tags, "tunnel") || under(f.Tags) {
+		if off {
 			n.Walked.Refused[whyOff] += l
 			n.Walked.Gone[whyOff]++
 			continue
 		}
-		k := len(n.Walked.Lines)
+		k2 := len(n.Walked.Lines)
 		n.Walked.Lines = append(n.Walked.Lines, f.Path)
 		out = append(out, footLine{pts: smoothed(pts, fillet), across: a,
-			half: float64(a.Half()), line: k})
+			half: float64(a.Half()), line: k2})
 	}
 	return out
 }
@@ -578,6 +617,9 @@ func (n *Network) footways(lines []footLine, t Table) {
 		}
 		laid := float32(0)
 		account := func(k int, l float32) {
+			if fl.flight {
+				return
+			}
 			switch w := whys[k]; w {
 			case "":
 				laid += l
@@ -592,7 +634,7 @@ func (n *Network) footways(lines []footLine, t Table) {
 			account(k-1, l/2)
 			account(k, l/2)
 		}
-		for a := 0; a < len(pts); a++ {
+		for a := 0; a < len(pts) && !fl.flight; a++ {
 			b := a
 			for b < len(pts) && whys[b] == whyKerb {
 				b++
@@ -631,15 +673,20 @@ func (n *Network) footways(lines []footLine, t Table) {
 			l := float32(lengthOf(fp.pts))
 			switch {
 			case fp.whys[0] == whyKerb && fp.whys[1] == whyKerb && l < remnant &&
-				n.cornered(fp.ends[0].Stretch, fp.ends[1].Stretch):
+				!fl.flight && n.cornered(fp.ends[0].Stretch, fp.ends[1].Stretch):
 				fp.gone = true
 				laid -= l
 				n.Walked.Kerbside += l
 			case l < footLeast:
 				fp.gone = true
 				laid -= l
-				n.Walked.Refused[whyShort] += l
+				if !fl.flight {
+					n.Walked.Refused[whyShort] += l
+				}
 			}
+		}
+		if fl.flight {
+			continue
 		}
 		n.Walked.Laid += laid
 		if laid <= 0 {
@@ -656,10 +703,11 @@ func (n *Network) footways(lines []footLine, t Table) {
 	}
 	pieces = n.throughs(pieces)
 	pieces = n.joinFootways(pieces)
+	near := newPiecesNear(pieces)
 	for _, fp := range pieces {
 		for e := range 2 {
 			if fp.ahead[e] == nil {
-				n.leadOn(g, fp, e, pieces)
+				n.leadOn(g, fp, e, near)
 			}
 		}
 	}
@@ -934,15 +982,21 @@ func (n *Network) throughs(pieces []*footPiece) []*footPiece {
 						e = 0
 					}
 					q := trimmedBy(np.pts, e == 0, clear)
-					n.Walked.Stood = append(n.Walked.Stood, vecs(np.pts))
+					flight := np.line.flight
+					if !flight {
+						n.Walked.Stood = append(n.Walked.Stood, vecs(np.pts))
+					}
 					if len(q) < 2 || lengthOf(q) < footLeast {
-						n.Walked.Refused[whyFootway] += float32(lengthOf(np.pts))
-						n.Walked.Laid -= float32(lengthOf(np.pts))
+						if !flight {
+							n.Walked.Refused[whyFootway] += float32(lengthOf(np.pts))
+							n.Walked.Laid -= float32(lengthOf(np.pts))
+						}
 						continue
 					}
-					cutLen := lengthOf(np.pts) - lengthOf(q)
-					n.Walked.Refused[whyFootway] += float32(cutLen)
-					n.Walked.Laid -= float32(cutLen)
+					if cutLen := lengthOf(np.pts) - lengthOf(q); !flight {
+						n.Walked.Refused[whyFootway] += float32(cutLen)
+						n.Walked.Laid -= float32(cutLen)
+					}
 					np.pts = q
 					np.ends[e], np.cut[e], np.whys[e], np.ahead[e] = endOf(Loose), true, "", by
 					more = append(more, np)
@@ -1071,7 +1125,7 @@ func (n *Network) joinFootways(pieces []*footPiece) []*footPiece {
 // leadOn leads a footway's end not yet on what it meets straight on to what lies there within
 // meetReach: a carriageway, the pavement a road keeps by its kerb, a junction's ground, a
 // pedestrian street, a square or another footway
-func (n *Network) leadOn(g *groundOf, fp *footPiece, e int, all []*footPiece) {
+func (n *Network) leadOn(g *groundOf, fp *footPiece, e int, near *piecesNear) {
 	pts := fp.pts
 	if e == 0 {
 		pts = slices.Clone(pts)
@@ -1087,11 +1141,11 @@ func (n *Network) leadOn(g *groundOf, fp *footPiece, e int, all []*footPiece) {
 		if end, ok := g.on(q); ok {
 			return end, nil, true
 		}
-		for _, o := range all {
+		for _, o := range near.at(q) {
 			if o == fp {
 				continue
 			}
-			ol := lineOf(o.pts)
+			ol := near.line(o)
 			s, off := ol.foot(q)
 			if s > 0.05 && s < ol.total-0.05 && math.Abs(off) < o.line.half {
 				return endOf(OnFootway), o, true
@@ -1117,9 +1171,59 @@ func (n *Network) leadOn(g *groundOf, fp *footPiece, e int, all []*footPiece) {
 			}
 		}
 		fp.pts = endAt(fp.pts, at.add(out.mul(hi)), e == 0)
+		near.moved(fp)
 		fp.ends[e], fp.ahead[e] = end, o
 		return
 	}
+}
+
+// piecesNear are the footways' pieces by the squares of footCell they reach, within their half
+// width, each with its line, met in the order of the pieces as they are led on
+type piecesNear struct {
+	order map[*footPiece]int
+	cells map[[2]int][]*footPiece
+	lines map[*footPiece]*line
+}
+
+func newPiecesNear(pieces []*footPiece) *piecesNear {
+	p := &piecesNear{order: map[*footPiece]int{}, cells: map[[2]int][]*footPiece{},
+		lines: map[*footPiece]*line{}}
+	for k, fp := range pieces {
+		p.order[fp] = k
+		p.moved(fp)
+	}
+	return p
+}
+
+// moved notes a piece's line anew, its points changed
+func (p *piecesNear) moved(fp *footPiece) {
+	delete(p.lines, fp)
+	b := boundsOf(fp.pts)
+	h := xy{fp.line.half, fp.line.half}
+	lo, hi := footKey(b.lo.sub(h)), footKey(b.hi.add(h))
+	for x := lo[0]; x <= hi[0]; x++ {
+		for y := lo[1]; y <= hi[1]; y++ {
+			c := [2]int{x, y}
+			if !slices.Contains(p.cells[c], fp) {
+				i, _ := slices.BinarySearchFunc(p.cells[c], fp, func(a, b *footPiece) int {
+					return p.order[a] - p.order[b]
+				})
+				p.cells[c] = slices.Insert(p.cells[c], i, fp)
+			}
+		}
+	}
+}
+
+// at are the pieces whose lines may lie within their half width of a place, in their order
+func (p *piecesNear) at(q xy) []*footPiece { return p.cells[footKey(q)] }
+
+func (p *piecesNear) line(fp *footPiece) *line {
+	l, ok := p.lines[fp]
+	if !ok {
+		l = lineOf(fp.pts)
+		p.lines[fp] = l
+	}
+	return l
 }
 
 // on is what of the ground's own a place lies on: a junction's ground, a carriageway, the

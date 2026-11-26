@@ -252,12 +252,12 @@ func (b *builder) acrossEnd(e roads.End, m xy) (Kind, Cell, bool) {
 	if !ok || !r.s.Across.Strips[i].Kind.Within() {
 		return 0, Cell{}, false
 	}
-	piece := 0
+	along := 0.0
 	if end == 1 {
-		piece = r.pieces() - 1
+		along = r.path.total
 	}
-	k := kindOf(r.s.Across.Strips[i].Kind)
-	return k, Cell{Kind: k, Stretch: r.si, Strip: i, Junction: -1, Piece: piece}, true
+	c := r.stripCell(i, along)
+	return c.Kind, c, true
 }
 
 // donor is the laid point of the land beyond a junction's kerb nearest a place there, whose

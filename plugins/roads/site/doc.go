@@ -56,8 +56,8 @@
 // junction and a joint where its road changes its cross-section keeps a body as long as its
 // carriageway is wide, or the junction takes it whole. A level whose table has a section for
 // pedestrian streets lays them, each one strip as wide as the street, and its [Square]s; a
-// piece of pedestrian street across a square's own ground is the square's. What the network
-// lays no road of yet, crossings, steps and car parks, it leaves [Aside] and counts.
+// piece of pedestrian street across a square's own ground is the square's. What its table has
+// no section for, the network leaves [Aside] and counts.
 //
 // A level whose table has a section for footways lays the map's pavement lines as [Footway]s, each
 // along its line and as wide as the map or the section says, and tells [Walked] what became of
@@ -70,7 +70,23 @@
 // pedestrian street or a square, and its end there stands on what it meets ([FootEnd]), as does an
 // end that meets something straight on within a few metres; where three or more meet one runs
 // through and the rest end on its edge, two alike meeting alone are one, two of other widths end on
-// each other.
+// each other. A section for steps lays the map's flights of steps alike, footways of their own
+// ([Footway.Flight]) that never stand for a road's pavement, one meeting nothing to walk on at
+// either end joining nothing and laid none ([Footway.Laid]); one for parking lays its car parks
+// on the ground ([Network.Parks]), those under it, in a building of storeys, on a roof, along a
+// carriageway's lane or beside it left out, and a service road within a car park is its ground.
+//
+// A level whose table has a section for crossings lays the map's [Crossing]s across the
+// carriageways of the ground: where a crossing way crosses one, or a crossing node lies on one
+// with no way's crossing near, a crossing as wide along the road as the map or the section says,
+// at an arm's end line where it lies near one, at the nearest end line of its road where the map
+// draws it on a junction's inner road, over the whole of a stretch too short for it and road
+// either side; two of a stretch near each other are one. Each side is told what it meets past
+// its kerb ([CrossSide]): the road's pavement, a link through a green strip to the footway
+// beyond, a refuge through the land between roads to the kerb across, a square, the carriageway
+// across, or nothing; a crossing meeting nothing on a side joins nothing and is none, and so is
+// one that would cost a board more than two cells, its own, a lane cut in two either side of it
+// and a link's or a refuge's strip; [Crossed] tells what became of every crossing the map draws.
 //
 // The ground's [Kerb]s close round its [Land]s; a land too narrow anywhere for a pavement and
 // a verge along either side is an islet, an island between roads. Along every kerb the

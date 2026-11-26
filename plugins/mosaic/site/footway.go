@@ -31,6 +31,7 @@ const (
 type foot struct {
 	fi    int
 	f     *roads.Footway
+	kind  Kind
 	path  *line
 	rows  across
 	cuts  []float64
@@ -74,11 +75,15 @@ func (f *foot) pieceAt(s float64) int {
 
 // footCell is a footway's way's cell a place s along its path lies in
 func (b *builder) footCell(f *foot, s float64) Cell {
-	return b.numberOf(Footway, f.fi, f.pieceAt(s))
+	return b.numberOf(f.kind, f.fi, f.pieceAt(s))
 }
 
-// footVerge is a footway's verge's cell on a side, its right's 0, of a piece
+// footVerge is a footway's verge's cell on a side, its right's 0, of a piece; a flight of
+// steps' verges are its own cell, a cell the fewer either side
 func (b *builder) footVerge(f *foot, side, piece int) Cell {
+	if f.kind == Steps {
+		return b.numberOf(Steps, f.fi, piece)
+	}
 	return b.numberOf(Verge, -1-len(b.net.Squares)-len(b.net.Junctions)-2*f.fi-side, piece)
 }
 
@@ -97,14 +102,18 @@ func (b *builder) planFootways() {
 	base := -1 - len(b.net.Junctions) - len(b.net.Squares)
 	for fi := range b.net.Footways {
 		fw := &b.net.Footways[fi]
-		if len(fw.Path) == 0 || b.away(box(xys(fw.Path), 0)) {
+		if len(fw.Path) == 0 || !fw.Laid() || b.away(box(xys(fw.Path), 0)) {
 			continue
 		}
 		l := lineOf(xys(fw.Path))
 		if l.total < 0.5 || len(l.pts) < 2 {
 			continue
 		}
-		f := &foot{fi: fi, f: fw, path: l, rows: rowsOf(fw.Across), thing: base - fi}
+		f := &foot{fi: fi, f: fw, kind: Footway, path: l, rows: rowsOf(fw.Across),
+			thing: base - fi}
+		if fw.Flight() {
+			f.kind = Steps
+		}
 		n := max(1, int(math.Ceil(l.total/longest)))
 		for k := 0; k <= n; k++ {
 			f.cuts = append(f.cuts, l.total*float64(k)/float64(n))
@@ -256,7 +265,7 @@ func (b *builder) footGives(c cand, at xy) string {
 			why = c.test.String() + " of a footway: on a carriageway"
 		}
 	})
-	if why == "" && c.test == Footway {
+	if why == "" && (c.test == Footway || c.test == Steps) {
 		b.footsNear(at, c.foot-1, 8, func(f *foot, off, along float64) {
 			if why == "" && along > 0 && along < f.path.total &&
 				math.Abs(off) < float64(f.rows.half)-0.05 {
@@ -290,7 +299,7 @@ func (b *builder) greenBreaks(ri int) []float64 {
 		for x := float64(r.From) + longest; x < float64(r.To); x += longest {
 			br = append(br, x)
 		}
-		for _, e := range b.endsOn[r.Kerb] {
+		for _, e := range append(slices.Clone(b.endsOn[r.Kerb]), b.linkBreaks[ri]...) {
 			if e > float64(r.From) && e < float64(r.To) {
 				br = append(br, e)
 			}
@@ -449,7 +458,7 @@ func (b *builder) sideOfFoot(f *foot, sign float64, piece int, s float64) side {
 			case st.Kind.Within():
 				if d := sign * float64(o); d > best {
 					best = d
-					sd.inner = row{off: o, kind: Footway, cell: way, lift: kerb,
+					sd.inner = row{off: o, kind: f.kind, cell: way, lift: kerb,
 						turn: turnPavement, foot: f.fi + 1}
 				}
 			case float64(st.Offset)*sign > 0:
@@ -460,6 +469,7 @@ func (b *builder) sideOfFoot(f *foot, sign float64, piece int, s float64) side {
 	}
 	sd.bank = row{off: f.rows.banks[sideOf(sign)], kind: Bank, turn: turnBank, drawn: true,
 		foot: f.fi + 1}
+	sd.edge = float64(f.rows.half) + float64(f.f.Across.Beyond(float32(sign)))
 	return sd
 }
 
@@ -503,7 +513,7 @@ func (b *builder) layFootway(f *foot) {
 						continue
 					}
 					for _, o := range f.rows.strips[i] {
-						b.put(st, row{off: o, kind: Footway, cell: way, lift: kerb,
+						b.put(st, row{off: o, kind: f.kind, cell: way, lift: kerb,
 							turn: turnPavement, foot: f.fi + 1}, f.path, f.thing, s, 0.5)
 					}
 				}
@@ -582,10 +592,10 @@ func (b *builder) footEnd(f *foot, e int) {
 	for k, o := range offs {
 		if k < ways {
 			mine := at.sub(out.mul(h)).add(left.mul(o))
-			p := b.point(mine, Footway, kerb)
+			p := b.point(mine, f.kind, kerb)
 			p.Height += b.ground(mine)
-			b.add(cand{p: p, kind: Footway, cell: way, thing: f.thing, apart: 0.3,
-				turn: turnPavement, test: Footway, foot: f.fi + 1, along: along, side: o})
+			b.add(cand{p: p, kind: f.kind, cell: way, thing: f.thing, apart: 0.3,
+				turn: turnLane, test: f.kind, foot: f.fi + 1, along: along, side: o})
 		}
 		there := at.add(out.mul(h)).add(left.mul(o))
 		c, ok := b.endTarget(end, there)
@@ -602,10 +612,10 @@ func (b *builder) footEnd(f *foot, e int) {
 	}
 }
 
-// stationAt stands a road's carriageway rows across it at the place nearest at, where what
-// meets it puts points of its strips, its own stations standing farther apart there than
-// beside another road, and none within a metre of a place of those given already. It gives
-// those places with this one's.
+// stationAt stands a road's rows across it at the place nearest at, where what meets it puts
+// points of its strips, its own stations standing farther apart there than beside another road,
+// and none within a metre of a place of those given already: its carriageway's rows alone would
+// bend its kerb across from there. It gives those places with this one's.
 func (b *builder) stationAt(si int, at xy, have []float64) []float64 {
 	r := b.roads[si]
 	if r == nil {
@@ -617,20 +627,9 @@ func (b *builder) stationAt(si int, at xy, have []float64) []float64 {
 		return have
 	}
 	p, dir := r.path.frame(s)
-	for i, st := range r.s.Across.Strips {
-		if !st.Kind.Within() {
-			continue
-		}
-		k := kindOf(st.Kind)
-		for _, o := range r.rows.strips[i] {
-			q := p.add(dir.left().mul(float64(o)))
-			pt := b.point(q, k, 0)
-			pt.Height += b.ground(q)
-			b.add(cand{p: pt, kind: k, thing: r.si, apart: 0.3, turn: turnLane, test: k,
-				along: s, side: math.Copysign(1, float64(o)),
-				cell: Cell{Kind: k, Stretch: r.si, Strip: i, Junction: -1, Piece: r.pieceAt(s)}})
-		}
-	}
+	pt := b.point(p, Lane, 0)
+	pt.Height += b.ground(p)
+	b.station(r, station{at: p, left: dir.left(), p: pt}, s, 0.3)
 	return append(have, s)
 }
 
@@ -665,9 +664,7 @@ func (b *builder) endTarget(end roads.FootEnd, at xy) (Cell, bool) {
 				}
 			}
 			if kept {
-				k := kindOf(st.Kind)
-				return Cell{Kind: k, Stretch: best.si, Strip: i, Junction: -1,
-					Piece: best.pieceAt(bs)}, true
+				return best.stripCell(i, bs), true
 			}
 		}
 	}

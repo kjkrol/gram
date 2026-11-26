@@ -97,9 +97,9 @@ func (b *builder) endLine(j *junc, k int) {
 			near[1] = min(near[1], half-float64(o))
 		}
 	}
-	piece, along := 0, 0.0
+	along := 0.0
 	if e == 1 {
-		piece, along = r.pieces()-1, r.path.total
+		along = r.path.total
 	}
 	stAt := at.sub(out.mul(h))
 	p := b.point(stAt, Lane, 0)
@@ -114,12 +114,11 @@ func (b *builder) endLine(j *junc, k int) {
 		if !ok || !r.s.Across.Strips[i].Kind.Within() {
 			continue
 		}
-		kind := kindOf(r.s.Across.Strips[i].Kind)
-		b.put(st, row{off: float32(o), kind: kind, turn: turnOf(kind),
-			cell: Cell{Kind: kind, Stretch: r.si, Strip: i, Junction: -1, Piece: piece}}, r.path,
-			r.si, along, 0.3)
+		cell := r.stripCell(i, along)
+		b.put(st, row{off: float32(o), kind: cell.Kind, turn: turnOf(cell.Kind), cell: cell},
+			r.path, r.si, along, 0.3)
 		across(o)
-		sd := r.sideOfRoad(sign, piece)
+		sd := r.sideOfRoad(sign, along)
 		kerb := roads.Kerb{Stretch: r.si, Left: sign > 0, Junction: -1, Corner: -1}
 		bs := b.beyondAt(kerb, along+r.from, stAt.add(left.mul(sign*half)), left.mul(sign))
 		var first *row
@@ -205,6 +204,7 @@ func (b *builder) corner(j *junc, ci int, c roads.Corner) {
 	}
 	bank := math.Abs(float64(owner.rows.banks[sideOf(on)])) - half
 	sd.bank = row{off: float32(-bank), kind: Bank, turn: turnBank, drawn: true}
+	sd.edge = float64(owner.s.Across.Beyond(float32(on)))
 	line.Reach = float32(bank)
 	kerb := roads.Kerb{Stretch: -1, Junction: j.ji, Corner: ci}
 	var at []float64

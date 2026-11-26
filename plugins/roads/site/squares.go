@@ -11,8 +11,8 @@ import (
 // its length or more is the square's own way across it, from the mosaic's proof
 const squareShare = 0.5
 
-// Square is a pedestrian area of the map, the ground its outline closes round, the square on
-// the outline's left.
+// Square is a pedestrian area of the map, or a car park of Network.Parks, the ground its
+// outline closes round, the area on the outline's left.
 type Square struct {
 	Outline []geom.Vec
 	// Deep is how far its innermost place, Inmost, lies from its outline, at least deepMost
@@ -38,12 +38,13 @@ func (b bounds) has(p xy) bool {
 	return p.x >= b.lo.x && p.y >= b.lo.y && p.x <= b.hi.x && p.y <= b.hi.y
 }
 
-// squaresOf are the squares among a level's features, one the map draws within a larger one
-// left out: it draws the same ground twice
-func squaresOf(features []mapfile.Feature) []Square {
+// squaresOf are the areas of a kind among a level's features, one the map draws within a larger
+// one left out: it draws the same ground twice; keep says which of them it lays
+func squaresOf(features []mapfile.Feature, k mapfile.Kind, keep func(mapfile.Feature) bool,
+) []Square {
 	var all [][]xy
 	for _, f := range features {
-		if f.Kind() != mapfile.Square || f.Shape != mapfile.Area {
+		if f.Kind() != k || f.Shape != mapfile.Area || !keep(f) {
 			continue
 		}
 		var p []xy
@@ -143,4 +144,25 @@ func edgeDist(poly []xy, p xy) float64 {
 		best = math.Min(best, dist(p, poly[i], poly[(i+1)%len(poly)]))
 	}
 	return best
+}
+
+// parkedOff is why the network lays no car park of the tags, empty where it lays one: one the map
+// says lies under the ground, in a building of storeys, on a roof, along a carriageway's lane or
+// beside it, within the land the street's cross-section keeps
+func parkedOff(tags map[string]string) string {
+	switch {
+	case tags["parking"] == "underground" || tags["location"] == "underground":
+		return "under the ground"
+	case tags["parking"] == "multi-storey":
+		return "a building of storeys"
+	case tags["parking"] == "rooftop":
+		return "on a roof"
+	case tags["parking"] == "lane":
+		return "a carriageway's lane"
+	case tags["parking"] == "street_side":
+		return "beside a street's carriageway"
+	case tagged(tags, "indoor"):
+		return "indoors"
+	}
+	return ""
 }

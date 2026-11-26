@@ -30,8 +30,8 @@ func TableOf(f *mapfile.File) Table {
 type StripKind uint8
 
 // The strips: a lane, a pavement by the kerb, the verge closing the road either side, a
-// pedestrian street's whole width between its verges, a track's way, and a walkway, a
-// footway's whole width.
+// pedestrian street's whole width between its verges, a track's way, a walkway, a footway's
+// whole width, and a flight of steps' whole width.
 const (
 	Lane StripKind = iota
 	Pavement
@@ -39,6 +39,7 @@ const (
 	Pedestrian
 	Track
 	Walkway
+	Flight
 )
 
 func (k StripKind) String() string {
@@ -53,14 +54,16 @@ func (k StripKind) String() string {
 		return "track"
 	case Walkway:
 		return "walkway"
+	case Flight:
+		return "flight"
 	}
 	return "verge"
 }
 
 // Within reports whether a strip of the kind lies between the road's kerbs: a lane, a track's
-// way, a pedestrian street's or a walkway.
+// way, a pedestrian street's, a walkway or a flight.
 func (k StripKind) Within() bool {
-	return k == Lane || k == Pedestrian || k == Track || k == Walkway
+	return k == Lane || k == Pedestrian || k == Track || k == Walkway || k == Flight
 }
 
 // Way is the way a lane's traffic runs, along its road's path or against it.
@@ -293,12 +296,16 @@ func (t Table) acrossBy(
 	return a, nil
 }
 
-// The highways the rules tell apart: a pedestrian street's, and a square's drawn as an area, a
-// track's and a footway's.
+// The sections the rules tell apart: a pedestrian street's, and a square's drawn as an area, a
+// track's, a service road's, a footway's, a flight of steps', a crossing's and a car park's.
 const (
 	pedestrian = "pedestrian"
 	track      = "track"
+	service    = "service"
 	footway    = "footway"
+	steps      = "steps"
+	crossing   = "crossing"
+	parking    = "parking"
 )
 
 // street is a pedestrian street across: its way as wide as the street, a verge either side
@@ -317,10 +324,15 @@ func street(s mapfile.Section, tags map[string]string) Across {
 // a footway's width tag is believed between these, metres
 var footWidest, footNarrowest = float32(10), float32(1)
 
-// footwayAcross is a footway across: its way as wide as its width says or as its section's
-// lanes are together, a verge either side; none where the table has no section for it
-func (t Table) footwayAcross(tags map[string]string) (Across, bool) {
-	s, ok := t.Section(footway, tags)
+// footwayAcross is a footway across, or a flight of steps' where flight: its way as wide as
+// its width says or as its section's lanes are together, a verge either side; none where the
+// table has no section for it
+func (t Table) footwayAcross(tags map[string]string, flight bool) (Across, bool) {
+	name, kind := footway, Walkway
+	if flight {
+		name, kind = steps, Flight
+	}
+	s, ok := t.Section(name, tags)
 	if !ok {
 		return Across{}, false
 	}
@@ -333,7 +345,7 @@ func (t Table) footwayAcross(tags map[string]string) (Across, bool) {
 	}
 	return Across{Kerb: s.Kerb, Strips: []Strip{
 		{Kind: Verge, Width: s.Verge, Offset: -(w + s.Verge) / 2},
-		{Kind: Walkway, Way: Both, Width: w},
+		{Kind: kind, Way: Both, Width: w},
 		{Kind: Verge, Width: s.Verge, Offset: (w + s.Verge) / 2},
 	}}, true
 }

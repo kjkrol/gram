@@ -38,7 +38,7 @@ const (
 // small piece of another land's cell
 func land(k Kind) bool {
 	switch k {
-	case Pavement, Verge, Island, Separator, Islet, Square, Footway, Green:
+	case Pavement, Verge, Island, Separator, Islet, Square, Footway, Green, Steps, CarPark:
 		return true
 	}
 	return false

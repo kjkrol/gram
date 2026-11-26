@@ -17,10 +17,23 @@
 // kerb's reach meets it: there the land between is a green strip, one cell along the kerbs of
 // its land, cut where a footway's end comes onto a kerb. A footway's end on what it meets
 // stands on a line across held by a pair of rows, its own and what it meets, over its width
-// and its verges', a road it meets standing its carriageway's rows there; what of the land
-// lies within its way gives way to it; a loose end is closed by its verge. A footway's
+// and its verges', a road it meets standing its whole cross-section's rows there; what of the
+// land lies within its way gives way to it; a loose end is closed by its verge. A footway's
 // cross-section stands whole wherever a kerb's rows across a green strip stand on it, and a
-// road with a footway near its rows stands its points as close as beside another road.
+// road with a footway near its rows stands its points as close as beside another road. A
+// flight of steps the network lays is laid as a footway is, its way and its verges one cell of
+// its own kind.
+//
+// A crossing is one cell across its stretch's whole carriageway between two lines across the
+// road, each held by a pair of rows mirrored in it; at an arm's end line it meets the junction's
+// middle, and the pavements, verges and green strips beside it go on past it. Where the network
+// tells a side a link, the footway's own cell goes on from the crossing's kerb straight across
+// the green strip, the strip cut there; where it tells a refuge, the crossing's own cell goes on
+// straight across the land between roads to the kerb across, the land's cells cut there, of two
+// crossings facing each other across it the first's; each of these lines held by pairs of rows
+// mirrored in it. A car park is laid as a square is, one cell of its own outline, its closing
+// row its own, lying past every road's land, every junction's ground and every footway, a road's
+// last row before it mirrored past its edge.
 //
 // A junction's outline holds its cells: a point of its middle near it has its mirror across
 // it, of the land beyond a kerb or of an arm's lane, and a point of the land near a kerb its
