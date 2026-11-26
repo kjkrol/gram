@@ -234,7 +234,7 @@ func (b *builder) corner(j *junc, ci int, c roads.Corner) {
 		if sub.Head+sub.Tail > float32(bounds[q+1]-bounds[q])-0.2 {
 			sub.Head, sub.Tail = 0, 0
 		}
-		for _, st := range stationsOf(sub) {
+		for _, st := range b.stationsOf(sub) {
 			s, _ := l.foot(st.at)
 			b.put(st, sd.inner, l, thing, s, 0.5)
 			bs := b.beyondAt(kerb, s, st.at, st.left.mul(-1))

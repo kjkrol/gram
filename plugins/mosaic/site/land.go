@@ -4,6 +4,7 @@ import (
 	"math"
 	"slices"
 
+	"github.com/kjkrol/aabbworld/geom"
 	roads "github.com/kjkrol/gram/plugins/roads/site"
 	"github.com/kjkrol/mosaic/plane"
 )
@@ -455,8 +456,8 @@ func spaced(at []float64, from, to float64) []float64 {
 
 // stationsOf are the places a line's rows stand at as the plane lays them: each its place on
 // the path, the way left there, and a point standing there whose height, tolerances and
-// drawing every row at it takes
-func stationsOf(l plane.Line) []station {
+// drawing every row at it takes; those of the view's own the drawing may leave out numbered
+func (b *builder) stationsOf(l plane.Line) []station {
 	l.Offsets = []float32{0, frameRow}
 	pts, o := laidAt(l)
 	out := make([]station, 0, len(pts)/2)
@@ -467,12 +468,116 @@ func stationsOf(l plane.Line) []station {
 		p.At = at.add(o).placed()
 		out = append(out, station{at: at.add(o), left: left, p: p})
 	}
+	needs(out, l)
+	for i := range out {
+		if p := out[i].p; p.Drawn && p.Keep < l.Detail {
+			b.stations++
+			out[i].id = b.stations
+		}
+	}
 	return out
+}
+
+// needs has each station of the view's own between two of the game's stand to the tolerance
+// the drawing needs it at, as the ground's own points stand: how far its height and its rows'
+// places, out to the line's reach, lie off the line through the game's either side, Detail at
+// the most. Every row of a station takes it, so the rows either side of an edge go together.
+func needs(sts []station, l plane.Line) {
+	if l.Detail <= 0 || l.Detail == l.Keep {
+		return
+	}
+	own := func(st station) bool { return st.p.Drawn && st.p.Keep == l.Detail }
+	reach := math.Abs(float64(l.Reach))
+	along := make([]float64, len(sts))
+	for i := 1; i < len(sts); i++ {
+		along[i] = along[i-1] + sts[i].at.sub(sts[i-1].at).len()
+	}
+	from := -1
+	for j, st := range sts {
+		if own(st) {
+			continue
+		}
+		if from >= 0 && j > from+1 {
+			a, b := sts[from], st
+			run := along[j] - along[from]
+			for k := from + 1; k < j; k++ {
+				t := 0.0
+				if run > 0 {
+					t = (along[k] - along[from]) / run
+				}
+				lerp := float64(a.p.Height) + t*float64(b.p.Height-a.p.Height)
+				need := math.Abs(float64(sts[k].p.Height) - lerp)
+				for _, off := range [3]float64{-reach, 0, reach} {
+					need = math.Max(need, segDist(sts[k].at.add(sts[k].left.mul(off)),
+						a.at.add(a.left.mul(off)), b.at.add(b.left.mul(off))))
+				}
+				sts[k].p.Keep = float32(math.Min(need, float64(l.Detail)))
+			}
+		}
+		from = j
+	}
+}
+
+// the reach round a point of a station of the view's own within which the nearest point
+// standing at every tolerance is looked for, metres: one farther off leaves the station standing
+const holdReach = 16.0
+
+// holdEdges has a station of the view's own the drawing may leave out stand at Detail where a
+// place of its rows would fall to another cell without it: the nearest point standing whatever
+// the tolerance is another cell's, or none within holdReach. There its rows hold an edge the
+// game's stations do not: a road's end against a junction's middle, a crossing.
+func (b *builder) holdEdges() {
+	const side = 4.0
+	sq := func(p geom.Vec) [2]int {
+		return [2]int{int(math.Floor(float64(p.X) / side)), int(math.Floor(float64(p.Y) / side))}
+	}
+	grid := map[[2]int][]int{}
+	for i, p := range b.board.Points {
+		if p.station == 0 {
+			grid[sq(p.At)] = append(grid[sq(p.At)], i)
+		}
+	}
+	hold := map[int32]bool{}
+	for _, p := range b.board.Points {
+		if p.station == 0 || hold[p.station] {
+			continue
+		}
+		at, near := sq(p.At), -1
+		d := holdReach
+		for ring := 0; ring <= int(holdReach/side)+1 && float64(ring-1)*side < d; ring++ {
+			for x := at[0] - ring; x <= at[0]+ring; x++ {
+				for y := at[1] - ring; y <= at[1]+ring; y++ {
+					if x != at[0]-ring && x != at[0]+ring && y != at[1]-ring && y != at[1]+ring {
+						continue
+					}
+					for _, i := range grid[[2]int{x, y}] {
+						if e := xyOf(b.board.Points[i].At).sub(xyOf(p.At)).len(); e < d {
+							near, d = i, e
+						}
+					}
+				}
+			}
+		}
+		if near < 0 {
+			hold[p.station] = true
+		} else if q := b.board.Points[near]; q.Group != p.Group || q.Kind != p.Kind {
+			hold[p.station] = true
+		}
+	}
+	for i := range b.board.Points {
+		p := &b.board.Points[i]
+		if hold[p.station] {
+			p.Keep = b.cfg.Detail
+		}
+		p.station = 0
+	}
 }
 
 type station struct {
 	at, left xy
 	p        plane.Point
+	// its number among the stations of the view's own the drawing may leave out, 0 none
+	id int32
 }
 
 // squeezed reports whether a row folds back over its path at a station: on a bend tighter
@@ -521,7 +626,7 @@ func (b *builder) put(st station, r row, path *line, thing int, along, apart flo
 	p.Step = stepOf(r.kind)
 	c := cand{p: p, kind: r.kind, cell: r.cell, thing: thing, apart: apart, turn: r.turn,
 		test: r.kind, along: along, side: math.Copysign(1, float64(r.off)), square: r.square,
-		park: r.park}
+		park: r.park, station: st.id}
 	if fi := b.footOf(thing); fi >= 0 {
 		c.foot = fi + 1
 	}

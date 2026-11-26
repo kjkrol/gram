@@ -27,8 +27,10 @@
 // cost and join, and how far the walkable cells hold together. [Bake] then lays the whole ground
 // once, a window at a time, and keeps in the level's tiles what a game draws and plays it by:
 // the cells of the game's, the ground's own among them ([GroundCell], [SeaCell]), with their
-// outlines and neighbours, and the meshes of the ground a sector and level, the overview's the
-// ground told from afar with the main roads over it ([Baking], [MainRoad]). A [Look] gives each
+// outlines and neighbours, and the meshes of the ground a sector and level, the standard
+// scale's only where the board lies, the overview's the ground told from afar on the relief's
+// points no nearer than about a pixel where the whole level is seen, standing where its heights
+// need them, the roads a game asks for over it ([Baking], [MainRoad]). A [Look] gives each
 // kind of the board's surface its colour: a junction's middle, a square's, the land between
 // roads, a footway, a green strip, a track, a crossing, steps and a car park each their own.
 //

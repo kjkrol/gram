@@ -45,7 +45,11 @@ func square(box geom.AABB, origin geom.Vec, at func(x, y float32) float32, fines
 	return m
 }
 
-func keepLevel(t *testing.T) *mapfile.File {
+func keepLevel(t *testing.T) *mapfile.File { return keepLevelOf(t, false) }
+
+// keepLevelOf is the level, its second tile keeping one mesh at the strategic scale alone,
+// drawn from L2 to L4, where lean
+func keepLevelOf(t *testing.T, lean bool) *mapfile.File {
 	t.Helper()
 	dir := t.TempDir()
 	for col := range 2 {
@@ -55,6 +59,9 @@ func keepLevel(t *testing.T) *mapfile.File {
 			square(box, origin, fine, 2, 3),
 			square(box, origin, coarse, 4, 4),
 		}}
+		if lean && col == 1 {
+			g.Meshes = []mapfile.GroundMesh{square(box, origin, coarse, 2, 4)}
+		}
 		if err := mapfile.KeepGround(dir, 0, col, 0, g); err != nil {
 			t.Fatal(err)
 		}
@@ -67,7 +74,7 @@ func keepLevel(t *testing.T) *mapfile.File {
 		t.Fatal(err)
 	}
 	manifest := "size: [512, 256]\ntiles: {side: 256, tiers: [0, 3], " +
-		"ground: {format: 1, tolerances: {L2: 0.25, L4: 2, L5: 4}}}\n"
+		"ground: {format: 2, tolerances: {L2: 0.25, L4: 2, L5: 4}}}\n"
 	if err := os.WriteFile(filepath.Join(dir, "level.yaml"), []byte(manifest), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -123,6 +130,32 @@ func TestTheGroundIsReadThroughTheFinestMeshReadThere(t *testing.T) {
 	check("its meshes let go", afar)
 	if h := g.HeightAt(geom.NewVec(600, 10)); h != 0 {
 		t.Errorf("off the map the ground at %v", h)
+	}
+}
+
+// TestAMeshDrawnAtBothScalesIsReadWithEither reads a level whose second tile keeps its
+// strategic mesh alone, drawn from L2: either scale's meshes read there tell its ground.
+func TestAMeshDrawnAtBothScalesIsReadWithEither(t *testing.T) {
+	for _, coarser := range []bool{false, true} {
+		g, err := New(keepLevelOf(t, true))
+		if err != nil {
+			t.Fatal(err)
+		}
+		read(t, g, unit{0, 0, coarser})
+		read(t, g, unit{1, 0, coarser})
+		want := fine
+		if coarser {
+			want = coarse
+		}
+		for _, p := range []geom.Vec{geom.NewVec(10, 20), geom.NewVec(300, 250)} {
+			if p.X >= 256 {
+				want = coarse
+			}
+			if got := g.HeightAt(p); !near(got, want(p.X, p.Y)) {
+				t.Errorf("the meshes of the coarser scale %v read: the ground at %v %v, want %v",
+					coarser, p, got, want(p.X, p.Y))
+			}
+		}
 	}
 }
 

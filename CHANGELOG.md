@@ -141,9 +141,16 @@
   a time on every processor, and kept in its tiles as what a game draws and plays it by: the
   cells of the game's, the ground's own and the sea's among them (`GroundCell`, `SeaCell`), with
   their outlines, corners' heights, neighbours and portals; the ground's meshes a sector and
-  level (the standard scale's at L3's tolerance, L4's), the triangles touching the sector grown
-  by 16 m; the overview's tiles the ground told from afar, the sparsest of the relief's points
-  with the main roads over them as ribbons (`Baking`, `MainRoad`).
+  level, the triangles touching the sector grown by 16 m: the standard scale's at L3's
+  tolerance where they draw some of the board, the strategic scale's at L4's serving every level
+  elsewhere; the overview's tiles the ground told from afar, the relief's points no nearer than
+  about a pixel where the whole level is seen (`Baking.Far`), those of the nearer rung standing
+  only where the heights need them, the roads a game asks for over it as ribbons (`Baking`,
+  `MainRoad`).
+- `mosaic/site`: a station of a line's view's own points stands only to the tolerance the
+  drawing needs it at, as the ground's own points stand: how far its height and its rows lie
+  off the line through the game's stations either side; where a place of its rows would fall to
+  another cell without it, at `Detail`.
 - `board/mapfile`: a tile's cells of the game's (`cells.bin`: `Cell`, `Corner`, `Neighbour`,
   `KeepCells`, `File.CellsOf`) and its ground's meshes in the layout a GPU draws them in
   (`ground.bin`: `Ground`, `GroundMesh`, `GroundVertex`, `PackVertex`, `StepOf`, `KeepGround`,

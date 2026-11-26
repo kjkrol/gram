@@ -55,7 +55,7 @@ const VertexWords = 3
 
 const (
 	groundFile   = "ground.bin"
-	groundFormat = 1
+	groundFormat = 2
 	// a place's unit, metres: a vertex is told to 1/128 m within 64 km of its tile's corner
 	placeUnit = 1.0 / 128
 	placeMost = 1<<23 - 1

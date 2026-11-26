@@ -13,6 +13,7 @@ import (
 	"github.com/kjkrol/gram/plugins/mosaic/site"
 	roads "github.com/kjkrol/gram/plugins/roads/site"
 	"github.com/kjkrol/gram/render"
+	"github.com/kjkrol/mosaic/plane"
 )
 
 // everywhere is a world of square sectors side a side over a ground, all seen at one level
@@ -113,7 +114,7 @@ func TestABakedLevelKeepsTheGroundAsItIsDrawn(t *testing.T) {
 		for i := range len(g.sectors) {
 			all = append(all, drawn[i]...)
 		}
-		meshes, kept, strict, flat := 0, 0, 0, 0
+		meshes, kept, strict, flat, coarser := 0, 0, 0, 0, 0
 		for i := range g.sectors {
 			box := g.sectors[i].box
 			col, row := int(box.TopLeft.X/256), int(box.TopLeft.Y/256)
@@ -133,8 +134,17 @@ func TestABakedLevelKeepsTheGroundAsItIsDrawn(t *testing.T) {
 				t.Fatal(err)
 			}
 			ms := &tile.Meshes[mi]
-			var want [][9]uint32
 			grownBox := grown(box, meshBand)
+			if level < lod.L4 && lod.Level(ms.Coarsest) >= lod.L4 {
+				// the strategic scale's mesh serves where the standard scale draws no board
+				if drawsBoardWithin(all, grownBox, kinds) {
+					t.Errorf("the sector %v draws the board at %v, its tile keeps its mesh "+
+						"of L%d to L%d", box, level, ms.Finest, ms.Coarsest)
+				}
+				coarser++
+				continue
+			}
+			var want [][9]uint32
 			for k := 0; k < len(all); k += triangleFloats {
 				tr := all[k : k+triangleFloats]
 				a, b, c := geom.NewVec(tr[0], tr[1]), geom.NewVec(tr[4], tr[5]),
@@ -185,27 +195,176 @@ func TestABakedLevelKeepsTheGroundAsItIsDrawn(t *testing.T) {
 			meshes++
 			kept += len(got)
 		}
-		if meshes != cols*cols || kept == 0 || strict*500 > kept {
-			t.Errorf("%d meshes of %d triangles at %v, %d of them none's within a unit", meshes,
-				kept, level, strict)
+		if meshes+coarser != cols*cols || meshes == 0 || kept == 0 || strict*500 > kept {
+			t.Errorf("%d meshes of %d triangles at %v, %d of them none's within a unit, %d "+
+				"sectors served coarser", meshes, kept, level, strict, coarser)
 		}
 		t.Logf("L%d: %d sectors, %d triangles kept, %d of them none's within a unit, %d none's "+
-			"within a unit of place and height", level, meshes, kept, strict, flat)
+			"within a unit of place and height; %d sectors served by the strategic scale's mesh",
+			level, meshes, kept, strict, flat, coarser)
 	}
-	far, err := read.GroundOf(mapfile.Overview, 0, 0)
-	if err != nil || far == nil || len(far.Meshes) != 1 || far.Read(0) != nil {
-		t.Fatalf("the ground from afar: %v, %v", far, err)
+}
+
+// TestTheGroundFromAfarStandsOnTheReliefsSparsePointsTheHeightsNeed holds the ground from
+// afar a level's overview keeps to the relief's points of the rung no nearer than Baking.Far,
+// standing where they tell the heights past the overview's tolerance, and of the rung over
+// it: those points and no others are its cells, none of a road's but where Baking.Afar asks.
+func TestTheGroundFromAfarStandsOnTheReliefsSparsePointsTheHeightsNeed(t *testing.T) {
+	m, n, dir := bakedFunchal(t)
+	m = m.filled()
+	b := Baking{}.filled(m)
+	world := geom.NewAABB(geom.NewVec(0, 0), geom.NewVec(funchalSide, funchalSide))
+	from := 0
+	for m.Apart*float32(int(1)<<from) < b.Far {
+		from++
 	}
-	ms := &far.Meshes[0]
-	roadsAfar := 0
-	for i := range len(ms.Vertices) / mapfile.VertexWords {
-		if Kind(far.Vertex(ms, i).Kind) == Carriageway {
-			roadsAfar++
+	want := map[geom.Vec]bool{}
+	for _, p := range plane.Coarse(world, m.Apart, m.Seed, m.Ground, from+2, from) {
+		if p.Keep >= b.Tolerances[lod.L5] {
+			want[p.At] = true
 		}
 	}
-	if ms.Finest != uint8(lod.L5) || roadsAfar == 0 {
-		t.Errorf("the ground from afar at %d holds %d vertices of the main roads", ms.Finest,
-			roadsAfar)
+	sites := func(dir string) (map[geom.Vec]bool, int) {
+		read, err := mapfile.Load(os.DirFS(dir), "level.yaml")
+		if err != nil {
+			t.Fatal(err)
+		}
+		far, err := read.GroundOf(mapfile.Overview, 0, 0)
+		if err != nil || far == nil || len(far.Meshes) != 1 || far.Read(0) != nil {
+			t.Fatalf("the ground from afar: %v, %v", far, err)
+		}
+		ms := &far.Meshes[0]
+		if lod.Level(ms.Finest) != lod.L5 || lod.Level(ms.Coarsest) != lod.L5 {
+			t.Errorf("the ground from afar drawn from L%d to L%d", ms.Finest, ms.Coarsest)
+		}
+		out, roads := map[geom.Vec]bool{}, 0
+		for k := 0; k < len(ms.Indices); k += 3 {
+			// a cell's fan: its point first
+			v := far.Vertex(ms, int(ms.Indices[k]))
+			if Kind(v.Kind) != Ground {
+				roads++
+				continue
+			}
+			if inSquare(v.At, world) {
+				out[v.At] = true
+			}
+		}
+		return out, roads
+	}
+	got, roads := sites(dir)
+	near := func(at geom.Vec, in map[geom.Vec]bool) bool {
+		for o := range in {
+			if d := at.Sub(o); d.X*d.X+d.Y*d.Y < 1.0/64/64 {
+				return true
+			}
+		}
+		return false
+	}
+	for at := range want {
+		if !near(at, got) {
+			t.Errorf("the point at %v stands from afar, the ground from afar has no cell round it",
+				at)
+		}
+	}
+	for at := range got {
+		if !near(at, want) {
+			t.Errorf("the ground from afar has a cell round %v, no point standing from afar", at)
+		}
+		for o := range got {
+			if d := at.Sub(o); o != at && d.X*d.X+d.Y*d.Y < b.Far*b.Far*0.99 {
+				t.Errorf("the ground from afar's points at %v and %v stand nearer than %g", at, o,
+					b.Far)
+			}
+		}
+	}
+	if len(want) == 0 || roads > 0 {
+		t.Errorf("the ground from afar stands on %d points, %d of its triangles a road's",
+			len(want), roads)
+	}
+	// on level ground the sparser rung alone stands
+	level := m
+	level.Ground = func(geom.Vec) float32 { return 3 }
+	k := &baking{m: level, n: n, b: b, width: funchalSide, height: funchalSide, tiles: m.level,
+		step: m.level.HeightStep()}
+	if err := k.afar(dir); err != nil {
+		t.Fatal(err)
+	}
+	flat, _ := sites(dir)
+	for at := range flat {
+		for o := range flat {
+			if d := at.Sub(o); o != at && d.X*d.X+d.Y*d.Y < 4*b.Far*b.Far*0.99 {
+				t.Errorf("on level ground the points at %v and %v stand nearer than %g", at, o,
+					2*b.Far)
+			}
+		}
+	}
+	// the roads asked for lie over it
+	k.m, k.b = m, Baking{Afar: MainRoad}.filled(m)
+	if err := k.afar(dir); err != nil {
+		t.Fatal(err)
+	}
+	if _, roads = sites(dir); roads == 0 {
+		t.Error("the main roads asked for lie nowhere over the ground from afar")
+	}
+	t.Logf("the ground from afar: %d points no nearer than %g m, %d on level ground", len(got),
+		b.Far, len(flat))
+}
+
+// drawsBoardWithin reports whether any of a drawing's triangles touching a box is of the board
+func drawsBoardWithin(all []float32, box geom.AABB, kinds map[color.RGBA]Kind) bool {
+	for k := 0; k < len(all); k += triangleFloats {
+		tr := all[k : k+triangleFloats]
+		a, b, c := geom.NewVec(tr[0], tr[1]), geom.NewVec(tr[4], tr[5]), geom.NewVec(tr[8], tr[9])
+		kind := kinds[color.RGBA{R: uint8(math.Round(float64(tr[3]) * 255)),
+			G: uint8(math.Round(float64(tr[7]) * 255)),
+			B: uint8(math.Round(float64(tr[11]) * 255)), A: 255}]
+		if kind != Ground && touches(a, b, c, box) {
+			return true
+		}
+	}
+	return false
+}
+
+// TestASectorKeepsItsStandardMeshWhereItDrawsTheBoard leans a tile of two sectors, each with
+// a mesh of the standard scale and one of the strategic: the sector whose standard mesh draws
+// a road keeps both, the other its strategic mesh alone, drawn from L2 to L4.
+func TestASectorKeepsItsStandardMeshWhereItDrawsTheBoard(t *testing.T) {
+	g := &mapfile.Ground{Step: 0.05}
+	mesh := func(x float32, lv [2]lod.Level, kinds ...Kind) mapfile.GroundMesh {
+		ms := mapfile.GroundMesh{Square: geom.NewAABB(geom.NewVec(x, 0), geom.NewVec(x+128, 128)),
+			Finest: uint8(lv[0]), Coarsest: uint8(lv[1])}
+		for i, k := range kinds {
+			w, ok := mapfile.PackVertex(mapfile.GroundVertex{At: geom.NewVec(x+float32(i), 1),
+				Up: [3]float32{0, 0, 1}, Kind: uint8(k)}, g.Origin, 0, g.Step)
+			if !ok {
+				t.Fatal("a vertex the mesh cannot tell")
+			}
+			ms.Vertices = append(ms.Vertices, w[:]...)
+		}
+		ms.Indices = []uint32{0, 1, 2}
+		return ms
+	}
+	coarse, fine := [2]lod.Level{lod.L4, lod.L4}, [2]lod.Level{lod.L2, lod.L3}
+	g.Meshes = []mapfile.GroundMesh{
+		mesh(0, coarse, Ground, Ground, Carriageway), mesh(128, coarse, Ground, Ground, Ground),
+		mesh(0, fine, Ground, Carriageway, Pavement), mesh(128, fine, Ground, Ground, Ground),
+	}
+	bare := g.Meshes[1]
+	lean(g)
+	levels := map[float32][][2]uint8{}
+	for _, ms := range g.Meshes {
+		x := ms.Square.TopLeft.X
+		levels[x] = append(levels[x], [2]uint8{ms.Finest, ms.Coarsest})
+		if x == 128 && !slices.Equal(ms.Vertices, bare.Vertices) {
+			t.Errorf("the sector without the board keeps a mesh of no strategic scale's vertices")
+		}
+	}
+	slices.SortFunc(levels[0], func(a, b [2]uint8) int { return int(a[0]) - int(b[0]) })
+	want := map[float32][][2]uint8{0: {{2, 3}, {4, 4}}, 128: {{2, 4}}}
+	for x, lv := range want {
+		if !slices.Equal(levels[x], lv) {
+			t.Errorf("the sector at %g keeps meshes of the levels %v, not %v", x, levels[x], lv)
+		}
 	}
 }
 

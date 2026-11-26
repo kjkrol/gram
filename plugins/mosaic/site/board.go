@@ -70,6 +70,8 @@ type Cell struct {
 type Point struct {
 	plane.Point
 	Kind Kind
+	// the station of the view's own it stands at while the board is laid, 0 none
+	station int32
 }
 
 // Board is a network's roads laid as points of a plane, and what laying them did.
@@ -128,7 +130,8 @@ type Config struct {
 	// laid; zero, none.
 	Area geom.AABB
 	// Keep is the tolerance the board's points stand to, the game's; Detail the coarsest the
-	// view's own points between them stand at; Plain the tolerance the plain roads stand from.
+	// view's own points between them stand at, each only as far as the drawing needs it; Plain
+	// the tolerance the plain roads stand from.
 	// Zero, 1, 0.25 and 1.5.
 	Keep   float32
 	Detail float32
@@ -184,6 +187,7 @@ func Lay(n *roads.Network, cfg Config) *Board {
 	b.mirrors()
 	b.settle()
 	b.compact()
+	b.holdEdges()
 	return b.board
 }
 

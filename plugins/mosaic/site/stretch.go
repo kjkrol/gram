@@ -86,7 +86,7 @@ func (b *builder) layRoad(r *road) {
 				Fine: fineApart, Within: strays, Smooth: smooth, Reach: reach, Head: head,
 				Tail: tail, Height: b.heightOn(b.ground), Keep: b.cfg.Keep, Detail: b.cfg.Detail,
 			}
-			for _, st := range stationsOf(l) {
+			for _, st := range b.stationsOf(l) {
 				s, _ := r.path.foot(st.at)
 				b.station(r, st, s, 0.5)
 			}

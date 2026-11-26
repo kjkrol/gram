@@ -599,10 +599,13 @@ Madeira at 100 m a cell, gram's own examples till v0.22.0.
   never by loading one on the asker's goroutine. Nothing is seeded, shaped or saved; the
   painter, the sea, the sheets, the minimap and the shade wait (W7–W12). The ground from afar
   is joined into one mesh as it is read (its tiles' vertices told from one corner and base),
-  drawn in one call: 170 draws a frame cost the drawing thread ~2.8 ms. Trap met: the island's
-  ground from afar is 4.2 M triangles, sub-pixel from the whole island's height, so that view
-  is bound by the GPU (57–59 FPS, 123 without it, the mosaic's 128 m grid 92) till the level
-  carries a sparser one.
+  drawn in one call: 170 draws a frame cost the drawing thread ~2.8 ms. A sector's tile keeps
+  its standard mesh only where it draws the board (stage W1c): elsewhere one mesh serves L2 to
+  L4, and a unit of either scale takes every mesh drawn at a level of it, so the two units read
+  that mesh alike (a unit holding no mesh is never told read). Trap met: the ground from afar
+  baked as the relief's sparsest rung with the main roads' ribbons was 4.2 M triangles, sub-pixel
+  from the whole island's height (57–59 FPS there, 123 without it); thinned to the pixel at the
+  cameras' floor and without roads, 0.23 M (117 FPS).
 - A unit bigger than a cell stands on the highest ground under its box, its middle and four
   corners (the ground alone, never a deck): its figure is drawn flat at its altitude, so a slope
   under a corner higher than the middle showed through it. A body within a cell reads the ground
@@ -1611,6 +1614,26 @@ the board on the mosaic, roads and navigation).
   told across windows by its group, found through any of its points laid, never by its lead in
   the window: a neighbour reaching past the window laid has another lead there. A step's face
   is the cell's the plane numbers first: its kind and facing follow the order of laying.
+- **The level is lean** (stage W1c, the user's word, 2026-11-26): the view's own stations of a
+  line stand only as far as the drawing needs them (`mosaic/site`'s `needs`: the height and the
+  rows' places, out to the line's reach, against the line through the game's stations either
+  side; every row of a station takes it, so mirrored rows go together; a line's end stations,
+  bracketed by no game's station, stay at `Detail`; `holdEdges`, once the board is laid, keeps
+  at `Detail` a station a place of whose rows would fall to another cell's point standing at
+  every tolerance: a road's end against a junction's middle filled every 3.5 m, a crossing —
+  without it a lane's stub by a roundabout vanished, 2–3 m. The ground's own points it cannot
+  see, so a bank's place may fall to the ground beside it, nearly its colour), a sector keeps
+  its standard mesh only where its triangles draw some of the board (`lean`), and the ground
+  from afar stands on the relief's points no nearer than `Baking.Far` (twice the sparsest
+  rung's spacing unless set: about a pixel's triangle with the island framed whole at 1280 px),
+  its nearer rung thinned at L5's tolerance, no roads unless `Baking.Afar` asks (a ribbon is far
+  narrower than a pixel there, and sparse ribbon stations need masks as wide as their spacing).
+  Trap met: a plane's buckets as small as the board's (10 m) under points 128–256 m apart cut
+  some of the sea's cells short (a cell is looked for 64 buckets round its point at the most):
+  two neighbours told their shared edge apart and the frame showed through; the far plane's
+  buckets are as wide as its points stand apart. The game's cells are untouched; their heights
+  are read from the drawing at the standard scale, which in a sector without the board is
+  finer than the mesh drawn there.
 
 ## roads, with site
 

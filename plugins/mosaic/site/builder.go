@@ -155,6 +155,8 @@ type cand struct {
 	foot   int
 	target bool
 	park   int
+	// the station of the view's own it stands at, 0 none
+	station int32
 }
 
 // The turns things are laid in: what is laid first keeps its place where another's would
@@ -188,6 +190,8 @@ type builder struct {
 	juncs  []*junc
 	segs   map[[2]int][]int
 	cands  []cand
+	// the stations of the view's own numbered as they are laid
+	stations int32
 	// the reaches by their kerbs, the lands and the squares as the board lays them, and the
 	// cells of land no road's numbered
 	reaches map[roads.Kerb][]int
@@ -686,7 +690,8 @@ func (b *builder) accept() {
 		}
 		grid[s] = append(grid[s], laid{at, g, c.thing})
 		c.p.Group = g
-		b.board.Points = append(b.board.Points, Point{Point: c.p, Kind: c.kind})
+		b.board.Points = append(b.board.Points, Point{Point: c.p, Kind: c.kind,
+			station: c.station})
 	}
 	b.cands = nil
 }

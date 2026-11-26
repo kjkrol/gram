@@ -689,7 +689,7 @@ func (b *builder) endTarget(end roads.FootEnd, at xy) (Cell, bool) {
 // wherever a kerb's rows across a green strip stand on it clear of those, so its way stands
 // whole across there
 func (b *builder) footStations(f *foot, l plane.Line, from, to float64) []station {
-	sts := stationsOf(l)
+	sts := b.stationsOf(l)
 	var at []float64
 	for _, st := range sts {
 		if !st.p.Drawn {

@@ -9,6 +9,7 @@ import (
 
 	"github.com/kjkrol/aabbworld/geom"
 	"github.com/kjkrol/gram/internal/f32"
+	"github.com/kjkrol/gram/lod"
 	"github.com/kjkrol/gram/plugins/board/mapfile"
 	"github.com/kjkrol/gram/render"
 )
@@ -39,7 +40,8 @@ type Ground struct {
 	jobs   chan unit
 }
 
-// unit is a tile's meshes of the standard scale, or of the strategic one
+// unit is a tile's meshes drawn at a level of the standard scale, or at one of the strategic:
+// a mesh drawn at both is in both
 type unit struct {
 	col, row int
 	coarse   bool
@@ -214,7 +216,10 @@ func (g *Ground) count() (read, asked int) {
 func (g *Ground) work() {
 	for u := range g.jobs {
 		parts, err := g.parts(0, u.col, u.row, func(m *mapfile.GroundMesh) bool {
-			return (m.Finest >= 4) == u.coarse
+			if u.coarse {
+				return lod.Level(m.Coarsest) >= lod.L4
+			}
+			return lod.Level(m.Finest) < lod.L4
 		})
 		g.mu.Lock()
 		delete(g.asked, u)

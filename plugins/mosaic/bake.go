@@ -40,8 +40,12 @@ type Baking struct {
 	Sector float32
 	// Takes is the shade each kind of surface takes, as a Look's.
 	Takes [Kinds]render.Taking
-	// Afar says whether a road of a highway lies over the ground told from afar, a ribbon;
-	// nil, the main roads: motorways to tertiary ones, their links among them.
+	// Far is how near the points of the ground told from afar stand at the least, world units:
+	// a triangle of it about a pixel where the cameras frame the whole level at their farthest;
+	// zero, twice as far apart as the relief's sparsest points.
+	Far float32
+	// Afar says whether a road of a highway lies over the ground told from afar, a ribbon far
+	// narrower than its triangles; nil, none.
 	Afar func(highway string) bool
 }
 
@@ -62,8 +66,8 @@ func (b Baking) filled(m Map) Baking {
 	if b.Sector == 0 {
 		b.Sector = m.Tile / 2
 	}
-	if b.Afar == nil {
-		b.Afar = MainRoad
+	if b.Far == 0 {
+		b.Far = m.Apart * float32(int(1)<<m.Rungs)
 	}
 	return b
 }
@@ -97,8 +101,9 @@ var (
 // world units, in full a window at a time on every processor, and keeps in the level's folder
 // dir, its manifest name, what a game draws and plays it by, worked out once: in each tile of
 // its finest tier the cells of the game's whose anchors lie in it and the ground's meshes a
-// sector and level at a time, in each tile of its overview the ground told from afar, the main
-// roads over it (board/mapfile's README). n is the network the board is of.
+// sector and level at a time, the standard scale's only where they draw some of the board; in
+// each tile of its overview the ground told from afar (board/mapfile's README). n is the
+// network the board is of.
 func Bake(m Map, n *roads.Network, width, height float32, dir, name string, b Baking) error {
 	if m.level == nil {
 		return errors.New("mosaic: a level is baked once its tiles carry its board")
@@ -336,6 +341,7 @@ func (k *baking) window(g *ground, wx, wy int, dir string) error {
 		}
 	}
 	for at, tile := range grounds {
+		lean(tile)
 		slices.SortFunc(tile.Meshes, func(a, b mapfile.GroundMesh) int {
 			return cmp.Or(cmp.Compare(a.Square.TopLeft.Y, b.Square.TopLeft.Y),
 				cmp.Compare(a.Square.TopLeft.X, b.Square.TopLeft.X),
@@ -352,6 +358,38 @@ func (k *baking) window(g *ground, wx, wy int, dir string) error {
 	}
 	k.mu.Unlock()
 	return nil
+}
+
+// lean lets a tile keep a sector's mesh of the standard scale only where it draws some of the
+// board: elsewhere the sector's mesh of the strategic scale serves every level
+func lean(g *mapfile.Ground) {
+	coarse := map[geom.AABB]bool{}
+	kept := g.Meshes[:0]
+	for i := range g.Meshes {
+		ms := &g.Meshes[i]
+		if lod.Level(ms.Finest) < lod.L4 && !drawsBoard(g, ms) {
+			coarse[ms.Square] = true
+			continue
+		}
+		kept = append(kept, *ms)
+	}
+	for i := range kept {
+		if coarse[kept[i].Square] && lod.Level(kept[i].Finest) == lod.L4 {
+			kept[i].Finest = uint8(lod.L2)
+		}
+	}
+	g.Meshes = kept
+}
+
+// drawsBoard reports whether a mesh draws any of the board: a surface of a kind but the
+// ground's own
+func drawsBoard(g *mapfile.Ground, ms *mapfile.GroundMesh) bool {
+	for v := range len(ms.Vertices) / mapfile.VertexWords {
+		if Kind(g.Vertex(ms, v).Kind) != Ground {
+			return true
+		}
+	}
+	return false
 }
 
 // fresh has the ground laid anew on an empty plane, every part bare
@@ -786,30 +824,70 @@ func (k *baking) keepCells(dir string) error {
 	return nil
 }
 
-// afar bakes the ground told from afar into the overview's tiles: the sparsest of the relief's
-// rungs with the map's heights at the points, the masks over it and the plain roads Baking.Afar
-// keeps, a mesh a tile
+// afar bakes the ground told from afar into the overview's tiles: the relief's points of the
+// rung no nearer than Baking.Far, standing only where the heights need them at L5's tolerance,
+// and of the rung over it, with the map's heights at the points and the roads Baking.Afar keeps
+// over them, a mesh a tile
 func (k *baking) afar(dir string) error {
 	if !k.tiles.Tier(mapfile.Overview) {
 		return nil
 	}
 	world := geom.NewAABB(geom.NewVec(0, 0), geom.NewVec(k.width, k.height))
-	fp := plane.New(world, bucket, fullUpTo)
+	from := 0
+	for k.m.Apart*float32(int(1)<<from) < k.b.Far {
+		from++
+	}
+	// the plane's buckets as wide as its points stand apart: a cell is looked for so many
+	// buckets round its point at the most, and one of the sea's cut short there
+	fp := plane.New(world, k.m.Apart*float32(int(1)<<from), fullUpTo)
 	tol := k.b.Tolerances[lod.L5]
 	fp.Show(world, tol)
+	if k.b.Afar != nil {
+		if err := k.roadsAfar(fp); err != nil {
+			return err
+		}
+	}
+	terrain := plane.Coarse(world, k.m.Apart, k.m.Seed, k.m.Ground, from+2, from)
+	for i := range terrain {
+		terrain[i].Drawn = true
+	}
+	fp.Put(plane.TerrainPart(1<<kindBits), terrain...)
+	updated(fp)
+	// a cell's point lies no farther from any place of it than the sparsest rung stands apart
+	margin := max(viewMargin, k.m.Apart*float32(int(2)<<from)+meshBand)
+	side := k.m.Tile * 8
+	cols, rows := int(math.Ceil(float64(k.width/side))), int(math.Ceil(float64(k.height/side)))
+	for row := range rows {
+		for col := range cols {
+			sq := clip(geom.NewAABB(geom.NewVec(float32(col)*side, float32(row)*side),
+				geom.NewVec(float32(col+1)*side, float32(row+1)*side)), world)
+			surface := fp.Surface(clip(grown(sq, margin), world), nil)
+			ms, err := meshesOver(surface, []geom.AABB{sq},
+				func(geom.AABB) geom.Vec { return sq.TopLeft }, k.step, k.b.Takes,
+				[2]lod.Level{lod.L5, lod.L5})
+			if err != nil {
+				return err
+			}
+			g := &mapfile.Ground{Origin: sq.TopLeft, Step: k.step, Meshes: ms}
+			if err := mapfile.KeepGround(dir, mapfile.Overview, col, row, g); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// roadsAfar lays the roads Baking.Afar keeps on the ground told from afar, told plainly, every
+// road's outline hiding the ground's points under it
+func (k *baking) roadsAfar(fp *plane.Plane) error {
+	world := geom.NewAABB(geom.NewVec(0, 0), geom.NewVec(k.width, k.height))
 	kept, err := k.tiles.BoardWithin(world, site.Rules)
 	if err != nil {
 		return err
 	}
-	ground := plane.TerrainPart(1 << kindBits)
 	for _, mask := range kept.Masks {
 		fp.Mask(originOf(0, Ground), mask)
 	}
-	terrain := plane.Coarse(world, k.m.Apart, k.m.Seed, k.m.Ground, k.m.Rungs, k.m.Rungs-1)
-	for i := range terrain {
-		terrain[i].Drawn = true
-	}
-	fp.Put(ground, terrain...)
 	main := k.mainRoads()
 	var by [Kinds][]plane.Point
 	for _, bp := range kept.Plain {
@@ -821,26 +899,6 @@ func (k *baking) afar(dir string) error {
 	for kind, pts := range by {
 		if len(pts) > 0 {
 			fp.Put(originOf(uint64(kind+1), Kind(kind)), pts...)
-		}
-	}
-	updated(fp)
-	side := k.m.Tile * 8
-	cols, rows := int(math.Ceil(float64(k.width/side))), int(math.Ceil(float64(k.height/side)))
-	for row := range rows {
-		for col := range cols {
-			sq := clip(geom.NewAABB(geom.NewVec(float32(col)*side, float32(row)*side),
-				geom.NewVec(float32(col+1)*side, float32(row+1)*side)), world)
-			surface := fp.Surface(clip(grown(sq, viewMargin), world), nil)
-			ms, err := meshesOver(surface, []geom.AABB{sq},
-				func(geom.AABB) geom.Vec { return sq.TopLeft }, k.step, k.b.Takes,
-				[2]lod.Level{lod.L5, lod.L5})
-			if err != nil {
-				return err
-			}
-			g := &mapfile.Ground{Origin: sq.TopLeft, Step: k.step, Meshes: ms}
-			if err := mapfile.KeepGround(dir, mapfile.Overview, col, row, g); err != nil {
-				return err
-			}
 		}
 	}
 	return nil

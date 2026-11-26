@@ -265,7 +265,7 @@ out/
 | bytes | what |
 |---|---|
 | 4 | `GRBD` |
-| 4 | the format's version, `1`; a reader refuses another |
+| 4 | the format's version, `2`; a reader refuses another |
 | 4 | the rules' version, the manifest's |
 | the rest | a zlib stream of the body below |
 
@@ -306,7 +306,7 @@ are, working none of it out.
 
 ```
 out/
-  level.yaml                      tiles: {..., board: {rules: 7}, ground: {format: 1, tolerances: {...}}}
+  level.yaml                      tiles: {..., board: {rules: 7}, ground: {format: 2, tolerances: {...}}}
   0/<column>_<row>/cells.bin      the cells of the game's anchored in the tile
   0/<column>_<row>/ground.bin     the tile's ground, a mesh a sector and level
   3/<column>_<row>/ground.bin     the ground told from afar
@@ -347,7 +347,7 @@ first corner.
 | bytes | what |
 |---|---|
 | 4 | `GRGD` |
-| 4 | the format's version, `1`; a reader refuses another |
+| 4 | the format's version, `2`; a reader refuses another |
 | 4 | the meshes' count |
 | 8 | the tile's origin, its north-west corner, x and y (`float32`, the level's metres) |
 | 4 | the metres a step of a height (`float32`) |
@@ -356,8 +356,10 @@ first corner.
 
 A mesh is the triangles of the ground drawn at its levels that touch its square grown by 16 m:
 neighbouring squares overlap in that band, the depth deciding where they meet at levels apart.
-A tile of the finest tier keeps two for each world sector of it, the standard scale's (L2 to L3)
-and the strategic one's L4; one of the overview's keeps one, the whole tile from afar (L5).
+A tile of the finest tier keeps for each world sector of it the strategic scale's (L4) and,
+where its triangles draw some of the board (a surface of a kind but the ground's own), the
+standard scale's (L2 to L3); elsewhere the strategic one's serves every level from L2. One of
+the overview's keeps one, the whole tile from afar (L5).
 Read, a mesh is the GPU's: its vertices, three 32-bit words each, and its triangles, three
 vertex numbers each (`uint32`), to be uploaded as they are:
 
