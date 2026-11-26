@@ -57,7 +57,7 @@ make demo-look-animation                                        # a gallery of a
 make demo-look-material                                         # a ward's material pulsing, embers drawn out of their state circling it; G calms, F douses
 make demo-look-sky                                              # a sky of the game's own over a valley: its vault, a big orange moon by day, made-up stars
 make demo-look-light                                            # a flat board under a sun of the game's own circling in a day: a tower's shadow baked, walkers' patches, the hero's silhouette (WSAD), a lantern lighting the night, lava taking no shade
-make demo-look-ground                                           # hills and roads over 8 km of a ground laid as a mosaic, read tile by tile as the camera moves: ribbons as on a map far off, lanes, kerbs and pavements drawn in, finer sector by sector
+make demo-look-ground                                           # hills and roads over 8 km of a ground laid as a mosaic, baked into its level's tiles first (make level-look-ground) and drawn by the board and the topography: ribbons as on a map far off, lanes, kerbs and pavements drawn in, the board's cells on F10
 make demo-rules-effect                                          # an ice witch: frost and frozen as effects; J hastens the selected
 make demo-rules-mechanisms                                      # a lever, a plate and a switch driving trapdoors and a gate; one hero on WSAD, the lever pulled by touch (Space)
 make demo-rules-dialog                                          # conversations from YAML: the miller and the smith
@@ -487,13 +487,15 @@ who stands in each, told to the rules as one comes in and goes out, lit there by
 `forest` (forests planted over the board's cells: kinds of trees, stands by the ground's height),
 `buildings` (the buildings of a level's file or of a game's own standing as solids, drawn by the
 plugin at every level, entities where their settlement's sector unfolds; one with a door stands a
-room on its whole cells), `mosaic` (a ground laid as a mosaic of cells round points, github.com/kjkrol/mosaic: hills as fine
-as their shape asks and roads whose lines the cells' edges lie on, drawn sector by sector at the
-tolerance its level has; no board stands on it yet), `roads` (roads laid with a tool: planned, priced, judged by the game's
+room on its whole cells), `roads` (roads laid with a tool: planned, priced, judged by the game's
 rules and built, by `roads/site`'s rules, which a map maker plans its roads by too, as `gramap`
 does), `bullet`,
 `minimap` (small pictures round the players' cameras), `telemetry` (the panel in the corner, a scene
-of its own in every Stage with a world). Each package has a `doc.go` describing what it brings,
+of its own in every Stage with a world). `plugins/mosaic` is no plugin but the map maker's package:
+a map cut into a mosaic of cells round points (github.com/kjkrol/mosaic), the board's cells and
+the ground's meshes laid, counted and baked into a level's tiles (`gramap`, `look/ground`'s
+level), which the board lays as an irregular grid and the topography draws. Each package has a
+`doc.go` describing what it brings,
 ending with its `# Vocabulary`.
 
 ## Testing conventions
