@@ -96,6 +96,16 @@ reguły, efekty, znaczniki) i planszę (grunt, wysokość, stanie).
   marszu; jego cena nad reliefem (`Map.Rise` i `exp` na jednostkę na krok) przyjęta jako cena
   strategii (`gram-perf-navigation`).
 
+- **Widok kamery pyta tylko sektory w zasięgu kamery** (`view.see`, 2026-11-26): kamera
+  `camera.Reaching` (z góry, ortogonalna) mówi prostokąt, który spotyka każdy sektor pokazany
+  przez `Visible`, a na świecie niezawijanym wiersz pokazuje jednym biegiem, więc pyta się o
+  pierwszy i ostatni; wyspa (40 200 sektorów bez `Sight`): odświeżenie 3,1 ms → 0,05 ms na
+  starcie, cała wyspa z góry 5,3 → 2,8 ms (zostają zapytania przestrzeni, jedno na sektor
+  pokazany). Perspektywa zasięgu nie mówi i pyta każdy sektor (13,5 ms na wyspie w
+  `World_SectorsSeen/persp`). Pułapka: na torusie `Visible` kamery z góry nie pokazuje biegu
+  (okno prawie wielkości świata gubi sektor przy swojej lewej krawędzi), więc tam pyta się
+  każdego kandydata. Następna dźwignia to nadzorca: `sectors.hold` liczy co tick dla każdego
+  sektora `Grid.Nearest`, `ScaleShown` i `Ladder.Hold`, ~2,7 ms na wyspie.
 - **Komórkę planszy gorąca ścieżka czyta w miejscu** (`terrain.Read.BuiltOf`,
   `BoardRead.built`), nigdy kopią `cell.Built`: pola pokoju (`Standing`, `Door`) urosły `Floor`
   z 40 do 56 B, `Built` do 192 B, a kopia przez wartość przy każdym odczycie kosztowała przejście

@@ -8,7 +8,8 @@
 // world: wrapping on a wrapping axis, held inside the world on any other. One keeping the whole
 // world in view ([Config].Whole, a minimap) fits it at every size instead and is not panned or
 // zoomed; a [Fitting] camera says so. Its pixels are whoever shows it's: a render.Feed sizes it
-// every frame.
+// every frame. A [Reaching] camera bounds the boxes Visible shows, so a grid of them is asked of
+// those within its reach alone; [ReachOf] is any camera's.
 //
 // # Projection
 //

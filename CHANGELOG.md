@@ -114,6 +114,8 @@
   wherever a part waits to be laid, so a camera's jump finds ground at once. The plane is drawn only
   in the parts laid and a band past them, the ground from afar in the others: no part's side stands
   as a wall. `Read.HeightAt` tells the heights from afar where nothing is laid.
+- `camera.Reaching`, a camera bounding the boxes `Visible` shows (`ReachOf`): the cameras' views
+  from above, isometric, turned and tilted tell their reach, a perspective none.
 
 **Fixed**
 - `mosaic.CensusOf` lays a window as far as the cells it counts reach: a cell reaching more
@@ -195,6 +197,11 @@
 - `board`: a level's areas are laid onto the cells a row at a time, each row's middles read
   against where the area's edges cross it: an island's coast over its millions of cells took
   minutes, it takes a second.
+- `world`: a camera's view of a world cut into sectors asks the camera of the sectors within its
+  reach alone, along a row of a world that does not wrap of the first and the last it shows, the
+  sectors seen and their levels the same: over the island demo's 40 200 sectors a refresh as it
+  opens took 3.1 ms and takes 0.05, framing the whole island 5.3 ms and 2.8. A perspective is
+  asked of every sector as before.
 
 ## v0.27.0 — 2026-11-22
 

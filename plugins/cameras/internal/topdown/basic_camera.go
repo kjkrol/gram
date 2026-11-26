@@ -69,6 +69,7 @@ var _ contract.Layered = (*basicCamera)(nil)
 var _ contract.Cropping = (*basicCamera)(nil)
 var _ contract.Figured = (*basicCamera)(nil)
 var _ contract.Snapped = (*basicCamera)(nil)
+var _ contract.Reaching = (*basicCamera)(nil)
 
 // Snap takes the camera's copy for the frame drawn next.
 func (c *basicCamera) Snap() {
@@ -410,6 +411,9 @@ func (c *basicCamera) Focus() (float32, float32, float32) {
 	return c.effective.TopLeft.X + c.effective.Size.X/2,
 		c.effective.TopLeft.Y + c.effective.Size.Y/2, 0
 }
+
+// Reach is the window whatever the box: Visible shows one overlapping it, or a copy a world away.
+func (c *basicCamera) Reach(_, _ float32) (contract.AABB, bool) { return c.Bounds(), true }
 
 // Bounds is the visible window, which on a torus may run past the world's own size.
 func (c *basicCamera) Bounds() contract.AABB {

@@ -57,6 +57,7 @@ type orthoFrame struct {
 
 var _ contract.Camera = (*orthoCamera)(nil)
 var _ contract.Cropping = (*orthoCamera)(nil)
+var _ contract.Reaching = (*orthoCamera)(nil)
 
 func newOrthoCamera(
 	o optics,
@@ -347,6 +348,13 @@ func (c *orthoCamera) Visible(box contract.AABB) bool {
 		box.BottomRight.X, box.BottomRight.Y, low, high)
 	w, h := c.Viewport()
 	return maxX > 0 && minX < w && maxY > 0 && minY < h
+}
+
+// Visible tests the bounding rectangle of a box's picture, so it shows a box meeting the strip
+// across the screen and the strip down it apart: at most the box's diagonal off what Bounds holds.
+func (c *orthoCamera) Reach(w, h float32) (contract.AABB, bool) {
+	b, m := c.Bounds(), geom.NewVec(w+h, w+h)
+	return geom.NewAABB(b.TopLeft.Sub(m), b.BottomRight.Add(m)), true
 }
 
 // At any height of the layer: high ground from beyond the screen's lower edge at sea level is

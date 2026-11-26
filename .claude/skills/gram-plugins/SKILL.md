@@ -927,6 +927,10 @@ Madeira at 100 m a cell, gram's own examples till v0.22.0.
   measurement stills the shift too (`Detail{Follows: false}`).
 - A camera's `Sight()` is a multiple of the world's (`world.Config.LOD.Sight`), 1 as made,
   saved as the multiple; `world.Read.Sight(cam)` the distance; a world sight of 0 has no end.
+- `Visible` is no exact test: the top-down and the orthographic cameras' test the bounding
+  rectangle of a box's picture, so a box up to its diagonal off `Bounds` is shown
+  (`camera.Reaching` grows `Bounds` by it); the perspective's shows boxes past its far and
+  behind its eye (corners behind pushed far off the screen), so it tells no reach.
 - `cameras/cameratest` imports neither render nor the world, so their own tests use it too.
 - **The eye and the cursor stop at the walls, the stick's foot rides the ground**
   (`Config.Walls`, 2026-11-19, the user's word): the Cage is the ground's (the foot: `middle`,

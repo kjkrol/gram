@@ -70,6 +70,7 @@ var _ contract.Layered = (*viewCamera)(nil)
 var _ contract.Cropping = (*viewCamera)(nil)
 var _ contract.Figured = (*viewCamera)(nil)
 var _ contract.Snapped = (*viewCamera)(nil)
+var _ contract.Reaching = (*viewCamera)(nil)
 
 // Snap takes the camera's copy for the frame drawn next: its own sticks, the one looked through
 // its own.
@@ -413,6 +414,12 @@ func (c *viewCamera) CenterOn(x, y, z float32)       { c.cur.CenterOn(x, y, z) }
 func (c *viewCamera) Translate(dx, dy float32)       { c.cur.Translate(dx, dy) }
 
 func (c *viewCamera) Pan(dx, dy float32) { c.cur.Pan(dx, dy) }
+
+// Reach is the orthographic view's; a perspective's Visible shows boxes past its far and behind
+// its eye, so it tells none.
+func (c *viewCamera) Reach(w, h float32) (contract.AABB, bool) {
+	return contract.ReachOf(c.cur, w, h)
+}
 
 func (c *viewCamera) Zoom() float32 { return c.cur.Zoom() }
 
