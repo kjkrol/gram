@@ -33,7 +33,7 @@ type walker struct {
 	cell cell.ID
 }
 
-func roughCells(grid grid.Grid, scattered bool) []cell.ID {
+func roughCells(grid grid.Lattice, scattered bool) []cell.ID {
 	var out []cell.ID
 	if !scattered {
 		for y := range uint32(terrainSide / 2) {

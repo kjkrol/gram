@@ -21,7 +21,7 @@ import (
 )
 
 type profiledWorld struct {
-	grid      grid.Grid
+	grid      grid.Lattice
 	terrain   testBoard
 	ecs       *goke.ECS
 	id        uid.UID64

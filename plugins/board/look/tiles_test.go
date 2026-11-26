@@ -168,7 +168,7 @@ func TestTiles_LayAHexBoardsTilesInTheOrderOfItsCells(t *testing.T) {
 			// the last cell, row by row, whose box holds the point, away from every box's edge
 			top := -1
 			for i := range brd.CellCount() {
-				mid := brd.CellCenter(brd.At(uint32(i%8), uint32(i/8)))
+				mid := brd.CellCenter(brd.Grid.(grid.Lattice).At(uint32(i%8), uint32(i/8)))
 				dx, dy := float32(x)-mid.X, float32(y)-mid.Y
 				ex, ey := w/2-max(dx, -dx), h/2-max(dy, -dy)
 				if ex > -1 && ey > -1 && (ex < 1 || ey < 1) {
@@ -181,7 +181,7 @@ func TestTiles_LayAHexBoardsTilesInTheOrderOfItsCells(t *testing.T) {
 			if top < 0 {
 				continue
 			}
-			c := brd.At(uint32(top%8), uint32(top/8))
+			c := brd.Grid.(grid.Lattice).At(uint32(top%8), uint32(top/8))
 			want := colours[(top%8+2*(top/8))%3]
 			if m.cells[c] {
 				want = over(want)
@@ -497,7 +497,7 @@ func TestTiles_LayTheSheetOverTheTilesAtL4AndL5(t *testing.T) {
 	half.WritePixels(pix)
 	sheet := func() (_, _, _, _ *render.Image, _ float32) { return albedo, nil, half, nil, 1 }
 	blue := color.RGBA{B: 255, A: 255}
-	for _, g := range []grid.Grid{grid.DefaultGrids{}.Square(4, 4, 32),
+	for _, g := range []grid.Lattice{grid.DefaultGrids{}.Square(4, 4, 32),
 		grid.DefaultGrids{}.Hex(4, 4, 16)} {
 		hex := g.Directions() == 6
 		brd, brdW := board.NewBoard(g)

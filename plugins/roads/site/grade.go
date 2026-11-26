@@ -52,7 +52,7 @@ const (
 // Rules let them, a class with a corner that may not move held at it; then the road's cells are
 // graded in turn as Shaper.Grade grades them, the ground round each following within step
 func (d *draft) grade(step float32) error {
-	s := newSurvey(d.g)
+	s := newSurvey(d.g, d.gr)
 	var laid []int
 	for i, c := range d.e.Cells {
 		if d.laid[i] {
@@ -525,7 +525,7 @@ func (u classes) join(a, b int32) {
 // once however many cells share it
 type survey struct {
 	g     Ground
-	gr    grid.Grid
+	gr    grid.Lattice
 	same  float32
 	spots []spot
 	slot  map[cell.ID]int32
@@ -557,8 +557,7 @@ type spot struct {
 	rel [maxCorners]geom.Vec
 }
 
-func newSurvey(g Ground) *survey {
-	gr := g.Grid()
+func newSurvey(g Ground, gr grid.Lattice) *survey {
 	return &survey{g: g, gr: gr, same: sameCorner * gr.CellSpan(), slot: map[cell.ID]int32{},
 		rings: []int32{0}}
 }

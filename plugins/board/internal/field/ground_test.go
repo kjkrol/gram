@@ -185,7 +185,7 @@ func TestGround_ASolidCellWithNoVeilLetsSightThrough(t *testing.T) {
 	}
 }
 
-func veiledColumn(grid grid.Grid, veil float32, solid bool) func(*board.BoardWrite) {
+func veiledColumn(grid grid.Lattice, veil float32, solid bool) func(*board.BoardWrite) {
 	cellAt := func(x, y uint32) cell.ID { c := grid.At(x, y); return c }
 	return func(brd *board.BoardWrite) {
 		brd.SetAll(cell.Kind{Name: cell.Named("grass"), Pace: 1, Allows: cell.Land})

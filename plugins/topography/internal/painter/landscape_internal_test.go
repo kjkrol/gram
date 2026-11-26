@@ -39,7 +39,7 @@ var (
 )
 
 // a board of g, its relief counting its changes on it
-func newBoard(g grid.Grid) (*board.BoardRead, *board.BoardWrite) {
+func newBoard(g grid.Lattice) (*board.BoardRead, *board.BoardWrite) {
 	brd, w := board.NewBoard(g)
 	writes[brd] = w
 	return brd, w
@@ -349,7 +349,7 @@ func TestPainter_OverlaysTheStillWaterGlintingOnAHexBoard(t *testing.T) {
 	sea := styled(st, cell.Kind{Name: cell.Named("k12"), Allows: cell.Water, SpriteID: 1},
 		Style{Shine: 0.8})
 	land := cell.Kind{Name: cell.Named("k14"), Allows: cell.Land, SpriteID: 2}
-	for _, g := range []grid.Grid{grid.DefaultGrids{}.Hex(3, 3, 16),
+	for _, g := range []grid.Lattice{grid.DefaultGrids{}.Hex(3, 3, 16),
 		grid.DefaultGrids{}.Square(3, 3, 32)} {
 		brd, brdW := newBoard(g)
 		brdW.SetAll(sea)

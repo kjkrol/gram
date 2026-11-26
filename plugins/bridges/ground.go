@@ -68,13 +68,14 @@ func (g *boardGround) Road(c cell.ID) cell.Links {
 }
 
 func (g *boardGround) Bridged(c cell.ID) (site.Part, bool) {
-	gr := g.brd.Grid
 	for _, b := range g.laid {
 		switch {
 		case c == b.From:
 			return site.Part{Way: b.Way, Head: true}, true
 		case c == b.To:
-			return site.Part{Way: gr.Opposite(b.Way), Head: true}, true
+			// a bridge is laid on a lattice alone (site.Plan)
+			l, _ := g.brd.Lattice()
+			return site.Part{Way: l.Opposite(b.Way), Head: true}, true
 		case slices.Contains(b.Spans, c):
 			return site.Part{Way: b.Way}, true
 		}
@@ -83,6 +84,6 @@ func (g *boardGround) Bridged(c cell.ID) (site.Part, bool) {
 	if !f.Graded || f.Width <= 0 || f.Links == 0 {
 		return site.Part{}, false
 	}
-	links := uint8(f.Links)
-	return site.Part{Way: bits.TrailingZeros8(links), Head: bits.OnesCount8(links) == 1}, true
+	links := uint32(f.Links)
+	return site.Part{Way: bits.TrailingZeros32(links), Head: bits.OnesCount32(links) == 1}, true
 }

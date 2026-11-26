@@ -54,7 +54,7 @@ func lineOf(id, tags string, points ...[2]float32) string {
 
 // through is a line of the map through the middles of cells of g, a map high metres north
 // to south, a unit of the world units a metre
-func through(g grid.Grid, id, tags string, high, units float32, cells ...[2]uint32) string {
+func through(g grid.Lattice, id, tags string, high, units float32, cells ...[2]uint32) string {
 	var at [][2]float32
 	for _, c := range cells {
 		mid := g.CellCenter(g.At(c[0], c[1]))
@@ -169,7 +169,7 @@ geography:
 `
 
 func TestLay_WaysFromLinesAreTheWaysOfPaths(t *testing.T) {
-	for name, g := range map[string]grid.Grid{
+	for name, g := range map[string]grid.Lattice{
 		"square": grid.DefaultGrids{}.Square(6, 6, 10),
 		"hex":    grid.DefaultGrids{}.Hex(6, 6, 10),
 	} {
@@ -428,7 +428,7 @@ type fordRow struct {
 	Way [2]int  `yaml:"way"`
 }
 
-func newCrossingBoard(t *testing.T, g grid.Grid) *Plugin {
+func newCrossingBoard(t *testing.T, g grid.Lattice) *Plugin {
 	t.Helper()
 	p := newLevelBoard(t, g, 0)
 	kinds := p.worldPlugin.Kinds()
@@ -582,7 +582,7 @@ func TestLay_ACrossingTheGeographyCannotLaySaysWhy(t *testing.T) {
 }
 
 func TestLay_ARiversWidthIsItsLinesOwnPointByPoint(t *testing.T) {
-	for name, g := range map[string]grid.Grid{
+	for name, g := range map[string]grid.Lattice{
 		"square": grid.DefaultGrids{}.Square(6, 8, 10),
 		"hex":    grid.DefaultGrids{}.Hex(6, 8, 10),
 	} {

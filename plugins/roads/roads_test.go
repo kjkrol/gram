@@ -63,7 +63,7 @@ func (*installer) Pool() *parallel.Pool                        { return nil }
 // router made, and plans the cells it is given with their links and ways, shape adding what a
 // test asks of every plan
 type fakeSite struct {
-	g         grid.Grid
+	g         grid.Lattice
 	routers   []bool
 	legs      [][2]cell.ID
 	levelling []bool
@@ -136,7 +136,7 @@ func (s *shaper) Grade(c cell.ID, corners []float32) bool {
 // plans it and levelling it with the topography
 type field struct {
 	t      *testing.T
-	g      grid.Grid
+	g      grid.Lattice
 	w      *world.Plugin
 	m      *motion.Plugin
 	col    *collision.Plugin

@@ -1,9 +1,16 @@
-// Package grid is a board's topology: a [Grid] answers which cells neighbour which and in which
-// direction, where a cell lies, how far apart two are, which cells a box covers and every cell in
-// turn; [DefaultGrids] makes a square or a hex one, or a [Mapped] one of the cells round points
-// a map laid in a level's tiles (DefaultGrids.Mosaic), found at a place through squares that
-// are an index alone. A grid knows its own directions, and nothing
-// outside it spells them out: [Way] and [Link] name the direction to a neighbour, [Direction] and
-// [Nearest] the one of an offset or a vector, [Exit] and [Rim] where it leaves a cell, [Straight]
-// the one links run straight through by. [ShapeOf] tells a default grid's [Shape].
+// Package grid is a board's topology. A [Grid] is what every grid answers: a cell's neighbours
+// one by one (Degree, Toward), which of its own neighbours a cell is (Back), the step from a
+// cell's middle to a neighbour's (StepOf) and the edge they share (Portal), where a cell lies,
+// how far apart two are, which cells a box covers and every cell in turn. A [Lattice] is a
+// grid whose cells all share their directions, in columns and rows — the square grid and the
+// hex one — and answers what only such a grid can: a direction's way back, offset and step
+// wherever it starts, its corners, the coordinates (At, Coords); [LatticeOf] finds it.
+// [DefaultGrids] makes a square or a hex lattice, or a [Mapped] grid of the cells round points a
+// map laid in a level's tiles (DefaultGrids.Mosaic), each cell with neighbours of its own, found
+// at a place through squares that are an index alone.
+//
+// Nothing outside a grid spells its neighbours out: [Way] and [Link] name the neighbour one cell
+// is of another, [Nearest] the one a vector points to; on a lattice [Direction] names the
+// direction of an offset, [Exit] and [Rim] where one leaves a cell, [Straight] the one links run
+// straight through by. [ShapeOf] tells a default grid's [Shape].
 package grid

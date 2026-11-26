@@ -74,7 +74,7 @@ func testClasses() *pathfind.Classes {
 
 // hierarchies over an open 16x16 board of four clusters 8 cells a side on one level, a route
 // climbed from 8 cells apart, built through the finder given, planning the testClasses
-func newHierarchies(t *testing.T) (*Hierarchies, passingMap, grid.Grid, *Finder) {
+func newHierarchies(t *testing.T) (*Hierarchies, passingMap, grid.Lattice, *Finder) {
 	t.Helper()
 	g := grid.DefaultGrids{}.Square(16, 16, 10)
 	terrain := newPassingMap()

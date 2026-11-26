@@ -14,6 +14,7 @@ import (
 // the board painted flat for the ground drawn on the GPU.
 type Painter struct {
 	board   Board
+	lattice grid.Lattice // the columns and rows the board is painted by; nil, a map's cells
 	ground  func() *relief.Relief
 	styles  map[cell.Name]Style
 	kinds   cell.Kinds
@@ -61,8 +62,9 @@ func New(b Board, ground func() *relief.Relief, heights bool,
 	w, h := b.CellBounds()
 	sq, square := b.Shape()
 	square = square && !sq.Hex
-	return &Painter{board: b, ground: ground, styles: styles, heights: heights, square: square,
-		sq: sq, cellW: w, cellH: h}
+	lattice, _ := b.Lattice()
+	return &Painter{board: b, lattice: lattice, ground: ground, styles: styles, heights: heights,
+		square: square, sq: sq, cellW: w, cellH: h}
 }
 
 // WithKinds has the painter find the kinds its Styles name in kinds.
@@ -234,7 +236,7 @@ func (l *Painter) cellAt(x, y int64) (cell.ID, bool) {
 	if !okX || !okY {
 		return 0, false
 	}
-	return l.board.At(uint32(fx), uint32(fy)), true
+	return l.lattice.At(uint32(fx), uint32(fy)), true
 }
 
 func fold(v, n int64, wrap bool) (int64, bool) {

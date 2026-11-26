@@ -208,6 +208,21 @@
   leaves it over.
 
 **Changed**
+- Breaking: `board/grid.Grid` is what every grid answers, its directions apart: a cell's
+  neighbours one by one, `Degree(c)` of them (`Toward(c, i)` for `i` below it), which of its
+  neighbour's own a cell is (`Back`), the step between their middles (`StepOf`) and the edge
+  they share (`Portal`); `Directions` is the most a cell has. `Opposite`, `Offset`, `Step`,
+  `Corner`, `Flanks`, `DiagonalNeighbors`, `At` and `Coords` are `grid.Lattice`'s, the square
+  grid's and the hex one's, found by `grid.LatticeOf` (a board's read says its own,
+  `BoardRead.Lattice`, `look.Board.Lattice`); `DefaultGrids.Square` and `Hex` return one.
+  `grid.Nearest` takes the cell it starts from; `Direction`, `Exit`, `Rim`, `Straight` and
+  `ground.RoadFits` take a lattice.
+- Breaking: `cell.Links` is 32 bits, bit i the way out to a cell's i-th neighbour; a game
+  saved before loads as it was.
+- `board`: the grid of a level's own cells (`DefaultGrids.Mosaic`) answers every cell's
+  neighbours as the level lists them, the way back, the step between their anchors and the
+  portal it keeps; a level of a cell with more neighbours than 32 is refused. The bridges',
+  roads' and tunnels' planners refuse its cells, laying on a lattice alone.
 - `mosaic/site.Rules` is 7: a board kept by older rules is laid anew. A group of the board with
   no point of the game's is none: the picture's own points of it are of no group.
 - `mosaic.Load` of a level in tiles reads the pavement lines, crossings, steps and car parks of

@@ -24,7 +24,7 @@ import (
 // high as the ground in the middle of the door in the first one's southern edge: 12
 type house struct {
 	read  *board.Read
-	g     grid.Grid
+	g     grid.Lattice
 	a, b  cell.ID
 	floor float32
 }
@@ -263,7 +263,7 @@ func TestRoom_StandingItsWallsStandInsideItsCellsAsThickAsItsFloorSaysItsDoorAsW
 // walkedInto is a flat board of 6 x 6 cells of 32 under a house of one cell, (2, 2), its walls
 // walls thick, its door as door says in the middle of its southern edge, and a unit of mover, 20
 // tall, keeping on its way
-func walkedInto(t *testing.T, g grid.Grid, walls float32, door cell.Gap,
+func walkedInto(t *testing.T, g grid.Lattice, walls float32, door cell.Gap,
 	mover boardtest.Mover) *boardtest.World {
 	t.Helper()
 	var links cell.Links

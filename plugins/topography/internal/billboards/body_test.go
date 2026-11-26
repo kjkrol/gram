@@ -85,7 +85,7 @@ type lawn struct {
 	t      *testing.T
 	w      *world.Plugin
 	l      *light.Plugin
-	grid   grid.Grid
+	grid   grid.Lattice
 	relief topography.Relief
 	drawn  []render.Source
 	atlas  *world.Atlas

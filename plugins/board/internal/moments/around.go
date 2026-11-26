@@ -58,15 +58,20 @@ func (r *Rules) around(moment any, rings int, each func(uid.UID64)) {
 	})
 }
 
-// the cells one to n steps ahead of the unit, the grid's direction nearest its heading, stopping
+// the cells one to n steps ahead of the unit, each the neighbour nearest its heading, stopping
 // at a closed edge; a cell faces nowhere, so a cell.Now has none
 func (r *Rules) ahead(moment any, n int, each func(uid.UID64)) {
 	m, ok := moment.(*unit.Standing)
 	if !ok || (m.Heading.X == 0 && m.Heading.Y == 0) {
 		return
 	}
-	way, c := grid.Nearest(r.grid, m.Heading), m.Cell
-	for range n {
+	c := m.Cell
+	way := grid.Nearest(r.grid, c, m.Heading)
+	_, shared := grid.LatticeOf(r.grid)
+	for k := range n {
+		if k > 0 && !shared {
+			way = grid.Nearest(r.grid, c, m.Heading)
+		}
 		if c, ok = r.grid.Toward(c, way); !ok {
 			return
 		}

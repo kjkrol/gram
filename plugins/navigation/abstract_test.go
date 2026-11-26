@@ -61,7 +61,7 @@ var abstractLadder = lod.Ladder{Scales: [lod.Levels - 1]float32{0, 0, 0.5, 0.4, 
 // (two of the space's buckets of 256), observed as seen says, its units as given
 type abstractRig struct {
 	nw     *navWorld
-	g      grid.Grid
+	g      grid.Lattice
 	seen   *observed
 	q      *goke.Query
 	base   goke.Comp[world.Base]

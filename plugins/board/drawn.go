@@ -130,6 +130,8 @@ var _ look.Board = drawnBoard{}
 
 func (b drawnBoard) Shape() (grid.Shape, bool) { return grid.ShapeOf(b.Grid) }
 
+func (b drawnBoard) Lattice() (grid.Lattice, bool) { return grid.LatticeOf(b.Grid) }
+
 // at is c's cell in f, false off the board
 func (b drawnBoard) at(f *drawnCells, c cell.ID) (*drawnCell, bool) {
 	i, ok := b.Ordinal(c)

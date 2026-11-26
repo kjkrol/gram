@@ -27,7 +27,8 @@ type Cells struct {
 	// its neighbour n; else n's level.
 	Edge      func(c, n cell.ID) float32
 	grid      grid.Grid
-	square    uint64 // a square grid's cell count; 0 for any other grid
+	lattice   grid.Lattice // the grid's directions shared by its cells, nil for a map's own
+	square    uint64       // a square grid's cell count; 0 for any other grid
 	seed      *cell.TerrainMap
 	store     *store // nil before Setup
 	version   uint64
@@ -67,6 +68,7 @@ func New(g grid.Grid) *Cells {
 	t := &Cells{grid: g, seed: cell.NewTerrainMap(), stamps: make([]uint64, n),
 		passage: make([]uint64, n), passed: make([]uint64, n), hashing: maphash.MakeSeed()}
 	t.read.t = t
+	t.lattice, _ = grid.LatticeOf(g)
 	if sq, ok := g.(*grids.Square); ok {
 		t.square = uint64(sq.Width) * uint64(sq.Height)
 	}

@@ -9,7 +9,7 @@ import (
 )
 
 func TestAround_TellsEachCellOnceRingByRing(t *testing.T) {
-	for name, g := range map[string]grid.Grid{
+	for name, g := range map[string]grid.Lattice{
 		"square": grid.DefaultGrids{}.Square(9, 9, 10),
 		"hex":    grid.DefaultGrids{}.Hex(9, 9, 5),
 	} {

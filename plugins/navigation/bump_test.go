@@ -48,7 +48,7 @@ type roadUnit struct {
 
 type roadWorld struct {
 	t         *testing.T
-	grid      grid.Grid
+	grid      grid.Lattice
 	w         *world.Plugin
 	ecs       *goke.ECS
 	nav       *Plugin

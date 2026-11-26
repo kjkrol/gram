@@ -34,7 +34,7 @@ func TestCover_SpansTheCellsBandAndFollowsItsGround(t *testing.T) {
 	qw := topotest.NewQuasiWorld(
 		t,
 		true,
-		func(units *board.Units[topotest.Recruit], grid grid.Grid) []kind.Entry {
+		func(units *board.Units[topotest.Recruit], grid grid.Lattice) []kind.Entry {
 			units.Define("walker", unit.Mover{Domain: cell.Land}, steering.Steering{MaxSpeed: 10})
 			k := units.Named("walker")
 			start := grid.At(0, 3)
@@ -64,7 +64,7 @@ func bareWorld(t *testing.T) *topotest.QuasiWorld {
 	return topotest.NewQuasiWorld(
 		t,
 		false,
-		func(*board.Units[topotest.Recruit], grid.Grid) []kind.Entry { return nil },
+		func(*board.Units[topotest.Recruit], grid.Lattice) []kind.Entry { return nil },
 	)
 }
 

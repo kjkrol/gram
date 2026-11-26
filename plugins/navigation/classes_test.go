@@ -37,7 +37,7 @@ type classedKind struct {
 type classedWorld struct {
 	nav    *Plugin
 	coord  *routing.Coordinator
-	grid   grid.Grid
+	grid   grid.Lattice
 	ids    map[string]uid.UID64
 	orders goke.Comp[MoveOrder]
 	q      *goke.Query

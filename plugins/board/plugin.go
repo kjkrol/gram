@@ -305,13 +305,23 @@ func (g *geometry) own() uint64 {
 	return 0
 }
 
-func (g *geometry) GobEncode() ([]byte, error) { return binary.AppendUvarint(nil, g.own()), nil }
+// linksWide is how many bits a cell.Links of the cells' entities saved has: a save tells it, as
+// the ECS reads each of their fields at the width it has now
+const linksWide = 32
 
-// GobDecode refuses a game saved over other cells than the grid's.
+func (g *geometry) GobEncode() ([]byte, error) {
+	return binary.AppendUvarint(binary.AppendUvarint(nil, g.own()), linksWide), nil
+}
+
+// GobDecode refuses a game saved over other cells than the grid's, or of narrower links.
 func (g *geometry) GobDecode(b []byte) error {
 	was, n := binary.Uvarint(b)
 	if n <= 0 {
 		return fmt.Errorf("board: the save tells no number of its cells")
+	}
+	if wide, m := binary.Uvarint(b[n:]); m <= 0 || wide != linksWide {
+		return fmt.Errorf("board: the game was saved when a cell's links were %d bits, %d now: "+
+			"a game saved before is played from its start", max(wide, 8), linksWide)
 	}
 	if own := g.own(); was != own {
 		return fmt.Errorf("board: the game was saved over other cells (their number %016x) "+

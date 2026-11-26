@@ -19,7 +19,10 @@ func Plan(g Ground, r Rules, cells []cell.ID, kind string, width float32, graded
 	if len(cells) == 0 {
 		return Estimate{}, nil
 	}
-	gr := g.Grid()
+	gr, ok := grid.LatticeOf(g.Grid())
+	if !ok {
+		return Estimate{}, Refuse(g.Grid(), cells[0], offLattice)
+	}
 	if r.Longest > 0 && len(cells) > r.Longest {
 		return Estimate{}, Refuse(gr, cells[r.Longest], "runs %d cells, %d at most", len(cells),
 			r.Longest)
@@ -55,7 +58,7 @@ func Plan(g Ground, r Rules, cells []cell.ID, kind string, width float32, graded
 // the road worked out cell by cell before the ground under it is
 type draft struct {
 	g  Ground
-	gr grid.Grid
+	gr grid.Lattice
 	r  Rules
 	e  Estimate
 	at map[cell.ID]int

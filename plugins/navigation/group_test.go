@@ -30,7 +30,7 @@ const (
 	groupCell = 16
 )
 
-func groupGrid() grid.Grid { return grid.DefaultGrids{}.Square(groupSide, groupSide, groupCell) }
+func groupGrid() grid.Lattice { return grid.DefaultGrids{}.Square(groupSide, groupSide, groupCell) }
 
 // groupRig is the groups' board with a unit standing at each start, the plugin's routing
 // answering their asks

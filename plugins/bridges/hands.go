@@ -89,7 +89,10 @@ func (p *Plugin) plan(h *hand) {
 }
 
 func (p *Plugin) endAt(from cell.ID, at geom.Vec) (cell.ID, bool) {
-	g := p.board.Read(0).Board().Grid
+	g, ok := p.board.Read(0).Board().Lattice()
+	if !ok {
+		return 0, false
+	}
 	m := g.CellCenter(from)
 	off := geom.NewVec(at.X-m.X, at.Y-m.Y)
 	best, steps, along := -1, 0, float32(-math.MaxFloat32)

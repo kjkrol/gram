@@ -19,16 +19,18 @@ import (
 type Finder struct {
 	*pathfind.Finder
 	grid      grid.Grid
+	lattice   grid.Lattice // nil for a map's own cells, which have no slantwise steps
 	Terrain   cell.Terrain
 	Occupancy cell.Occupancy
 	leveled   bool              // planning by levels, as a hierarchy is built over
 	classes   *pathfind.Classes // nil: every unit planned as its own body
 }
 
-// NewFinder searches grid's terrain, its pacing and occupancy.
-func NewFinder(grid grid.Grid, terrain cell.Terrain, pacing pathfind.Pacing,
+// NewFinder searches g's terrain, its pacing and occupancy.
+func NewFinder(g grid.Grid, terrain cell.Terrain, pacing pathfind.Pacing,
 	occupancy cell.Occupancy) *Finder {
-	return &Finder{Finder: pathfind.New(grid, terrain, pacing, occupancy), grid: grid,
+	l, _ := grid.LatticeOf(g)
+	return &Finder{Finder: pathfind.New(g, terrain, pacing, occupancy), grid: g, lattice: l,
 		Terrain: terrain, Occupancy: occupancy}
 }
 

@@ -25,10 +25,15 @@ func Footprint(g grid.Grid, size geom.Vec) int {
 	return cells
 }
 
-// cornered says whether a direction of g leaves its cells through a corner, as a square grid's do
+// cornered says whether a direction of g leaves its cells through a corner, as a square grid's
+// do; a grid of a map's own cells has no directions
 func cornered(g grid.Grid) bool {
-	for i := range g.Directions() {
-		if g.Corner(i) {
+	l, ok := grid.LatticeOf(g)
+	if !ok {
+		return false
+	}
+	for i := range l.Directions() {
+		if l.Corner(i) {
 			return true
 		}
 	}

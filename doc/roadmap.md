@@ -280,10 +280,10 @@ What is left to do. Take an item out when it lands.
   height image for the other plugins' shaders; the level's other features on the mosaic
   (other areas, buildings, what stands); the walkable cells round the junctions' corners,
   across the mouths of the roads with no pavement and to the crossings meeting nothing on a
-  side; smooth shading across cells; the close scale's own detail. Then the third grid itself:
-  the grid's contract without shared directions (`grid.Grid`: a cell's i-th neighbour, wider
-  `Links`), and roads laid and removed with the tool, HPA* without a rectangle, clearance in
-  place of footprints.
+  side; smooth shading across cells; the close scale's own detail. Then on the third grid:
+  roads laid and removed with the tool, HPA* without a rectangle, a step through a portal,
+  clearance in place of footprints, the portal ending on both cells' outlines (a neighbour
+  met at a point alone has today the cell's nearest corner).
 
 ## Open questions
 

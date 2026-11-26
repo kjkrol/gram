@@ -13,7 +13,7 @@ import (
 // high ground 10 up west of x=10 and east of x=40, a valley at 0 between them with a river down
 // the middle column, a deck 10 up over the valley's row 2, its underside at 9
 type valley struct {
-	g       grid.Grid
+	g       grid.Lattice
 	terrain *cell.TerrainMap
 }
 
@@ -176,7 +176,7 @@ func TestFinder_NeverPlansAFallOffADeck(t *testing.T) {
 // a railing on the ground from a to b
 type fenced struct {
 	*cell.TerrainMap
-	g    grid.Grid
+	g    grid.Lattice
 	a, b geom.Vec
 }
 
@@ -210,7 +210,7 @@ func TestFinder_GoesRoundARailing(t *testing.T) {
 
 // water with land at (0, 0) and (4, 4), a deck 1 up running slantwise between them
 type causeway struct {
-	g       grid.Grid
+	g       grid.Lattice
 	terrain *cell.TerrainMap
 	rise    float32 // how much higher each cell of the deck lies than the one before
 }

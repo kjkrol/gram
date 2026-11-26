@@ -43,23 +43,29 @@ type standingSystem struct {
 	states []tag.Tags[unit.States]
 	about  func(i int) unit.Standing // bound once
 	cols   *cgoke.Columns
-	dirs   []geom.Vec // the grid's directions, each of length 1
+	dirs   []geom.Vec // a lattice's directions, each of length 1; nil on a map's own cells
 	span   float32    // a cell's, past which a unit's footprint may be laid off its middle
 }
 
 func newStandingSystem(r *Rules) *standingSystem {
 	s := &standingSystem{r: r, span: r.grid.CellSpan()}
 	s.about = s.standing
-	for i := range r.grid.Directions() {
-		step := r.grid.Step(i)
-		length := f32.Hypot(step.X, step.Y)
-		s.dirs = append(s.dirs, geom.NewVec(step.X/length, step.Y/length))
+	if l, ok := grid.LatticeOf(r.grid); ok {
+		for i := range l.Directions() {
+			step := l.Step(i)
+			length := f32.Hypot(step.X, step.Y)
+			s.dirs = append(s.dirs, geom.NewVec(step.X/length, step.Y/length))
+		}
 	}
 	return s
 }
 
-// the direction nearest the way v points, as grid.Nearest finds it, over the unit vectors kept
-func (s *standingSystem) nearest(v geom.Vec) int {
+// the neighbour of c nearest the way v points, as grid.Nearest finds it, over a lattice's unit
+// vectors kept
+func (s *standingSystem) nearest(c cell.ID, v geom.Vec) int {
+	if s.dirs == nil {
+		return grid.Nearest(s.r.grid, c, v)
+	}
 	best, most := 0, f32.Inf(-1)
 	for i, d := range s.dirs {
 		if dot := d.X*v.X + d.Y*v.Y; dot > most {
@@ -162,7 +168,7 @@ func (s *standingSystem) share(i int) float32 {
 		}
 		n, led := s.led(i, c, dir)
 		if !led {
-			n, led = s.r.grid.Toward(c, s.nearest(dir))
+			n, led = s.r.grid.Toward(c, s.nearest(c, dir))
 		}
 		if led && n != c {
 			step.Slope = s.r.rise(c, n, level)
@@ -182,10 +188,24 @@ func (s *standingSystem) led(i int, c cell.ID, dir geom.Vec) (cell.ID, bool) {
 		return c, true
 	}
 	k, ok := grid.Way(s.r.grid, c, next)
-	if !ok || s.dirs[k].X*dir.X+s.dirs[k].Y*dir.Y <= 0 {
+	if !ok {
+		return 0, false
+	}
+	d := s.dirOf(c, k)
+	if d.X*dir.X+d.Y*dir.Y <= 0 {
 		return 0, false
 	}
 	return next, true
+}
+
+// the way from c to its k-th neighbour, of length 1
+func (s *standingSystem) dirOf(c cell.ID, k int) geom.Vec {
+	if s.dirs != nil {
+		return s.dirs[k]
+	}
+	step := s.r.grid.StepOf(c, k)
+	length := f32.Hypot(step.X, step.Y)
+	return geom.NewVec(step.X/length, step.Y/length)
 }
 
 func (s *standingSystem) logFall(i int) {

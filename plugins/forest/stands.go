@@ -253,11 +253,12 @@ func (pl *planting) grows(at geom.Vec) bool {
 		return false
 	}
 	q := at.Sub(bd.Grid.CellCenter(c))
-	if pl.onWay(bd, bd.Way(c), q) {
+	if pl.onWay(bd, c, bd.Way(c), q) {
 		return false
 	}
-	for j := range bd.Grid.Directions() {
-		if m, ok := bd.Grid.Toward(c, j); ok && pl.onWay(bd, bd.Way(m), q.Sub(bd.Grid.Step(j))) {
+	for j := range bd.Grid.Degree(c) {
+		if m, ok := bd.Grid.Toward(c, j); ok &&
+			pl.onWay(bd, m, bd.Way(m), q.Sub(bd.Grid.StepOf(c, j))) {
 			return false
 		}
 	}
@@ -266,9 +267,9 @@ func (pl *planting) grows(at geom.Vec) bool {
 	return !decked
 }
 
-// onWay reports whether q, seen from the middle of the cell way runs across, lies within the
+// onWay reports whether q, seen from the middle of the cell c way runs across, lies within the
 // stand's margin of the way's band: its hub and the strip out to each neighbour it links
-func (pl *planting) onWay(bd *board.BoardRead, way cell.Way, q geom.Vec) bool {
+func (pl *planting) onWay(bd *board.BoardRead, c cell.ID, way cell.Way, q geom.Vec) bool {
 	if !way.Runs() {
 		return false
 	}
@@ -276,11 +277,11 @@ func (pl *planting) onWay(bd *board.BoardRead, way cell.Way, q geom.Vec) bool {
 	if q.X*q.X+q.Y*q.Y <= half*half {
 		return true
 	}
-	for i := range bd.Grid.Directions() {
+	for i := range bd.Grid.Degree(c) {
 		if !way.Links.Has(i) {
 			continue
 		}
-		s := bd.Grid.Step(i)
+		s := bd.Grid.StepOf(c, i)
 		l := f32.Hypot(s.X, s.Y)
 		ux, uy := s.X/l, s.Y/l
 		along := q.X*ux + q.Y*uy

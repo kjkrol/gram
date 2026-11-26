@@ -15,7 +15,8 @@ import (
 const rules = 7
 
 // a map of 512 x 256 m in two tiles: a quad on the left, the right half cut across at y 128
-// into two, the lower one holding a square island, the ground at its anchors as they lie
+// into two, the lower one holding a square island, the ground at its anchors as they lie; the
+// island's portal is a corner of its ring, the whole ring bordering one cell
 func cellsOfTheMap() []mapfile.Cell {
 	ring := func(pts ...float32) []mapfile.Corner {
 		var r []mapfile.Corner
@@ -27,11 +28,20 @@ func cellsOfTheMap() []mapfile.Cell {
 	box := func(x0, y0, x1, y1 float32) geom.AABB {
 		return geom.NewAABB(geom.NewVec(x0, y0), geom.NewVec(x1, y1))
 	}
+	portals := map[[2]uint32][2]geom.Vec{
+		{0, 1}: {geom.NewVec(300, 0), geom.NewVec(250, 128)},
+		{0, 2}: {geom.NewVec(250, 128), geom.NewVec(200, 256)},
+		{1, 2}: {geom.NewVec(250, 128), geom.NewVec(512, 128)},
+		{2, 3}: {geom.NewVec(420, 170), geom.NewVec(420, 170)},
+	}
+	var of uint32
 	near := func(ids ...uint32) []mapfile.Neighbour {
 		var out []mapfile.Neighbour
 		for _, id := range ids {
-			out = append(out, mapfile.Neighbour{ID: id})
+			pair := [2]uint32{min(of, id), max(of, id)}
+			out = append(out, mapfile.Neighbour{ID: id, Portal: portals[pair]})
 		}
+		of++
 		return out
 	}
 	return []mapfile.Cell{
@@ -125,8 +135,70 @@ func TestAMosaicIsTheCellsItsLevelsTilesKeep(t *testing.T) {
 	if _, ok := m.Ordinal(cell.ID(len(cells))); ok {
 		t.Error("a cell past the count has an ordinal")
 	}
-	if _, ok := m.Toward(0, 0); ok {
-		t.Error("a cell has a neighbour in a direction")
+}
+
+func TestAMosaicsNeighboursAreTheLevelsInItsOrder(t *testing.T) {
+	cells := cellsOfTheMap()
+	m := readMosaic(t, cells)
+	for _, c := range cells {
+		id := cell.ID(c.ID)
+		if d := m.Degree(id); d != len(c.Neighbours) {
+			t.Errorf("cell %d of %d neighbours, the level gives %d", c.ID, d, len(c.Neighbours))
+		}
+		for i, nb := range c.Neighbours {
+			n, ok := m.Toward(id, i)
+			if !ok || n != cell.ID(nb.ID) {
+				t.Errorf("cell %d's neighbour %d is %d (%v), want %d", c.ID, i, n, ok, nb.ID)
+				continue
+			}
+			if back, ok := m.Toward(n, m.Back(id, i)); !ok || back != id {
+				t.Errorf("cell %d's neighbour %d leads back to %d (%v)", c.ID, i, back, ok)
+			}
+			if s, want := m.StepOf(id, i), cells[nb.ID].Anchor.Sub(c.Anchor); s != want {
+				t.Errorf("cell %d's step to %d is %v, the anchors %v apart", c.ID, nb.ID, s, want)
+			}
+			if a, b := m.Portal(id, i); a != nb.Portal[0] || b != nb.Portal[1] {
+				t.Errorf("cell %d's portal to %d is %v, %v, want %v", c.ID, nb.ID, a, b,
+					nb.Portal)
+			}
+		}
+		if _, ok := m.Toward(id, len(c.Neighbours)); ok {
+			t.Errorf("cell %d has a neighbour past its degree", c.ID)
+		}
+		if b := m.Back(id, len(c.Neighbours)); b != -1 {
+			t.Errorf("cell %d's way back past its degree is %d", c.ID, b)
+		}
+	}
+	if d := m.Degree(cell.ID(len(cells))); d != 0 {
+		t.Errorf("no cell has %d neighbours", d)
+	}
+	if m.Directions() != grids.MosaicDirections {
+		t.Errorf("%d directions, want %d", m.Directions(), grids.MosaicDirections)
+	}
+}
+
+func TestAMosaicsNeighbourNotTellingItBackHasNoWayBack(t *testing.T) {
+	cs := cellsOfTheMap()
+	cs[2].Neighbours = cs[2].Neighbours[:2]
+	m, err := grids.NewMosaic(cs, 512, 256)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b := m.Back(3, 0); b != -1 {
+		t.Errorf("the island's cell is its neighbour's %d-th, which lists it not", b)
+	}
+	if b := m.Back(2, 0); b != 1 {
+		t.Errorf("the cell 2 is its first neighbour's %d-th, want the second", b)
+	}
+}
+
+func TestAMosaicOfACellOfMoreNeighboursThanItsDirectionsIsRefused(t *testing.T) {
+	cs := cellsOfTheMap()
+	for range grids.MosaicDirections {
+		cs[0].Neighbours = append(cs[0].Neighbours, mapfile.Neighbour{ID: 1})
+	}
+	if _, err := grids.NewMosaic(cs, 512, 256); err == nil {
+		t.Errorf("a cell of %d neighbours taken", len(cs[0].Neighbours))
 	}
 }
 

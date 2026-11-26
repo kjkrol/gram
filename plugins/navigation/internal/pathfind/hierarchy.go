@@ -34,6 +34,7 @@ type Hierarchy struct {
 	// the Finder whose steps h is built over: it alone builds and stales h
 	builder    *Finder
 	grid       grid.Grid
+	lattice    grid.Lattice // the grid's columns and rows its clusters are cut by
 	cols, rows int
 	across     int // the clusters of level 1 a row
 	// by node slot, the classes standing on the node, a bit a class, h's graph holding no node
@@ -69,7 +70,8 @@ func (p *Finder) NewHierarchy(key Key, side int, classes []Body) *Hierarchy {
 		}
 	}
 	shape, ok := shapeOf(p.grid)
-	if !ok || p.levels == nil || p.stepped == nil {
+	if h.lattice, _ = grid.LatticeOf(p.grid); !ok || h.lattice == nil || p.levels == nil ||
+		p.stepped == nil {
 		return h
 	}
 	h.cols, h.rows = int(shape.Cols), int(shape.Rows)
@@ -78,7 +80,7 @@ func (p *Finder) NewHierarchy(key Key, side int, classes []Body) *Hierarchy {
 	h.cells = make([]cell.ID, p.grid.CellCount())
 	for y := range h.rows {
 		for x := range h.cols {
-			c := p.grid.At(uint32(x), uint32(y))
+			c := h.lattice.At(uint32(x), uint32(y))
 			if o, ok := p.grid.Ordinal(c); ok {
 				h.cells[o] = c
 			}
@@ -129,7 +131,10 @@ func (h *Hierarchy) Clusters() int { return h.across * ((h.rows + h.side - 1) / 
 
 // ClusterOf is the cluster of level 1 the cell c lies in, -1 off the grid.
 func (h *Hierarchy) ClusterOf(c cell.ID) int {
-	x, y, ok := h.grid.Coords(c)
+	if h.lattice == nil {
+		return -1
+	}
+	x, y, ok := h.lattice.Coords(c)
 	if !ok {
 		return -1
 	}
@@ -141,7 +146,7 @@ func (h *Hierarchy) EachCell(k int, fn func(c cell.ID)) {
 	x0, y0 := k%h.across*h.side, k/h.across*h.side
 	for y := y0; y < min(y0+h.side, h.rows); y++ {
 		for x := x0; x < min(x0+h.side, h.cols); x++ {
-			fn(h.grid.At(uint32(x), uint32(y)))
+			fn(h.lattice.At(uint32(x), uint32(y)))
 		}
 	}
 }
@@ -157,12 +162,12 @@ func (h *Hierarchy) nodeOf(key int) node {
 
 // the Layout reads the grid and the nodes alone: every Search asks it at once
 func (h *Hierarchy) coords(n node) (int, int, bool) {
-	x, y, ok := h.grid.Coords(n.c)
+	x, y, ok := h.lattice.Coords(n.c)
 	return int(x), int(y), ok
 }
 
 func (h *Hierarchy) at(x, y int, buf []node) []node {
-	c := h.grid.At(uint32(x), uint32(y))
+	c := h.lattice.At(uint32(x), uint32(y))
 	if o, ok := h.grid.Ordinal(c); ok {
 		for l := range uint8(cell.Levels) {
 			if h.on[cell.Levels*o+int(l)] != 0 {
@@ -271,7 +276,7 @@ func (p *Finder) building(h *Hierarchy) {
 func (p *Finder) lay(h *Hierarchy) {
 	for y := range h.rows {
 		for x := range h.cols {
-			c := p.grid.At(uint32(x), uint32(y))
+			c := h.lattice.At(uint32(x), uint32(y))
 			o, _ := p.grid.Ordinal(c)
 			p.standing(h, c, o)
 		}
@@ -315,7 +320,7 @@ func (p *Finder) Stale(h *Hierarchy, since uint64) int {
 	marked := 0
 	for y := range h.rows {
 		for x := range h.cols {
-			c := p.grid.At(uint32(x), uint32(y))
+			c := h.lattice.At(uint32(x), uint32(y))
 			if cells != nil && cells.CellPassage(c) <= since {
 				continue
 			}
@@ -656,7 +661,7 @@ func (p *Finder) classedFrom(h *Hierarchy, from, prev node,
 		buf = append(buf, graph.Transition[node]{To: node{p.goal, goal}, Refuses: h.all &^ stood})
 	}
 	rf := p.at(from.c)
-	for i := range p.grid.Directions() {
+	for i := range p.grid.Degree(from.c) {
 		n, ok := p.grid.Toward(from.c, i)
 		if !ok || n == prev.c || p.blocked != nil && p.blocked(n) {
 			continue
@@ -694,13 +699,13 @@ func (p *Finder) classedInto(h *Hierarchy, to, next node,
 		return buf
 	}
 	rt := p.at(to.c)
-	for i := range p.grid.Directions() {
+	for i := range p.grid.Degree(to.c) {
 		n, ok := p.grid.Toward(to.c, i)
 		if !ok || n == next.c {
 			continue
 		}
 		rn := p.at(n)
-		c := p.cornerOf(n, to.c, p.grid.Opposite(i))
+		c := p.cornerOf(n, to.c, p.grid.Back(to.c, i))
 		for _, level := range p.levelsOf(rn) {
 			from := node{n, level}
 			stood := h.classesOn(from)

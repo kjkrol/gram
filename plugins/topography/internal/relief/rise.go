@@ -11,8 +11,8 @@ import (
 // points the middles are their anchors.
 func (r *Relief) Rise(from, to cell.ID) float64 {
 	if r.square {
-		fx, fy, _ := r.grid.Coords(from)
-		tx, ty, _ := r.grid.Coords(to)
+		fx, fy, _ := r.lat.Coords(from)
+		tx, ty, _ := r.lat.Coords(to)
 		dx, dy := stepAxis(fx, tx, r.sq.Cols), stepAxis(fy, ty, r.sq.Rows)
 		w, h := r.grid.CellBounds()
 		c := r.Corners(to)

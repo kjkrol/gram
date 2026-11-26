@@ -35,6 +35,7 @@ type Heights struct {
 // middle at their mean. Not safe for concurrent use.
 type Relief struct {
 	grid   grid.Grid
+	lat    grid.Lattice     // the columns and rows the corners lie by; nil over points
 	board  *board.BoardRead // nil where the grid is no board's
 	sq     grid.Shape
 	square bool
@@ -79,7 +80,8 @@ func New(g grid.Grid, touched func(c cell.ID)) *Relief {
 	} else {
 		r.sq, known = grid.ShapeOf(g)
 	}
-	if !known || r.sq.Hex && (r.sq.WrapX || r.sq.WrapY) {
+	r.lat, _ = grid.LatticeOf(g)
+	if !known || r.lat == nil || r.sq.Hex && (r.sq.WrapX || r.sq.WrapY) {
 		panic("relief: a relief lies over a square grid or a hex one wrapping along no axis")
 	}
 	r.square = !r.sq.Hex
@@ -120,8 +122,8 @@ func (r *Relief) Lattice() (cols, rows int, cell float32, heights []float32, ok 
 // memory: a relief to read alone, changed by nothing.
 func (r *Relief) CopyInto(dst *Relief) {
 	if dst.grid == nil {
-		*dst = Relief{grid: r.grid, sq: r.sq, square: r.square, cols: r.cols, rows: r.rows,
-			cornered: r.cornered, points: r.points}
+		*dst = Relief{grid: r.grid, lat: r.lat, sq: r.sq, square: r.square, cols: r.cols,
+			rows: r.rows, cornered: r.cornered, points: r.points}
 	}
 	if dst.version == r.version && len(dst.values) == len(r.values) {
 		return
@@ -215,7 +217,10 @@ func (r *Relief) corner(x, y int64) (vertex, bool) {
 
 // a square cell's four corners, a hex cell's six clockwise from the top
 func (r *Relief) corners(c cell.ID) (vs [6]vertex, n int, ok bool) {
-	x, y, ok := r.grid.Coords(c)
+	if r.lat == nil {
+		return vs, 0, false
+	}
+	x, y, ok := r.lat.Coords(c)
 	if !ok {
 		return vs, 0, false
 	}
@@ -410,7 +415,7 @@ func (r *Relief) touching(v vertex, fn func(c cell.ID)) {
 	if !r.square {
 		for _, d := range hexSpokes[class(v.x, v.y)-1] {
 			if col, row, ok := r.middle(v.x+d[0], v.y+d[1]); ok {
-				fn(r.grid.At(uint32(col), uint32(row)))
+				fn(r.lat.At(uint32(col), uint32(row)))
 			}
 		}
 		return
@@ -419,7 +424,7 @@ func (r *Relief) touching(v vertex, fn func(c cell.ID)) {
 		cx, okX := foldAxis(int64(v.x)+d[0], int64(r.sq.Cols), r.sq.WrapX)
 		cy, okY := foldAxis(int64(v.y)+d[1], int64(r.sq.Rows), r.sq.WrapY)
 		if okX && okY {
-			fn(r.grid.At(uint32(cx), uint32(cy)))
+			fn(r.lat.At(uint32(cx), uint32(cy)))
 		}
 	}
 }

@@ -43,7 +43,7 @@ type decked struct {
 	sag effect.Effect
 }
 
-func newDecked(t *testing.T, g grid.Grid, w, h uint32, bridges board.Bridges,
+func newDecked(t *testing.T, g grid.Lattice, w, h uint32, bridges board.Bridges,
 	rows ...deckRow) *decked {
 	t.Helper()
 	d := &decked{}
@@ -97,7 +97,7 @@ func (d *decked) over(p geom.Vec) []cell.ID {
 	return out
 }
 
-func band(g grid.Grid, way [2]int, width float32, height float32, cells ...cell.ID) []deckRow {
+func band(g grid.Lattice, way [2]int, width float32, height float32, cells ...cell.ID) []deckRow {
 	ahead, _ := grid.Direction(g, way[0], way[1])
 	back, _ := grid.Direction(g, -way[0], -way[1])
 	var rows []deckRow
@@ -110,7 +110,7 @@ func band(g grid.Grid, way [2]int, width float32, height float32, cells ...cell.
 	return rows
 }
 
-func bridgeRows(g grid.Grid, way [2]int, width, height float32, cells ...cell.ID) []deckRow {
+func bridgeRows(g grid.Lattice, way [2]int, width, height float32, cells ...cell.ID) []deckRow {
 	rows := band(g, way, width, height, cells...)
 	ahead, _ := grid.Direction(g, way[0], way[1])
 	back, _ := grid.Direction(g, -way[0], -way[1])
@@ -223,7 +223,7 @@ func TestDecks_ABandLiesAlongItself(t *testing.T) {
 
 // hexBand is three cells of a hex board in a line to the south-east, and the cell east of the
 // middle one, off the line's side
-func hexBand(t *testing.T, g grid.Grid) (over [3]cell.ID, side cell.ID) {
+func hexBand(t *testing.T, g grid.Lattice) (over [3]cell.ID, side cell.ID) {
 	t.Helper()
 	se, _ := grid.Direction(g, 0, 1)
 	east, _ := grid.Direction(g, 1, 0)

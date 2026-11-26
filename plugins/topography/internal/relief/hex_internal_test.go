@@ -210,7 +210,7 @@ func TestHex_AlongIsTheGroundAlongARay(t *testing.T) {
 }
 
 // whether the board's edge runs within a hundredth of p
-func byEdge(g grid.Grid, p geom.Vec) bool {
+func byEdge(g grid.Lattice, p geom.Vec) bool {
 	_, in := g.CellAt(p)
 	for _, d := range [4][2]float32{{-0.01, -0.01}, {0.01, -0.01}, {-0.01, 0.01}, {0.01, 0.01}} {
 		if _, ok := g.CellAt(geom.NewVec(p.X+d[0], p.Y+d[1])); ok != in {
@@ -553,6 +553,13 @@ func TestHex_ACopysGroundIsTheReliefs(t *testing.T) {
 			if a, b := r.GroundAt(p), copied.GroundAt(p); a != b {
 				t.Fatalf("the ground at %v is %v, its copy's %v", p, a, b)
 			}
+		}
+		if a, b := r.Corners(c), copied.Corners(c); a != b {
+			t.Fatalf("the cell %d's corners are %v, its copy's %v", c, a, b)
+		}
+		hex, _, _ := r.Hex(c)
+		if again, _, _ := copied.Hex(c); hex != again {
+			t.Fatalf("the hex %d's corners are %v, its copy's %v", c, hex, again)
 		}
 	})
 }

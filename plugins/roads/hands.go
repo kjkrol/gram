@@ -195,7 +195,7 @@ func (p *Plugin) wayOut(c cell.ID, toward geom.Vec) int {
 		}
 	}
 	m := g.CellCenter(c)
-	i := grid.Nearest(g, geom.NewVec(toward.X-m.X, toward.Y-m.Y))
+	i := grid.Nearest(g, c, geom.NewVec(toward.X-m.X, toward.Y-m.Y))
 	if _, ok := g.Toward(c, i); !ok {
 		return -1
 	}
@@ -313,9 +313,9 @@ func (p *Plugin) pieceIn(g *boardGround, c cell.ID, way int) (site.Estimate, err
 		return site.Estimate{}, err
 	}
 	e, laid := p.linked(e, c, links, joins != 0)
-	if k.Graded && p.board.Read(0).Heights() != nil {
+	if l, ok := grid.LatticeOf(gr); ok && k.Graded && p.board.Read(0).Heights() != nil {
 		p.outline, p.heights = p.heightsOf(c, p.movesOf(e, nil), p.outline, p.heights)
-		if !ground.RoadFits(gr, c, p.heights, laid) {
+		if !ground.RoadFits(l, c, p.heights, laid) {
 			return site.Estimate{}, site.Refuse(gr, c,
 				"would bend, fork or end on a slope: a road lies level there")
 		}

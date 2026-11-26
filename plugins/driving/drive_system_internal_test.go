@@ -34,7 +34,7 @@ func (k *cellKept) Ordered(uid.UID64) bool { return k.ordered }
 type driveRig struct {
 	t         *testing.T
 	ecs       *goke.ECS
-	grid      grid.Grid
+	grid      grid.Lattice
 	occupancy *cell.SingleOccupancy
 	kept      *cellKept
 	sys       *driveSystem

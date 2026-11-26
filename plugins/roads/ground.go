@@ -110,8 +110,8 @@ func (g *boardGround) Price(cell.ID) float32 { return 1 }
 func (g *boardGround) joins(c cell.ID) cell.Links {
 	gr := g.Grid()
 	var links cell.Links
-	for i := range gr.Directions() {
-		if n, ok := gr.Toward(c, i); ok && g.Road(n).Has(gr.Opposite(i)) {
+	for i := range gr.Degree(c) {
+		if n, ok := gr.Toward(c, i); ok && g.Road(n).Has(gr.Back(c, i)) {
 			links |= 1 << i
 		}
 	}

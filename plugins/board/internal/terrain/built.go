@@ -180,7 +180,7 @@ func (s *builtSystem) lay(floors []cell.Floor, rails []cell.Rail, bases []entity
 			lies[i] = entity.Lie{}
 			continue
 		}
-		step := s.cells.grid.Step(d)
+		step := s.cells.lattice.Step(d)
 		l := f32.Hypot(step.X, step.Y)
 		lie := entity.Lie{Length: l, Width: f.Width}
 		switch {
@@ -238,7 +238,10 @@ func (s *builtSystem) refuse(id uid.UID64, b cell.Built) {
 }
 
 func (s *builtSystem) widest(links cell.Links) float32 {
-	g := s.cells.grid
+	g := s.cells.lattice
+	if g == nil {
+		return s.cells.grid.CellSpan()
+	}
 	most := f32.Inf(1)
 	for i := range g.Directions() {
 		if !links.Has(i) {

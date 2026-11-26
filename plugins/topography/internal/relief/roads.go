@@ -39,16 +39,19 @@ func (r *Relief) KeepRoads(shape func()) bool {
 }
 
 func (r *Relief) roadFits(c cell.ID, links cell.Links) bool {
+	if r.lat == nil {
+		return true
+	}
 	if !r.square {
 		corners, _, _ := r.Hex(c)
-		return ground.RoadFits(r.grid, c, corners[:], links)
+		return ground.RoadFits(r.lat, c, corners[:], links)
 	}
 	var buf [4]geom.Vec
 	var corners [4]float32
 	for k, p := range r.grid.CellOutline(c, buf[:0]) {
 		corners[k] = r.GroundAt(p)
 	}
-	return ground.RoadFits(r.grid, c, corners[:], links)
+	return ground.RoadFits(r.lat, c, corners[:], links)
 }
 
 func (r *Relief) restore(values []float32) {

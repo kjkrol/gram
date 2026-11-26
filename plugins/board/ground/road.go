@@ -18,7 +18,7 @@ var RoadSlope = 10 * math.Pi / 180
 // runs straight up across opposite edges, every corner on its plane, rising RoadSlope at most from
 // the middle of one edge to the other's. A road through a corner, a bend, a fork or an end lies
 // level, else a diagonal would lie lower on one side than on the other.
-func RoadFits(g grid.Grid, c cell.ID, corners []float32, links cell.Links) bool {
+func RoadFits(g grid.Lattice, c cell.ID, corners []float32, links cell.Links) bool {
 	if links == 0 {
 		return true
 	}
@@ -42,7 +42,7 @@ var outlines = sync.Pool{New: func() any { return new([8]geom.Vec) }}
 
 // the corners lie on an even ramp no steeper than RoadSlope from the middle of the edge the road
 // enters c by to the middle of the one it leaves it by, direction i
-func ramp(g grid.Grid, c cell.ID, i int, corners []float32, eps float32) bool {
+func ramp(g grid.Lattice, c cell.ID, i int, corners []float32, eps float32) bool {
 	from, to := grid.Exit(g, c, g.Opposite(i)), grid.Exit(g, c, i)
 	ax, ay := to.X-from.X, to.Y-from.Y
 	along := func(p geom.Vec) float32 {

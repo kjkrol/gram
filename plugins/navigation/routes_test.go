@@ -35,7 +35,7 @@ const routesGolden = "testdata/routes.golden"
 // a board the routes are pinned on: its grid, its world's edges, its ground and what stands on it
 type routeBoard struct {
 	name    string
-	grid    grid.Grid
+	grid    grid.Lattice
 	edges   aabbworld.Edges
 	span    uint32
 	heights func(geom.Vec) float32
@@ -51,7 +51,7 @@ type routeSpan struct {
 }
 
 // the bridge of n+1 cells from (x, y) by (dx, dy) a step
-func span(g grid.Grid, x, y uint32, dx, dy, n int) []routeSpan {
+func span(g grid.Lattice, x, y uint32, dx, dy, n int) []routeSpan {
 	ahead, _ := grid.Direction(g, dx, dy)
 	var rows []routeSpan
 	for k := range n + 1 {
@@ -95,7 +95,7 @@ func scatter(b testBoard, rng *rand.Rand) {
 
 // a road of cells from a, n steps in direction i, linked cell to cell
 func lay(b testBoard, a cell.ID, i, n int) {
-	g := b.Grid
+	g := b.Grid.(grid.Lattice)
 	back := g.Opposite(i)
 	for k, c := 0, a; k <= n; k++ {
 		var links cell.Links
@@ -169,8 +169,8 @@ func torusRoutes() routeBoard {
 		span:  32,
 		lay: func(b testBoard, rng *rand.Rand) {
 			scatter(b, rng)
-			lay(b, b.Grid.At(20, 4), 3, 10)
-			lay(b, b.Grid.At(3, 17), 5, 7)
+			lay(b, b.Grid.(grid.Lattice).At(20, 4), 3, 10)
+			lay(b, b.Grid.(grid.Lattice).At(3, 17), 5, 7)
 		},
 	}
 }

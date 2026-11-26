@@ -156,7 +156,7 @@ func TestRelief_AGradedCellsCornersStayWhereTheyArePut(t *testing.T) {
 }
 
 func TestRelief_GradeAllocatesNothingWithoutARipple(t *testing.T) {
-	for name, g := range map[string]grid.Grid{
+	for name, g := range map[string]grid.Lattice{
 		"square": grid.DefaultGrids{}.Square(4, 4, 32),
 		"hex":    grid.DefaultGrids{}.Hex(4, 4, 16),
 	} {

@@ -46,7 +46,7 @@ func (fw *fieldWorld) standAt(p geom.Vec) *MoveOrder {
 
 type fieldWorld struct {
 	t         *testing.T
-	grid      grid.Grid
+	grid      grid.Lattice
 	ecs       *goke.ECS
 	nav       *Plugin
 	base      goke.Comp[world.Base]

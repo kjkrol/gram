@@ -16,6 +16,7 @@ import (
 // it.
 type Finder struct {
 	grid       grid.Grid
+	lattice    grid.Lattice // nil for a map's own cells: no step cuts a corner there
 	terrain    cell.Terrain
 	occupancy  cell.Occupancy
 	pacing     Pacing
@@ -176,10 +177,11 @@ const (
 	goal = cell.Levels
 )
 
-// New is a Finder over grid that respects terrain, its pacing and occupancy. No step costs less
+// New is a Finder over g that respects terrain, its pacing and occupancy. No step costs less
 // than its length, so the grid's Distance never overestimates.
-func New(grid grid.Grid, terrain cell.Terrain, pacing Pacing, occupancy cell.Occupancy) *Finder {
-	p := &Finder{grid: grid, terrain: terrain, occupancy: occupancy, span: grid.CellSpan()}
+func New(g grid.Grid, terrain cell.Terrain, pacing Pacing, occupancy cell.Occupancy) *Finder {
+	p := &Finder{grid: g, terrain: terrain, occupancy: occupancy, span: g.CellSpan()}
+	p.lattice, _ = grid.LatticeOf(g)
 	p.paces(pacing)
 	p.ways, _ = terrain.(ways)
 	p.built, _ = terrain.(built)
@@ -190,9 +192,9 @@ func New(grid grid.Grid, terrain cell.Terrain, pacing Pacing, occupancy cell.Occ
 	p.cells, _ = terrain.(cellPassages)
 	p.plain = hpastar.NewSolver(graph.Implicit[cell.ID]{
 		Forward:   p.plainFrom,
-		Heuristic: grid.Distance,
+		Heuristic: g.Distance,
 		Index:     p.slot,
-		Size:      grid.CellCount() + 1,
+		Size:      g.CellCount() + 1,
 	}).Search()
 	return p
 }
@@ -289,7 +291,10 @@ func (p *Finder) WithLevels(levels Levels) *Finder {
 func (p *Finder) Price(from, to cell.ID, kind cell.Kind, level cell.Level, d cell.Domain) (float64,
 	bool) {
 	p.begin(d)
-	_, _, diagonal := p.grid.DiagonalNeighbors(from, to)
+	diagonal := false
+	if p.lattice != nil {
+		_, _, diagonal = p.lattice.DiagonalNeighbors(from, to)
+	}
 	return p.price(from, p.at(to), p.stepOn(to, kind, uint8(level)), uint8(level), diagonal)
 }
 
@@ -520,7 +525,10 @@ type corner struct {
 }
 
 func (p *Finder) flanks(from, n cell.ID) corner {
-	c1, c2, diagonal := p.grid.DiagonalNeighbors(from, n)
+	if p.lattice == nil {
+		return corner{}
+	}
+	c1, c2, diagonal := p.lattice.DiagonalNeighbors(from, n)
 	if !diagonal {
 		return corner{}
 	}
@@ -530,7 +538,7 @@ func (p *Finder) flanks(from, n cell.ID) corner {
 // a step in direction i cuts a corner only where i leaves through one: the grid's
 // DiagonalNeighbors says no other step is diagonal
 func (p *Finder) cornerOf(from, n cell.ID, i int) corner {
-	if !p.grid.Corner(i) {
+	if p.lattice == nil || !p.lattice.Corner(i) {
 		return corner{}
 	}
 	return p.flanks(from, n)
@@ -545,7 +553,7 @@ func (p *Finder) plainFrom(from, prev cell.ID,
 	buf []graph.Transition[cell.ID]) []graph.Transition[cell.ID] {
 	p.expansions++
 	buf = buf[:0]
-	for i := range p.grid.Directions() {
+	for i := range p.grid.Degree(from) {
 		n, ok := p.grid.Toward(from, i)
 		if !ok || n == prev || p.fenced(from, n, ground) || !p.fits(from, n, ground, p.body) {
 			continue
@@ -576,7 +584,7 @@ func (p *Finder) plainSpanFrom(from, prev cell.ID,
 	buf []graph.Transition[cell.ID]) []graph.Transition[cell.ID] {
 	p.expansions++
 	buf = buf[:0]
-	for i := range p.grid.Directions() {
+	for i := range p.grid.Degree(from) {
 		n, ok := p.grid.Toward(from, i)
 		if !ok || n == prev || p.fenced(from, n, ground) || !p.fits(from, n, ground, p.body) {
 			continue
@@ -613,7 +621,7 @@ func (p *Finder) leveledFrom(from, prev node,
 		buf = append(buf, graph.Transition[node]{To: node{p.goal, goal}})
 	}
 	rf := p.at(from.c)
-	for i := range p.grid.Directions() {
+	for i := range p.grid.Degree(from.c) {
 		n, ok := p.grid.Toward(from.c, i)
 		if !ok || n == prev.c || p.blocked != nil && p.blocked(n) {
 			continue
@@ -669,7 +677,7 @@ func (p *Finder) leveledInto(to, next node,
 		return buf
 	}
 	rt := p.at(to.c)
-	for i := range p.grid.Directions() {
+	for i := range p.grid.Degree(to.c) {
 		n, ok := p.grid.Toward(to.c, i)
 		if !ok || n == next.c {
 			continue
@@ -695,7 +703,7 @@ type stepsIn struct {
 func (p *Finder) stepsInto(t node, rt *read, i int, n cell.ID) stepsIn {
 	var in stepsIn
 	rn := p.at(n)
-	c := p.cornerOf(n, t.c, p.grid.Opposite(i))
+	c := p.cornerOf(n, t.c, p.grid.Back(t.c, i))
 	cut := c.diagonal && p.cutOff(c)
 	for _, level := range p.levelsOf(rn) {
 		if price, ok := p.step(node{n, level}, rn, rt, t.level, c, cut); ok {
@@ -734,7 +742,7 @@ func (p *Finder) fitsLane(lane float32, from, n cell.ID, body Body) bool {
 	if !ok {
 		return true
 	}
-	return breadth(p.grid.Step(way), body.Size) <= lane
+	return breadth(p.grid.StepOf(from, way), body.Size) <= lane
 }
 
 // breadth is how wide a box of size is across a step along s

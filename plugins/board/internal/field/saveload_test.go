@@ -19,7 +19,7 @@ import (
 
 type fieldStage struct {
 	load bool // entered from the quicksave
-	grid grid.Grid
+	grid grid.Lattice
 
 	world     *world.Plugin
 	motion    *motion.Plugin

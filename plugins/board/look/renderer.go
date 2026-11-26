@@ -48,6 +48,9 @@ type Board interface {
 	grid.Grid
 	// Shape is the grid's shape when it is one of grid.DefaultGrids.
 	Shape() (grid.Shape, bool)
+	// Lattice is the grid as a lattice, the columns and rows the tiles lie in; false for a grid
+	// of a map's own cells, which lays no tiles.
+	Lattice() (grid.Lattice, bool)
 	// Kind is a cell's kind as whoever crosses it meets it, Bare its ground's.
 	Kind(c cell.ID) cell.Kind
 	Bare(c cell.ID) cell.Kind
@@ -60,6 +63,7 @@ type Board interface {
 // Map's Look lays them, and the grid over them when it is on.
 type Renderer struct {
 	board   Board
+	lattice grid.Lattice // nil for a grid of a map's own cells
 	mapping Map
 	// what a camera sees of the world's sectors, and what the frame's sees: the cells drawn are
 	// those of the sectors seen alone, at their levels
@@ -107,8 +111,9 @@ var _ render.Direct = (*Renderer)(nil)
 func NewRenderer(b Board, atlas render.AtlasSource, m Map, space world.SpaceCfg) *Renderer {
 	w, h := b.CellBounds()
 	shape, ok := b.Shape()
-	return &Renderer{board: b, atlas: atlas, cellW: w, cellH: h, square: ok && !shape.Hex,
-		mapping: m, space: space}
+	lattice, _ := b.Lattice()
+	return &Renderer{board: b, lattice: lattice, atlas: atlas, cellW: w, cellH: h,
+		square: ok && !shape.Hex, mapping: m, space: space}
 }
 
 // how far over the ground the grid lies among what lies there, under the sight and the routes
@@ -330,9 +335,12 @@ func (l *Renderer) eachRound(c cell.ID, fn func(n cell.ID, ok bool)) {
 
 // step is the cell da across and db down from c, as the grid's directions go
 func (l *Renderer) step(c cell.ID, da, db int) (cell.ID, bool) {
-	for d := range l.board.Directions() {
-		if a, b := l.board.Offset(d); a == da && b == db {
-			return l.board.Toward(c, d)
+	if l.lattice == nil {
+		return 0, false
+	}
+	for d := range l.lattice.Directions() {
+		if a, b := l.lattice.Offset(d); a == da && b == db {
+			return l.lattice.Toward(c, d)
 		}
 	}
 	return 0, false

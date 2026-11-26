@@ -67,7 +67,7 @@ func TestFootprint_AWindowIsLaidRoundANodeOddAndFromItEven(t *testing.T) {
 }
 
 // narrowed is a board 20 cells by 10 of 10, its columns 5 to 14 walls but in the rows open
-func narrowed(open ...uint32) (grid.Grid, *cellsPassing) {
+func narrowed(open ...uint32) (grid.Lattice, *cellsPassing) {
 	g := grid.DefaultGrids{}.Square(20, 10, 10)
 	terrain := passingTerrain()
 	for y := range uint32(10) {
@@ -82,7 +82,7 @@ func narrowed(open ...uint32) (grid.Grid, *cellsPassing) {
 }
 
 // crossed says whether steps cross the walled columns of narrowed in one of rows
-func crossed(g grid.Grid, steps []cell.ID, rows ...uint32) bool {
+func crossed(g grid.Lattice, steps []cell.ID, rows ...uint32) bool {
 	for _, c := range steps {
 		if x, y, _ := g.Coords(c); x >= 5 && x < 15 && slices.Contains(rows, y) {
 			return true
@@ -211,7 +211,7 @@ func TestFind_ASlantwiseStepOfABodyBiggerThanACellNeedsItsFlanksToo(t *testing.T
 
 // hexNarrowed is a hex board 20 cells by 9 of 10, its cells q 6 to 13 walls but in row 1 and rows
 // 5 to 7
-func hexNarrowed() (grid.Grid, *cellsPassing) {
+func hexNarrowed() (grid.Lattice, *cellsPassing) {
 	g := grid.DefaultGrids{}.Hex(20, 9, 10)
 	terrain := passingTerrain()
 	for r := range uint32(9) {
@@ -260,7 +260,7 @@ func TestFind_OnAHexBoardABodyBiggerThanACellGoesOnlyWhereItsReachFits(t *testin
 // a platform: whole-cell decks over a block of cells, x and y from 3 to 7, top up and their
 // underside under, one cell's deck rise higher
 type platform struct {
-	g          grid.Grid
+	g          grid.Lattice
 	terrain    cell.Terrain
 	top, under float32
 	raised     cell.ID
@@ -407,7 +407,7 @@ func TestFootprint_ALimitHoldsABodyOffTheCellsRoundIt(t *testing.T) {
 // even: what lies past them is left as it was, and what lies within as a footprint laid afresh
 // has it
 func TestFootprint_ACellChangedIsReadAnewOnTheNodesWhoseWindowsHoldItAlone(t *testing.T) {
-	for name, g := range map[string]grid.Grid{
+	for name, g := range map[string]grid.Lattice{
 		"square": grid.DefaultGrids{}.Square(16, 16, 10),
 		"hex":    grid.DefaultGrids{}.Hex(16, 16, 10),
 		"torus":  wrapped(grid.DefaultGrids{}.Square(16, 16, 10)),
@@ -575,7 +575,7 @@ func TestFootprint_ARailingOnItsLevelHoldsABodyOffTheCellsRoundIt(t *testing.T) 
 // mazed is g walled down columns 15, 31 and 47 but for passages, in rows 4 to 6 and 20, 10 and 11
 // and 24 to 26, 14 to 16 and 2, and a pocket walled round x and y 52 to 60, entered by rows 25
 // and 26: passages three cells wide and narrower, the pocket's mouth two
-func mazed(g grid.Grid) *cellsPassing {
+func mazed(g grid.Lattice) *cellsPassing {
 	terrain := passingTerrain()
 	open := map[uint32][]uint32{15: {4, 5, 6, 20}, 31: {10, 11, 24, 25, 26}, 47: {14, 15, 16, 2}}
 	for x, rows := range open {
@@ -613,7 +613,7 @@ func pairsAs(t *testing.T, f *Finder, body Body, count int, apart float64,
 	if len(cells) == 0 {
 		t.Fatal("the body stands nowhere")
 	}
-	return pairs(f.grid, standing(cells), count, apart, seed)
+	return pairs(f.grid.(grid.Lattice), standing(cells), count, apart, seed)
 }
 
 // standing is a terrain admitting Land on the cells given alone
@@ -633,7 +633,7 @@ func (s standing) Kind(c cell.ID) cell.Kind {
 func TestHierarchy_ABodyBiggerThanACellClimbsWhereItIsFound(t *testing.T) {
 	for _, tc := range []struct {
 		name string
-		g    grid.Grid
+		g    grid.Lattice
 		// a torus's seams cost the climbs of every class more
 		worst float64
 	}{

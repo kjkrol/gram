@@ -36,7 +36,7 @@ func (l limitedTerrain) Limits(c cell.ID, d cell.Domain, level cell.Level) (floa
 const ropeLoad = 100
 
 // the river of newBridged, a rope over it along row 1 bearing ropeLoad, the ford at its foot
-func roped() (grid.Grid, limitedTerrain) {
+func roped() (grid.Lattice, limitedTerrain) {
 	b := newBridged()
 	return b.g, limitedTerrain{TerrainMap: b.TerrainMap,
 		loads: map[cell.ID]float32{b.g.At(2, 1): ropeLoad}}
@@ -73,7 +73,7 @@ func TestFind_ARopeBearsTheLightAndTheHeavyGoRoundByTheFord(t *testing.T) {
 }
 
 // the deck of bridgedRiver over the river of moated(11) bearing ropeLoad
-func weakDeck(g grid.Grid, river *cell.TerrainMap) limitedTerrain {
+func weakDeck(g grid.Lattice, river *cell.TerrainMap) limitedTerrain {
 	terrain := limitedTerrain{TerrainMap: river, raised: true, loads: map[cell.ID]float32{}}
 	for x := uint32(10); x <= 12; x++ {
 		terrain.loads[g.At(x, 4)] = ropeLoad
@@ -112,7 +112,7 @@ const (
 
 // a wall down column 3 but its last row, with a gap gapWidth wide and gapHeight tall in row 1;
 // the cell of the gap admits whom the wall keeps off, as a board's does
-func gapped(g grid.Grid) limitedTerrain {
+func gapped(g grid.Lattice) limitedTerrain {
 	terrain := openTerrain()
 	for y := range uint32(4) {
 		terrain.Set(g.At(3, y), cell.Kind{Pace: 1, Solid: true})

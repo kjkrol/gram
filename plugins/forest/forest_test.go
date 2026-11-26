@@ -59,7 +59,7 @@ func (g oneStageGame) Stages() (map[string]game.Stage, string) {
 }
 
 // ramp is a board whose ground rises a unit every four eastwards, flat to the eye
-type ramp struct{ g grid.Grid }
+type ramp struct{ g grid.Lattice }
 
 func (ramp) Look() look.Look               { return look.Flat }
 func (ramp) Heights() ground.Heights       { return rise{} }
@@ -344,13 +344,13 @@ func TestStands_PlantNoTreeOnARoadNorWithinItsMargin(t *testing.T) {
 	road := func(b *board.Plugin) {
 		bd := b.Read(0).Board()
 		for x := range uint32(cols) {
-			c := bd.Grid.At(x, row)
+			c := bd.Grid.(grid.Lattice).At(x, row)
 			var links cell.Links
 			for _, nx := range []uint32{x - 1, x + 1} {
 				if nx >= cols {
 					continue
 				}
-				if l, ok := grid.Link(bd.Grid, c, bd.Grid.At(nx, row)); ok {
+				if l, ok := grid.Link(bd.Grid, c, bd.Grid.(grid.Lattice).At(nx, row)); ok {
 					links |= l
 				}
 			}
@@ -392,7 +392,7 @@ func TestStands_PlantTheirDensityOnTheirCells(t *testing.T) {
 		bd := b.Write().Board()
 		for y := range uint32(rows) {
 			for x := range uint32(cols / 2) {
-				bd.Set(b.Read(0).Board().Grid.At(x, y), grove)
+				bd.Set(b.Read(0).Board().Grid.(grid.Lattice).At(x, y), grove)
 			}
 		}
 	}
@@ -533,7 +533,7 @@ func TestTypes_ATreeIsABodyAtL2OnlyWhereItsSpecSaysBody(t *testing.T) {
 	body.Body = true
 	g := newGrove(t, planting(forest.Stand{Mix: []forest.Share{{Tree: "oak"}, {Tree: "pine"}}},
 		tree{"oak", oak}, tree{"pine", body}), func(b *board.Plugin) {
-		b.WithMap(bare{ramp{b.Read(0).Board().Grid}})
+		b.WithMap(bare{ramp{b.Read(0).Board().Grid.(grid.Lattice)}})
 	})
 	look := stood{
 		Look:   g.w.Read(0).Look(),
@@ -606,7 +606,7 @@ func TestTypes_ATreeWithPartsStandsAsItsBodyInReliefAndAsItsSpriteFromAbove(t *t
 	bodied.Parts = oakParts
 	g := newGrove(t, planting(forest.Stand{Mix: []forest.Share{{Tree: "oak"}, {Tree: "pine"}}},
 		tree{"oak", bodied}, tree{"pine", pine}), func(b *board.Plugin) {
-		b.WithMap(bare{ramp{b.Read(0).Board().Grid}})
+		b.WithMap(bare{ramp{b.Read(0).Board().Grid.(grid.Lattice)}})
 	})
 	_, oaks, _, _ := g.w.Kinds().Lookup("oak")
 	_, pines, _, _ := g.w.Kinds().Lookup("pine")
@@ -677,7 +677,7 @@ func TestTypes_ATreeSwaysAsMuchAsItsSpecSays(t *testing.T) {
 	supple.Sway = 0.7
 	g := newGrove(t, planting(forest.Stand{Mix: []forest.Share{{Tree: "oak"}, {Tree: "pine"}}},
 		tree{"oak", oak}, tree{"pine", supple}), func(b *board.Plugin) {
-		b.WithMap(bare{ramp{b.Read(0).Board().Grid}})
+		b.WithMap(bare{ramp{b.Read(0).Board().Grid.(grid.Lattice)}})
 	})
 	look := stood{
 		Look:   g.w.Read(0).Look(),
@@ -782,7 +782,9 @@ func (g giving) Sprite(_ *render.Frame, _ camera.Camera, _ plane.AABB, _ world.Z
 func TestTypes_ATreeGivesWayToWhatIsUncovered(t *testing.T) {
 	f := planting(forest.Stand{Mix: []forest.Share{{Tree: "oak"}}}, tree{"oak", oak})
 	f.walked = true
-	g := newGrove(t, f, func(b *board.Plugin) { b.WithMap(bare{ramp{b.Read(0).Board().Grid}}) })
+	g := newGrove(t, f, func(b *board.Plugin) {
+		b.WithMap(bare{ramp{b.Read(0).Board().Grid.(grid.Lattice)}})
+	})
 	look := giving{Look: g.w.Read(0).Look(), on: new(bool), gave: map[render.SpriteID]bool{}}
 	g.w.Write().SetLook(look)
 	g.w.Write().NewView(g.cam)

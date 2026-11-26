@@ -43,7 +43,7 @@ func TestField_TheCoverFollowsEveryChangeOfACell(t *testing.T) {
 }
 
 // a field kept by the cells as they change, as a board keeps its own
-func newField(g grid.Grid, cells *terrain.Cells, altitude func(cell.ID) float32) *Field {
+func newField(g grid.Lattice, cells *terrain.Cells, altitude func(cell.ID) float32) *Field {
 	f := New(g, cells.Read(), altitude)
 	cells.Notify(f.Veil, f.Veils)
 	return f

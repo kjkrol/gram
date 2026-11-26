@@ -24,7 +24,7 @@ type Path struct {
 
 type testFinder struct{ *Finder }
 
-func newPathFinder(g grid.Grid, terrain cell.Terrain, pacing Pacing,
+func newPathFinder(g grid.Lattice, terrain cell.Terrain, pacing Pacing,
 	occupancy cell.Occupancy) testFinder {
 	return testFinder{New(g, terrain, pacing, occupancy)}
 }
@@ -54,7 +54,7 @@ func (f testFinder) price(from, to cell.ID, kind cell.Kind, d cell.Domain) (floa
 	return f.Price(from, to, kind, cell.OnGround, d)
 }
 
-func chebyshev(grid grid.Grid, a, b cell.ID) float64 {
+func chebyshev(grid grid.Lattice, a, b cell.ID) float64 {
 	ca, cb := grid.CellCenter(a), grid.CellCenter(b)
 	return max(abs(float64(ca.X-cb.X)), abs(float64(ca.Y-cb.Y))) / float64(grid.CellSpan())
 }

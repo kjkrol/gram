@@ -423,7 +423,8 @@ func faceless(key [9]uint32) [9]uint32 {
 
 // TestABakedLevelKeepsTheCellsOfTheGame holds the cells a level's tiles keep, baked a window
 // at a time, to the census's and to the ground laid whole: as many of each kind, each anchored
-// where its cell lies, its neighbours that cell's neighbours, every one told both ways.
+// where its cell lies, its neighbours that cell's neighbours, every one told both ways, as the
+// board's grid reads them too (coreHolds).
 func TestABakedLevelKeepsTheCellsOfTheGame(t *testing.T) {
 	m, n, dir := bakedFunchal(t)
 	read, err := mapfile.Load(os.DirFS(dir), "level.yaml")
@@ -503,4 +504,5 @@ func TestABakedLevelKeepsTheCellsOfTheGame(t *testing.T) {
 	}
 	t.Logf("%d cells, %d of the ground's own, %d neighbours at the most", len(cells),
 		kinds[GroundCell]+kinds[SeaCell], most)
+	coreHolds(t, read)
 }

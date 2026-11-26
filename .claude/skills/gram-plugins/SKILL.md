@@ -325,9 +325,18 @@ Madeira at 100 m a cell, gram's own examples till v0.22.0.
   lines are joined only of the same tags, as two sections of a road are two roads.
 - What draws reads the cells as published (`Read.Drawn`, `Read.DrawnHeights`), a cell copied
   where its version differs.
-- `grid.Grid` knows its own directions; nobody else writes a table, a bit or a vector of them.
-  Bit i of a `cell.Links` is direction i. A hot loop walks `Directions()` with `Toward`, which
-  allocates nothing and beats `Neighbors` on both grids; `Neighbors` is for the rare callers.
+- `grid.Grid` knows its own neighbours; nobody else writes a table, a bit or a vector of them.
+  Bit i of a `cell.Links` is a cell's i-th neighbour (32 bits, W4). A hot loop walks
+  `Degree(c)` with `Toward`, which allocates nothing and beats `Neighbors` on every grid;
+  `Neighbors` is for the rare callers. Machinery that walks neighbours speaks the core alone
+  (`Degree`, `Toward`, `Back`: which of its neighbour's own a cell is, never `Opposite`,
+  `StepOf`, `Portal`); what is a lattice's by nature (the tools and their `site` planners, a
+  band's straight run, corner cutting and `DiagonalNeighbors`, footprints, the relief's corners,
+  the painter, HPA*'s layout on `Coords`) takes `grid.LatticeOf` once where it is made and does
+  nothing, or refuses, without one. `LatticeOf` asks a wrapping grid (`BoardRead`, the drawn
+  board) for its own through `Lattice()`: a bare assertion on `*BoardRead` is false, and the
+  finder fed one cut no corner. On a lattice the core's numbers are the directions' own, so
+  the same routes (`TestRoutes_AsPinned`).
 - **How fast a unit goes is the game's `cell.Mobility`** (the user's design, 2026-10-28): a
   step's share of top speed in [0, 1], 0 refusing it, 1 full speed and nothing faster, factors
   multiplying, neutral 1. Given beside motion (`WithMotion(m, mobility)`; `NewUnits` panics
@@ -414,7 +423,11 @@ Madeira at 100 m a cell, gram's own examples till v0.22.0.
   1.1 s on eight cores, ~180 MB), every cell an entity at Setup as on a square board; a cell's
   middle is its anchor, `CellAt` a square of 32 m of the index then the outline (a place on an
   edge two share is the cell a ray across leaves it in, so none is in two), `CellSpan` the
-  index's side; no direction holds a neighbour till the grid's contract (W4). `Lay` takes the
+  index's side; since W4 its neighbours are the level's, in the level's order (`Back` from an
+  index built as it is read, `StepOf` anchor to anchor, `Portal` as kept). A portal lies on
+  its own cell's outline, not always on the neighbour's: the bake takes the cell's longest run
+  of edges whose middles face the neighbour, and a neighbour met at a point alone its nearest
+  corner (the island: 1 % past 0.25 m, the worst 260 m off; W6 steps through them). `Lay` takes the
   kinds from the level's `geography: board:` table and the drawn surfaces' from `surfaces:`
   (`Read.Surface`, the topography's colours); a level of its own ground, kinds or ways is
   refused there, and so is a world whose unit is not the map's metre. Saved whole (stage W2):
@@ -798,7 +811,7 @@ Madeira at 100 m a cell, gram's own examples till v0.22.0.
 - Entity ids start at 0: never use 0 as "nobody" (`MoveOrder.HitUnit`).
 - A search reads each cell it asks of once, into a table by ordinal stamped with the search:
   nothing may change the board while a search runs; every public method of the `Finder` begins
-  one. Its hot loop walks `Directions()` with `Toward`, never `Neighbors`, asking
+  one. Its hot loop walks `Degree(c)` with `Toward`, never `Neighbors`, asking the lattice's
   `DiagonalNeighbors` only for a corner and `Along` only where the bare ground would price a
   slantwise step otherwise.
 - A route leaves the `Finder` only through `dst`; a `Path` holds its steps in its own array, and
@@ -1204,7 +1217,7 @@ Madeira at 100 m a cell, gram's own examples till v0.22.0.
   throughout.
 - A stand tests the spot the tree stands on, shaken (`shaken[k]`, where it spawns and reads the
   height), not the plot: `grows(at)` is the cell's bare kind among `Cells`, no way's band of the
-  cell or of a neighbour reaching it (`onWay`: the hub of `Width/2` and a strip to `Step(i)/2` per
+  cell or of a neighbour reaching it (`onWay`: the hub of `Width/2` and a strip to `StepOf/2` per
   `Links` bit, the geometry of `terrain/decks.go` `inBand`, widened by `Width/4 + widest crown/2`,
   the widest crown of the Mix read lazily from the Types, defined after the Rules section) and no
   deck over it (`DecksOver`). A road built later through a standing forest is issue #57.

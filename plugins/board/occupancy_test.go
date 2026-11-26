@@ -24,7 +24,7 @@ import (
 )
 
 type keptBoard struct {
-	g         grid.Grid
+	g         grid.Lattice
 	w         *world.Plugin
 	p         *board.Plugin
 	occupancy *cell.SingleOccupancy

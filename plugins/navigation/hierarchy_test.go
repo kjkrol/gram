@@ -101,7 +101,7 @@ func newClimbRig(t testing.TB, pool *parallel.Pool, h Hierarchy, units []climber
 }
 
 // the routes' board of the routing benchmarks
-func longGrid() grid.Grid { return grid.DefaultGrids{}.Square(routeSide, routeSide, routeCell) }
+func longGrid() grid.Lattice { return grid.DefaultGrids{}.Square(routeSide, routeSide, routeCell) }
 
 // newLongRig is the routes' board (layRoutes), the units standing as given, the cells round them
 // and round keep clear
@@ -222,7 +222,7 @@ func TestNavigation_TheHierarchysSideIsTheSectorsWhereTheySpanWholeCells(t *test
 	for _, c := range []struct {
 		name    string
 		asked   Hierarchy
-		grid    grid.Grid
+		grid    grid.Lattice
 		sectors world.SectorsCfg
 		want    Hierarchy
 	}{

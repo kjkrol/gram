@@ -96,12 +96,14 @@ func (p *Plugin) Lay(fsys fs.FS, path string) (*Level, error) {
 	if !ok {
 		return nil, fmt.Errorf("board: %s: a level lays a board of grid.DefaultGrids only", path)
 	}
+	lattice, _ := grid.LatticeOf(p.board.Grid)
 	l := &leveler{
-		p:      p,
-		path:   path,
-		shape:  shape,
-		names:  map[string]int{},
-		forded: map[cell.ID]bool{},
+		p:       p,
+		path:    path,
+		shape:   shape,
+		lattice: lattice,
+		names:   map[string]int{},
+		forded:  map[cell.ID]bool{},
 	}
 	level := &Level{l: l}
 	geo, err := l.geography(fsys, file.Geography)
@@ -273,7 +275,9 @@ type leveler struct {
 	p     *Plugin
 	path  string
 	shape grid.Shape
-	names map[string]int // by the line giving each
+	// the board's grid as a lattice of columns and rows; nil over a map's own cells
+	lattice grid.Lattice
+	names   map[string]int // by the line giving each
 	// the rows the geography's features give, and the cells they ford
 	made   []made
 	forded map[cell.ID]bool
@@ -326,7 +330,6 @@ func (l *leveler) terrain(b *levelBoard, under map[cell.ID]string) (layout Layou
 		err := l.errorf(&b.Cells, "the drawing has %d rows, the board %d", len(rows), l.shape.Rows)
 		return layout, err
 	}
-	brd := &l.p.board.read
 	for y, row := range rows {
 		x := 0
 		for _, r := range row {
@@ -341,7 +344,7 @@ func (l *leveler) terrain(b *levelBoard, under map[cell.ID]string) (layout Layou
 			if x >= int(l.shape.Cols) {
 				return layout, l.errorf(at, "the row is longer than the board's %d", l.shape.Cols)
 			}
-			delete(under, brd.At(uint32(x), uint32(y)))
+			delete(under, l.lattice.At(uint32(x), uint32(y)))
 			if e.Kind == b.Default && e.Name == "" && e.Group == "" && e.Roles == 0 {
 				x++
 				continue
@@ -351,7 +354,7 @@ func (l *leveler) terrain(b *levelBoard, under map[cell.ID]string) (layout Layou
 					return layout, err
 				}
 			}
-			e.Cell = brd.At(uint32(x), uint32(y))
+			e.Cell = l.lattice.At(uint32(x), uint32(y))
 			layout.Cells = append(layout.Cells, e)
 			x++
 		}
@@ -502,7 +505,7 @@ func (l *leveler) ways(
 	}
 	for _, way := range roads.Ways() {
 		if _, both := rivers.Node(way.Cell); both {
-			x, y, _ := brd.Coords(way.Cell)
+			x, y, _ := l.lattice.Coords(way.Cell)
 			return l.errorIn(laidBy[way.Cell], "the %s runs over a river at [%d, %d]: lead it "+
 				"onto the bridge or the ford there, {onto: [%d, %d]}", way.Kind, x, y, x, y)
 		}
@@ -526,13 +529,13 @@ func (l *leveler) graded(roads *network.Network, laidBy map[cell.ID]*roadPath,
 		if kind, _ := l.p.kinds.Get(node.Kind); !kind.Graded {
 			continue
 		}
-		x, y, _ := brd.Coords(c)
+		x, y, _ := l.lattice.Coords(c)
 		var corners [6]float32
 		outline := brd.CellOutline(c, nil)
 		for k, p := range outline {
 			corners[k] = heights(p)
 		}
-		if !ground.RoadFits(brd, c, corners[:len(outline)], roads.Links(c)) {
+		if !ground.RoadFits(l.lattice, c, corners[:len(outline)], roads.Links(c)) {
 			return l.errorIn(laidBy[c], "the %s at [%d, %d] lies on ground no road may: level, or "+
 				"an even ramp it runs straight up", node.Kind, x, y)
 		}
@@ -742,7 +745,7 @@ func (l *leveler) cell(n *yaml.Node) (cell.ID, error) {
 		return 0, l.errorf(n, "[%d, %d] is off the board of %d x %d",
 			xy[0], xy[1], l.shape.Cols, l.shape.Rows)
 	}
-	return (&l.p.board.read).At(uint32(xy[0]), uint32(xy[1])), nil
+	return l.lattice.At(uint32(xy[0]), uint32(xy[1])), nil
 }
 
 func (l *leveler) relief(r *levelRelief, geo *geography) (func(p geom.Vec) float32, error) {
@@ -777,7 +780,7 @@ func (l *leveler) relief(r *levelRelief, geo *geography) (func(p geom.Vec) float
 	brd := &l.p.board.read
 	if cells {
 		return ground.MeanOfCells(brd, func(c cell.ID) float32 {
-			x, y, _ := brd.Coords(c)
+			x, y, _ := l.lattice.Coords(c)
 			return values[int(y)*cols+int(x)]
 		}), nil
 	}

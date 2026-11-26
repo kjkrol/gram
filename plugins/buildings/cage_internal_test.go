@@ -30,8 +30,8 @@ func caged(t *testing.T) *Plugin {
 	room := Spec{Storey: 12, Floors: 1, Door: cell.Gap{Width: 4, Height: 8},
 		Parts: []Part{{Roof: Hip, Pitch: 0.5}}}
 	at := room.of(Row{Mid: [2]float32{128, 112}, Size: [2]float32{64, 32}})
-	h := house{spec: room, at: at, floor: 10, door: brd.Read(0).Board().Grid.At(3, 3),
-		doorAt: geom.NewVec(112, 128)}
+	door := brd.Read(0).Board().Grid.(grid.Lattice).At(3, 3)
+	h := house{spec: room, at: at, floor: 10, door: door, doorAt: geom.NewVec(112, 128)}
 	slope := func(q geom.Vec) float32 { return 4 + (q.Y-96)*6/32 }
 	solid := Spec{Storey: 10, Floors: 2, Parts: []Part{{Roof: Gable, Pitch: 1}}}
 	plain := solid.of(Row{Mid: [2]float32{64, 208}, Size: [2]float32{64, 32}})

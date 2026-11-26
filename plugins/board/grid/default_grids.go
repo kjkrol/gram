@@ -8,9 +8,9 @@ import (
 )
 
 var (
-	_ Grid   = (*grids.Square)(nil)
-	_ Grid   = (*grids.Hex)(nil)
-	_ Mapped = (*grids.Mosaic)(nil)
+	_ Lattice = (*grids.Square)(nil)
+	_ Lattice = (*grids.Hex)(nil)
+	_ Mapped  = (*grids.Mosaic)(nil)
 )
 
 // DefaultGrids makes the grids gram ships; a board wraps them along the axes its world's edges
@@ -18,13 +18,13 @@ var (
 type DefaultGrids struct{}
 
 // Square is a grid of width x height square cells cellSize wide, eight neighbours each.
-func (DefaultGrids) Square(width, height, cellSize uint32) Grid {
+func (DefaultGrids) Square(width, height, cellSize uint32) Lattice {
 	return grids.NewSquare(width, height, cellSize)
 }
 
 // Hex is a grid of width x height pointy-top hexagonal cells of the given size, every other row
 // half a cell east of the one over it.
-func (DefaultGrids) Hex(width, height uint32, size float32) Grid {
+func (DefaultGrids) Hex(width, height uint32, size float32) Lattice {
 	return grids.NewHex(width, height, size)
 }
 

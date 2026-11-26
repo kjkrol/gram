@@ -458,7 +458,7 @@ func (k *CellKeeping) aside(m bodies.Member, from cell.ID, way geom.Vec) []score
 	home := m.Cell
 	hc := grid.CellCenter(home)
 	out := k.asides[:0]
-	for i := range grid.Directions() {
+	for i := range grid.Degree(home) {
 		n, ok := grid.Toward(home, i)
 		if !ok || n == from {
 			continue
@@ -474,8 +474,10 @@ func (k *CellKeeping) aside(m bodies.Member, from cell.ID, way geom.Vec) []score
 			continue
 		}
 		score := f32.Abs(dot)
-		if _, _, diagonal := grid.DiagonalNeighbors(home, n); diagonal {
-			score++
+		if l := k.finder.lattice; l != nil {
+			if _, _, diagonal := l.DiagonalNeighbors(home, n); diagonal {
+				score++
+			}
 		}
 		out = append(out, scored{n, score})
 	}

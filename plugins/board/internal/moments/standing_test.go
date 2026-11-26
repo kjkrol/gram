@@ -34,7 +34,7 @@ func installWorldAndBoard(
 	t *testing.T,
 	w *world.Plugin,
 	brd *board.Plugin,
-	grid grid.Grid,
+	grid grid.Lattice,
 	installed ...func(ctx *boardtest.InstallCtx),
 ) *goke.ECS {
 	t.Helper()
@@ -101,7 +101,7 @@ func carried(t *testing.T, w *world.Plugin, h *heards) *heards {
 	return h
 }
 
-func footing(g grid.Grid) act.Rule {
+func footing(g grid.Lattice) act.Rule {
 	return act.Branch[unit.Standing]{
 		Name: "footing",
 		When: cond.Self.If(cond.Always),
@@ -133,7 +133,7 @@ func onKind(name string) act.Rule {
 	}
 }
 
-func pitBoard(grid grid.Grid, pit cell.Kind) func(*board.BoardWrite) {
+func pitBoard(grid grid.Lattice, pit cell.Kind) func(*board.BoardWrite) {
 	return func(brd *board.BoardWrite) {
 		brd.SetAll(cell.Kind{Name: cell.Named("grass"), Pace: 1, Allows: cell.Land})
 		for y := uint32(1); y <= 14; y++ {

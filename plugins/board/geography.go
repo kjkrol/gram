@@ -148,7 +148,7 @@ func (l *leveler) geography(fsys fs.FS, cfg *levelGeography) (*geography, error)
 	var wide, tall float32
 	// the far corner, and a hex board's second row, half a cell east of the others' ends
 	for _, at := range [][2]uint32{{cols - 1, rows - 1}, {cols - 1, min(1, rows-1)}} {
-		for _, p := range brd.CellOutline(brd.At(at[0], at[1]), nil) {
+		for _, p := range brd.CellOutline(l.lattice.At(at[0], at[1]), nil) {
 			wide, tall = max(wide, p.X), max(tall, p.Y)
 		}
 	}
@@ -426,19 +426,17 @@ func (l *leveler) make(from, format string, args ...any) {
 }
 
 func (l *leveler) xy(c cell.ID) string {
-	x, y, _ := (&l.p.board.read).Coords(c)
+	if l.lattice == nil {
+		return fmt.Sprintf("the cell %d", c)
+	}
+	x, y, _ := l.lattice.Coords(c)
 	return fmt.Sprintf("[%d, %d]", x, y)
 }
 
-// wayOf is the direction from a cell to the one beside it
+// wayOf is which neighbour of a cell the one beside it is
 func (l *leveler) wayOf(from, to cell.ID) int {
-	brd := &l.p.board.read
-	for i := range brd.Directions() {
-		if c, ok := brd.Toward(from, i); ok && c == to {
-			return i
-		}
-	}
-	return 0
+	way, _ := grid.Way(&l.p.board.read, from, to)
+	return way
 }
 
 // ford notes a ford at a cell, the way across it the way there from the cell before; a cell
@@ -448,7 +446,7 @@ func (l *leveler) ford(entity, from string, at, before cell.ID) {
 		return
 	}
 	l.forded[at] = true
-	da, db := (&l.p.board.read).Offset(l.wayOf(before, at))
+	da, db := l.lattice.Offset(l.wayOf(before, at))
 	l.make(from, "{kind: %q, at: %s, way: [%d, %d]}", entity, l.xy(at), da, db)
 }
 
@@ -484,8 +482,8 @@ func (l *leveler) fords(g *geography, runs [][]cell.ID) error {
 		if down < 0 {
 			return fmt.Errorf("board: %s: the ford lies on no river", from)
 		}
-		along := brd.Step(down)
-		da, db := brd.Offset(grid.Nearest(l.p.board.Grid, geom.NewVec(-along.Y, along.X)))
+		along := l.lattice.Step(down)
+		da, db := l.lattice.Offset(grid.Nearest(l.lattice, at, geom.NewVec(-along.Y, along.X)))
 		l.forded[at] = true
 		l.make(from, "{kind: %q, at: %s, way: [%d, %d]}", g.cfg.Fords, l.xy(at), da, db)
 	}
@@ -599,7 +597,7 @@ func (l *leveler) areas(g *geography) (map[cell.ID]string, error) {
 		var holed [][2]float32
 		for y := y0; y <= y1; y++ {
 			for x := x0; x <= x1; x++ {
-				c := brd.At(uint32(x), uint32(y))
+				c := l.lattice.At(uint32(x), uint32(y))
 				mid := brd.CellCenter(c)
 				mid = geom.NewVec(mid.X/g.units, mid.Y/g.units)
 				if x == x0 || mid.Y != at {

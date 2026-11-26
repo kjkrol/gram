@@ -43,7 +43,7 @@ type housedRow struct {
 // housedWorld is the house with walkers sent into it, one too tall for its door, and walkers
 // walked north by hand
 func housedWorld(t *testing.T, walkers, tall, driven []housedRow) (*goke.ECS,
-	map[string]*goke.Query, *goke.Comp[world.Base], *goke.Comp[world.Z], grid.Grid) {
+	map[string]*goke.Query, *goke.Comp[world.Base], *goke.Comp[world.Z], grid.Lattice) {
 	t.Helper()
 	g := grid.DefaultGrids{}.Square(8, 8, 32)
 	w := world.NewPlugin(world.Config{
@@ -148,7 +148,7 @@ func housedWorld(t *testing.T, walkers, tall, driven []housedRow) (*goke.ECS,
 }
 
 // inside says whether p lies in the house's cells
-func inside(g grid.Grid, p geom.Vec) bool {
+func inside(g grid.Lattice, p geom.Vec) bool {
 	c, _ := g.CellAt(p)
 	return c == g.At(3, 3) || c == g.At(4, 3)
 }
@@ -162,7 +162,7 @@ type entry struct {
 }
 
 func walk(ecs *goke.ECS, q *goke.Query, base *goke.Comp[world.Base], z *goke.Comp[world.Z],
-	g grid.Grid, seconds int) entry {
+	g grid.Lattice, seconds int) entry {
 	e := entry{first: map[float32]geom.Vec{}, last: map[float32]geom.Vec{}}
 	for range 60 * seconds {
 		ecs.Tick(time.Second / 60)

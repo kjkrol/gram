@@ -19,7 +19,7 @@ import (
 // a gorge between rims 10 up, its floor at 0 with a river two cells wide down its middle, a deck
 // 10 up over row 6 from rim to rim, its underside at 9
 type gorge struct {
-	g       grid.Grid
+	g       grid.Lattice
 	terrain *cell.TerrainMap
 }
 
@@ -87,13 +87,13 @@ func (v gorge) KindAt(c cell.ID, level cell.Level) cell.Kind {
 	return v.terrain.Kind(c)
 }
 
-func wrapped(g grid.Grid) grid.Grid {
+func wrapped(g grid.Lattice) grid.Lattice {
 	g.(interface{ SetWrap(x, y bool) }).SetWrap(true, true)
 	return g
 }
 
 // the terrain rungs' board, a quarter of its cells walls
-func walled(g grid.Grid) *board.BoardRead {
+func walled(g grid.Lattice) *board.BoardRead {
 	brd, brdW := board.NewBoard(g)
 	layWalls(brd, brdW, g.At(0, 0), g.At(0, 0))
 	return brd
@@ -387,7 +387,7 @@ func TestHierarchy_ClustersFollowTheGrid(t *testing.T) {
 				t.Fatalf("%d clusters on level 1, %d built on every level; want %d and %d",
 					len(h.counted), tc.f.Builds(), tc.clusters, tc.built)
 			}
-			g := tc.f.grid
+			g := tc.f.grid.(grid.Lattice)
 			cols := (h.cols + tc.side - 1) / tc.side
 			tc.f.building(h)
 			decks := 0
@@ -743,7 +743,7 @@ func sameClimbs(t *testing.T, f *Finder, h, want *Hierarchy, pairs [][2]cell.ID)
 
 // across is pairs of open cells either side of c along x, off cells off it on a board side cells
 // a side, their routes passing by it
-func across(g grid.Grid, terrain cell.Terrain, c cell.ID, side, off int) [][2]cell.ID {
+func across(g grid.Lattice, terrain cell.Terrain, c cell.ID, side, off int) [][2]cell.ID {
 	cx, cy, _ := g.Coords(c)
 	var pairs [][2]cell.ID
 	for dy := -6; dy <= 6; dy += 2 {
@@ -760,10 +760,10 @@ func across(g grid.Grid, terrain cell.Terrain, c cell.ID, side, off int) [][2]ce
 // on a board of two levels, its clusters 8 cells a side
 func TestHierarchy_AChangedCellStalesItsClusterAndTheRing(t *testing.T) {
 	const side = 64
-	sq := func() grid.Grid { return grid.DefaultGrids{}.Square(side, side, 16) }
-	torus := func() grid.Grid { return wrapped(sq()) }
+	sq := func() grid.Lattice { return grid.DefaultGrids{}.Square(side, side, 16) }
+	torus := func() grid.Lattice { return wrapped(sq()) }
 	for name, tc := range map[string]struct {
-		g      func() grid.Grid
+		g      func() grid.Lattice
 		x, y   uint32
 		marked int
 	}{
@@ -950,7 +950,7 @@ func TestHierarchy_AClimbRefusesWhatItCannotAnswer(t *testing.T) {
 func TestHierarchy_ANearPairAcrossABorderIsSearched(t *testing.T) {
 	type pair [2][2]uint32
 	for name, tc := range map[string]struct {
-		g    grid.Grid
+		g    grid.Lattice
 		near []pair
 		far  pair
 	}{
@@ -1001,7 +1001,7 @@ func TestHierarchy_ANearPairAcrossABorderIsSearched(t *testing.T) {
 
 // land with an island in a ring of water, a wall bent round a pocket of one cluster open to
 // the cluster to the north, a wall cutting another cluster in two, and a box shut all round
-func islands(g grid.Grid) *cell.TerrainMap {
+func islands(g grid.Lattice) *cell.TerrainMap {
 	terrain := openTerrain()
 	g.EachCell(func(c cell.ID) {
 		x, y, _ := g.Coords(c)
@@ -1114,7 +1114,7 @@ var water = cell.Kind{Pace: 1, Allows: cell.Water}
 
 // moated is a board 16 cells by 8 of land, a river one cell wide down column x and round the
 // island of the cells past it in rows 2 to 5
-func moated(x uint32) (grid.Grid, *cell.TerrainMap) {
+func moated(x uint32) (grid.Lattice, *cell.TerrainMap) {
 	g := grid.DefaultGrids{}.Square(16, 8, 16)
 	terrain := openTerrain()
 	g.EachCell(func(c cell.ID) {
@@ -1128,7 +1128,7 @@ func moated(x uint32) (grid.Grid, *cell.TerrainMap) {
 
 // the river of moated(11) with a deck 1 up over row 4 from bank to island, its underside at 0.5
 type bridgedRiver struct {
-	g       grid.Grid
+	g       grid.Lattice
 	terrain *cell.TerrainMap
 }
 

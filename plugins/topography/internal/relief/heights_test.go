@@ -18,7 +18,7 @@ func TestHeights_LiveOnTheTopographysEntities(t *testing.T) {
 	qw := topotest.NewQuasiWorld(
 		t,
 		false,
-		func(units *board.Units[topotest.Recruit], grid grid.Grid) []kind.Entry {
+		func(units *board.Units[topotest.Recruit], grid grid.Lattice) []kind.Entry {
 			units.Define("walker", unit.Mover{Domain: cell.Land}, steering.Steering{MaxSpeed: 10})
 			k := units.Named("walker")
 			start := grid.At(0, 3)

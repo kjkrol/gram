@@ -16,7 +16,7 @@ var grass = cell.Kind{Name: cell.Named("grass"), Pace: 1, Allows: cell.Land}
 
 // grass with rocks, mire and sand scattered over it, a road along a row and one slantwise,
 // linked cell to cell
-func scattered(g grid.Grid, along, slantwise int) (*board.BoardRead, *board.BoardWrite) {
+func scattered(g grid.Lattice, along, slantwise int) (*board.BoardRead, *board.BoardWrite) {
 	brd, brdW := board.NewBoard(g)
 	brdW.SetAll(grass)
 	rng := rand.New(rand.NewPCG(13, 29))
@@ -53,7 +53,7 @@ func scattered(g grid.Grid, along, slantwise int) (*board.BoardRead, *board.Boar
 }
 
 // the hills of rolling over g, a height a cell by its coordinates
-func hillsOver(g grid.Grid) rolling {
+func hillsOver(g grid.Lattice) rolling {
 	hills := rolling{grid: g, heights: make([]float64, g.CellCount())}
 	g.EachCell(func(c cell.ID) {
 		x, y, _ := g.Coords(c)
@@ -85,7 +85,7 @@ func near(a float64, b float32) bool { return math.Abs(a-float64(b)) <= 1e-4*a }
 
 // a field filled from every cell a unit stands on: each cell costs what the route Find gives
 // from it costs, and a walk off the field from it as much
-func fieldMatchesFind(t *testing.T, g grid.Grid, terrain cell.Terrain, pacing Pacing,
+func fieldMatchesFind(t *testing.T, g grid.Lattice, terrain cell.Terrain, pacing Pacing,
 	goal cell.ID) {
 	t.Helper()
 	f := New(g, terrain, pacing, &cell.MultipleOccupancy{}).WithLevels(flat{terrain})
@@ -143,7 +143,7 @@ func TestField_EveryCellCostsWhatASearchFromItCosts(t *testing.T) {
 // cost what climbing down costs to climb up
 func TestField_EveryCellCostsWhatASearchFromItCostsOverARelief(t *testing.T) {
 	for name, tc := range map[string]struct {
-		g                grid.Grid
+		g                grid.Lattice
 		along, slantwise int
 	}{
 		"square": {grid.DefaultGrids{}.Square(24, 24, 10), 3, 5},

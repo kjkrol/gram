@@ -29,8 +29,8 @@ type Floor struct {
 	// Door is the opening of a room in the middle of each edge its Links lead out by to no floor
 	// of its storey: a zero Width is shut.
 	Door   Gap
-	Allows Domain
 	Links  Links
+	Allows Domain
 	// Storey is which of the cell's storeys the floor is, the first 0: floors of one storey on a
 	// cell are one floor, floors of two cross over each other.
 	Storey uint8

@@ -148,12 +148,13 @@ const mouthClimb = 1.2
 func (p *Plugin) mouths(dst []terrain.Mouth) []terrain.Mouth {
 	brd := p.board
 	shape, ok := grid.ShapeOf(brd.Grid)
-	if !ok || shape.Hex || !brd.Dug() && !brd.Housed() {
+	l, lattice := brd.Lattice()
+	if !ok || !lattice || shape.Hex || !brd.Dug() && !brd.Housed() {
 		return dst
 	}
 	for y := range shape.Rows {
 		for x := range shape.Cols {
-			c := brd.At(x, y)
+			c := l.At(x, y)
 			b := brd.Built(c)
 			for s := range uint8(cell.Storeys) {
 				f := b.Storey(s)
@@ -179,7 +180,7 @@ func (p *Plugin) mouths(dst []terrain.Mouth) []terrain.Mouth {
 					_, level := brd.Map().Top(c)
 					_, before := brd.Map().Top(n)
 					climbs := max(level+f.Height-before, 0)
-					dx, dy := brd.Offset(way)
+					dx, dy := l.Offset(way)
 					dst = append(dst, terrain.Mouth{X: int(x), Y: int(y), Dx: int8(dx),
 						Dy: int8(dy), Half: f.Width / 2, Clear: f.Clear + mouthClimb*climbs})
 				}
@@ -406,10 +407,11 @@ func (p *Plugin) takes() ([]render.Taking, []float32, uint64) {
 	if v := brd.Version() + 1; p.takesAt != v {
 		p.takesAt = v
 		p.taking, p.swaying = p.taking[:0], p.swaying[:0]
-		if shape, ok := brd.Shape(); ok && !shape.Hex {
+		l, lattice := brd.Lattice()
+		if shape, ok := brd.Shape(); ok && lattice && !shape.Hex {
 			for y := range shape.Rows {
 				for x := range shape.Cols {
-					k := brd.Kind(brd.At(x, y))
+					k := brd.Kind(l.At(x, y))
 					p.taking = append(p.taking, k.Takes)
 					p.swaying = append(p.swaying, k.Sway)
 				}

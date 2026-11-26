@@ -83,12 +83,12 @@ type sent struct {
 // selected units on a board, their routes drawn by r
 type rig struct {
 	t   *testing.T
-	g   grid.Grid
+	g   grid.Lattice
 	r   *Renderer
 	ids []uid.UID64
 }
 
-func newRig(t *testing.T, g grid.Grid, finder *spacing.Finder, units ...sent) *rig {
+func newRig(t *testing.T, g grid.Lattice, finder *spacing.Finder, units ...sent) *rig {
 	t.Helper()
 	space, err := aabbworld.NewSpace(aabbworld.Config{Width: 1024, Height: 1024, BucketSize: 32})
 	if err != nil {
@@ -185,7 +185,7 @@ func (k *rig) whole(cells []cell.ID, target cell.ID) bool {
 }
 
 // route is the route from from to to found by a finder of its own over terrain, from first
-func route(g grid.Grid, terrain cell.Terrain, from, to cell.ID) []cell.ID {
+func route(g grid.Lattice, terrain cell.Terrain, from, to cell.ID) []cell.ID {
 	steps := make([]cell.ID, wholeSteps)
 	f := spacing.NewFinder(g, terrain, nil, spacing.OpenOccupancy{})
 	n, _ := f.Find(0, cell.Land, unitBody, from, to, pathfind.Either, steps)

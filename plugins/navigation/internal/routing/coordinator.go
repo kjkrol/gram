@@ -626,7 +626,7 @@ func costAt(g grid.Grid, f *pathfind.Field, c cell.ID, l pathfind.Level, cost fl
 	if span > 0 {
 		return cost - max(t, -1)*drop, drop / span
 	}
-	step := g.Step(0)
+	step := g.StepOf(c, 0)
 	unit := f32.Hypot(step.X, step.Y)
 	return cost + min(f32.Hypot(d.X, d.Y), unit)/unit, 1 / unit
 }
@@ -635,7 +635,7 @@ func costAt(g grid.Grid, f *pathfind.Field, c cell.ID, l pathfind.Level, cost fl
 // where the field leads that one into c; false where it does not
 func behind(g grid.Grid, f *pathfind.Field, c cell.ID, cost float32,
 	d geom.Vec) (at, per float32, ok bool) {
-	i := grid.Nearest(g, d)
+	i := grid.Nearest(g, c, d)
 	u, ok := g.Toward(c, i)
 	if !ok {
 		return 0, 0, false
@@ -643,7 +643,7 @@ func behind(g grid.Grid, f *pathfind.Field, c cell.ID, cost float32,
 	if into, _, ok := f.Next(u, pathfind.Either); !ok || into != c {
 		return 0, 0, false
 	}
-	s := g.Step(i)
+	s := g.StepOf(c, i)
 	back, _ := f.Cost(u, pathfind.Either)
 	ss := s.X*s.X + s.Y*s.Y
 	rise := back - cost
@@ -661,7 +661,7 @@ func onStep(g grid.Grid, f *pathfind.Field, c, n cell.ID, nl pathfind.Level, cos
 	if !way {
 		return -1, 0, 0
 	}
-	s := g.Step(i)
+	s := g.StepOf(c, i)
 	next, _ := f.Cost(n, nl)
 	ss := s.X*s.X + s.Y*s.Y
 	if drop = cost - next; drop <= 0 || ss <= 0 {

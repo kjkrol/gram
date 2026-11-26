@@ -38,7 +38,7 @@ type routeBench struct {
 }
 
 func newRouteBench(b *testing.B, pool *parallel.Pool, group uint32,
-	place func(g grid.Grid) (starts []cell.ID, goals [][2]cell.ID)) *routeBench {
+	place func(g grid.Lattice) (starts []cell.ID, goals [][2]cell.ID)) *routeBench {
 	b.Helper()
 	g := grid.DefaultGrids{}.Square(routeSide, routeSide, routeCell)
 	starts, goals := place(g)
@@ -163,7 +163,7 @@ func layRoutes(nw *navWorld, keep []cell.ID) {
 // asks for a route to the far corner, and the next time to the south-west one, round the rocks
 // and through the walls' gaps, nothing kept between two.
 func Benchmark_Routing_Path(b *testing.B) {
-	r := newRouteBench(b, nil, 0, func(g grid.Grid) ([]cell.ID, [][2]cell.ID) {
+	r := newRouteBench(b, nil, 0, func(g grid.Lattice) ([]cell.ID, [][2]cell.ID) {
 		return []cell.ID{g.At(2, 2)},
 			[][2]cell.ID{{g.At(routeSide-3, routeSide-3), g.At(2, routeSide-3)}}
 	})
@@ -178,7 +178,7 @@ func Benchmark_Routing_Path(b *testing.B) {
 // one ends there, and the next time to the south-west one, nothing kept between two. Where
 // navigation keeps a hierarchy, the far chunks are climbed (climbs/op).
 func Benchmark_Routing_Long(b *testing.B) {
-	r := newRouteBench(b, nil, 0, func(g grid.Grid) ([]cell.ID, [][2]cell.ID) {
+	r := newRouteBench(b, nil, 0, func(g grid.Lattice) ([]cell.ID, [][2]cell.ID) {
 		return []cell.ID{g.At(2, 2)},
 			[][2]cell.ID{{g.At(routeSide-3, routeSide-3), g.At(2, routeSide-3)}}
 	})
@@ -205,7 +205,7 @@ func Benchmark_Routing_Routes(b *testing.B) {
 			name, pool = "workers=all", parallel.New(0)
 		}
 		b.Run(name, func(b *testing.B) {
-			r := newRouteBench(b, pool, 0, func(g grid.Grid) ([]cell.ID, [][2]cell.ID) {
+			r := newRouteBench(b, pool, 0, func(g grid.Lattice) ([]cell.ID, [][2]cell.ID) {
 				var starts []cell.ID
 				var goals [][2]cell.ID
 				for i := range uint32(32) {
@@ -233,7 +233,7 @@ func Benchmark_Routing_Group(b *testing.B) {
 			name, pool = "workers=all", parallel.New(0)
 		}
 		b.Run(name, func(b *testing.B) {
-			r := newRouteBench(b, pool, 1, func(g grid.Grid) ([]cell.ID, [][2]cell.ID) {
+			r := newRouteBench(b, pool, 1, func(g grid.Lattice) ([]cell.ID, [][2]cell.ID) {
 				goal := g.At(routeSide-3, routeSide/2)
 				var starts []cell.ID
 				var goals [][2]cell.ID

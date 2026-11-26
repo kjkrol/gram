@@ -78,7 +78,7 @@ var _ sector.Observers = stepped{}
 // a world of 4 by 4 sectors of 128, L2 down to L5 by column as the camera sees them, the ground
 // over a board on g of kinds of colours in turn, gridded in line where it has a width, drawn,
 // read back and swapped
-func drawnAtLevels(t *testing.T, g grid.Grid, line board.Line) (*topography.Plugin, []byte) {
+func drawnAtLevels(t *testing.T, g grid.Lattice, line board.Line) (*topography.Plugin, []byte) {
 	t.Helper()
 	const size = 512
 	w := world.NewPlugin(world.Config{
@@ -142,7 +142,7 @@ func drawnAtLevels(t *testing.T, g grid.Grid, line board.Line) (*topography.Plug
 }
 
 // the columns and rows of the sectors of 128 the middles of g's cells lie in
-func sectorsIn(g grid.Grid) map[[2]int]bool {
+func sectorsIn(g grid.Lattice) map[[2]int]bool {
 	in := map[[2]int]bool{}
 	g.EachCell(func(c cell.ID) {
 		m := g.CellCenter(c)
@@ -167,7 +167,7 @@ func TestReporter_SaysHowManySectorsTheFrameDrawnDrewAtEachLevel(t *testing.T) {
 	// in, a column's at its level
 	for _, tc := range []struct {
 		name string
-		grid grid.Grid
+		grid grid.Lattice
 		want string
 	}{
 		{"square", grid.DefaultGrids{}.Square(16, 16, 32), "L0 0\nL1 0\nL2 4\nL3 4\nL4 4\nL5 4"},

@@ -30,6 +30,7 @@ import (
 type System struct {
 	Pace       goke.Opt
 	grid       grid.Grid
+	lattice    grid.Lattice // nil for a map's own cells: no step there cuts a corner
 	terrain    cell.Terrain
 	occupancy  cell.Occupancy
 	space      *aabbworld.Space
@@ -134,6 +135,7 @@ func NewSystem(
 ) *System {
 	s := &System{
 		grid:       grid,
+		lattice:    latticeOf(grid),
 		span:       grid.CellSpan(),
 		terrain:    terrain,
 		occupancy:  occupancy,
@@ -142,6 +144,12 @@ func NewSystem(
 	}
 	s.gathering, s.taken = s.gather, s.isTaken
 	return s
+}
+
+// latticeOf is g's lattice, nil for a map's own cells: NewSystem's grid shadows the package
+func latticeOf(g grid.Grid) grid.Lattice {
+	l, _ := grid.LatticeOf(g)
+	return l
 }
 
 // WithKeeping has k keep the units apart.
@@ -1432,8 +1440,10 @@ type refusal struct {
 func (s *System) reserveLeg(from, to order.Spot, id uid.UID64,
 	domain cell.Domain) (order.Leg, refusal) {
 	leg := order.Leg{From: from.C, To: to.C, FromOn: from.On, ToOn: to.On, Active: true}
-	if c1, c2, diag := s.grid.DiagonalNeighbors(from.C, to.C); diag {
-		leg.C1, leg.C2, leg.Diagonal, leg.Decked = c1, c2, true, s.decked(from.C, to.C)
+	if s.lattice != nil {
+		if c1, c2, diag := s.lattice.DiagonalNeighbors(from.C, to.C); diag {
+			leg.C1, leg.C2, leg.Diagonal, leg.Decked = c1, c2, true, s.decked(from.C, to.C)
+		}
 	}
 	held, n := order.Held(leg)
 	for _, h := range held[1:n] {

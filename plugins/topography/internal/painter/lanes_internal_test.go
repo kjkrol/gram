@@ -134,7 +134,7 @@ func TestPainter_DrawsAHexBoardsTopsOnTheGPU(t *testing.T) {
 // many as any way could, a stem through eight with six joining it, all running into water
 func TestPainter_LaysEveryPieceOfTheWays(t *testing.T) {
 	gputest.Need(t)
-	for _, g := range []grid.Grid{grid.DefaultGrids{}.Square(16, 12, 32),
+	for _, g := range []grid.Lattice{grid.DefaultGrids{}.Square(16, 12, 32),
 		grid.DefaultGrids{}.Hex(10, 8, 16)} {
 		d, _, atlas := wayBoard(t, g)
 		const px = 2

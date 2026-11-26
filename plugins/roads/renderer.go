@@ -143,7 +143,10 @@ func (r *renderer) road(b *handed, e site.Estimate, moves map[corner]float32, fi
 		r.middles(b, e.Cells, moves, fill)
 		return
 	}
-	g := r.p.board.Read(0).Board().Grid
+	g, ok := r.p.board.Read(0).Board().Lattice()
+	if !ok {
+		return
+	}
 	half := r.p.width() / 2
 	for k, c := range e.Cells {
 		links := e.Links[k]

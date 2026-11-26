@@ -17,15 +17,15 @@ import (
 
 var boards = []struct {
 	name string
-	grid func(w, h uint32) grid.Grid
+	grid func(w, h uint32) grid.Lattice
 }{
 	{"square", square},
 	{"hex", hex},
 }
 
-func square(w, h uint32) grid.Grid { return grid.DefaultGrids{}.Square(w, h, 10) }
+func square(w, h uint32) grid.Lattice { return grid.DefaultGrids{}.Square(w, h, 10) }
 
-func hex(w, h uint32) grid.Grid { return grid.DefaultGrids{}.Hex(w, h, 10) }
+func hex(w, h uint32) grid.Lattice { return grid.DefaultGrids{}.Hex(w, h, 10) }
 
 func TestRoute_RunsStraightOverLevelGround(t *testing.T) {
 	for _, b := range boards {
@@ -537,7 +537,7 @@ func BenchmarkPlanner_Route(b *testing.B) {
 
 // randomGround is g with a river down its fifth column, a ford in it, two cells fixed, every
 // cell at a height and price of its own, its corners apart by up to one where sloped
-func randomGround(g grid.Grid, sloped bool) *fakeGround {
+func randomGround(g grid.Lattice, sloped bool) *fakeGround {
 	f := newFakeGround(g)
 	rnd := rand.New(rand.NewPCG(7, 11))
 	g.EachCell(func(c cell.ID) {
@@ -560,7 +560,7 @@ func randomGround(g grid.Grid, sloped bool) *fakeGround {
 
 // agrees fails t unless p's route from from to to is Dijkstra's over every step p takes, its cost
 // and its cells
-func agrees(t *testing.T, name string, g grid.Grid, p *site.Planner, from, to cell.ID) {
+func agrees(t *testing.T, name string, g grid.Lattice, p *site.Planner, from, to cell.ID) {
 	t.Helper()
 	route, err := p.Route(from, to, nil)
 	cost, want, ok := dijkstra(p, from, to)
@@ -677,7 +677,7 @@ func leapsOver(f *fakeGround, longest int, cost float32) site.Leaps {
 }
 
 // run is n cells from x, y on, dx, dy a step
-func run(g grid.Grid, x, y, dx, dy, n int) []cell.ID {
+func run(g grid.Lattice, x, y, dx, dy, n int) []cell.ID {
 	out := make([]cell.ID, n)
 	for k := range n {
 		out[k] = g.At(uint32(x+k*dx), uint32(y+k*dy))
@@ -686,7 +686,7 @@ func run(g grid.Grid, x, y, dx, dy, n int) []cell.ID {
 }
 
 // links are the links of c toward each of its neighbours ns
-func links(g grid.Grid, c cell.ID, ns ...cell.ID) cell.Links {
+func links(g grid.Lattice, c cell.ID, ns ...cell.ID) cell.Links {
 	var l cell.Links
 	for _, n := range ns {
 		b, _ := grid.Link(g, c, n)
@@ -708,7 +708,7 @@ func tilt(f *fakeGround, c cell.ID, k float32) {
 }
 
 // length is how far route runs in steps of the grid's Distance
-func length(g grid.Grid, route []cell.ID) float64 {
+func length(g grid.Lattice, route []cell.ID) float64 {
 	sum := 0.0
 	for k := 1; k < len(route); k++ {
 		sum += g.NeighborCost(route[k-1], route[k])
@@ -717,7 +717,7 @@ func length(g grid.Grid, route []cell.ID) float64 {
 }
 
 // walks reports whether route runs from from to to a neighbour a step, failing t where not
-func walks(t *testing.T, g grid.Grid, route []cell.ID, from, to cell.ID) bool {
+func walks(t *testing.T, g grid.Lattice, route []cell.ID, from, to cell.ID) bool {
 	t.Helper()
 	if len(route) == 0 || route[0] != from || route[len(route)-1] != to {
 		t.Errorf("the road runs %v, not from %v to %v", where(g, route),
@@ -743,7 +743,7 @@ func noWay(t *testing.T, err error, from cell.ID) {
 }
 
 // where is cells by their grid coordinates, for a message
-func where(g grid.Grid, cells []cell.ID) [][2]uint32 {
+func where(g grid.Lattice, cells []cell.ID) [][2]uint32 {
 	out := make([][2]uint32, len(cells))
 	for k, c := range cells {
 		x, y, _ := g.Coords(c)

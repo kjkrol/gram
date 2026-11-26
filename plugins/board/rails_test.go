@@ -18,7 +18,7 @@ import (
 	"github.com/kjkrol/gram/plugins/world"
 )
 
-func deckWorld(t *testing.T, width float32) (collision.Field, grid.Grid) {
+func deckWorld(t *testing.T, width float32) (collision.Field, grid.Lattice) {
 	t.Helper()
 	g := grid.DefaultGrids{}.Square(5, 3, 10)
 	west, _ := grid.Direction(g, -1, 0)
@@ -31,7 +31,7 @@ func deckWorld(t *testing.T, width float32) (collision.Field, grid.Grid) {
 	return floored(t, g, 50, 30, grass, floor, g.At(1, 1), g.At(2, 1), g.At(3, 1)), g
 }
 
-func floored(t *testing.T, g grid.Grid, width, height uint32, ground cell.Kind, floor cell.Floor,
+func floored(t *testing.T, g grid.Lattice, width, height uint32, ground cell.Kind, floor cell.Floor,
 	cells ...cell.ID) collision.Field {
 	t.Helper()
 	wd := world.NewPlugin(world.Config{

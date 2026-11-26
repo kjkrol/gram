@@ -216,7 +216,10 @@ func (r *tubes) Swap() { r.front = 1 - r.front }
 // the edge each of its links crosses, a whole cell's across it
 func (r *tubes) lay(dst []float32) []float32 {
 	brd := r.p.board.Read(0).Board()
-	g := brd.Grid
+	g, ok := brd.Lattice()
+	if !ok {
+		return dst
+	}
 	for r.query.All(); r.query.Next(); {
 		cur := r.query.Cursor()
 		floors, ons, bases := r.floor.Slice(cur), r.on.Slice(cur), r.base.Slice(cur)
@@ -354,7 +357,7 @@ func joint(u, v geom.Vec, half float32) float32 {
 // mitre is how far short of its cell's middle the left wall of the stretch of f coming in
 // along way ends, and its right wall past it, for the stretch to meet the one f turns into on
 // the plane between them; 0 where f runs straight on
-func (r *tubes) mitre(g grid.Grid, f cell.Floor, way int) float32 {
+func (r *tubes) mitre(g grid.Lattice, f cell.Floor, way int) float32 {
 	other := -1
 	for i := range g.Directions() {
 		if i != way && f.Links.Has(i) {
@@ -403,7 +406,10 @@ func frame(dst []float32, end, u geom.Vec, floor, climb, in float32, f cell.Floo
 func (r *tubes) room(dst []float32, c cell.ID, f cell.Floor, m geom.Vec, z,
 	look float32) []float32 {
 	brd := r.p.board.Read(0).Board()
-	g := brd.Grid
+	g, ok := brd.Lattice()
+	if !ok {
+		return dst
+	}
 	half := g.CellSpan() / 2
 	west, east := r.span(c, f)
 	from := lampsFrom(m.X-half, (west+east)/2, f.Clear)
@@ -441,7 +447,7 @@ func (r *tubes) room(dst []float32, c cell.ID, f cell.Floor, m geom.Vec, z,
 // middles of its cells furthest west and east
 func (r *tubes) span(c cell.ID, f cell.Floor) (west, east float32) {
 	brd := r.p.board.Read(0).Board()
-	g := brd.Grid
+	g, _ := brd.Lattice()
 	ends := [2]float32{}
 	for i, dx := range [2]int{-1, 1} {
 		way, ok := grid.Direction(g, dx, 0)

@@ -46,7 +46,7 @@ type campPartRow struct{}
 // sectors, unfolding as its one camera comes near into three parts in a row a cell apart, the
 // middle one on the camp's own cell, and folding as the camera goes
 type camped struct {
-	g     grid.Grid
+	g     grid.Lattice
 	w     *world.Plugin
 	occ   cell.Occupancy
 	cam   camera.Camera

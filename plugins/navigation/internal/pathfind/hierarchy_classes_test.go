@@ -19,7 +19,7 @@ import (
 // but its last row with a gap gapWidth wide and gapHeight tall in row 4
 type crossings struct {
 	limitedTerrain
-	g grid.Grid
+	g grid.Lattice
 }
 
 func newCrossings() crossings {
@@ -55,7 +55,7 @@ func (b crossings) Lane(from, to cell.ID, d cell.Domain, level cell.Level) float
 // bearing ropeLoad
 type footbridge struct {
 	limitedTerrain
-	g grid.Grid
+	g grid.Lattice
 	x uint32
 }
 
@@ -339,7 +339,8 @@ func TestHierarchy_AStepMeetingNothingIsReadOnceForEveryClass(t *testing.T) {
 
 // pairs are count pairs of cells g's terrain admits land on, at least apart by the grid's
 // distance, a route between them or not
-func pairs(g grid.Grid, terrain cell.Terrain, count int, apart float64, seed uint64) [][2]cell.ID {
+func pairs(g grid.Lattice, terrain cell.Terrain, count int, apart float64,
+	seed uint64) [][2]cell.ID {
 	var cells []cell.ID
 	g.EachCell(func(c cell.ID) {
 		if terrain.Kind(c).Admits(cell.Land) {
@@ -368,7 +369,7 @@ func TestHierarchy_AClassClimbsAsAHierarchyOfItsOwn(t *testing.T) {
 		{Weight: 80}}}
 	const side = 4
 	for name, b := range boards {
-		prs := pairs(b.f.grid, b.f.terrain, 48, 2*side, 1)
+		prs := pairs(b.f.grid.(grid.Lattice), b.f.terrain, 48, 2*side, 1)
 		if len(prs) == 0 {
 			continue
 		}

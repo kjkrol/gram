@@ -75,6 +75,10 @@ func (r *BoardRead) Fork() *BoardRead {
 // Shape is the board's grid's shape when it is one of grid.DefaultGrids; false for any other.
 func (r *BoardRead) Shape() (grid.Shape, bool) { return grid.ShapeOf(r.Grid) }
 
+// Lattice is the board's grid as a lattice, its cells in columns and rows sharing their
+// directions; false for a grid of a map's own cells.
+func (r *BoardRead) Lattice() (grid.Lattice, bool) { return grid.LatticeOf(r.Grid) }
+
 // Ordinal is c's slot in a table of one per cell.
 func (r *BoardRead) Ordinal(c cell.ID) (int, bool) { return r.cells.Ordinal(c) }
 
@@ -401,11 +405,11 @@ func (s surfaces) graded(c cell.ID, f cell.Floor, p geom.Vec, level float32) flo
 	r := s.r
 	m := r.CellCenter(c)
 	q := geom.NewVec(p.X-m.X, p.Y-m.Y)
-	for way := range r.Directions() {
+	for way := range r.Degree(c) {
 		if !f.Links.Has(way) {
 			continue
 		}
-		st := r.Step(way)
+		st := r.StepOf(c, way)
 		l := f32.Hypot(st.X, st.Y)
 		along := (q.X*st.X + q.Y*st.Y) / l
 		if along <= 0 {

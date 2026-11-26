@@ -27,7 +27,7 @@ type recruit struct{ start cell.ID }
 func unitsWorld(
 	t *testing.T,
 	define func(units *board.Units[recruit]) kind.Of[recruit],
-) (*goke.ECS, *world.Plugin, grid.Grid) {
+) (*goke.ECS, *world.Plugin, grid.Lattice) {
 	t.Helper()
 	grid := grid.DefaultGrids{}.Square(4, 4, 32)
 	w := world.NewPlugin(world.Config{

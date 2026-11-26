@@ -58,9 +58,16 @@ type Refusal struct {
 func (r *Refusal) Why() string { return fmt.Sprintf(r.why, r.args...) }
 
 func (r *Refusal) Error() string {
-	x, y, _ := r.g.Coords(r.At)
+	l, ok := grid.LatticeOf(r.g)
+	if !ok {
+		return fmt.Sprintf("the road at the cell %d %s", r.At, r.Why())
+	}
+	x, y, _ := l.Coords(r.At)
 	return fmt.Sprintf("the road at [%d, %d] %s", x, y, r.Why())
 }
+
+// offLattice is the refusal of a road over a map's own cells, which lie in no lines
+const offLattice = "runs over a map's own cells: a road is laid on a lattice alone"
 
 // Refuse is a Refusal of the cell c, why said as a format with its args.
 func Refuse(g grid.Grid, c cell.ID, why string, args ...any) *Refusal {

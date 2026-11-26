@@ -94,7 +94,7 @@ func (l *Painter) refresh(atlas render.AtlasSource) bool {
 	if !all {
 		g.changed = g.changed[:0]
 		for i := range n {
-			c := l.board.At(uint32(i%cols), uint32(i/cols))
+			c := l.lattice.At(uint32(i%cols), uint32(i/cols))
 			if l.board.CellVersion(c)+1 != g.vers[i] {
 				g.changed = append(g.changed, i)
 			}
@@ -102,7 +102,7 @@ func (l *Painter) refresh(atlas render.AtlasSource) bool {
 		if len(g.changed) <= n/8 {
 			for _, i := range g.changed {
 				x, y := i%cols, i/cols
-				l.fillCell(l.board.At(uint32(x), uint32(y)), i)
+				l.fillCell(l.lattice.At(uint32(x), uint32(y)), i)
 				b := &g.block
 				g.img.SubImage(image.Rect(4*x, 2*y, 4*x+4, 2*y+2)).WritePixels(b[:])
 			}
@@ -119,7 +119,7 @@ func (l *Painter) refresh(atlas render.AtlasSource) bool {
 	for y := range rows {
 		for x := range cols {
 			i := y*cols + x
-			l.fillCell(l.board.At(uint32(x), uint32(y)), i)
+			l.fillCell(l.lattice.At(uint32(x), uint32(y)), i)
 			at := 2*y*stride + 16*x
 			copy(g.buf[at:at+16], g.block[:16])
 			copy(g.buf[at+stride:at+stride+16], g.block[16:])

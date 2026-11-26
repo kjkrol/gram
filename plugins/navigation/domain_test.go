@@ -20,7 +20,7 @@ import (
 )
 
 // water across the middle row, a ford at column 4
-func riverBoard() (grid.Grid, *cell.TerrainMap) {
+func riverBoard() (grid.Lattice, *cell.TerrainMap) {
 	grid := grid.DefaultGrids{}.Square(5, 3, 10)
 	terrain := cell.NewTerrainMap()
 	terrain.SetAll(cell.Kind{Name: cell.Named("grass"), Pace: 1, Allows: cell.Land})

@@ -34,7 +34,7 @@ func grained(c color.RGBA) render.SpriteDrawer {
 var sprite = grained
 
 // a board of grass and sand round a sea, rocks standing on it, for the bake to paint
-func bakedBoard(t *testing.T) (*Painter, *board.BoardWrite, render.AtlasSource, grid.Grid) {
+func bakedBoard(t *testing.T) (*Painter, *board.BoardWrite, render.AtlasSource, grid.Lattice) {
 	t.Helper()
 	st := map[cell.Name]Style{}
 	g := grid.DefaultGrids{}.Square(16, 12, 32)
@@ -239,7 +239,7 @@ func TestCellRects_JoinTheCellsRowsAndStandOnFoursOfPixels(t *testing.T) {
 
 // a board of land round a sea, ways across it: a road straight, turning and forking, a track
 // fading out, a river turning into the sea and running into it, a road along the shore
-func wayBoard(t *testing.T, g grid.Grid) (*Painter, *board.BoardWrite, render.AtlasSource) {
+func wayBoard(t *testing.T, g grid.Lattice) (*Painter, *board.BoardWrite, render.AtlasSource) {
 	t.Helper()
 	st := map[cell.Name]Style{}
 	brd, brdW := newBoard(g)
@@ -347,7 +347,7 @@ func TestPainter_TellsTheCellsTheirDetails(t *testing.T) {
 
 // an island of 96 by 64 cells as the benchmarks' (bench/board_test.go): earth, sand by the coast
 // and rock up high round the sea, rivers drained down it as ways, the sea and the rivers shining
-func island(tb testing.TB) (*Painter, *board.BoardWrite, render.AtlasSource, grid.Grid) {
+func island(tb testing.TB) (*Painter, *board.BoardWrite, render.AtlasSource, grid.Lattice) {
 	tb.Helper()
 	const w, h, size = 96, 64, 32
 	st := map[cell.Name]Style{}

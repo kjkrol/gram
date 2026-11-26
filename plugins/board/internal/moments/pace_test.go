@@ -216,7 +216,7 @@ type walker struct {
 	unfolded bool // an aggregate its parts stand for
 }
 
-func paces(t *testing.T, g grid.Grid, cells *terrain.Cells, rise func(from, to cell.ID) float64,
+func paces(t *testing.T, g grid.Lattice, cells *terrain.Cells, rise func(from, to cell.ID) float64,
 	walkers ...walker) map[float32]float32 {
 	t.Helper()
 	r := New(g, cells, nil, level(rise), nil)
@@ -274,7 +274,7 @@ func walk(t *testing.T, r *Rules, steps int, walkers ...walker) map[float32]floa
 	return got
 }
 
-func cellBox(g grid.Grid, c cell.ID, size uint32) plane.AABB {
+func cellBox(g grid.Lattice, c cell.ID, size uint32) plane.AABB {
 	at := g.CellCenter(c)
 	half := float32(size) / 2
 	return plane.NewAABB(geom.NewVec(at.X-half, at.Y-half), float32(size), float32(size))

@@ -254,7 +254,7 @@ func (p *Finder) stampSeeds(seeds []cell.ID) int {
 // slower.
 func (p *Finder) into(f *Field, t node, cost float32) {
 	rt := p.at(t.c)
-	for i := range p.grid.Directions() {
+	for i := range p.grid.Degree(t.c) {
 		n, ok := p.grid.Toward(t.c, i)
 		if !ok {
 			continue
@@ -264,7 +264,7 @@ func (p *Finder) into(f *Field, t node, cost float32) {
 			continue
 		}
 		rn := p.at(n)
-		back := p.grid.Opposite(i)
+		back := p.grid.Back(t.c, i)
 		c := p.cornerOf(n, t.c, back)
 		cut := c.diagonal && p.cutOff(c)
 		for _, level := range p.levelsOf(rn) {

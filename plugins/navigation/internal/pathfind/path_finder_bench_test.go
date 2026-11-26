@@ -16,7 +16,7 @@ import (
 // rolling hills paced by the default hiking: a height a cell, the slope between two the rise
 // over the cell's side
 type rolling struct {
-	grid    grid.Grid
+	grid    grid.Lattice
 	heights []float64
 }
 
@@ -55,7 +55,7 @@ func layWalls(brd *board.BoardRead, brdW *board.BoardWrite, from, to cell.ID) {
 
 // the same board over rolling hills: the mobility asked for every step, the heights read as a
 // relief reads them, by ordinal
-func terrainHills(grid grid.Grid) rolling {
+func terrainHills(grid grid.Lattice) rolling {
 	hills := rolling{grid: grid, heights: make([]float64, grid.CellCount())}
 	grid.EachCell(func(c cell.ID) {
 		x, y, _ := grid.Coords(c)
@@ -262,7 +262,7 @@ func BenchmarkPathFinder_Hierarchy(b *testing.B) {
 
 // the footprint rungs' board: the terrain rungs' size, walled down every sixteenth column from
 // the eighth but in passages three cells wide every sixteenth row from the fourth
-func layPassages(brdW *board.BoardWrite, g grid.Grid) {
+func layPassages(brdW *board.BoardWrite, g grid.Lattice) {
 	brdW.SetAll(cell.Kind{Pace: 1, Allows: cell.Land})
 	for x := uint32(8); x < terrainSide; x += 16 {
 		for y := range uint32(terrainSide) {

@@ -28,7 +28,7 @@ func (s surfaced) Look(a *board.Atlas, b *board.Plugin) { s(a, b) }
 
 // a Stage of a board over g, the surfaces noted in its Figures link, the effects in its Effects
 func surfaceStage(
-	t *testing.T, g grid.Grid, figures, effects func(b *board.Plugin),
+	t *testing.T, g grid.Lattice, figures, effects func(b *board.Plugin),
 ) *board.Plugin {
 	t.Helper()
 	var b *board.Plugin
@@ -71,7 +71,7 @@ func TestSurfaces_ALaterSurfaceTakesWhatItSetsAndLeavesTheRest(t *testing.T) {
 }
 
 func TestSurfaces_NoneDrawsTheDefaults(t *testing.T) {
-	for _, g := range []grid.Grid{squareOf4, grid.DefaultGrids{}.Hex(4, 4, 20)} {
+	for _, g := range []grid.Lattice{squareOf4, grid.DefaultGrids{}.Hex(4, 4, 20)} {
 		b := surfaceStage(t, g, func(*board.Plugin) {}, func(*board.Plugin) {})
 		want := board.DefaultGridLine(g)
 		if rs := b.Res.Render; rs.GridLine != want.Color || rs.GridWidth != want.Width {
@@ -118,7 +118,7 @@ func TestSetAtlas_AForeignAtlasDrawsTheDefaults(t *testing.T) {
 // how wide the holds view outlines the cell a unit holds, its lines' quads being a pixel wider
 func holdWidth(t *testing.T, b *board.Plugin) float32 {
 	t.Helper()
-	g := b.Read(0).Board().Grid
+	g := b.Read(0).Board().Grid.(grid.Lattice)
 	c := g.At(1, 1)
 	b.Write().Occupancy().Enter(c, cell.OnGround, 7, cell.Land)
 	b.Write().ShowHolds(true)
