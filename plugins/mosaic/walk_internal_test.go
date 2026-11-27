@@ -93,7 +93,7 @@ type strayed struct {
 }
 
 // the bounds the walks straying past are counted by
-var strays = [...]float64{0.25, 1, 5}
+var strayBounds = [...]float64{0.25, 1, 5}
 
 func (w *walks) count(kind uint8, off float64, c, n cell.ID) {
 	if w.kinds == nil {
@@ -106,7 +106,7 @@ func (w *walks) count(kind uint8, off float64, c, n cell.ID) {
 	}
 	w.all++
 	s.all++
-	for k, b := range strays {
+	for k, b := range strayBounds {
 		if off > b {
 			s.over[k]++
 		}
