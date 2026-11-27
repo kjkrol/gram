@@ -28,7 +28,7 @@ import (
 	"github.com/kjkrol/gram/plugins/mosaic/site"
 	"github.com/kjkrol/gram/plugins/motion"
 	"github.com/kjkrol/gram/plugins/motion/steering"
-	"github.com/kjkrol/gram/plugins/players/owner"
+	ownerpkg "github.com/kjkrol/gram/plugins/players/owner"
 	"github.com/kjkrol/gram/plugins/selection"
 	"github.com/kjkrol/gram/plugins/world"
 	"github.com/kjkrol/uid"
@@ -139,6 +139,13 @@ type mappedWorld struct {
 
 func newMappedWorld(t *testing.T, g grid.Mapped, starts []geom.Vec) *mappedWorld {
 	t.Helper()
+	return newMappedWorldOf(t, g, starts, func(i int) command.Issuer { return command.Issuer(1 + i) })
+}
+
+// newMappedWorldOf is newMappedWorld with each walker the one's whom owner names
+func newMappedWorldOf(t *testing.T, g grid.Mapped, starts []geom.Vec,
+	owner func(i int) command.Issuer) *mappedWorld {
+	t.Helper()
 	mw := &mappedWorld{grid: g}
 	width, height := g.(interface{ Size() (float32, float32) }).Size()
 	w := world.NewPlugin(world.Config{
@@ -188,7 +195,7 @@ func newMappedWorld(t *testing.T, g grid.Mapped, starts []geom.Vec) *mappedWorld
 			comp.Const(unit.Mover{Domain: cell.Land}),
 			comp.Const(steering.Pace{Share: 1}),
 			comp.Tagged(sel.Tags().Selectable, sel.Tags().Selected),
-			comp.Tagged(owner.Of(command.Issuer(1 + i))),
+			comp.Tagged(ownerpkg.Of(owner(i))),
 		}
 		kind.Define[geom.Vec](w.Kinds(), fmt.Sprintf("walker%d", i), s)
 		k := kind.Named[geom.Vec](w.Kinds(), fmt.Sprintf("walker%d", i))
@@ -666,4 +673,65 @@ func TestMapped_FromAVergeOntoThePavementBesideItAWalkerCrossesWhereItIs(t *test
 	t.Logf("verge %d, pavement %d, pavement %d: walked %.1f m, priced %.1f m, the straight way "+
 		"%.1f m, by the pavement's middle %.1f m", verge, pavement, next, w.walked, w.route,
 		dist(from, to), middles)
+}
+
+// one order for a party of thirty to a place of a square far from its cell's middle: the party
+// stands round the place, as one of a lattice round its goal
+func TestMapped_APartyToldAPlaceFarFromItsCellsMiddleStandsRoundThePlace(t *testing.T) {
+	g := funchal(t)
+	// the place: of the open cells, the one farthest from its cell's middle, its whole round of
+	// 4 m in that cell
+	var goal cell.ID
+	var place geom.Vec
+	best := -1.0
+	g.EachCell(func(c cell.ID) {
+		if kind, _ := g.KindOf(c); mappedKinds[kind].name != "square" &&
+			mappedKinds[kind].name != "car park" {
+			return
+		}
+		mid := g.CellCenter(c)
+		for dy := float32(-80); dy <= 80; dy += 2 {
+			for dx := float32(-80); dx <= 80; dx += 2 {
+				p := geom.NewVec(mid.X+dx, mid.Y+dy)
+				if dist(p, mid) <= best || !roundIn(g, c, p, 4) {
+					continue
+				}
+				goal, place, best = c, p, dist(p, mid)
+			}
+		}
+	})
+	var starts []geom.Vec
+	g.EachCell(func(c cell.ID) {
+		kind, _ := g.KindOf(c)
+		if at := g.CellCenter(c); len(starts) < 30 && mappedKinds[kind].name != "sea" &&
+			c != goal && dist(at, place) > 40 && dist(at, place) < 160 {
+			starts = append(starts, at)
+		}
+	})
+	mw := newMappedWorldOf(t, g, starts, func(int) command.Issuer { return 1 })
+	mw.nav.moves.Add(command.Issuer(1), MoveTo{Cell: goal, At: place})
+	ways := make([]wayWalked, len(starts))
+	if !mw.run(3*time.Minute, ways) {
+		t.Fatal("the party has not all stood")
+	}
+	round := float64(walkerSide) * (2 + math.Sqrt(float64(len(starts)))) * 1.5
+	far := 0.0
+	for k, w := range ways {
+		far = max(far, dist(w.at, place))
+		if d := dist(w.at, place); d > round {
+			t.Errorf("walker %d stands %.1f m from the place", k, d)
+		}
+	}
+	t.Logf("a party of %d told a place %.1f m from its cell's middle: the farthest stands %.1f m "+
+		"from it, within %.1f m wanted", len(starts), dist(place, g.CellCenter(goal)), far, round)
+}
+
+// roundIn says whether every place within r of p lies in c
+func roundIn(g grid.Mapped, c cell.ID, p geom.Vec, r float32) bool {
+	for _, d := range []geom.Vec{{}, {X: r}, {X: -r}, {Y: r}, {Y: -r}} {
+		if at, ok := g.CellAt(geom.NewVec(p.X+d.X, p.Y+d.Y)); !ok || at != c {
+			return false
+		}
+	}
+	return true
 }

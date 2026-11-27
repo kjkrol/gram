@@ -135,6 +135,9 @@ type BodyKeeping struct {
 	taker bodies.Member
 	taken bool
 	take  func(cell.ID) // the method value, bound once
+	// over a map's own cells the ground's share is priced from whichever neighbour the unit
+	// faces, so a share of 0 is no sign its own step is refused
+	mapped bool
 }
 
 var _ Keeping = (*BodyKeeping)(nil)
@@ -153,6 +156,7 @@ func NewBodyKeeping(
 		ground:  ground,
 		index:   bodies.NewIndex(finder.grid),
 	}
+	_, k.mapped = grid.MappedOf(finder.grid)
 	k.take = k.takeCell
 	k.avoid.bind(finder, &Answers{})
 	return k
@@ -424,7 +428,7 @@ func (k *BodyKeeping) Watch(
 		o.Closest, o.Stalled, o.Trailed = dist, 0, 0
 		return
 	}
-	if m.Share == 0 { // the ground refusing the step is no stall of the unit's
+	if m.Share == 0 && !k.mapped { // the ground refusing the step is no stall of the unit's
 		return
 	}
 	if trailing(&k.index, o) {
