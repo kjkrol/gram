@@ -948,20 +948,38 @@ func keyOf(f reflect.StructField) (string, bool) {
 	return name, true
 }
 
-var cellType = reflect.TypeFor[cell.ID]()
+var (
+	cellType = reflect.TypeFor[cell.ID]()
+	vecType  = reflect.TypeFor[geom.Vec]()
+)
 
-// a cell.ID is read from [x, y] however deep it lies, the rest as YAML reads it
+// a cell.ID is read from [x, y] however deep it lies, and so is a place, a geom.Vec in the
+// world's units ({x, y} too), the rest as YAML reads it
 func (l *leveler) value(n *yaml.Node, v reflect.Value) error {
-	if !holdsCells(v.Type()) {
+	if !holdsPlaces(v.Type()) {
 		if err := n.Decode(v.Addr().Interface()); err != nil {
 			return l.errorf(n, "%v", err)
 		}
 		return nil
 	}
-	if v.Type() == cellType {
+	switch v.Type() {
+	case cellType:
 		c, err := l.cell(n)
 		v.Set(reflect.ValueOf(c))
 		return err
+	case vecType:
+		var xy [2]float32
+		switch {
+		case n.Kind == yaml.MappingNode:
+			if err := n.Decode(v.Addr().Interface()); err != nil {
+				return l.errorf(n, "%v", err)
+			}
+		case n.Kind != yaml.SequenceNode || len(n.Content) != 2 || n.Decode(&xy) != nil:
+			return l.errorf(n, "want a place, [x, y]")
+		default:
+			v.Set(reflect.ValueOf(geom.NewVec(xy[0], xy[1])))
+		}
+		return nil
 	}
 	switch v.Kind() {
 	case reflect.Pointer:
@@ -1001,15 +1019,15 @@ func (l *leveler) value(n *yaml.Node, v reflect.Value) error {
 	return nil
 }
 
-func holdsCells(t reflect.Type) bool {
+func holdsPlaces(t reflect.Type) bool {
 	switch {
-	case t == cellType:
+	case t == cellType || t == vecType:
 		return true
 	case t.Kind() == reflect.Pointer || t.Kind() == reflect.Slice || t.Kind() == reflect.Array:
-		return holdsCells(t.Elem())
+		return holdsPlaces(t.Elem())
 	case t.Kind() == reflect.Struct:
 		for _, f := range reflect.VisibleFields(t) {
-			if _, ok := keyOf(f); ok && holdsCells(f.Type) {
+			if _, ok := keyOf(f); ok && holdsPlaces(f.Type) {
 				return true
 			}
 		}

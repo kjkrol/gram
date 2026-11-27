@@ -3,11 +3,16 @@ package board_test
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"testing/fstest"
 
 	"github.com/kjkrol/aabbworld/geom"
+	"github.com/kjkrol/aabbworld/plane"
 	"github.com/kjkrol/ceremony/act"
+	"github.com/kjkrol/ceremony/comp"
+	"github.com/kjkrol/goke/v3"
+	"github.com/kjkrol/gram/entity/kind"
 	"github.com/kjkrol/gram/plugins/board"
 	"github.com/kjkrol/gram/plugins/board/cell"
 	"github.com/kjkrol/gram/plugins/board/grid"
@@ -256,5 +261,97 @@ func TestWithCollision_ABoardOfAMapsCellsHoldsNothingSolid(t *testing.T) {
 	if got, want := middleOf(bw.Snapshot()[0]), g.CellCenter(2); got != want {
 		t.Errorf("the walker in the sea moved to %v from %v: collision stands on the map's "+
 			"cells", got, want)
+	}
+}
+
+type fieldRow struct {
+	From  geom.Vec `yaml:"from"`
+	To    geom.Vec `yaml:"to"`
+	Cells int      `yaml:"cells"`
+}
+
+func TestLay_ABoardOfAMapsCellsSeedsAFieldOverTheBoxItsRowTells(t *testing.T) {
+	g := mappedGrid(t)
+	var laid error
+	prepare := func(w *world.Plugin, brd *board.Plugin) []act.Rule {
+		for _, name := range []string{"lane", "ground", "sea"} {
+			brd.Read(0).CellKinds().Define(name, cell.Kind{Pace: 1, Allows: cell.Land})
+		}
+		kind.Define[fieldRow](w.Kinds(), "growth", kind.Spec{
+			comp.Load(func(r fieldRow) world.Position {
+				mid := geom.NewVec((r.From.X+r.To.X)/2, (r.From.Y+r.To.Y)/2)
+				return world.Position{AABB: plane.NewAABB(mid.Sub(geom.NewVec(11, 11)), 22, 22)}
+			}),
+			comp.Load(func(r fieldRow) world.Field { return world.Field{Size: r.To.Sub(r.From)} }),
+			comp.Const(world.Velocity{}),
+		})
+		level := "geography:\n  board: {0: lane, 17: ground, 18: sea}\nboard:\n  entities:\n" +
+			"    - {kind: growth, from: [12.5, 20], to: {x: 300, y: 250.25}, cells: 2}\n"
+		var l *board.Level
+		if l, laid = brd.Lay(fstest.MapFS{"board.yaml": {Data: []byte(level)}},
+			"board.yaml"); laid == nil {
+			laid = board.Spawn[fieldRow](l, nil)
+		}
+		if laid == nil {
+			laid = brd.Populate()
+		}
+		return nil
+	}
+	bw := boardtest.NewWorldWith(t, g, 512, 256, prepare, nil)
+	if laid != nil {
+		t.Fatal(laid)
+	}
+	var base goke.Comp[world.Base]
+	var field goke.Comp[world.Field]
+	var q *goke.Query
+	bw.ECS.RegSys(goke.SystemFn{OnInit: func(si *goke.SysInit) {
+		q = si.NewQueryBuilder(&base, &field).Build()
+	}})
+	bw.Tick()
+	var sizes []geom.Vec
+	var middles []geom.Vec
+	for q.All(); q.Next(); {
+		cur := q.Cursor()
+		for i, b := range base.Slice(cur) {
+			sizes = append(sizes, field.Slice(cur)[i].Size)
+			box := b.Pos.AABB.AABB
+			middles = append(middles, geom.NewVec((box.TopLeft.X+box.BottomRight.X)/2,
+				(box.TopLeft.Y+box.BottomRight.Y)/2))
+		}
+	}
+	if len(sizes) != 1 {
+		t.Fatalf("%d fields, want the one row's", len(sizes))
+	}
+	if want := geom.NewVec(287.5, 230.25); sizes[0] != want {
+		t.Errorf("the field spans %v, want the box its row tells in metres, %v", sizes[0], want)
+	}
+	if want := geom.NewVec(156.25, 135.125); middles[0] != want {
+		t.Errorf("the field stands at %v, want the middle of its box, %v", middles[0], want)
+	}
+}
+
+func TestLay_AFieldsCornerIsAPlace(t *testing.T) {
+	g := mappedGrid(t)
+	for _, corner := range []string{"[12.5]", "[1, 2, 3]", "a", "[a, 2]"} {
+		var laid error
+		prepare := func(w *world.Plugin, brd *board.Plugin) []act.Rule {
+			for _, name := range []string{"lane", "ground", "sea"} {
+				brd.Read(0).CellKinds().Define(name, cell.Kind{Pace: 1, Allows: cell.Land})
+			}
+			kind.Define[fieldRow](w.Kinds(), "growth", kind.Spec{comp.Const(world.Position{}),
+				comp.Const(world.Velocity{}), comp.Const(world.Field{})})
+			level := "geography:\n  board: {0: lane, 17: ground, 18: sea}\nboard:\n" +
+				"  entities:\n    - {kind: growth, from: " + corner + ", to: [300, 250]}\n"
+			var l *board.Level
+			if l, laid = brd.Lay(fstest.MapFS{"board.yaml": {Data: []byte(level)}},
+				"board.yaml"); laid == nil {
+				laid = board.Spawn[fieldRow](l, nil)
+			}
+			return nil
+		}
+		boardtest.NewWorldWith(t, g, 512, 256, prepare, nil)
+		if laid == nil || !strings.Contains(laid.Error(), "want a place, [x, y]") {
+			t.Errorf("a field's corner %s: %v, want it refused as no place", corner, laid)
+		}
 	}
 }
