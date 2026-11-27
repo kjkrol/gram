@@ -156,6 +156,8 @@ type row struct {
 	park   int
 	// at is where the row's point stands instead of its offset across the station, where set
 	at *xy
+	// slope marks a bank's foot: of the picture's alone, yet folding over no bend
+	slope bool
 }
 
 // along notes the points of rows laid along one path at its stations, worked out once

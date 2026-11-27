@@ -12,7 +12,7 @@ import (
 
 // Rules is the version of the rules a board is laid by: a change that moves a point of a board
 // is a new version, and a board kept in a level's tiles by other rules is refused.
-const Rules = 11
+const Rules = 12
 
 // Kind is what a cell of the board is, or what a point laid for the picture alone shows.
 type Kind uint8

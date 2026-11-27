@@ -162,6 +162,8 @@ type cand struct {
 	// the station it is laid at among every one, 0 none, and its row's offset there
 	laid int32
 	off  float32
+	// slope marks a bank's foot
+	slope bool
 }
 
 // The turns things are laid in: what is laid first keeps its place where another's would
@@ -805,8 +807,24 @@ func (b *builder) gives(c cand, at xy) string {
 		}
 		why := ""
 		b.others(at, r.si, 30, func(o *road, off, along float64) {
-			if why != "" || slices.Contains(r.joined[:], o.si) || along < -0.3 ||
-				along > o.path.total+0.3 {
+			if why != "" || slices.Contains(r.joined[:], o.si) {
+				return
+			}
+			if c.slope {
+				// a bank's foot stands no nearer another road's bank than its own crest, past
+				// that road's ends too
+				d := math.Abs(off)
+				if along < 0 {
+					d = at.sub(o.path.point(0)).len()
+				} else if along > o.path.total {
+					d = at.sub(o.path.point(o.path.total)).len()
+				}
+				if d < o.bank(off)+math.Abs(float64(c.off))-r.bank(float64(c.off)) {
+					why = "bank: its foot nearer another road"
+					return
+				}
+			}
+			if along < -0.3 || along > o.path.total+0.3 {
 				return
 			}
 			d, paved := math.Abs(off), b.pavedAt(o, off, along)

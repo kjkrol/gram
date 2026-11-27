@@ -225,6 +225,10 @@
   lit as `WithShading` styles it and in the frame's baked shade where it has one.
 
 **Fixed**
+- `mosaic/site`: a bank's foot keeps to its own ground (`Rules` 12): none folds over its road's
+  bend, comes within a row's spacing of a car park or stands nearer another road's bank than its
+  own crest; on the inside of a tight bend, by a car park and between two roads on a hillside
+  it toothed the verge's and the car park's edges.
 - `mosaic/site`: a crossing drops a footway's kerb too (`Rules` 11): a footway's point on a
   crossing's way stands at the carriageway's height as a pavement's does, where its kerb stood
   over the crossing's end.

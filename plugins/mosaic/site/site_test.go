@@ -415,3 +415,64 @@ func TestABanksFootMeetsTheGroundAtOneInOne(t *testing.T) {
 		t.Errorf("no bank's foot stands on the hillside")
 	}
 }
+
+func TestABanksFootStandsOffACarParkAndFoldsOverNoBend(t *testing.T) {
+	// a street along a hillside rising across it, a car park past its verge from y 109: the
+	// foot, as far past the crest as the ground lies off, would stand within the car park
+	park := mapfile.Feature{Tags: map[string]string{"amenity": "parking", "parking": "surface"},
+		Shape: mapfile.Area, Path: vecs(100, 109, 200, 109, 200, 140, 100, 140)}
+	n, err := roads.NewNetwork([]mapfile.Feature{line{"residential", nil,
+		vecs(0, 100, 150, 100, 300, 100)}.feature(), park}, walkTable)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hill := func(at geom.Vec) float32 { return 0.5 * (at.Y - 100) }
+	b := site.Lay(n, site.Config{Ground: hill})
+	for _, p := range b.Points {
+		if p.Kind == site.Bank && p.At.X > 105 && p.At.X < 195 && p.At.Y > 109-0.6 &&
+			p.At.Y < 139 {
+			t.Errorf("a bank's point at %v within a row's spacing of the car park", p.At)
+		}
+	}
+	// a service road turning back round a bend 5 m across on a hill peaked within it: the foot
+	// on the inside would stand past the bend's middle, nearer the road's other leg
+	var path []geom.Vec
+	path = append(path, vec(0, 100), vec(100, 100))
+	for a := -75.0; a <= 75; a += 15 {
+		r := a * math.Pi / 180
+		path = append(path, vec(100+5*float32(math.Cos(r)), 105+5*float32(math.Sin(r))))
+	}
+	path = append(path, vec(100, 110), vec(0, 110))
+	n, err = roads.NewNetwork([]mapfile.Feature{line{"service", nil, path}.feature()}, table)
+	if err != nil {
+		t.Fatal(err)
+	}
+	peak := func(at geom.Vec) float32 {
+		return 4 - 0.5*float32(math.Hypot(float64(at.X-100), float64(at.Y-105)))
+	}
+	b = site.Lay(n, site.Config{Ground: peak})
+	off := func(p geom.Vec) float64 {
+		best := math.Inf(1)
+		for k := 1; k < len(path); k++ {
+			a, c := path[k-1], path[k]
+			d := c.Sub(a)
+			s := math.Max(0, math.Min(1, float64((p.X-a.X)*d.X+(p.Y-a.Y)*d.Y)/
+				float64(d.X*d.X+d.Y*d.Y)))
+			best = math.Min(best, math.Hypot(float64(p.X-a.X)-s*float64(d.X),
+				float64(p.Y-a.Y)-s*float64(d.Y)))
+		}
+		return best
+	}
+	verge := 0.0
+	for _, p := range b.Points {
+		if p.Kind == site.Verge {
+			verge = math.Max(verge, off(p.At))
+		}
+	}
+	for _, p := range b.Points {
+		if p.Kind == site.Bank && off(p.At) < verge-0.35 && p.At.X > 90 {
+			t.Errorf("a bank's point at %v %.2f m off the road, within its verge's %.2f m",
+				p.At, off(p.At), verge)
+		}
+	}
+}

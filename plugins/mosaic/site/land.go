@@ -426,7 +426,8 @@ func (b *builder) kerbDepth(k roads.Kerb) (float64, bool) {
 // slopeFoot is a side's bank at a station, its outermost row far from the path: its crest at
 // the road's height, and where the ground beside lies higher or lower its foot, as far past
 // the crest as the ground there lies off it, a slope of one in one, on the ground; no farther
-// than the ground's own points give way, the board's ground beyond untouched
+// than the ground's own points give way, the board's ground beyond untouched, and none whose
+// slope comes within a row's spacing of a car park, its own ground
 func (b *builder) slopeFoot(sd side, at, left xy, far float64) []row {
 	crest := sd.bank
 	if far <= 0 {
@@ -443,8 +444,14 @@ func (b *builder) slopeFoot(sd side, at, left xy, far float64) []row {
 	if d < bankLeast {
 		return []row{crest}
 	}
+	for o := from; len(b.parks) > 0 && o <= from+d+rowsApart; o += 0.25 {
+		if b.parkAt(at.add(left.mul(sd.sign*o))) != nil {
+			return []row{crest}
+		}
+	}
 	foot := crest
 	p := at.add(left.mul(sd.sign * (from + d)))
+	foot.slope = true
 	foot.off = float32(sd.sign * (from + d))
 	foot.lift = b.cfg.Ground(p.vec()) - b.ground(at)
 	return []row{crest, foot}
@@ -722,7 +729,7 @@ type station struct {
 // than it stands off, a point of it stands nearer another place of the path than its own
 func (b *builder) squeezed(st station, r row, path *line) bool {
 	off := math.Abs(float64(r.off))
-	if off <= 0.4 || r.kind == Middle || r.kind == Sector || r.drawn {
+	if off <= 0.4 || r.kind == Middle || r.kind == Sector || r.drawn && !r.slope {
 		return false
 	}
 	_, d := path.foot(st.at.add(st.left.mul(float64(r.off))))
@@ -771,7 +778,7 @@ func (b *builder) put(st station, r row, path *line, thing int, along, apart flo
 	p.Step = stepOf(r.kind)
 	c := cand{p: p, kind: r.kind, cell: r.cell, thing: thing, apart: apart, turn: r.turn,
 		test: r.kind, along: along, side: math.Copysign(1, float64(r.off)), square: r.square,
-		park: r.park, station: st.id, laid: st.n, off: r.off}
+		park: r.park, station: st.id, laid: st.n, off: r.off, slope: r.slope}
 	b.frames[st.n-1] = frame{at: st.at, left: st.left, path: path, s: along, ends: st.ends,
 		lefts: st.lefts}
 	if fi := b.footOf(thing); fi >= 0 {
