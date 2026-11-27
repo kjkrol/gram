@@ -117,10 +117,12 @@ func layMapped(t *testing.T, brd *board.Plugin) {
 }
 
 // the island's walker, 0.6 m wide, steered as a walker of the island at the speed it walks
-// there: half its body a tick, as motion lets it, of the 75 m/s it is told
+// there: half its body a tick, as motion lets it, of the 75 m/s it is told; and at a body's own
+// pace, 5 m/s
 var (
 	walkerSide = float32(0.6)
 	islandWalk = steering.Steering{MaxSpeed: 18, Accel: 36, Brake: 72, V0: 9, TurnRate: 0.15}
+	bodysWalk  = steering.Steering{MaxSpeed: 5, Accel: 10, Brake: 20, V0: 2.5, TurnRate: 0.15}
 )
 
 // mappedWorld is a world of a board over g, walkers under BodySpacing on it, cells holding any
@@ -146,6 +148,13 @@ func newMappedWorld(t *testing.T, g grid.Mapped, starts []geom.Vec) *mappedWorld
 // newMappedWorldOf is newMappedWorld with each walker the one's whom owner names
 func newMappedWorldOf(t *testing.T, g grid.Mapped, starts []geom.Vec,
 	owner func(i int) command.Issuer) *mappedWorld {
+	t.Helper()
+	return newMappedWorldAt(t, g, starts, owner, islandWalk)
+}
+
+// newMappedWorldAt is newMappedWorldOf with its walkers steered as walk says
+func newMappedWorldAt(t *testing.T, g grid.Mapped, starts []geom.Vec,
+	owner func(i int) command.Issuer, walk steering.Steering) *mappedWorld {
 	t.Helper()
 	mw := &mappedWorld{grid: g}
 	width, height := g.(interface{ Size() (float32, float32) }).Size()
@@ -188,7 +197,7 @@ func newMappedWorldOf(t *testing.T, g grid.Mapped, starts []geom.Vec,
 					at.Y-walkerSide/2), walkerSide, walkerSide)}
 			}),
 			comp.Const(world.Velocity{}),
-			comp.Const(islandWalk),
+			comp.Const(walk),
 			comp.Load(func(at geom.Vec) unit.At { c, _ := g.CellAt(at); return unit.At{Cell: c} }),
 			comp.Const(collision.Collider{}),
 			comp.Const(world.Layers(cell.Land)),
@@ -504,18 +513,30 @@ func funchalWalks(t *testing.T, g grid.Mapped) (walks []sent, folded cell.ID) {
 }
 
 func TestMapped_WalkersGoAlongTheStripsOfTheirRoutesAndStopWhereTold(t *testing.T) {
+	walkStrips(t, islandWalk)
+}
+
+func TestMapped_WalkersAtABodysPaceGoAlongTheStripsOfTheirRoutesAndStopWhereTold(t *testing.T) {
+	walkStrips(t, bodysWalk)
+}
+
+// walkStrips sends Funchal's walkers on their ways steered as walk says and checks them
+func walkStrips(t *testing.T, walk steering.Steering) {
 	g := funchal(t)
 	walks, folded := funchalWalks(t, g)
 	starts := make([]geom.Vec, len(walks))
 	for k, s := range walks {
 		starts[k] = s.from
 	}
-	mw := newMappedWorld(t, g, starts)
+	mw := newMappedWorldAt(t, g, starts, func(i int) command.Issuer {
+		return command.Issuer(1 + i)
+	}, walk)
 	for k, s := range walks {
 		mw.nav.moves.Add(command.Issuer(1+k), MoveTo{Cell: s.cell, At: s.to})
 	}
 	ways := make([]wayWalked, len(walks))
-	if !mw.run(3*time.Minute, ways) {
+	limit := time.Duration(float32(3*time.Minute) * islandWalk.MaxSpeed / walk.MaxSpeed)
+	if !mw.run(limit, ways) {
 		for k, w := range ways {
 			if w.order {
 				t.Errorf("walker %d from %v to %v stands at %v in %d, its order not done: "+

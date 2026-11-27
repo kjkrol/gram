@@ -110,6 +110,10 @@ const maxStalls = 5
 
 const asideTime = 400 * time.Millisecond
 
+// roundTime is how long a unit steps round one standing on a map's own cells: its walk runs on
+// through the other within the cell, no route round it, and turning at a crawl spends asideTime
+const roundTime = 3 * asideTime
+
 // how much of the way to its goal a unit keeps while it steps round someone
 const asideGoal = 0.5
 
@@ -449,10 +453,17 @@ func (k *BodyKeeping) Bump(m bodies.Member, o *order.MoveOrder) BumpAnswer {
 		if o.Stalls++; o.Stalls > maxStalls {
 			return GiveUp
 		}
+		if t := m.Touching; k.mapped && t != (geom.Vec{}) {
+			// pressed against one standing on its walk, which runs on through it within the
+			// cell: no route round it to plan, it steps round it
+			l := f32.Hypot(t.X, t.Y)
+			k.stepRound(m, o, geom.NewVec(t.X/l, t.Y/l), true)
+			return CarryOn
+		}
 		o.Path, o.Leg, o.Closest = order.Path{}, order.Leg{}, f32.Inf(1)
 		return CarryOn
 	}
-	k.stepRound(m, o, o.Struck)
+	k.stepRound(m, o, o.Struck, true)
 	return CarryOn
 }
 
@@ -475,14 +486,14 @@ func (k *BodyKeeping) Detour(m bodies.Member, o *order.MoveOrder, other bodies.B
 		}
 	}
 	if n := k.wayOff(m, other); n != (geom.Vec{}) {
-		k.stepRound(m, o, n)
+		k.stepRound(m, o, n, !other.Moving || !k.mapped)
 	}
 	return CarryOn
 }
 
 func (k *BodyKeeping) Pass(m bodies.Member, o *order.MoveOrder, other bodies.Body) {
 	if n := k.wayOff(m, other); n != (geom.Vec{}) {
-		k.stepRound(m, o, n)
+		k.stepRound(m, o, n, !k.mapped)
 	}
 }
 
@@ -503,22 +514,28 @@ func (k *BodyKeeping) wayOff(m bodies.Member, other bodies.Body) geom.Vec {
 	}
 }
 
-// head on, to the left of the way off, so two meeting head on pass
-func (k *BodyKeeping) stepRound(m bodies.Member, o *order.MoveOrder, n geom.Vec) {
+// head on, to the left of the way off, so two meeting head on pass; where round lets it, the
+// side its goal lies on, or the other where that side is refused, else it stands: two meeting on
+// a map's narrow strips, one stepping to the other's side walked beside it for good
+func (k *BodyKeeping) stepRound(m bodies.Member, o *order.MoveOrder, n geom.Vec, round bool) {
 	at := m.Centre()
 	goal := k.delta(at, k.goalOf(o))
 	aside := geom.NewVec(-n.Y, n.X)
 	l := f32.Hypot(goal.X, goal.Y)
-	if l > f32.Eps(max(f32.Abs(at.X), f32.Abs(at.Y))) && (aside.X*goal.X+aside.Y*goal.Y)/l < -0.2 {
+	if round && l > f32.Eps(max(f32.Abs(at.X), f32.Abs(at.Y))) &&
+		(aside.X*goal.X+aside.Y*goal.Y)/l < -0.2 {
 		aside = geom.NewVec(-aside.X, -aside.Y)
 	}
 	if !k.takes(m, aside) {
 		aside = geom.NewVec(-aside.X, -aside.Y)
-		if !k.takes(m, aside) {
+		if !round || !k.takes(m, aside) {
 			aside = geom.Vec{}
 		}
 	}
 	o.Struck, o.Aside, o.AsideFor = n, aside, asideTime
+	if k.mapped && round {
+		o.AsideFor = roundTime
+	}
 }
 
 func (k *BodyKeeping) takes(m bodies.Member, dir geom.Vec) bool {
