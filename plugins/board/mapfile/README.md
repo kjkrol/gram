@@ -394,7 +394,7 @@ vertex numbers each (`uint32`), to be uploaded as they are:
 
 | word | bits | what |
 |---|---|---|
-| 0 | 0–23, 24–31 | x from the origin in 1/128 m, signed; the surface's kind, a number of the map maker's (the mosaic's `Kind`: `0` to `13` its own, then from `14` the ground's own under the covers in the order of the cells' kinds from `19`, a triangle of the ground's own drawn as the cover of the cell its own point lies in) |
+| 0 | 0–23, 24–31 | x from the origin in 1/128 m, signed; the surface's kind, a number of the map maker's (the mosaic's `Kind`: `0` to `13` its own, `14` the sea, a triangle of the ground's own all of whose corners stand at zero or below, then from `15` the ground's own under the covers in the order of the cells' kinds from `19`, a triangle of the ground's own drawn as the cover of the cell its own point lies in, a bank's as the land's beside it) |
 | 1 | 0–23, 24–31 | y from the origin in 1/128 m, signed; the shade it takes (`render.Taking`, zero every one) |
 | 2 | 0–15, 16–23, 24–31 | the height in steps over the mesh's base; the way up off the ground, z no less than zero, on an octahedron unfolded over a square turned by an eighth, a byte a side: (x + y, x − y) for (x, y) over \|x\| + \|y\| + z, from −1 at 0 to 1 at 255 |
 
