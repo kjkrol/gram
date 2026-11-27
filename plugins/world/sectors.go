@@ -31,6 +31,8 @@ type sectors struct {
 	owners []camera.Camera
 	raw    [][]lod.Level
 	graded [][]lod.Level
+	// by row, what its camera showed when the row was last held and what grading it gave then
+	held []heldRow
 	// the sectors graded finer than their raw levels at the last pass, over every observer
 	lifts int
 	// the sector an observer's viewpoint lies in and the eight round it, as hold walks a row
@@ -114,6 +116,43 @@ func (s *sectors) Init(si *goke.SysInit) {
 	s.lookup = si.NewQueryBuilder(&s.base).Optional(&s.off).Build()
 	s.sleepers = si.NewQueryBuilder(&s.sleepBase).Include(goke.Include[sector.L6]()).Build()
 	s.keens = si.NewQueryBuilder(&s.keenBase, &s.keenOf).Build()
+}
+
+// heldRow is what a row was last held for: its camera showing the same holds it as it is, its
+// levels a fixed point of lod.Ladder.Hold and the grading for the same inputs
+type heldRow struct {
+	shown  shownKey
+	keyed  bool
+	lifts  int
+	finest lod.Level
+}
+
+// shownKey is all a camera's row is held by: its lines of sight, the picture's bounds (the layer
+// its tests reach), its viewport and resolution, how far it sees and its viewpoint
+type shownKey struct {
+	rays      camera.RayField
+	bounds    geom.AABB
+	w, h, res float32
+	sight     float32
+	x, y      float32
+	viewpoint bool
+}
+
+// keyOf is cam's shownKey, false for a camera that cannot say its lines of sight
+func keyOf(cam camera.Camera) (shownKey, bool) {
+	r, ok := cam.(camera.Rays)
+	if !ok {
+		return shownKey{}, false
+	}
+	rays, ok := r.Rays()
+	if !ok {
+		return shownKey{}, false
+	}
+	k := shownKey{rays: rays, bounds: cam.Bounds(), res: camera.ResolutionOf(cam),
+		sight: camera.SightOf(cam)}
+	k.w, k.h = cam.Viewport()
+	k.x, k.y, k.viewpoint = camera.Viewpoint(cam)
+	return k, true
 }
 
 // the level a fresh entity is taken to be marked at: none of them
@@ -286,6 +325,7 @@ func (s *sectors) observe() {
 		s.owners = append(s.owners, nil)
 		s.raw = append(s.raw, make([]lod.Level, s.grid.Len()))
 		s.graded = append(s.graded, make([]lod.Level, s.grid.Len()))
+		s.held = append(s.held, heldRow{})
 	}
 	s.lifts = 0
 	s.finest = s.unobserved
@@ -294,10 +334,14 @@ func (s *sectors) observe() {
 	}
 	for j, cam := range s.cams {
 		s.take(j, cam)
-		s.hold(cam, s.raw[j])
-		lifts, finest := s.grade(s.raw[j], s.graded[j])
-		s.lifts += lifts
-		s.finest = min(s.finest, finest)
+		key, keyed := keyOf(cam)
+		if h := &s.held[j]; !keyed || !h.keyed || h.shown != key {
+			s.hold(cam, s.raw[j])
+			lifts, finest := s.grade(s.raw[j], s.graded[j])
+			*h = heldRow{shown: key, keyed: keyed, lifts: lifts, finest: finest}
+		}
+		s.lifts += s.held[j].lifts
+		s.finest = min(s.finest, s.held[j].finest)
 	}
 }
 
@@ -312,9 +356,11 @@ func (s *sectors) take(j int, cam camera.Camera) {
 		s.owners[j], s.owners[k] = s.owners[k], s.owners[j]
 		s.raw[j], s.raw[k] = s.raw[k], s.raw[j]
 		s.graded[j], s.graded[k] = s.graded[k], s.graded[j]
+		s.held[j], s.held[k] = s.held[k], s.held[j]
 		return
 	}
 	s.owners[j] = cam
+	s.held[j] = heldRow{}
 	for i := range s.raw[j] {
 		s.raw[j][i] = lod.Omitted
 	}
