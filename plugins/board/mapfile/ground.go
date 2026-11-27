@@ -53,12 +53,14 @@ type GroundVertex struct {
 // VertexWords is how many 32-bit words a vertex of a mesh is.
 const VertexWords = 3
 
+// PlaceUnit is the metres a vertex's place is told in: to 1/128 m within 64 km of its tile's
+// corner.
+const PlaceUnit = 1.0 / 128
+
 const (
 	groundFile   = "ground.bin"
 	groundFormat = 2
-	// a place's unit, metres: a vertex is told to 1/128 m within 64 km of its tile's corner
-	placeUnit = 1.0 / 128
-	placeMost = 1<<23 - 1
+	placeMost    = 1<<23 - 1
 )
 
 var groundMagic = [4]byte{'G', 'R', 'G', 'D'}
@@ -67,8 +69,8 @@ var groundMagic = [4]byte{'G', 'R', 'G', 'D'}
 // in steps of step: false where it lies too far from the origin or the base to be told.
 func PackVertex(v GroundVertex, origin geom.Vec, base int32, step float32) ([VertexWords]uint32,
 	bool) {
-	x := math.Round(float64(v.At.X-origin.X) / placeUnit)
-	y := math.Round(float64(v.At.Y-origin.Y) / placeUnit)
+	x := math.Round(float64(v.At.X-origin.X) / PlaceUnit)
+	y := math.Round(float64(v.At.Y-origin.Y) / PlaceUnit)
 	h := int64(math.Round(float64(v.Height)/float64(step))) - int64(base)
 	if math.Abs(x) > placeMost || math.Abs(y) > placeMost || h < 0 || h > math.MaxUint16 {
 		return [VertexWords]uint32{}, false
@@ -92,8 +94,8 @@ func (g *Ground) Vertex(m *GroundMesh, i int) GroundVertex {
 	// the places' 24 bits signed, by a shift up and back
 	x, y := int32(w[0]<<8)>>8, int32(w[1]<<8)>>8
 	return GroundVertex{
-		At: geom.NewVec(g.Origin.X+float32(float64(x)*placeUnit),
-			g.Origin.Y+float32(float64(y)*placeUnit)),
+		At: geom.NewVec(g.Origin.X+float32(float64(x)*PlaceUnit),
+			g.Origin.Y+float32(float64(y)*PlaceUnit)),
 		Height: float32(float64(int64(m.Base)+int64(w[2]&0xffff)) * float64(g.Step)),
 		Up:     upFrom(uint8(w[2]>>16), uint8(w[2]>>24)),
 		Kind:   uint8(w[0] >> 24),

@@ -33,8 +33,10 @@
 // level, the standard scale's only where the board lies, the overview's the ground told from
 // afar on the relief's points no nearer than about a pixel where the whole level is seen,
 // standing where its heights need them, the roads a game asks for over it ([Baking],
-// [MainRoad]). A mesh's every vertex says the [Kind] of the surface it draws, a junction's
-// middle, a square, the land between roads, a footway, a green strip, a track, a crossing,
-// steps or a car park, the ground's own as the cover of the cell its own point lies in, near
-// and from afar; a game's level names the kind of cell each is drawn as, whose look colours it.
+// [MainRoad]). A mesh's corners are welded, one a place and height, so the ground shades
+// alike across cells and no crack runs between them, a step sharp; a triangle's first vertex
+// says the [Kind] of the surface it draws, a junction's middle, a square, the land between
+// roads, a footway, a green strip, a track, a crossing, steps or a car park, the ground's own
+// as the cover of the cell its own point lies in, near and from afar; a game's level names the
+// kind of cell each is drawn as, whose look colours it.
 package mosaic

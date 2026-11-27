@@ -1713,7 +1713,16 @@ a level's board (`Map.Lay`), counts it (`CensusOf`) and bakes its ground into th
   an anchor is the plane's lead, never the board point's place. A board's cell is told across
   windows by its group, found through any of its points laid, never by its lead in the window:
   a neighbour reaching past the window laid has another lead there. A step's face is the
-  cell's the plane numbers first: its kind and facing follow the order of laying.
+  cell's the plane numbers first: its kind follows the order of laying, its facing not (below).
+- **A mesh's corners are welded** (stage W7b, 2026-11-27): the library tells a corner in each
+  cell apart (a unit or two off, its way up of that cell's two faces), so the bake welds a
+  window's surface once (`welded`): places within two units one, the least; the way up at a
+  place and height of every face of the ground meeting there by the ground it covers (by its
+  area in 3D an upright sliver, a corner told at two heights a unit apart and welded, tipped its
+  corners); a step's face (two corners at one place) its own, facing the side whose ground meets
+  its edge lower. A triangle's kind and shade are its first vertex's, as the shader's flat
+  values are, so a corner is one vertex whatever kinds meet; a corner on another's straight
+  edge (two sites at one place cut the diagram so) is put in that edge (`mended`).
 - **The level is lean** (stage W1c, the user's word, 2026-11-26): the view's own stations of a
   line stand only as far as the drawing needs them (`mosaic/site`'s `needs`: the height and the
   rows' places, out to the line's reach, against the line through the game's stations either

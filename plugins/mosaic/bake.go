@@ -447,10 +447,12 @@ func (k *baking) meshes(s lib.Mesh, core geom.AABB, lv [2]lod.Level,
 }
 
 // meshesOver lays a surface's triangles out a square at a time, each square's those touching
-// it grown by the band, told from its tile's origin in steps of step, of the kinds given a
-// triangle, nil those they were laid as: none where a vertex is too far off to tell
+// it grown by the band, told from its tile's origin in steps of step, its corners welded and
+// those covering nothing once welded left out, of the kinds given a triangle, nil those they
+// were laid as: none where a vertex is too far off to tell
 func meshesOver(s lib.Mesh, squares []geom.AABB, origin func(geom.AABB) geom.Vec, step float32,
 	takes [Kinds]render.Taking, lv [2]lod.Level, kinds []Kind) ([]mapfile.GroundMesh, error) {
+	corners := welded(s, step)
 	grownSq := make([]geom.AABB, len(squares))
 	for i, sq := range squares {
 		grownSq[i] = grown(sq, meshBand)
@@ -478,31 +480,32 @@ func meshesOver(s lib.Mesh, squares []geom.AABB, origin func(geom.AABB) geom.Vec
 		}
 		ms.Base = mapfile.StepOf(low, step)
 		at := origin(sq)
-		index := map[[mapfile.VertexWords]uint32]uint32{}
+		var tris []packed
 		for _, t := range by[i] {
 			k := kindOf(s.Tags[t])
 			if kinds != nil {
 				k = kinds[t]
 			}
+			var ws [3][mapfile.VertexWords]uint32
 			for v := range 3 {
-				p, nv := s.Positions[9*t+3*v:], s.Normals[9*t+3*v:]
+				c := corners[3*t+v]
 				w, ok := mapfile.PackVertex(mapfile.GroundVertex{
-					At: geom.NewVec(p[0], p[1]), Height: p[2],
-					Up: [3]float32{nv[0], nv[1], nv[2]}, Kind: uint8(k),
+					At: c.at, Height: c.height, Up: c.up, Kind: uint8(k),
 					Takes: uint8(taking(takes, k)),
 				}, at, ms.Base, step)
 				if !ok {
 					return nil, fmt.Errorf("mosaic: a vertex at %v, %g high, too far off the "+
-						"square %v to keep", geom.NewVec(p[0], p[1]), p[2], sq)
+						"square %v to keep", c.at, c.height, sq)
 				}
-				n, ok := index[w]
-				if !ok {
-					n = uint32(len(ms.Vertices) / mapfile.VertexWords)
-					index[w] = n
-					ms.Vertices = append(ms.Vertices, w[:]...)
-				}
-				ms.Indices = append(ms.Indices, n)
+				ws[v] = w
 			}
+			if !coversNothing(ws) {
+				tris = append(tris, ws)
+			}
+		}
+		vs := vertices{ms: &ms}
+		for _, tr := range mended(tris) {
+			vs.add(tr)
 		}
 		out = append(out, ms)
 	}

@@ -103,10 +103,16 @@ func TestABakedLevelKeepsTheGroundAsItIsDrawn(t *testing.T) {
 		}
 		updated(g.plane)
 		var all []drawnTriangle
+		var whole lib.Mesh
 		for _, box := range sectors {
-			all = append(all, trianglesOf(g.plane.Surface(box, nil))...)
+			s := g.plane.Surface(box, nil)
+			all = append(all, trianglesOf(s)...)
+			whole.Positions = append(whole.Positions, s.Positions...)
+			whole.Normals = append(whole.Normals, s.Normals...)
+			whole.Tags = append(whole.Tags, s.Tags...)
 		}
-		meshes, kept, strict, flat, coarser := 0, 0, 0, 0, 0
+		corners := welded(whole, m.level.HeightStep())
+		meshes, kept, strict, flat, astray, coarser := 0, 0, 0, 0, 0, 0
 		for _, box := range sectors {
 			col, row := int(box.TopLeft.X/256), int(box.TopLeft.Y/256)
 			tile, err := read.GroundOf(0, col, row)
@@ -135,24 +141,35 @@ func TestABakedLevelKeepsTheGroundAsItIsDrawn(t *testing.T) {
 				coarser++
 				continue
 			}
-			var want [][9]uint32
-			for _, tr := range all {
+			var drawn []packed
+			for ti, tr := range all {
 				if !touches(tr.corner(0), tr.corner(1), tr.corner(2), grownBox) {
 					continue
 				}
 				if tr.kind >= Kinds {
 					t.Fatalf("a triangle of no kind: %+v", tr)
 				}
-				var key [9]uint32
+				var ws packed
 				for v := range 3 {
+					c := corners[3*ti+v]
 					w, ok := mapfile.PackVertex(mapfile.GroundVertex{
-						At: tr.corner(v), Height: tr.at[v][2], Up: tr.up[v], Kind: uint8(tr.kind),
+						At: c.at, Height: c.height, Up: c.up, Kind: uint8(tr.kind),
 					}, tile.Origin, ms.Base, tile.Step)
 					if !ok {
 						t.Errorf("a vertex at %v, %g high, under the sector %v's mesh",
-							tr.corner(v), tr.at[v][2], box)
+							c.at, c.height, box)
 					}
-					copy(key[3*v:], w[:])
+					ws[v] = w
+				}
+				if !coversNothing(ws) {
+					drawn = append(drawn, ws)
+				}
+			}
+			var want [][9]uint32
+			for _, ws := range mended(drawn) {
+				var key [9]uint32
+				for v := range 3 {
+					copy(key[3*v:], ws[v][:])
 				}
 				want = append(want, key)
 			}
@@ -167,24 +184,29 @@ func TestABakedLevelKeepsTheGroundAsItIsDrawn(t *testing.T) {
 			}
 			// a plane works some corners' heights out afresh as the parts round them are laid,
 			// others not: at the strategic scale they stray up to 10 cm with the order of
-			// laying, and the ways up off a sliver of a face turn with them
+			// laying, the ways up off a sliver of a face turn with them, and a corner strayed
+			// a unit welds, or stands on another's edge, in one plane and not the other
 			loose := int32(math.Ceil(float64(nearly / tile.Step)))
-			if miss := unmatched(got, want, loose, 255); miss > 0 || len(got) != len(want) {
+			miss := unmatched(got, want, loose, 255)
+			if level < lod.L4 && (miss > 0 || len(got) != len(want)) {
 				t.Errorf("the sector %v at %v keeps %d triangles, %d drawn, %d of them none's "+
 					"within %g m", box, level, len(got), len(want), miss, nearly)
 			}
+			astray += max(miss, len(want)-len(got), len(got)-len(want))
 			strict += unmatched(got, want, 1, 2)
 			flat += unmatched(got, want, 1, 255)
 			meshes++
 			kept += len(got)
 		}
-		if meshes+coarser != cols*cols || meshes == 0 || kept == 0 || strict*500 > kept {
-			t.Errorf("%d meshes of %d triangles at %v, %d of them none's within a unit, %d "+
-				"sectors served coarser", meshes, kept, level, strict, coarser)
+		if meshes+coarser != cols*cols || meshes == 0 || kept == 0 || strict*500 > kept ||
+			astray*500 > kept {
+			t.Errorf("%d meshes of %d triangles at %v, %d of them none's within a unit, %d none's "+
+				"within %g m, %d sectors served coarser", meshes, kept, level, strict, astray,
+				nearly, coarser)
 		}
 		t.Logf("L%d: %d sectors, %d triangles kept, %d of them none's within a unit, %d none's "+
-			"within a unit of place and height; %d sectors served by the strategic scale's mesh",
-			level, meshes, kept, strict, flat, coarser)
+			"within a unit of place and height, %d none's within %g m; %d sectors served by the "+
+			"strategic scale's mesh", level, meshes, kept, strict, flat, astray, nearly, coarser)
 	}
 }
 
@@ -353,7 +375,8 @@ const nearly = 0.1
 
 // unmatched is how many of the triangles drawn none of those kept matches, a match taken once:
 // every vertex within a unit of place, within steps of height and ups of the way up (a byte's
-// units): two planes laid in another order work a corner out a float's last bits apart
+// units), the first of the kind of the triangle: two planes laid in another order work a corner
+// out a float's last bits apart
 func unmatched(kept, drawn [][9]uint32, steps, ups int32) int {
 	type cell [2]int32
 	at := func(key [9]uint32) cell {
@@ -368,7 +391,7 @@ func unmatched(kept, drawn [][9]uint32, steps, ups int32) int {
 		for v := range 3 {
 			for w := range 2 {
 				d := int32(a[3*v+w]<<8)>>8 - int32(b[3*v+w]<<8)>>8
-				if d < -1 || d > 1 || a[3*v+w]>>24 != b[3*v+w]>>24 {
+				if d < -1 || d > 1 || v == 0 && a[3*v+w]>>24 != b[3*v+w]>>24 {
 					return false
 				}
 			}

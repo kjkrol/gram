@@ -398,6 +398,11 @@ vertex numbers each (`uint32`), to be uploaded as they are:
 | 1 | 0–23, 24–31 | y from the origin in 1/128 m, signed; the shade it takes (`render.Taking`, zero every one) |
 | 2 | 0–15, 16–23, 24–31 | the height in steps over the mesh's base; the way up off the ground, z no less than zero, on an octahedron unfolded over a square turned by an eighth, a byte a side: (x + y, x − y) for (x, y) over \|x\| + \|y\| + z, from −1 at 0 to 1 at 255 |
 
+A mesh's corners are welded: one vertex a place and height of the ground, its way up of every
+face meeting there by the ground each covers, no two places nearer than two units; a step's face
+has vertices of its own, upright, facing its lower side. A triangle's surface's kind and the
+shade it takes are its first vertex's: a vertex several triangles share may tell another's.
+
 A mesh's stream is zlib of its words as columns: each of a vertex's three words a column, then
 the indices one, each value as its difference from the one before, zigzagged (a difference d as
 `d << 1 ^ d >> 31`), a column's lowest bytes first and its highest last.

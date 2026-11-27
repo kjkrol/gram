@@ -280,7 +280,7 @@ What is left to do. Take an item out when it lands.
   height image for the other plugins' shaders; the level's other features on the mosaic
   (other areas, buildings, what stands); the walkable cells round the junctions' corners,
   across the mouths of the roads with no pavement and to the crossings meeting nothing on a
-  side; smooth shading across cells; the close scale's own detail. Then on the third grid:
+  side; the close scale's own detail. Then on the third grid:
   roads laid and removed with the tool, HPA* without a rectangle, a step through a portal,
   clearance in place of footprints.
 

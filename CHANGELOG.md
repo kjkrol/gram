@@ -227,6 +227,12 @@
   separator; a road's end meeting nothing, a cap, a loose footway's end, a square's and a car
   park's closing row and a junction's closing verge are closed by a row of the bank, where the
   cell ran on in a wedge to the ground's own points.
+- `mosaic.Bake` welds a mesh's corners, its standard, strategic and far meshes alike: one
+  vertex a place and height of the ground (`board/mapfile`'s `PlaceUnit` apart, places nearer
+  than two one), its way up of every face meeting there by the ground each covers, a triangle's
+  kind its first vertex's; a corner on another cell's straight edge put in it. The ground shaded
+  in blotches cell by cell and in streaks of slivers, showed pinholes along long edges, and a
+  step's face was lit as the cell numbered first faced: it faces its lower side.
 - `mosaic.Bake`: a cell's portal is the longest stretch of edge its outline and its
   neighbour's share, each end a corner of one lying on the other, worked out once for the pair:
   either tells the same two ends, in the order its own outline runs; a neighbour met at points
