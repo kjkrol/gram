@@ -13,6 +13,7 @@ import (
 	"github.com/kjkrol/gram/lod"
 	"github.com/kjkrol/gram/plugins/board"
 	"github.com/kjkrol/gram/plugins/board/cell"
+	"github.com/kjkrol/gram/plugins/board/grid"
 	"github.com/kjkrol/gram/plugins/world"
 	"github.com/kjkrol/uid"
 )
@@ -27,8 +28,12 @@ type Stand struct {
 	// No tree stands on a way's band or under a deck, nor within half the widest crown of the Mix
 	// and a quarter of the way's width of its band.
 	Cells []string
-	// Density is how many trees a cell it plants, DefaultDensity where it is zero.
+	// Density is how many trees a cell it plants, DefaultDensity where it is zero and PerHectare
+	// is too.
 	Density float32
+	// PerHectare is how many trees a hectare it plants, its plots on a hectare's square cut as a
+	// cell is; zero, Density a cell. A grid of no lattice, a map's cells, wants it.
+	PerHectare float32
 	// Jitter is how far a tree strays from its plot each way, a share of the plots' spacing up to
 	// a half.
 	Jitter float32
@@ -123,8 +128,23 @@ func (s *Stands) planting(name string, stand Stand) *planting {
 	if density == 0 {
 		density = DefaultDensity
 	}
-	if density < 0 {
-		panic(fmt.Sprintf("forest: stand %q plants %v trees a cell", name, density))
+	if density < 0 || stand.PerHectare < 0 {
+		panic(fmt.Sprintf("forest: stand %q plants %v trees a cell, %v a hectare", name,
+			stand.Density, stand.PerHectare))
+	}
+	// the square the plots are cut over: a cell's, or a hectare's
+	g := s.p.board.Read(0).Board().Grid
+	cw, ch := g.CellBounds()
+	switch _, lattice := grid.LatticeOf(g); {
+	case stand.PerHectare > 0 && stand.Density > 0:
+		panic(fmt.Sprintf("forest: stand %q plants trees a cell and a hectare", name))
+	case stand.PerHectare > 0:
+		density = stand.PerHectare
+		cw = s.p.worldPlugin.Read(0).Scale().Units(100)
+		ch = cw
+	case !lattice:
+		panic(fmt.Sprintf("forest: stand %q over a map's cells, no lattice's, tells its trees "+
+			"a hectare: PerHectare", name))
 	}
 	pl := &planting{p: s.p, name: name}
 	for _, c := range stand.Cells {
@@ -140,14 +160,13 @@ func (s *Stands) planting(name string, stand Stand) *planting {
 		pl.banded = pl.banded || sh.From != 0 || sh.To != 0
 		pl.mix = append(pl.mix, sh)
 	}
-	// a cell cut in k by k squares, the plots on every other square as the black ones of a
+	// the square cut in k by k squares, the plots on every other square as the black ones of a
 	// chessboard: the least even k sowing density
 	k := 2
 	for float32(k*k)/2 < density {
 		k += 2
 	}
 	pl.share = uint64(min(f32.Round(density/(float32(k*k)/2)*(1<<16)), 1<<16))
-	cw, ch := s.p.board.Read(0).Board().Grid.CellBounds()
 	pl.lay(sectorSide(s.p.worldPlugin), cw/float32(k), ch/float32(k), stand.Jitter)
 	return pl
 }

@@ -26,8 +26,9 @@
 //
 // A forest is a game's kind with world.Aggregate and world.Field playing a role the plugin makes
 // in the Rules section ([Plugin.Stands], [Stands.Define] a [Stand]): each of its sectors come down
-// to L3 plants trees over the kinds of cells the Stand names, as many a cell as its Density, each
-// plot sown by the forest's seed (lod.Seed) and its tree drawn by weight among the [Share]s of the
+// to L3 plants trees over the kinds of cells the Stand names, as many a cell as its Density or,
+// over any grid and over a map's cells alone, a hectare as its PerHectare, each plot sown by the
+// forest's seed (lod.Seed) and its tree drawn by weight among the [Share]s of the
 // Mix growing at the height of the ground there. A forest plants the same trees each time, and
 // the world previews them into its sheets before anyone comes near. A Stand's When has an effect
 // of the forest's choose between two stands; [Stands.Felled] tells a forest folding short of its

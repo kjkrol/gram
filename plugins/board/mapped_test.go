@@ -355,3 +355,76 @@ func TestLay_AFieldsCornerIsAPlace(t *testing.T) {
 		}
 	}
 }
+
+func TestJoin_AMapMakersRowsWaitWithTheGamesLevel(t *testing.T) {
+	g := mappedGrid(t)
+	files := fstest.MapFS{
+		"board.yaml": {Data: []byte("geography:\n  board: {0: lane, 17: ground, 18: sea}\n")},
+		"geography.yaml": {Data: []byte("# a map maker's\nboard:\n  entities:\n" +
+			"    - {kind: growth, from: [0, 0], to: [256, 128], cells: 1}\n" +
+			"    - {kind: growth, from: [256, 0], to: [512, 256], cells: 2}\n")},
+	}
+	var laid error
+	var fields int
+	prepare := func(w *world.Plugin, brd *board.Plugin) []act.Rule {
+		for _, name := range []string{"lane", "ground", "sea"} {
+			brd.Read(0).CellKinds().Define(name, cell.Kind{Pace: 1, Allows: cell.Land})
+		}
+		kind.Define[fieldRow](w.Kinds(), "growth", kind.Spec{comp.Const(world.Position{}),
+			comp.Const(world.Velocity{}), comp.Const(world.Field{})})
+		var l *board.Level
+		if l, laid = brd.Lay(files, "board.yaml"); laid == nil {
+			laid = l.Join(files, "geography.yaml")
+		}
+		if laid == nil {
+			laid = board.Each(l, func(_ string, r fieldRow, at string) error {
+				if r.To.X <= r.From.X || !strings.HasPrefix(at, "geography.yaml:") {
+					t.Errorf("a joined row %+v at %s", r, at)
+				}
+				fields++
+				return nil
+			})
+		}
+		if laid == nil {
+			laid = brd.Populate()
+		}
+		return nil
+	}
+	boardtest.NewWorldWith(t, g, 512, 256, prepare, nil)
+	if laid != nil {
+		t.Fatal(laid)
+	}
+	if fields != 2 {
+		t.Errorf("%d rows of the joined file taken, want 2", fields)
+	}
+}
+
+func TestJoin_RefusesAFileOfMoreThanEntitiesAndUnits(t *testing.T) {
+	g := mappedGrid(t)
+	for _, joined := range []string{
+		"board:\n  default: water\n",
+		"geography:\n  file: geography/level.yaml\n",
+		"geography:\n  areas: {landcover=heath: heath}\n",
+	} {
+		var laid error
+		prepare := func(_ *world.Plugin, brd *board.Plugin) []act.Rule {
+			for _, name := range []string{"lane", "ground", "sea"} {
+				brd.Read(0).CellKinds().Define(name, cell.Kind{Pace: 1, Allows: cell.Land})
+			}
+			files := fstest.MapFS{
+				"board.yaml": {Data: []byte("geography:\n  board: {0: lane, 17: ground, " +
+					"18: sea}\n")},
+				"geography.yaml": {Data: []byte(joined)},
+			}
+			var l *board.Level
+			if l, laid = brd.Lay(files, "board.yaml"); laid == nil {
+				laid = l.Join(files, "geography.yaml")
+			}
+			return nil
+		}
+		boardtest.NewWorldWith(t, g, 512, 256, prepare, nil)
+		if laid == nil || !strings.Contains(laid.Error(), "entities and units alone") {
+			t.Errorf("joined %q: %v, want it refused", joined, laid)
+		}
+	}
+}

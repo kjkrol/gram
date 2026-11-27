@@ -2,7 +2,9 @@ package board
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"maps"
 	"math"
@@ -45,6 +47,16 @@ type waiting struct {
 	kind    *yaml.Node
 	row     reflect.Type
 	spawned bool
+	// of the file joined to the level that holds the row; nil, the level's own
+	joined *leveler
+}
+
+// of is the leveler of the file w's row is written in
+func (w *waiting) of(l *leveler) *leveler {
+	if w.joined != nil {
+		return w.joined
+	}
+	return l
 }
 
 // Heights is the ground's heights the level's relief gives, in world units; nil for a level
@@ -178,7 +190,7 @@ func Spawn[R any](level *Level, sides Sides) error {
 		if w.row != row {
 			continue
 		}
-		e, r, err := l.entry(w, sides)
+		e, r, err := w.of(l).entry(w, sides)
 		if err != nil {
 			return err
 		}
@@ -186,7 +198,7 @@ func Spawn[R any](level *Level, sides Sides) error {
 			if l.p.where == nil {
 				l.p.where = map[cell.ID]string{}
 			}
-			l.p.where[at(r)] = fmt.Sprintf("%s:%d", l.path, w.node.Line)
+			l.p.where[at(r)] = fmt.Sprintf("%s:%d", w.of(l).path, w.node.Line)
 			if w.from != "" {
 				l.p.where[at(r)] = w.from
 			}
@@ -215,11 +227,11 @@ func Each[R any](level *Level, f func(kind string, row R, at string) error) erro
 		if w.row != row {
 			continue
 		}
-		_, r, err := l.entry(w, nil)
+		_, r, err := w.of(l).entry(w, nil)
 		if err != nil {
 			return err
 		}
-		at := fmt.Sprintf("%s:%d", l.path, w.node.Line)
+		at := fmt.Sprintf("%s:%d", w.of(l).path, w.node.Line)
 		if w.from != "" {
 			at = w.from
 		}
@@ -227,6 +239,48 @@ func Each[R any](level *Level, f func(kind string, row R, at string) error) erro
 			return fmt.Errorf("%s: %w", at, err)
 		}
 		w.spawned = true
+	}
+	return nil
+}
+
+// Join has the entities and units of the level file at path in fsys wait with level's, taken
+// by Spawn and Each as its own are: a file a map maker writes beside a game's own level. It
+// holds nothing else; Join is called in the Spawn section, after Lay.
+func (level *Level) Join(fsys fs.FS, path string) error {
+	l := level.l
+	if err := l.p.worldPlugin.InSection("a level joined", section.Spawn); err != nil {
+		return fmt.Errorf("board: %w", err)
+	}
+	data, err := fs.ReadFile(fsys, path)
+	if err != nil {
+		return fmt.Errorf("board: %w", err)
+	}
+	var file levelFile
+	dec := yaml.NewDecoder(bytes.NewReader(data))
+	dec.KnownFields(true)
+	if err := dec.Decode(&file); err != nil && !errors.Is(err, io.EOF) {
+		return fmt.Errorf("board: %s: %w", path, err)
+	}
+	if file.Geography != nil || file.Relief.Cells.Kind != 0 || file.Relief.Corners.Kind != 0 ||
+		len(file.Ways.Roads)+len(file.Ways.Rivers) > 0 ||
+		file.Board != nil && (file.Board.Default != "" || file.Board.Cells.Kind != 0 ||
+			len(file.Board.Legend) > 0) {
+		return fmt.Errorf("board: %s: a level joined to another holds its entities and units "+
+			"alone", path)
+	}
+	joined := *l
+	joined.path = path
+	var rows []yaml.Node
+	if file.Board != nil {
+		rows = file.Board.Entities
+	}
+	for _, n := range append(rows, file.Units...) {
+		w, err := joined.waiting(&n)
+		if err != nil {
+			return err
+		}
+		w.joined = &joined
+		level.waiting = append(level.waiting, w)
 	}
 	return nil
 }
@@ -239,7 +293,7 @@ func (level *Level) unspawned() error {
 				return fmt.Errorf("board: %s: nobody spawns the rows of %q: board.Spawn[%s]",
 					w.from, w.kind.Value, name)
 			}
-			return level.l.errorf(w.kind, "nobody spawns the rows of %q: board.Spawn[%s]",
+			return w.of(level.l).errorf(w.kind, "nobody spawns the rows of %q: board.Spawn[%s]",
 				w.kind.Value, name)
 		}
 	}

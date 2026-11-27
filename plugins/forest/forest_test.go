@@ -1,6 +1,7 @@
 package forest_test
 
 import (
+	"fmt"
 	"image/color"
 	"math"
 	"strings"
@@ -420,6 +421,53 @@ func TestStands_PlantTheirDensityOnTheirCells(t *testing.T) {
 				got, want)
 		}
 	}
+}
+
+func TestStands_PlantTheirTreesAHectareOverAHectaresSquares(t *testing.T) {
+	grove := cell.Kind{Name: cell.Named(groveCell), Pace: 1, Allows: cell.Land}
+	half := func(b *board.Plugin) {
+		bd := b.Write().Board()
+		for y := range uint32(rows) {
+			for x := range uint32(cols / 2) {
+				bd.Set(b.Read(0).Board().Grid.(grid.Lattice).At(x, y), grove)
+			}
+		}
+	}
+	// the grove's world counts a unit a metre
+	hectares := float32(rows*cols/2*cellSize*cellSize) / 10_000
+	for _, perHectare := range []float32{10, 40} {
+		g := newGrove(t, planting(forest.Stand{
+			Cells:      []string{groveCell},
+			PerHectare: perHectare,
+			Jitter:     0.25,
+			Mix:        []forest.Share{{Tree: "oak"}},
+		}, tree{"oak", oak}), half)
+		g.run(2)
+		at := g.planted()["oak"]
+		for _, p := range at {
+			if p.X >= width/2 {
+				t.Fatalf("%v a hectare: an oak at %v, off the grove's cells", perHectare, p)
+			}
+		}
+		if got := float32(len(at)) / hectares; got < perHectare*0.9 || got > perHectare*1.1 {
+			t.Errorf("%v a hectare: %.2f trees a hectare of the grove, want it within 10%%",
+				perHectare, got)
+		}
+	}
+}
+
+func TestStands_PlantTreesACellOrAHectareNotBoth(t *testing.T) {
+	defer func() {
+		if r := recover(); r == nil || !strings.Contains(fmt.Sprint(r), "a cell and a hectare") {
+			t.Errorf("a stand of trees a cell and a hectare: %v, want it refused", r)
+		}
+	}()
+	newGrove(t, planting(forest.Stand{
+		Cells:      []string{groveCell},
+		Density:    1,
+		PerHectare: 10,
+		Mix:        []forest.Share{{Tree: "oak"}},
+	}, tree{"oak", oak}), nil)
 }
 
 func TestStands_TheTreesFoldInWithTheirSectors(t *testing.T) {
