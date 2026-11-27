@@ -703,6 +703,36 @@ func TestACellsMiddleWithoutALineIsDeepWithinIt(t *testing.T) {
 	}
 }
 
+// TestAJunctionsMiddleSeesItsArms holds the middle of a junction's middle cell bent as an L,
+// its deepest place in its widening arm, out of sight of the other's end: the junction's place
+// where it lies within the cell and sees both arms' ends, else a place of the cell seeing both,
+// as deep as one is.
+func TestAJunctionsMiddleSeesItsArms(t *testing.T) {
+	v := geom.NewVec
+	rings := [][]geom.Vec{{v(0, 0), v(14, -3), v(14, 6), v(2, 3), v(2, 10), v(0, 10)}}
+	box := boxOf(rings[0])
+	ends := []geom.Vec{v(14, 1.5), v(1, 10)}
+	sees := func(at geom.Vec) bool {
+		for _, m := range ends {
+			if -depth(rings, farthestOut(rings, at, m)) > 0.25 {
+				return false
+			}
+		}
+		return true
+	}
+	deep := deepest(rings, box, v(0, 0))
+	if sees(deep) {
+		t.Fatalf("the deepest place %v sees both arms' ends", deep)
+	}
+	if m := junctionMiddle([]geom.Vec{v(1, 1.5)}, ends, rings, box, deep, 0.25); m != v(1, 1.5) {
+		t.Errorf("the middle %v, want the junction's place", m)
+	}
+	m := junctionMiddle([]geom.Vec{v(6, 6)}, ends, rings, box, deep, 0.25)
+	if d := depth(rings, m); !sees(m) || d < 1 {
+		t.Errorf("the middle %v, %g m deep, sees both arms' ends: %v", m, d, sees(m))
+	}
+}
+
 // TestAFootAtItsLinesEndLiesOnItAsAFloat32Sums holds the feet of a stretch past a long line's
 // end, far from the world's corner, to the line's length as a reader sums it in float32: a foot
 // past it lay on no piece of the line, and a walk took the line's start for it.

@@ -361,6 +361,91 @@ func middleOf(way []geom.Vec, rings [][]geom.Vec, box geom.AABB, anchor geom.Vec
 // the precision the deepest place of an outline is looked for to, metres
 const deepPrecision = 0.05
 
+// junctionMiddle is where one stands in a junction's middle cell, its middle deep the deepest
+// place of its outline: the deepest of the junction's places lying within the cell that see
+// every stretch it shares with a neighbour, mids their middles, else the place of the cell
+// that sees the most of them, the deepest of those; a place sees a stretch where the straight
+// way to its middle keeps within the cell but for the tolerance
+func junctionMiddle(places, mids []geom.Vec, rings [][]geom.Vec, box geom.AABB, deep geom.Vec,
+	tolerance float32) geom.Vec {
+	// how many of the stretches a place sees, the count given up once it cannot come to least
+	sees := func(at geom.Vec, least int) int {
+		n := 0
+		for k, m := range mids {
+			if n+len(mids)-k < least {
+				break
+			}
+			if !strays(rings, at, m, float64(tolerance)) {
+				n++
+			}
+		}
+		return n
+	}
+	best, deepest := deep, math.Inf(-1)
+	for _, at := range places {
+		if d := depth(rings, at); d > shared && d > deepest && sees(at, len(mids)) == len(mids) {
+			best, deepest = at, d
+		}
+	}
+	if !math.IsInf(deepest, -1) {
+		return best
+	}
+	most := -1
+	look := func(at geom.Vec) {
+		d := depth(rings, at)
+		if d <= shared || most == len(mids) && d <= deepest {
+			return
+		}
+		least := most
+		if d <= deepest {
+			least++
+		}
+		if n := sees(at, least); n > most || n == most && d > deepest {
+			best, most, deepest = at, n, d
+		}
+	}
+	look(deep)
+	if most == len(mids) {
+		return best
+	}
+	for _, at := range places {
+		look(at)
+	}
+	w := box.BottomRight.X - box.TopLeft.X
+	h := box.BottomRight.Y - box.TopLeft.Y
+	step := max(max(w, h)/middleLooks, 0.25)
+	for y := box.TopLeft.Y + step/2; y < box.BottomRight.Y; y += step {
+		for x := box.TopLeft.X + step/2; x < box.BottomRight.X; x += step {
+			look(geom.NewVec(x, y))
+		}
+	}
+	return best
+}
+
+// strays reports whether the straight way from a to b leaves a cell's outline by more than
+// the tolerance: a piece of it outside is looked along where it is long enough to
+func strays(rings [][]geom.Vec, a, b geom.Vec, tolerance float64) bool {
+	ms := meetings(rings, a, b)
+	length := dist64(a, b)
+	for i := 0; i+1 < len(ms); i++ {
+		t0, t1 := ms[i].t, ms[i+1].t
+		if (t1-t0)*length <= 2*tolerance || inRings(rings, between(a, b, (t0+t1)/2)) {
+			continue
+		}
+		n := min(max(2, int(math.Ceil((t1-t0)*length/0.02))), 64)
+		for s := 0; s <= n; s++ {
+			if -depth(rings, between(a, b, t0+(t1-t0)*float64(s)/float64(n))) > tolerance {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// middleLooks is how many places across its box a junction's middle cell is looked at in, along
+// its longer side, for the place seeing the most of its stretches
+const middleLooks = 24
+
 // deepest is the place of a cell's outline farthest from its edges within it, to
 // deepPrecision: squares of its box split where one may hold a place deeper than the deepest
 // found yet, from the anchor

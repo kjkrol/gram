@@ -576,6 +576,7 @@ func (k *baking) cellsOf(p *plane.Plane, core geom.AABB,
 	var rings, theirs [][]geom.Vec
 	var sides []side
 	var near []uid.UID64
+	var mids, places []geom.Vec
 	var err error
 	p.Each(func(id uid.UID64) {
 		_, at, _ := p.Outline(id)
@@ -610,6 +611,7 @@ func (k *baking) cellsOf(p *plane.Plane, core geom.AABB,
 		near = p.Neighbours(id, near[:0])
 		var anchors []told
 		var runs [][]geom.Vec
+		mids = mids[:0]
 		sides = sidesOf(rings, sides[:0])
 		for _, nid := range near {
 			_, nat, no := p.Outline(nid)
@@ -626,10 +628,20 @@ func (k *baking) cellsOf(p *plane.Plane, core geom.AABB,
 				hIn, _ := p.HeightAt(run.in.from(run.mid, nudge))
 				hOut, _ := p.HeightAt(way{-run.in.x, -run.in.y}.from(run.mid, nudge))
 				nb.Kerb = hOut - hIn
+				mids = append(mids, run.mid)
 			}
 			c.Neighbours = append(c.Neighbours, nb)
 			anchors = append(anchors, told{group: ng, anchor: nat})
 			runs = append(runs, run.run)
+		}
+		if c.Kind == uint8(site.Middle) && len(c.Way) < 2 && c.Junction >= 0 && k.n != nil {
+			places = places[:0]
+			for _, pi := range k.n.Junctions[c.Junction].Places {
+				places = append(places, k.n.Places[pi].At)
+			}
+			c.Middle = junctionMiddle(places, mids, rings, c.Box, c.Middle,
+				k.b.Tolerances[lod.L3])
+			c.Height, _ = p.HeightAt(c.Middle)
 		}
 		out = append(out, baked{cell: c, group: gr, near: anchors, runs: runs})
 	})
