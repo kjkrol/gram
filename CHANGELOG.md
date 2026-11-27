@@ -188,10 +188,13 @@
   height at a cell's middle as the level keeps it (`Mapped.HeightOf`).
 - `board/grid`: what every grid tells of the way between two neighbours: how wide it is
   (`Grid.PassageWidth`) and the places a walk from a place in one cell to a place in the next,
-  or within a cell, passes (`Grid.Through`). A lattice's way has no bound and its walk runs
-  straight to where it goes; a mapped grid's way is as wide as the stretch the two share, its
-  walk keeps to a strip's line till abreast of where it goes and crosses onto the next line
-  within its stretch, a cell of no line crossed straight through the stretch the two share.
+  or within a cell, passes (`Grid.Through`), and those a walk on its way passes into the next
+  (`Grid.Into`). A lattice's way has no bound, its walk runs straight to where it goes and on
+  its way to the next cell's middle; a mapped grid's way is as wide as the stretch the two
+  share, its walk keeps to a strip's line till abreast of where it goes, on its way only till
+  the stretch lies beside the walker, and crosses onto the next line within its stretch, a cell
+  of no line crossed straight through the stretch, by its middle where the straight way leaves
+  it and the ways by the middle do not.
 
 **Fixed**
 - `mosaic.Bake`: a cell's portal is the longest stretch of edge its outline and its
@@ -255,19 +258,23 @@
   anchor: a step (`StepOf`), its cost and the distance run between middles, a cell's height
   and a step's rise are read there. A game saved over a level of before is refused
   (`Mapped.Geometry` counts the middles, lines, portals, widths and feet).
-- `navigation`: over a map's own cells a unit walks a step as the grid tells it, aiming along
-  the step's walk joined where it runs nearest the unit and passing a waypoint beyond the plane
-  square to the walk's last leg; one beside the step it is on, a turn or a leg having crossed a
-  third cell, walks back onto it, its route kept. A goal's places are looked for round the place
-  told, within its cell's box, so a unit stops where it was told on a strip of 400 m. A body is
-  held against the passage between two cells as against a deck's band, a passage narrower than
-  it, a point among them, taken as a lattice takes a slantwise step. Routes are drawn along the
-  walks, a formation's field read along them; a lattice's walks, routes and crowds are as were.
+- `navigation`: over a map's own cells a unit walks its route into each cell in turn as the grid
+  tells it from where the unit stands, never by a cell's middle, the walk to the goal's place the
+  last; a waypoint is passed as the unit walks into its cell, one cut through on the way with it,
+  and the far mode from L4 walks the same places; one beside the step it is on, a turn or a leg
+  having crossed a third cell, walks back onto it, its route kept. A goal's places are looked for
+  round the place told, within its cell's box, so a unit stops where it was told on a strip of
+  400 m. A body is held against the passage between two cells as against a deck's band, a
+  passage narrower than it, a point among them, taken as a lattice takes a slantwise step. Routes
+  are drawn along the walks, a formation's field read along them; a lattice's walks, routes and
+  crowds are as were.
 - `board`: over a map's own cells the standing pass paces a unit by the step it walks the way
-  of along the grid's walk, not within a quarter turn of the straight way between two middles.
-- Breaking: `board/grid.Grid` asks `PassageWidth` and `Through` of a grid of a game's own. A
-  mapped grid's step costs the length of its walk from middle to middle (`NeighborCost`),
-  worked out as a cell is first asked for, its distance still the straight way between them.
+  of along the grid's walk into the next cell, not within a quarter turn of the straight way
+  between two middles.
+- Breaking: `board/grid.Grid` asks `PassageWidth`, `Through` and `Into` of a grid of a game's
+  own. A mapped grid's step costs the length of its walk from middle to middle
+  (`NeighborCost`), worked out as a cell is first asked for, its distance still the straight
+  way between them.
 - Breaking: `board/grid.Grid` is what every grid answers, its directions apart: a cell's
   neighbours one by one, `Degree(c)` of them (`Toward(c, i)` for `i` below it), which of its
   neighbour's own a cell is (`Back`), the step between their middles (`StepOf`) and the edge

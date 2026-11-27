@@ -204,22 +204,34 @@ func (s *standingSystem) led(i int, c cell.ID, dir geom.Vec) (cell.ID, bool) {
 }
 
 // walks reports whether the way dir points lies within a quarter turn of the walk from the i-th
-// unit's place in c to its k-th neighbour next: of the way to one of the walk's first places
+// unit's place in c into its k-th neighbour next: of the way to one of the walk's first places
 // past where it stands, the line it keeps to among them
 func (s *standingSystem) walks(i int, c cell.ID, k int, next cell.ID, dir geom.Vec) bool {
 	at := s.bases[i].Pos.Center()
-	s.walk = s.r.grid.Through(c, at, k, s.r.grid.CellCenter(next), s.walk[:0])
-	for _, p := range s.walk[:min(len(s.walk), walkAhead)] {
-		if d := p.Sub(at); d.X*dir.X+d.Y*dir.Y > 0 {
+	s.walk = s.r.grid.Into(c, at, k, s.walk[:0])
+	tried := 0
+	for _, p := range s.walk {
+		d := p.Sub(at)
+		if d.X*d.X+d.Y*d.Y < walkNear*walkNear {
+			continue
+		}
+		if d.X*dir.X+d.Y*dir.Y > 0 {
 			return true
 		}
+		if tried++; tried == walkAhead {
+			break
+		}
 	}
-	return false
+	return len(s.walk) > 0 && tried == 0
 }
 
 // how many of a walk's places a unit may go the way of and be led along it: the first may lie
 // across the line from where it stands
 const walkAhead = 2
+
+// how near a place of the walk lies to the unit, world units, to tell no way: the place of the
+// line it stands on
+const walkNear = 0.5
 
 // the way from c to its k-th neighbour, of length 1
 func (s *standingSystem) dirOf(c cell.ID, k int) geom.Vec {

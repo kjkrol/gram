@@ -459,7 +459,15 @@ Madeira at 100 m a cell, gram's own examples till v0.22.0.
   neighbour's outline. What still strays (2 % of the island's walks past 0.25 m) are the legs
   between a line and a stretch across the bays of a verge's ragged outer side or a junction's
   middle that is not convex, nothing working an outline out as it walks; and, to 83 m, a walk
-  whose `Feet` lie at its line's far end from the stretch they are of.
+  whose `Feet` lie at its line's far end from the stretch they are of. `Into` is the walk on the
+  way (stage W6b, part 2): along the line only till the stretch lies beside the walker
+  (`besideSlack`: a stretch's `Feet` may be one place, which no walker stands at, and one going
+  along to it from 1 cm past circled it), then across. A cell of no line is crossed straight
+  where the way to the stretch keeps within its rings (`clear`), else by its middle where both
+  ways by it keep within too: a junction's middle is not convex, a straight crossing from an
+  arm's mouth cut the verge between two arms and the replan from the verge walked back the same
+  way; a bent strip's middle may lie outside it. Neither keeps within a cell not star-shaped
+  round its middle (a verge reaching into a junction's bay), nothing walking its outline.
 - **Units over a map's cells** (stage W5, 2026-11-27): the square game's walker unchanged, its
   level's rows naming a cell by a place `[x, y]` in metres (`leveler.placed`, the lattice's
   `[column, row]` untouched), standing at its cell's middle. Any number a cell
@@ -814,22 +822,34 @@ Madeira at 100 m a cell, gram's own examples till v0.22.0.
 
 ## navigation
 
-- **Over a map's own cells** (stage W6b, 2026-11-27) a step is walked as `grid.Through` tells
-  it. The aim is the step's walk from its from cell's middle, joined where it runs nearest the
-  unit (`traffic.ahead`, `onto`); aimed along the walk from where the unit stands instead, a unit
-  having left a strip's line to cross was pulled back onto it each tick and circled. A step
-  within the cell walks from where it stands (the step's walk from the middle missed the half
-  of a strip folded back). Every waypoint is a cell's middle, so a route between parallel strips
-  walks to the next strip's middle and back; the U-turn swung into the strip beside, the board's
-  keep moved the unit there and the route planned anew from it came back the same way: a loop.
-  Hence a unit off its route but beside either end of its step keeps its route and walks back
-  (`traffic.beside`): the board's keep moves `unit.At` before navigation runs, so the test is
-  against the route's cells, never `At`. The lookahead is the turning radius from the steering's
-  speed, not the step motion lets: the island's walker told 75 m/s looks 8.3 m ahead and cuts
-  a strip's bend into the cells inside it (at its real 18 m/s, 2 m: a lane looped round 141 m
-  is walked whole). A passage narrower than the body is taken where the cells under its box at
-  the passage's middle take it (`pathfind.squeezes`); `laneOf` folds the passage in, so the
-  hierarchy's `bodily` is true on every step of a mapped grid.
+- **Over a map's own cells** (stage W6b, 2026-11-27) a route is walked into each cell in turn as
+  `grid.Into` tells it from where the unit stands, never by a cell's middle, the walk to the
+  goal's place by `grid.Through` the last (`traffic.walkInto`); a lattice keeps `ahead`, middle
+  to middle, bit for bit. A waypoint is passed as the unit walks into its cell (`catchUp`, any
+  of the next `maxAhead`: a cell cut through passes with it), `passed` and `planeFrom` kept for
+  the lattice and a queued goal's place; the far mode from L4 passes and aims the same. The
+  walk begins on a line by the unit, which it may stand past: `rejoin` takes the walk on from
+  its place nearest the unit, else the lookahead ran back to the line's end and the unit circled
+  it; aimed at least a metre on (`steering`), a unit standing still on the line's place was
+  aimed at itself. A stall is told by the walk's length to the next cell (`walkedTo`), the place
+  aimed at moving with the unit; near the goal's place it goes straight at it. The walk begins
+  in the step's cell (`walkFrom`), never the third cell a unit beside its step stands in: from
+  there the way to the next cell was none and the unit went straight for its middle, on the
+  island 80 m off its route. A route of 64 steps spent short of the goal stands a tick for the
+  head to ask the rest: passing on entering, the same tick's waypoint was the goal itself, a leg
+  to it held and nothing asked (60 m off). A step within the
+  cell walks from where it stands (the step's walk from the middle missed the half of a strip
+  folded back). A unit off its route but beside either end of its step keeps its route and walks
+  back (`traffic.beside`; `onRoute`: one standing in a cell of the route ahead keeps it too): a
+  walk crossing a third cell, a verge by a square, a junction's corner, replanned from it flips
+  the unit in and out (without `beside` one of Funchal's walkers entered 75 cells for 343 m).
+  The board's keep moves `unit.At` before navigation runs, so the test is against the route's
+  cells, never `At`. The lookahead is the turning radius from the steering's speed, not the step
+  motion lets: the island's walker told 75 m/s looks 8.3 m ahead and cuts a strip's bend into
+  the cells inside it (at its real 18 m/s, 2 m: a lane looped round 141 m is walked whole). A
+  passage narrower than the body is taken where the cells under its box at the passage's middle
+  take it (`pathfind.squeezes`); `laneOf` folds the passage in, so the hierarchy's `bodily` is
+  true on every step of a mapped grid.
 - **Levels** (2026-11-04, second design): a unit's `bodies.Member.Level` is its own sector's
   mark (`bodies.Levels`, once a chunk). At L4 or coarser the unit walks the same refined route of
   cells the climb gives (`Finder.Climb`, 64 steps, re-asked when spent; the hierarchy not ready →

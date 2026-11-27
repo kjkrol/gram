@@ -32,6 +32,9 @@ type Grid interface {
 	// a place in c's i-th neighbour, to the last; with i under 0 it walks within c. A lattice's
 	// walk is to alone.
 	Through(c cell.ID, from geom.Vec, i int, to geom.Vec, dst []geom.Vec) []geom.Vec
+	// Into appends to dst the places a walk on its way from from, a place in c, passes into c's
+	// i-th neighbour, the last where it is in: a lattice's is the neighbour's middle.
+	Into(c cell.ID, from geom.Vec, i int, dst []geom.Vec) []geom.Vec
 	// Directions is the most neighbours a cell of the grid has: every Degree is at most it.
 	Directions() int
 	CellCenter(c cell.ID) geom.Vec

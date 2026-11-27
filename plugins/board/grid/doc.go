@@ -1,10 +1,11 @@
 // Package grid is a board's topology. A [Grid] is what every grid answers: a cell's neighbours
 // one by one (Degree, Toward), which of its own neighbours a cell is (Back), the step from a
 // cell's middle to a neighbour's (StepOf), the edge they share (Portal), how wide the way
-// between them is (PassageWidth) and the places a walk passes through them (Through), where a
-// cell lies, how far apart two are, which cells a box covers and every cell in turn. A
-// lattice's ways have no bound and its walks run straight to where they go; a map's own cells
-// are walked along their strips' lines. A [Lattice] is a grid whose cells all share their
+// between them is (PassageWidth), the places a walk passes through them (Through) and on its
+// way into the next (Into), where a cell lies, how far apart two are, which cells a box covers
+// and every cell in turn. A lattice's ways have no bound and its walks run straight to where
+// they go, on their way to the next middle; a map's own cells are walked along their strips'
+// lines, crossed where the walker is. A [Lattice] is a grid whose cells all share their
 // directions, in columns and rows — the square grid and the hex one — and answers what only
 // such a grid can: a direction's way back, offset and step wherever it starts, its corners,
 // the coordinates (At, Coords); [LatticeOf] finds it.

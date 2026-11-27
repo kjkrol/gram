@@ -712,7 +712,7 @@ func hasPassedCenter(
 }
 
 // drawWalk draws the way from from, in the first of cells, through the rest to end, over a map's
-// own cells: along the walk the grid tells from each step's place to the next's
+// own cells: along the walk the grid tells into each cell in turn
 func (r *Renderer) drawWalk(from geom.Vec, cells []cell.ID, end, off geom.Vec) {
 	if len(cells) == 0 {
 		return
@@ -722,16 +722,22 @@ func (r *Renderer) drawWalk(from geom.Vec, cells []cell.ID, end, off geom.Vec) {
 		return
 	}
 	for k := 1; k < len(cells); k++ {
-		to := r.place(cells[k], off)
-		if k == len(cells)-1 {
-			to = end
-		}
 		i, ok := grid.Way(r.grid, cells[k-1], cells[k])
-		if !ok {
-			i = -1
+		switch {
+		case k == len(cells)-1 || !ok:
+			if !ok {
+				i = -1
+			}
+			to := end
+			if k < len(cells)-1 {
+				to = r.place(cells[k], off)
+			}
+			r.drawSteps(from, r.grid.Through(cells[k-1], from, i, to, r.walk[:0]))
+			from = to
+		default:
+			r.drawSteps(from, r.grid.Into(cells[k-1], from, i, r.walk[:0]))
+			from = r.walk[len(r.walk)-1]
 		}
-		r.drawSteps(from, r.grid.Through(cells[k-1], from, i, to, r.walk[:0]))
-		from = to
 	}
 }
 

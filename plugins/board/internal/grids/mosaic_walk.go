@@ -48,6 +48,97 @@ func (m *Mosaic) Through(c cell.ID, from geom.Vec, i int, to geom.Vec,
 	return w.end(to)
 }
 
+// Into keeps to a strip's line where a cell has one only till the stretch to the neighbour
+// lies beside the walker: from the place of c's line nearest from along it to the stretch's
+// feet where they lie ahead or behind, then across onto the neighbour's line within its own
+// feet, the walk in there; a cell of no line is crossed straight, by its middle where the
+// straight way leaves it and the ways by the middle do not, one is entered at the place of the
+// stretch the walk crosses.
+func (m *Mosaic) Into(c cell.ID, from geom.Vec, i int, dst []geom.Vec) []geom.Vec {
+	w := walk{dst: dst, from: len(dst), last: from}
+	at, ok := m.nearAt(c, i)
+	if !ok {
+		return dst
+	}
+	out, line := from, m.line(c)
+	if len(line) >= 2 {
+		feet := m.feet[at]
+		a := nearest(line, from, 0, f32.Inf(1))
+		if a.s < feet[0]-besideSlack || a.s > feet[1]+besideSlack {
+			x := nearest(line, from, feet[0], feet[1])
+			w.along(line, a, x)
+			out = x.at
+		}
+	}
+	n, s := cell.ID(m.nears[at]), m.stretchOf(c, at)
+	next, feet := m.line(n), [2]float32{}
+	j := m.back[at]
+	onto := len(next) >= 2 && j != noBack
+	if onto {
+		feet = m.feet[m.near[n]+uint32(j)]
+	}
+	if len(line) < 2 && !m.clear(c, out, s.via(out, m.toward(next, out, feet, onto))) {
+		// by the middle where both ways to it and on keep within the cell, else straight
+		if mid := m.middles[c]; m.clear(c, out, mid) &&
+			m.clear(c, mid, s.via(mid, m.toward(next, mid, feet, onto))) {
+			out = mid
+			w.put(out)
+		}
+	}
+	if onto {
+		y := nearest(next, out, feet[0], feet[1])
+		if x, led := w.cross(out, y.at, s); led {
+			y = nearest(next, x, feet[0], feet[1])
+		}
+		return w.end(y.at)
+	}
+	return w.end(s.via(out, out))
+}
+
+// toward is where on next's line within feet a walk from p goes, onto it, else p
+func (m *Mosaic) toward(next []geom.Vec, p geom.Vec, feet [2]float32, onto bool) geom.Vec {
+	if !onto {
+		return p
+	}
+	return nearest(next, p, feet[0], feet[1]).at
+}
+
+// clear reports whether the way from p to q, a place of c's outline, keeps within c, crossing
+// none of its rings short of q
+func (m *Mosaic) clear(c cell.ID, p, q geom.Vec) bool {
+	pq := q.Sub(p)
+	l := f32.Hypot(pq.X, pq.Y)
+	if l <= clearSlack {
+		return true
+	}
+	lo, hi := clearSlack/l, 1-clearSlack/l
+	first := uint32(0)
+	if r := m.rings[c]; r > 0 {
+		first = m.ends[r-1]
+	}
+	for _, end := range m.ends[m.rings[c]:m.rings[c+1]] {
+		ring := m.corners[first:end]
+		first = end
+		for k := range ring {
+			a, b := ring[k], ring[(k+1)%len(ring)]
+			ab, ap := b.Sub(a), a.Sub(p)
+			den := pq.X*ab.Y - pq.Y*ab.X
+			if den == 0 {
+				continue
+			}
+			t, u := (ap.X*ab.Y-ap.Y*ab.X)/den, (ap.X*pq.Y-ap.Y*pq.X)/den
+			if t > lo && t < hi && u >= 0 && u <= 1 {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// clearSlack is how near its ends, world units, the way clear tells of may touch the outline:
+// a walker stands on it as it comes in
+const clearSlack = 0.05
+
 // line is c's line, none for a cell of no strip or no cell
 func (m *Mosaic) line(c cell.ID) []geom.Vec {
 	if c >= cell.ID(len(m.kinds)) {
@@ -122,6 +213,10 @@ func (w *walk) along(line []geom.Vec, a, b onLine) {
 	}
 	w.put(b.at)
 }
+
+// besideSlack is how far along a line past a passage's feet a walker still lies beside it and
+// goes straight across: a passage's feet may be one place, which a walker never stands at
+const besideSlack = 0.25
 
 // passInset is how far within the stretch a walk that would miss it passes by its nearer end
 const passInset = 0.25
@@ -298,12 +393,20 @@ func (s stretch) length() float32 {
 // crosses it, else the place of it, a little within its ends, that makes the leg the shortest,
 // and says it led it so
 func (w *walk) cross(p, q geom.Vec, s stretch) (geom.Vec, bool) {
-	n := s.pieces()
-	for k := range n {
+	for k := range s.pieces() {
 		if a, b := s.piece(k); meets(p, q, a, b) {
 			return geom.Vec{}, false
 		}
 	}
+	x := s.via(p, q)
+	w.put(x)
+	return x, true
+}
+
+// via is the place of the stretch, a little within its ends, the way from p through it to q
+// is the shortest by
+func (s stretch) via(p, q geom.Vec) geom.Vec {
+	n := s.pieces()
 	best, far := s.a, f32.Inf(1)
 	total := s.length()
 	inset := min(passInset, total/2)
@@ -328,8 +431,7 @@ func (w *walk) cross(p, q geom.Vec, s stretch) (geom.Vec, bool) {
 			}
 		}
 	}
-	w.put(best)
-	return best, true
+	return best
 }
 
 // footOf is how far along ab from a, a share of it, the place nearest p lies
@@ -373,7 +475,8 @@ type onLine struct {
 	at geom.Vec
 }
 
-// nearest is the place of line from lo to hi along it nearest p
+// nearest is the place of line from lo to hi along it nearest p, feet past the line's end at its
+// end: a map measures its lines in float64, a foot at the end a hair past the sum in float32
 func nearest(line []geom.Vec, p geom.Vec, lo, hi float32) onLine {
 	best, far := onLine{}, f32.Inf(1)
 	s := float32(0)
@@ -381,6 +484,9 @@ func nearest(line []geom.Vec, p geom.Vec, lo, hi float32) onLine {
 		a, b := line[k], line[k+1]
 		ab := b.Sub(a)
 		l := f32.Hypot(ab.X, ab.Y)
+		if k+2 == len(line) {
+			lo, hi = min(lo, s+l), min(hi, s+l)
+		}
 		if s > hi || s+l < lo {
 			s += l
 			continue
@@ -399,6 +505,9 @@ func nearest(line []geom.Vec, p geom.Vec, lo, hi float32) onLine {
 			best, far = onLine{k: k, s: s + l*t, at: q}, d
 		}
 		s += l
+	}
+	if far == f32.Inf(1) && len(line) >= 2 && lo > s-hi {
+		return onLine{k: len(line) - 2, s: s, at: line[len(line)-1]}
 	}
 	if far == f32.Inf(1) {
 		return onLine{at: line[0]}

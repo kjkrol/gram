@@ -77,6 +77,14 @@ func (g *Hex) Through(_ cell.ID, _ geom.Vec, _ int, to geom.Vec, dst []geom.Vec)
 	return append(dst, to)
 }
 
+// Into is the neighbour's middle: a lattice's cells are walked from middle to middle.
+func (g *Hex) Into(c cell.ID, _ geom.Vec, i int, dst []geom.Vec) []geom.Vec {
+	if n, ok := g.Toward(c, i); ok {
+		return append(dst, g.CellCenter(n))
+	}
+	return dst
+}
+
 func (g *Hex) Opposite(i int) int { return (i + 3) % 6 }
 
 func (g *Hex) Offset(i int) (int, int) { return int(hexDirs[i][0]), int(hexDirs[i][1]) }

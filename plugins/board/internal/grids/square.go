@@ -111,6 +111,14 @@ func (g *Square) Through(_ cell.ID, _ geom.Vec, _ int, to geom.Vec, dst []geom.V
 	return append(dst, to)
 }
 
+// Into is the neighbour's middle: a lattice's cells are walked from middle to middle.
+func (g *Square) Into(c cell.ID, _ geom.Vec, i int, dst []geom.Vec) []geom.Vec {
+	if n, ok := g.Toward(c, i); ok {
+		return append(dst, g.CellCenter(n))
+	}
+	return dst
+}
+
 func (g *Square) Opposite(i int) int { return squareBack[i] }
 
 func (g *Square) Offset(i int) (int, int) { return int(squareDirs[i][0]), int(squareDirs[i][1]) }

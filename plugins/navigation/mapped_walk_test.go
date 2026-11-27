@@ -5,6 +5,7 @@ import (
 	"math"
 	"math/rand/v2"
 	"os"
+	"slices"
 	"sort"
 	"testing"
 	"testing/fstest"
@@ -227,6 +228,12 @@ type wayWalked struct {
 	strayAt       geom.Vec // where it strayed farthest
 	strayIn       cell.ID  // the cell it stood in there
 	strayOff      cell.ID  // the cell its step left
+	// back is the most it walked back along a cell's line within one stay in the cell and
+	// that cell, in the stay's cell and the least, greatest and first of where along the line
+	// it stood
+	back                   float64
+	backIn, in             cell.ID
+	least, most, enteredAt float64
 }
 
 // run ticks the world till no walker has an order or limit passes, telling each walker's way
@@ -249,8 +256,21 @@ func (mw *mappedWorld) run(limit time.Duration, ways []wayWalked) bool {
 					w.walked += dist(w.at, p)
 				}
 				w.at, w.order = p, orders != nil
-				if c, ok := mw.grid.CellAt(p); !ok || !mw.admits(c) {
+				c, ok := mw.grid.CellAt(p)
+				if !ok || !mw.admits(c) {
 					w.refused++
+				}
+				if line := mw.grid.Way(c, nil); orders != nil && len(line) >= 2 {
+					along := arcOf(line, p)
+					if c != w.in {
+						w.in, w.least, w.most, w.enteredAt = c, along, along, along
+					}
+					w.least, w.most = min(w.least, along), max(w.most, along)
+					if b := w.most - w.least - math.Abs(along-w.enteredAt); b > w.back {
+						w.back, w.backIn = b, c
+					}
+				} else {
+					w.in = c
 				}
 				if n := len(w.visited); n == 0 || w.visited[n-1] != ats[i].Cell {
 					if n > 0 {
@@ -312,6 +332,34 @@ func (mw *mappedWorld) offCells(p geom.Vec, cells map[cell.ID]bool) float64 {
 		})
 	}
 	return near
+}
+
+// spread is the least, the median and the greatest of xs, which it sorts
+func spread(xs []float64) string {
+	if len(xs) == 0 {
+		return "none"
+	}
+	sort.Float64s(xs)
+	return fmt.Sprintf("%.2f / %.2f / %.2f", xs[0], xs[len(xs)/2], xs[len(xs)-1])
+}
+
+// arcOf is how far along line from its start the place of it nearest p lies
+func arcOf(line []geom.Vec, p geom.Vec) float64 {
+	best, far, along := 0.0, math.Inf(1), 0.0
+	for k := 1; k < len(line); k++ {
+		a, b := line[k-1], line[k]
+		ab, ap := b.Sub(a), p.Sub(a)
+		l := math.Hypot(float64(ab.X), float64(ab.Y))
+		t := 0.0
+		if l > 0 {
+			t = math.Max(0, math.Min(1, float64(ap.X*ab.X+ap.Y*ab.Y)/(l*l)))
+		}
+		if d := math.Hypot(float64(ap.X)-float64(ab.X)*t, float64(ap.Y)-float64(ab.Y)*t); d < far {
+			best, far = along+t*l, d
+		}
+		along += l
+	}
+	return best
 }
 
 func offPiece(p, a, b geom.Vec) float64 {
@@ -453,19 +501,27 @@ func TestMapped_WalkersGoAlongTheStripsOfTheirRoutesAndStopWhereTold(t *testing.
 	}
 	var strays []float64
 	longest, told := 0.0, []float64{}
+	var priced, straight, backs []float64
 	for k, w := range ways {
 		strays = append(strays, w.stray)
+		backs = append(backs, w.back)
 		short := dist(w.at, walks[k].to)
 		if w.route > 0 {
 			longest = max(longest, w.walked/w.route)
+			priced = append(priced, w.walked/w.route)
+		}
+		if d := dist(walks[k].from, walks[k].to); d > 1 {
+			straight = append(straight, w.walked/d)
 		}
 		if walks[k].told {
 			told = append(told, short)
 		}
 		if w.refused > 0 || w.cell != walks[k].cell && !w.order {
 			t.Errorf("walker %d stood %d ticks where it may not, ends in %d, not %d, %.1f m off "+
-				"the place, its order's target %d at %v", k, w.refused, w.cell, walks[k].cell,
-				short, w.last.Target, w.last.Spot)
+				"the place, its order's target %d at %v (ask %d, stalls %d, fails %d, waited %v, "+
+				"bumped %v, path %d of %d)", k, w.refused, w.cell, walks[k].cell, short,
+				w.last.Target, w.last.Spot, w.last.Ask, w.last.Stalls, w.last.Fails, w.last.Waited,
+				w.last.Bumped, w.last.Path.Index, w.last.Path.Length)
 		}
 		if walks[k].told && short > 1 {
 			t.Errorf("walker %d told to %v along a strip stops %.2f m off it", k, walks[k].to,
@@ -495,6 +551,17 @@ func TestMapped_WalkersGoAlongTheStripsOfTheirRoutesAndStopWhereTold(t *testing.
 	t.Logf("a walk %.2f times its route's length at the most; the places told on strips reached "+
 		"to %.2f m; the strip folded back walked %.0f m of its %.0f", longest, told, fold.walked,
 		lengthOfWay(g, folded))
+	t.Logf("walked over priced (Σ NeighborCost of its cells): %s; walked over the straight way "+
+		"between its ends: %s; walked back along a line within a stay in its cell: %s, %d over "+
+		"a body's length", spread(priced), spread(straight), spread(backs),
+		len(backs)-sort.SearchFloat64s(backs, float64(walkerSide)+1e-9))
+	for k, w := range ways {
+		if w.back > float64(walkerSide) {
+			kind, _ := g.KindOf(w.backIn)
+			t.Logf("walker %d walked %.1f m back along the line of %s %d", k, w.back,
+				mappedKinds[kind].name, w.backIn)
+		}
+	}
 	sort.Float64s(strays)
 	at := func(q float64) float64 { return strays[min(int(q*float64(len(strays))), len(strays)-1)] }
 	over := len(strays) - sort.SearchFloat64s(strays, 1+1e-9)
@@ -508,3 +575,76 @@ func TestMapped_WalkersGoAlongTheStripsOfTheirRoutesAndStopWhereTold(t *testing.
 // strayBound is how far off its route's cells a walker may stray: a leg of a walk across a bay
 // of a ragged outline (walkHolds, the grid's) and the corner its turn cuts
 const strayBound = 8
+
+func TestMapped_TwentyToldOnePlaceAllStandRoundIt(t *testing.T) {
+	g := funchal(t)
+	var pavements []cell.ID
+	g.EachCell(func(c cell.ID) {
+		if kind, _ := g.KindOf(c); mappedKinds[kind].name == "pavement" &&
+			lengthOfWay(g, c) > 30 {
+			pavements = append(pavements, c)
+		}
+	})
+	goal := pavements[len(pavements)/2]
+	place := alongWay(g, goal, 0.5)
+	var starts []geom.Vec
+	g.EachCell(func(c cell.ID) {
+		kind, _ := g.KindOf(c)
+		if at := g.CellCenter(c); len(starts) < 20 && mappedKinds[kind].name != "sea" &&
+			c != goal && dist(at, place) > 20 && dist(at, place) < 120 {
+			starts = append(starts, at)
+		}
+	})
+	mw := newMappedWorld(t, g, starts)
+	for k := range starts {
+		mw.nav.moves.Add(command.Issuer(1+k), MoveTo{Cell: goal, At: place})
+	}
+	ways := make([]wayWalked, len(starts))
+	if !mw.run(2*time.Minute, ways) {
+		t.Fatal("the twenty have not all stood")
+	}
+	round := float64(walkerSide) * (2 + math.Sqrt(float64(len(starts)))) * 1.5
+	nearest := math.Inf(1)
+	for k, w := range ways {
+		nearest = min(nearest, dist(w.at, place))
+		if d := dist(w.at, place); d > round || w.refused > 0 {
+			t.Errorf("walker %d stands %.1f m from the place, %d ticks where it may not", k, d,
+				w.refused)
+		}
+	}
+	if nearest > 2*float64(walkerSide) {
+		t.Errorf("the nearest stands %.2f m from the place, want one on it", nearest)
+	}
+	t.Logf("twenty from 20 to 120 m off stand within %.1f m of the place, the nearest %.2f m",
+		round, nearest)
+}
+
+func TestMapped_FromAVergeOntoThePavementBesideItAWalkerCrossesWhereItIs(t *testing.T) {
+	g := funchal(t)
+	// a verge and a pavement of 90 m side by side, the pavement's next piece by the verge's end
+	const verge, pavement, next = 367, 266, 272
+	from := alongWay(g, verge, 0.05)
+	if far := alongWay(g, verge, 0.95); dist(far, g.CellCenter(next)) <
+		dist(from, g.CellCenter(next)) {
+		from = far
+	}
+	to := alongWay(g, next, 0.5)
+	mw := newMappedWorld(t, g, []geom.Vec{from})
+	mw.nav.moves.Add(command.Issuer(1), MoveTo{Cell: next, At: to})
+	ways := make([]wayWalked, 1)
+	if !mw.run(time.Minute, ways) || dist(ways[0].at, to) > 0.1 {
+		t.Fatalf("the walker stands at %v, not at %v", ways[0].at, to)
+	}
+	w := ways[0]
+	middles := dist(from, g.CellCenter(pavement)) + dist(g.CellCenter(pavement), to)
+	if !slices.Equal(w.visited, []cell.ID{verge, pavement, next}) {
+		t.Fatalf("the walker went by %v, want %v", w.visited, []cell.ID{verge, pavement, next})
+	}
+	if w.walked > 1.5*dist(from, to) {
+		t.Errorf("the walker walked %.1f m of a straight way of %.1f m, by the pavement's middle "+
+			"%.1f m", w.walked, dist(from, to), middles)
+	}
+	t.Logf("verge %d, pavement %d, pavement %d: walked %.1f m, priced %.1f m, the straight way "+
+		"%.1f m, by the pavement's middle %.1f m", verge, pavement, next, w.walked, w.route,
+		dist(from, to), middles)
+}

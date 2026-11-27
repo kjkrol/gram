@@ -42,77 +42,170 @@ func (s *System) planeFrom(have geom.Vec, c, next cell.ID, want, off geom.Vec) g
 	return from
 }
 
-// ahead is the way a unit at have, its step from from, is led: to want, its waypoint's place,
-// then from each step's place to the next's, the goal's end the last; past is where want lies
-// in it. On a lattice it runs straight from have, maxAhead places at the most; on a map's own
-// cells it is the walk the grid tells from from's middle, joined where it runs nearest have,
-// or from have for a step within from, and as many steps' walks as carry it twice reach past
-// the place after want, maxAhead at the most.
-func (s *System) ahead(have, want geom.Vec, from cell.ID, p *order.Path, waypoint,
-	target cell.ID, end, off geom.Vec, reach float32) (route []geom.Vec, past int) {
-	switch {
-	case s.lattice != nil:
-		s.route = append(s.route[:0], want)
-	case from == waypoint:
-		s.route = s.walkTo(from, have, waypoint, want, s.route[:0])
-	default:
-		s.walked = append(s.walked[:0], s.unwrap(have, s.place(from, off)))
-		s.walked = s.walkTo(from, s.walked[0], waypoint, want, s.walked)
-		at, k := onto(have, s.walked)
-		s.route = append(append(s.route[:0], at), s.walked[k+1:]...)
-	}
-	past = len(s.route) - 1
+// ahead is the way a unit at have is led on a lattice: to want, its waypoint's place, then to
+// each step's place, the goal's end the last, maxAhead places at the most; past is where want
+// lies in it
+func (s *System) ahead(have, want geom.Vec, p *order.Path, waypoint, target cell.ID,
+	end, off geom.Vec) (route []geom.Vec, past int) {
+	s.route = append(s.route[:0], want)
 	if waypoint == target && !order.Through(p, waypoint) {
-		return s.route, past
+		return s.route, 0
 	}
 	k := int(p.Index)
 	if k < int(p.Length) && p.Steps[k] == waypoint {
 		k++
 	}
-	last, step, beyond := want, waypoint, float32(0)
-	for steps := 0; k < int(p.Length); k, steps = k+1, steps+1 {
-		if s.lattice != nil && len(s.route) >= maxAhead ||
-			s.lattice == nil && (steps >= maxAhead || beyond > 2*reach+aheadSlack) {
-			break
-		}
+	last := want
+	for ; k < int(p.Length) && len(s.route) < maxAhead; k++ {
 		c := s.place(p.Steps[k], off)
 		if p.Steps[k] == target && k == int(p.Length)-1 {
 			c = end
 		}
-		c = s.unwrap(last, c)
-		if s.lattice != nil { // its walk, c alone, appended in place: a call a step cost the tick
-			s.route = append(s.route, c)
-			last = c
-			continue
-		}
-		n := len(s.route)
-		s.route = s.walkTo(step, last, p.Steps[k], c, s.route)
-		for j := max(n, past+2); j < len(s.route); j++ {
-			d := s.route[j].Sub(s.route[j-1])
-			beyond += f32.Hypot(d.X, d.Y)
-		}
-		last, step = c, p.Steps[k]
+		last = s.unwrap(last, c)
+		s.route = append(s.route, last)
 	}
-	return s.route, past
+	return s.route, 0
 }
 
-// onto is where a unit at have joins a way: the place of its legs nearest have, the last of
-// them where two lie as near, and the leg it lies on
-func onto(have geom.Vec, way []geom.Vec) (geom.Vec, int) {
-	best, leg, far := way[len(way)-1], len(way)-2, f32.Inf(1)
-	for k := 0; k+1 < len(way); k++ {
-		a, b := way[k], way[k+1]
-		ab := b.Sub(a)
-		t := float32(0)
-		if l := ab.X*ab.X + ab.Y*ab.Y; l > 0 {
-			t = min(max(((have.X-a.X)*ab.X+(have.Y-a.Y)*ab.Y)/l, 0), 1)
+// walkInto is the way a unit at have in at is led on a map's own cells: into each cell of its
+// route in turn as the grid tells it, never by a middle, the goal's end the last; first is
+// where in it the walk into the next cell ends. It holds as many steps as carry it twice
+// reach past that place, maxAhead at the most.
+func (s *System) walkInto(have geom.Vec, at cell.ID, p *order.Path, target cell.ID, end geom.Vec,
+	reach float32) (route []geom.Vec, first int) {
+	s.route = s.route[:0]
+	from, c, first, beyond := have, at, -1, float32(0)
+	for k, steps := int(p.Index), 0; steps <= maxAhead; steps++ {
+		next := target
+		if k < int(p.Length) {
+			next = p.Steps[k]
 		}
-		q := geom.NewVec(a.X+ab.X*t, a.Y+ab.Y*t)
-		if d := f32.Hypot(have.X-q.X, have.Y-q.Y); d <= far {
-			best, leg, far = q, k, d
+		// the goal's cell ends the walk as the route's last step alone: met on the way, its
+		// deck over the goal under it, it is walked into
+		final := next == target && k+1 >= int(p.Length)
+		n := len(s.route)
+		switch {
+		case final:
+			s.route = s.walkTo(c, from, next, end, s.route)
+		case next == c:
+			k++
+			continue
+		default:
+			if i, ok := grid.Way(s.grid, c, next); ok {
+				s.route = s.grid.Into(c, from, i, s.route)
+			}
+			if len(s.route) == n { // off its route's cells: to the next one's middle
+				s.route = append(s.route, s.grid.CellCenter(next))
+			}
+		}
+		if first < 0 {
+			first = len(s.route) - 1
+		} else {
+			for j := max(n, 1); j < len(s.route); j++ {
+				d := s.route[j].Sub(s.route[j-1])
+				beyond += f32.Hypot(d.X, d.Y)
+			}
+		}
+		if final || beyond > 2*reach+aheadSlack {
+			break
+		}
+		from, c, k = s.route[len(s.route)-1], next, k+1
+	}
+	route, passed := rejoin(have, s.route, max(reach, 1))
+	return route, max(first-passed, 0)
+}
+
+// rejoin is route from the place of it nearest have on, and how many of its places that
+// passes: a walk the grid tells begins on a line by the unit, which the unit may stand past,
+// and is looked along no further than near past that place
+func rejoin(have geom.Vec, route []geom.Vec, near float32) ([]geom.Vec, int) {
+	if len(route) < 2 {
+		return route, 0
+	}
+	d := route[0].Sub(have)
+	best := f32.Hypot(d.X, d.Y)
+	limit, along, at, q := best+near, float32(0), -1, geom.Vec{}
+	for k := 0; k+1 < len(route) && along <= limit; k++ {
+		a, ab := route[k], route[k+1].Sub(route[k])
+		l := f32.Hypot(ab.X, ab.Y)
+		if l == 0 {
+			continue
+		}
+		ah := have.Sub(a)
+		t := min(max((ah.X*ab.X+ah.Y*ab.Y)/(l*l), 0), 1)
+		p := geom.NewVec(a.X+ab.X*t, a.Y+ab.Y*t)
+		if e := f32.Hypot(have.X-p.X, have.Y-p.Y); e < best {
+			best, at, q = e, k, p
+		}
+		along += l
+	}
+	if at < 0 {
+		return route, 0
+	}
+	route[at] = q
+	return route[at:], at
+}
+
+// walkFrom is the cell w's walk on begins in: its step's, which a unit beside the step, in a
+// third cell its walk or turn crossed, walks back onto, else the one it stands in
+func (s *System) walkFrom(w *walker) cell.ID {
+	if p := &w.o.Path; p.Length > 0 {
+		return order.At(p)
+	}
+	return w.actual
+}
+
+// catchUp moves w's route on past the cells of it w has walked into, on a map's own cells,
+// letting the step in flight go: a waypoint is passed as the unit enters its cell, a cell cut
+// through on the way with it
+func (s *System) catchUp(w *walker) {
+	p, leg := &w.o.Path, &w.o.Leg
+	for k := int(p.Index); k < min(int(p.Length), int(p.Index)+maxAhead); k++ {
+		if p.Steps[k] != w.actual {
+			continue
+		}
+		switch {
+		case leg.Active:
+			s.releaseLeg(*leg, w.id)
+			*leg = order.Leg{}
+			s.occupancy.Enter(w.actual, w.on, w.id, w.domain)
+		case w.actual != w.at.Cell:
+			s.occupancy.Leave(w.at.Cell, w.id)
+			s.occupancy.Enter(w.actual, w.on, w.id, w.domain)
+		}
+		s.moveTo(w, w.actual)
+		p.Index = uint16(k + 1)
+		return
+	}
+}
+
+// onRoute reports whether w stands in a cell of its route ahead, on a map's own cells: one it
+// walks into or cuts through is passed as it does
+func (s *System) onRoute(w *walker) bool {
+	p := &w.o.Path
+	if s.lattice != nil {
+		return false
+	}
+	for k := int(p.Index); k < min(int(p.Length), int(p.Index)+maxAhead); k++ {
+		if p.Steps[k] == w.actual {
+			return true
 		}
 	}
-	return best, max(leg, 0)
+	return false
+}
+
+// walkedTo is a place as far from have as the walk along route to want is long, the headway a
+// stall is told by: the place a walk on a map's own cells leads into its next cell moves with
+// the unit
+func (s *System) walkedTo(have geom.Vec, route []geom.Vec, want geom.Vec) geom.Vec {
+	length, at := float32(0), have
+	for _, p := range route {
+		length += f32.Hypot(p.X-at.X, p.Y-at.Y)
+		if at = p; p == want {
+			break
+		}
+	}
+	return geom.NewVec(have.X+length, have.Y)
 }
 
 // how far past twice its reach a walk is looked along, world units
@@ -155,4 +248,14 @@ func (s *System) beside(c, from, to cell.ID) bool {
 	_, by := grid.Way(s.grid, c, from)
 	_, ahead := grid.Way(s.grid, c, to)
 	return by || ahead
+}
+
+// steering is how far along its walk a unit is aimed at the reach its turn gives: at least a
+// metre on a map's own cells, whose walk begins at the place of a line under the unit, which a
+// unit standing still would be aimed at for good
+func (s *System) steering(reach float32) float32 {
+	if s.lattice != nil {
+		return reach
+	}
+	return max(reach, 1)
 }

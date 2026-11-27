@@ -433,7 +433,7 @@ func (s *System) head(w *walker, changed bool, d time.Duration) stepped {
 	if changed && p.Index < p.Length && !s.admitsAll(p.Steps[p.Index:p.Length], w.domain) {
 		p.Length = 0
 	}
-	if !leg.Active && p.Index < p.Length && w.actual != order.At(p) &&
+	if !leg.Active && p.Index < p.Length && w.actual != order.At(p) && !s.onRoute(w) &&
 		!s.beside(w.actual, order.At(p), p.Steps[p.Index]) {
 		p.Length = 0 // moved off its route by another, the board following it
 	}
@@ -476,7 +476,8 @@ func (s *System) head(w *walker, changed bool, d time.Duration) stepped {
 		*leg = order.Leg{}
 		p.Length = 0
 		st.RequestSpeed(0)
-	case leg.Active && !order.Covers(*leg, w.actual) && !s.beside(w.actual, leg.From, leg.To):
+	case leg.Active && !order.Covers(*leg, w.actual) && !s.onRoute(w) &&
+		!s.beside(w.actual, leg.From, leg.To):
 		s.releaseLeg(*leg, w.id)
 		s.occupancy.Enter(w.actual, w.on, w.id, w.domain)
 		s.moveTo(w, w.actual)
@@ -666,6 +667,12 @@ func (s *System) tail(w *walker, d time.Duration) {
 		leg.FromOn, leg.ToOn = leg.ToOn, leg.FromOn
 	}
 
+	if s.lattice == nil {
+		s.catchUp(w)
+		if !leg.Active && p.Length > 0 && p.Index >= p.Length && w.actual != target {
+			return // its route spent short of the goal: the next head asks the rest
+		}
+	}
 	waypoint, aloft := target, cell.OnGround
 	switch {
 	case leg.Active:
@@ -717,21 +724,28 @@ func (s *System) tail(w *walker, d time.Duration) {
 	if final {
 		want = s.unwrap(have, end)
 	}
+	reach := lookaheadReach(st, dt)
+	var route []geom.Vec // on a map's own cells, the walk on
+	if s.lattice == nil {
+		var first int
+		route, first = s.walkInto(have, s.walkFrom(w), p, target, end, reach)
+		if !final {
+			want = route[first]
+		}
+	}
 	dx, dy := want.X-have.X, want.Y-have.Y
 	dist := f32.Hypot(dx, dy)
 	if dist > 0 {
 		o.Way = geom.NewVec(dx/dist, dy/dist)
 	}
-	reach := lookaheadReach(st, dt)
-	if s.lattice == nil && dist > 0 {
-		from := w.at.Cell
-		if leg.Active {
-			from = leg.From
-		}
-		route, _ := s.ahead(have, want, from, p, waypoint, target, end, w.off, reach)
+	watched := want
+	// near its goal's place a unit goes straight at it: the walk might lead it along a line
+	// away and back
+	if s.lattice == nil && dist > 0 && (!final || dist > 2*reach+aheadSlack) {
 		o.Way = wayOf(have, route, reach)
+		watched = s.walkedTo(have, route, want)
 	}
-	s.keep.Watch(w.m, o, waypoint, want, d)
+	s.keep.Watch(w.m, o, waypoint, watched, d)
 
 	if final && o.Queued > 0 && o.Linger > 0 {
 		if within := s.keep.Within(w.m); dist > within {
@@ -756,8 +770,10 @@ func (s *System) tail(w *walker, d time.Duration) {
 			from = leg.From
 		}
 		if !passed(have, want, s.planeFrom(have, from, waypoint, want, w.off), reach) {
-			route, _ := s.ahead(have, want, from, p, waypoint, target, end, w.off, reach)
-			s.drive(w.m, st, w.base.Vel.Dir, have, route, reach, st.MaxSpeed)
+			if s.lattice != nil {
+				route, _ = s.ahead(have, want, p, waypoint, target, end, w.off)
+			}
+			s.drive(w.m, st, w.base.Vel.Dir, have, route, s.steering(reach), st.MaxSpeed)
 			return
 		}
 		if leg.Active && w.actual != leg.To {
@@ -780,13 +796,18 @@ func (s *System) tail(w *walker, d time.Duration) {
 		return
 	}
 
+	if !final && s.lattice == nil {
+		// a waypoint is passed as the unit walks into its cell (catchUp)
+		s.drive(w.m, st, w.base.Vel.Dir, have, route, s.steering(reach), st.MaxSpeed)
+		return
+	}
 	if !final {
 		from := w.at.Cell
 		if leg.Active {
 			from = leg.From
 		}
-		if !passed(have, want, s.planeFrom(have, from, waypoint, want, w.off), reach) {
-			route, _ := s.ahead(have, want, from, p, waypoint, target, end, w.off, reach)
+		if !passed(have, want, s.unwrap(have, s.place(from, w.off)), reach) {
+			route, _ := s.ahead(have, want, p, waypoint, target, end, w.off)
 			s.drive(w.m, st, w.base.Vel.Dir, have, route, reach, st.MaxSpeed)
 			return
 		}
@@ -794,7 +815,7 @@ func (s *System) tail(w *walker, d time.Duration) {
 			// passed by the lookahead, not yet entered: a wide turner looks further ahead
 			// than half a cell, and let go the next tick finds it short of its cell and
 			// plans again
-			route, past := s.ahead(have, want, from, p, waypoint, target, end, w.off, reach)
+			route, past := s.ahead(have, want, p, waypoint, target, end, w.off)
 			s.drive(w.m, st, w.base.Vel.Dir, have, route[past+1:], reach, st.MaxSpeed)
 			return
 		}
@@ -811,7 +832,7 @@ func (s *System) tail(w *walker, d time.Duration) {
 		if p.Index < p.Length {
 			w.at.Next = p.Steps[p.Index]
 		}
-		route, past := s.ahead(have, want, from, p, waypoint, target, end, w.off, reach)
+		route, past := s.ahead(have, want, p, waypoint, target, end, w.off)
 		s.drive(w.m, st, w.base.Vel.Dir, have, route[past+1:], reach, st.MaxSpeed)
 		return
 	}

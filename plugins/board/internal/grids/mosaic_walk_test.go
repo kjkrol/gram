@@ -25,6 +25,11 @@ func TestALatticeWalksStraightToWhereItGoesThroughAWayOfNoBound(t *testing.T) {
 			if i >= 0 && !f32.IsInf(g.PassageWidth(c, i), 1) {
 				t.Errorf("%T bounds its %d-th way at %v", g, i, g.PassageWidth(c, i))
 			}
+			if n, ok := g.Toward(c, i); i >= 0 && ok {
+				if got := g.Into(c, from, i, nil); !slices.Equal(got, []geom.Vec{g.CellCenter(n)}) {
+					t.Errorf("%T walks %v on into its %d-th neighbour", g, got, i)
+				}
+			}
 		}
 	}
 }
@@ -32,6 +37,12 @@ func TestALatticeWalksStraightToWhereItGoesThroughAWayOfNoBound(t *testing.T) {
 // a strip folded back on itself, its two arms' lines 6 m apart: x 10 to 60, round a bend at
 // x 65, the gap between them a cell of the ground; at either arm's start a cell of its own
 func hairpin(t *testing.T) *grids.Mosaic {
+	t.Helper()
+	return hairpinPast(t, 0)
+}
+
+// hairpinPast is the hairpin, the upper arm's foot at the line's end past it by past
+func hairpinPast(t *testing.T, past float32) *grids.Mosaic {
 	t.Helper()
 	v := geom.NewVec
 	ring := func(pts ...geom.Vec) [][]mapfile.Corner {
@@ -52,7 +63,7 @@ func hairpin(t *testing.T) *grids.Mosaic {
 			Neighbours: []mapfile.Neighbour{
 				{ID: 1, Portal: [2]geom.Vec{v(10, 12), v(10, 8)}, Width: 4},
 				{ID: 2, Portal: [2]geom.Vec{v(10, 18), v(10, 14)}, Width: 4,
-					Feet: [2]float32{length, length}},
+					Feet: [2]float32{length + past, length + past}},
 				{ID: 3, Portal: [2]geom.Vec{v(10, 14), v(10, 12)}, Width: 102,
 					Feet: [2]float32{0, length}},
 			}},
@@ -169,6 +180,45 @@ func TestAWalkKeepsToItsStripTillAbreastOfWhereItGoes(t *testing.T) {
 			return f32.Hypot(a.X-b.X, a.Y-b.Y) < 1e-3
 		}) {
 			t.Errorf("%s: the walk passes %v, not %v", c.name, got, c.want)
+		}
+	}
+}
+
+func TestAWalkOnItsWayCrossesWhereTheWalkerIs(t *testing.T) {
+	m := must(grids.NewMosaic(cellsOfTheMap(), 512, 256))
+	h := hairpin(t)
+	v := geom.NewVec
+	cases := []struct {
+		name string
+		got  []geom.Vec
+		want []geom.Vec
+	}{
+		{"off the lane onto the ground beside it", m.Into(1, v(395, 64), 1, nil),
+			[]geom.Vec{v(395, 128)}},
+		{"off the ground onto the lane", m.Into(2, v(300, 200), 1, nil), []geom.Vec{v(300, 64)}},
+		{"onto the lane by its start", m.Into(0, v(100, 128), 0, nil), []geom.Vec{v(280, 64)}},
+		{"across the hairpin's gap", h.Into(0, v(40, 10), 2, nil), []geom.Vec{v(40, 12)}},
+		{"back along the arm to the cell at its start", h.Into(0, v(40, 10), 0, nil),
+			[]geom.Vec{v(12, 10), v(10, 10)}},
+	}
+	for _, c := range cases {
+		if !slices.EqualFunc(c.got, c.want, func(a, b geom.Vec) bool {
+			return f32.Hypot(a.X-b.X, a.Y-b.Y) < 1e-3
+		}) {
+			t.Errorf("%s: the walk passes %v, not %v", c.name, c.got, c.want)
+		}
+	}
+}
+
+func TestAFootAHairPastItsLinesEndIsAtTheEnd(t *testing.T) {
+	m := hairpinPast(t, 0.001)
+	v := geom.NewVec
+	from := v(20, 16)
+	for _, walk := range [][]geom.Vec{m.Into(0, from, 1, nil), m.Through(0, from, 1, v(5, 16),
+		nil)} {
+		if l := lengthAlong(append([]geom.Vec{from}, walk...)); l > 20 {
+			t.Errorf("the walk from the upper arm to the cell at its end, %v, is %.1f m long", walk,
+				l)
 		}
 	}
 }
