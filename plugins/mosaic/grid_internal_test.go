@@ -1,6 +1,7 @@
 package mosaic
 
 import (
+	"fmt"
 	"math"
 	"slices"
 	"testing"
@@ -91,6 +92,7 @@ func passageHolds(t *testing.T, g grid.Mapped, level *mapfile.File, tolerance fl
 	unlaid, folded, within, aside, ended := 0, 0, 0, 0, 0
 	farthest, endedOff := 0.0, 0.0
 	var way []geom.Vec
+	var asides []string
 	g.EachCell(func(c cell.ID) {
 		if at, ok := g.CellAt(g.CellCenter(c)); !ok || at != c {
 			middle++
@@ -149,20 +151,16 @@ func passageHolds(t *testing.T, g grid.Mapped, level *mapfile.File, tolerance fl
 				feet++
 			}
 			if len(way) >= 2 && a != b {
-				run, ring := stretchOf(rings, a, b)
-				// a ring the two share all round, or nearly, is the stretch whole
-				if lengthAlong(run) < float64(g.Width(c, i))-0.5 {
-					run = ring
-				}
+				run, lo, hi := spanOfStretch(way, rings, ringsIn(g, n), a, b, g.Width(c, i))
 				near := lineToStretch(way, run)
-				lo, hi := math.Inf(1), math.Inf(-1)
-				for _, u := range run {
-					f := footAlong(way, u)
-					lo, hi = min(lo, f), max(hi, f)
-				}
 				if math.Abs(float64(from)-lo) > float64(tolerance) ||
 					math.Abs(float64(to)-hi) > float64(tolerance) {
 					aside++
+					if len(asides) < 40 {
+						asides = append(asides, fmt.Sprintf("%d %s to %d: feet %.2f to %.2f, "+
+							"the span %.2f to %.2f, the stretch %v to %v", c, kindNamed(kind),
+							n, from, to, lo, hi, a, b))
+					}
 				}
 				if from == to && (from == 0 || to >= length-0.01) {
 					ended++
@@ -180,12 +178,51 @@ func passageHolds(t *testing.T, g grid.Mapped, level *mapfile.File, tolerance fl
 			"stretches' corners",
 			apart, wide, chord, point, middle, lines, lineless, astray, tolerance, folded, feet,
 			aside)
+		for _, a := range asides {
+			t.Logf("   %s", a)
+		}
 	}
 	t.Logf("%d stretches lie by an end of their cell's line alone, the feet there, %.3g m off it "+
 		"at the most; %d lines turn back within a metre where going straight on would leave "+
 		"their cells", ended, endedOff, within)
 	t.Logf("a line %.3g m off its cell at most; %d strips' cells the rules laid through at fewer "+
 		"than two stations, of no line", farthest, unlaid)
+}
+
+// spanOfStretch is the stretch of a cell's outline, its rings, a portal from a to b, width
+// long, runs along a neighbour's, theirs, and the span of its line nearest its corners
+func spanOfStretch(way []geom.Vec, rings, theirs [][]geom.Vec, a, b geom.Vec,
+	width float32) ([]geom.Vec, float64, float64) {
+	run, ring := stretchOf(rings, a, b)
+	// a stretch come round, or nearly, from its least corner to the farthest: the corners of
+	// its ring on the neighbour's outline
+	if lengthAlong(run) < float64(width)-0.5 {
+		run = run[:0:0]
+		for _, u := range ring {
+			if offRings(theirs, u) <= 0.02 {
+				run = append(run, u)
+			}
+		}
+	}
+	lo, hi := math.Inf(1), math.Inf(-1)
+	for _, u := range run {
+		f := footAlong(way, u)
+		lo, hi = min(lo, f), max(hi, f)
+	}
+	return run, lo, hi
+}
+
+// kindNamed is a cell's kind as the rules or the ground name it
+func kindNamed(k uint8) string {
+	switch {
+	case k < uint8(site.Kinds):
+		return site.Kind(k).String()
+	case k == GroundCell:
+		return "ground"
+	case k == SeaCell:
+		return "sea"
+	}
+	return fmt.Sprint(k)
 }
 
 // folds counts the places where a line turns by more than a right angle within a metre, the way
