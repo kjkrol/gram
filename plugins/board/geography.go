@@ -38,15 +38,16 @@ type levelGeography struct {
 
 // layMapped lays a board whose grid a map laid as the level's geography names its kinds: every
 // cell of the kind of cell its board table gives the map's kind, its ground drawn as its
-// surfaces table says; a drawing, a relief or ways of the level's own are refused, and so is a
-// world whose unit is not the map's metre
+// surfaces table says, the water the level keeps over its cells as ways of the kinds its rivers
+// table gives the map's (mapfile.Stream, Channel); a drawing, a relief or ways of the level's
+// own are refused, and so is a world whose unit is not the map's metre
 func (p *Plugin) layMapped(path string, file *levelFile, m grid.Mapped) (*Level, error) {
 	geo := file.Geography
 	if geo == nil || len(geo.Board) == 0 {
 		return nil, fmt.Errorf("board: %s: a board of a map's cells is laid by its "+
 			"geography's board table", path)
 	}
-	if geo.File != "" || len(geo.Roads)+len(geo.Rivers)+len(geo.Areas) > 0 ||
+	if geo.File != "" || len(geo.Roads)+len(geo.Areas) > 0 ||
 		len(geo.Bridges)+len(geo.Tunnels) > 0 || geo.Fords != "" ||
 		file.Board != nil && (file.Board.Default != "" || file.Board.Cells.Kind != 0 ||
 			len(file.Board.Legend) > 0) ||
@@ -82,6 +83,11 @@ func (p *Plugin) layMapped(path string, file *levelFile, m grid.Mapped) (*Level,
 		return nil, missing
 	}
 	l := &leveler{p: p, path: path, names: map[string]int{}, forded: map[cell.ID]bool{}}
+	ways, err := l.mappedWater(geo, m)
+	if err != nil {
+		return nil, err
+	}
+	layout.Ways = ways
 	level := &Level{l: l, laid: layout}
 	var standing []yaml.Node
 	if file.Board != nil {
@@ -98,6 +104,74 @@ func (p *Plugin) layMapped(path string, file *levelFile, m grid.Mapped) (*Level,
 	p.write.Seed(layout)
 	p.level = level
 	return level, nil
+}
+
+// mappedWater is the water a level over a map's cells keeps, laid as the ways its rivers table
+// gives each of the map's kinds of water, as wide as the map says or else as the table: each
+// cell on into the one its water runs into
+func (l *leveler) mappedWater(geo *levelGeography, m grid.Mapped) ([]cell.WayEntry, error) {
+	if len(geo.Rivers) == 0 {
+		return nil, nil
+	}
+	nodes := map[mapfile.Kind]network.Node{}
+	for _, name := range slices.Sorted(maps.Keys(geo.Rivers)) {
+		water := mapfile.Other
+		for _, k := range []mapfile.Kind{mapfile.Stream, mapfile.Channel} {
+			if k.String() == name {
+				water = k
+			}
+		}
+		if water == mapfile.Other {
+			return nil, fmt.Errorf("board: %s: a map's water is a stream or a channel, "+
+				"not %q", l.path, name)
+		}
+		n := geo.Rivers[name]
+		kind, width, err := l.kindOf(&n)
+		if err != nil {
+			return nil, err
+		}
+		nodes[water] = network.Node{Kind: kind, Width: width}
+	}
+	f := m.File()
+	side, ok := f.Tiled()
+	if !ok {
+		return nil, nil
+	}
+	var all []mapfile.Water
+	cols, rows := int(f32.Ceil(f.Width/side)), int(f32.Ceil(f.Height/side))
+	for row := range rows {
+		for col := range cols {
+			ws, err := f.WatersOf(col, row)
+			if err != nil {
+				return nil, err
+			}
+			all = append(all, ws...)
+		}
+	}
+	rivers := network.New(&l.p.board.read)
+	for _, w := range all {
+		node, ok := nodes[w.Kind]
+		if !ok {
+			continue
+		}
+		if w.Width > 0 {
+			node.Width = w.Width
+		}
+		if node.Width <= 0 {
+			return nil, fmt.Errorf("board: %s: the map's %v at its cell %d is of no width: "+
+				"give its kind one, {kind: %s, width: 1}", l.path, w.Kind, w.Cell, node.Kind)
+		}
+		rivers.Set(cell.ID(w.Cell), node)
+	}
+	for _, w := range all {
+		if _, ok := nodes[w.Kind]; !ok || w.Down == mapfile.NoCell {
+			continue
+		}
+		if _, down := rivers.Node(cell.ID(w.Down)); down {
+			rivers.Flow(cell.ID(w.Cell), cell.ID(w.Down))
+		}
+	}
+	return rivers.Ways(), nil
 }
 
 // geography is a map in files a level lays its ground by, and how: its metres as the

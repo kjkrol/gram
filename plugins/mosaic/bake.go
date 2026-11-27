@@ -136,6 +136,13 @@ func Bake(m Map, n *roads.Network, width, height float32, dir, name string, b Ba
 	if err := k.keepCells(dir); err != nil {
 		return err
 	}
+	all, err := m.level.Within(geom.NewAABB(geom.NewVec(0, 0), geom.NewVec(width, height)), 0)
+	if err != nil {
+		return err
+	}
+	if _, err := k.waters(dir, all); err != nil {
+		return err
+	}
 	k.board = nil
 	if err := k.afar(dir); err != nil {
 		return err
