@@ -385,3 +385,33 @@ func TestAMiddleOfMoreNeighboursThanACellMayHaveIsCutInTwoAlongItsArms(t *testin
 		t.Errorf("the middle's halves part straight along %d of the four axes", straight)
 	}
 }
+
+func TestABanksFootMeetsTheGroundAtOneInOne(t *testing.T) {
+	// a road along a hillside rising a half across it: the ground 3 m past the bank's crest
+	// lies higher than the road by more than a metre
+	n, err := roads.NewNetwork([]mapfile.Feature{line{"service", nil,
+		[]geom.Vec{vec(0, 100), vec(200, 100)}}.feature()}, table)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hill := func(at geom.Vec) float32 { return 0.5 * (at.Y - 100) }
+	b := site.Lay(n, site.Config{Ground: hill})
+	feet := 0
+	for _, p := range b.Points {
+		if p.Kind != site.Bank || p.At.X < 50 || p.At.X > 150 || p.At.Y < 104 {
+			continue
+		}
+		// the crest stands at the road's height, the foot on the ground as far past it
+		if math.Abs(float64(p.Height-hill(p.At))) > 0.05 {
+			continue
+		}
+		feet++
+		if rise, run := float64(p.Height), float64(p.At.Y-100)-4; rise > run+0.05 {
+			t.Errorf("a bank's foot at %v rises %.2f m over %.2f m past its crest", p.At, rise,
+				run)
+		}
+	}
+	if feet == 0 {
+		t.Errorf("no bank's foot stands on the hillside")
+	}
+}

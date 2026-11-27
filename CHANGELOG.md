@@ -219,6 +219,9 @@
   before a hierarchy stands; one read from its file waits for nothing.
 
 **Fixed**
+- `mosaic/site`: a road's bank meets the ground at one in one (`Rules` 10): where the ground
+  beside lies higher or lower than the road, a foot of the bank stands on it as far past the
+  bank as it lies off, within the road's mask.
 - `mosaic/site`: a crossing's kerbs are dropped (`Rules` 9): the pavement across its way stands
   at the carriageway's height and rises to its kerb along a ramp of one in ten either side, an
   end line's rows of a junction's middle at its arm's height across it; a walker met a kerb at

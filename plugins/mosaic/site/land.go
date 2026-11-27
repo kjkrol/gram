@@ -259,9 +259,10 @@ func (b *builder) rowsBeyond(sd side, bs beyond, at, left xy) []row {
 			if pk := b.parkAt(q); pk != nil {
 				out = append(out, row{off: float32(sd.sign * m), kind: CarPark,
 					cell: b.areaCell(pk, q), turn: turnPark, park: pk.q + 1})
+				return append(out, sd.bank)
 			}
 		}
-		return append(out, sd.bank)
+		return append(out, b.slopeFoot(sd, at, left, far)...)
 	}
 	var out []row
 	edge, own := sd.kerb, sd.inner
@@ -420,6 +421,33 @@ func (b *builder) kerbDepth(k roads.Kerb) (float64, bool) {
 		return 0, false
 	}
 	return float64(r.rows.half) - near, true
+}
+
+// slopeFoot is a side's bank at a station, its outermost row far from the path: its crest at
+// the road's height, and where the ground beside lies higher or lower its foot, as far past
+// the crest as the ground there lies off it, a slope of one in one, on the ground; no farther
+// than the ground's own points give way, the board's ground beyond untouched
+func (b *builder) slopeFoot(sd side, at, left xy, far float64) []row {
+	crest := sd.bank
+	if far <= 0 {
+		return []row{crest}
+	}
+	top := float64(b.ground(at))
+	from := math.Abs(float64(crest.off))
+	// as far as the ground lies off there: on a hillside gentler than one in one it settles
+	d := 0.0
+	for range 16 {
+		p := at.add(left.mul(sd.sign * (from + d)))
+		d = math.Min(margin, math.Abs(float64(b.cfg.Ground(p.vec()))-top))
+	}
+	if d < bankLeast {
+		return []row{crest}
+	}
+	foot := crest
+	p := at.add(left.mul(sd.sign * (from + d)))
+	foot.off = float32(sd.sign * (from + d))
+	foot.lift = b.cfg.Ground(p.vec()) - b.ground(at)
+	return []row{crest, foot}
 }
 
 // facingRow is the row of what lies across a narrow land's kerb that stands at a place: the

@@ -72,7 +72,10 @@
 //
 // What closes a cell with nothing laid past it, a road's end meeting nothing, a cap, a loose
 // footway's end, a square's or a car park's closing row and a junction's closing verge, is
-// closed in the picture by a row of the bank past it, as a road's verge along it is.
+// closed in the picture by a row of the bank past it, as a road's verge along it is. Where the
+// ground beside a road lies higher or lower than the road, its bank has a foot on the ground
+// as far past it as the ground lies off, a slope of one in one, as far as the ground's own
+// points give way to the road.
 //
 // A board is the same wherever its map lies in the world: a line's rows are laid in the frame
 // of its path's start, a place the board works out is kept on a grid of 1/256 m (what a
