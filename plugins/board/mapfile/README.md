@@ -96,6 +96,8 @@ skipped by the rest. The mosaic's:
 mosaic:
   apart: 2              # how far apart the ground's points lie at their finest; 2 unset
   rungs: 6              # over how many rungs they thin out where the heights let them; 6 unset
+  coast: {least: 0.5}   # the least height of the land within the level's coasts, metres; a
+                        # level with coasts names it
 ```
 
 ## Heights
@@ -131,7 +133,10 @@ its shape as OpenStreetMap tells it:
 | `Steps` | `highway=steps` | `LineString` | a flight of steps |
 | `Square` | `highway=pedestrian` | `Polygon` | a square (`area=yes` in OpenStreetMap) |
 | `Parking` | `amenity=parking` | `Polygon` | a car park; `parking` says of what kind |
-| `Other` | anything else | any | land, water, a place, a ford: its reader's by its tags |
+| `Coast` | `natural=coastline` | `Polygon` | the land within a coastline, an island's or an islet's; the sea lies outside every one |
+| `Stream` | `waterway=stream` or `river` | `LineString` | water running down its own bed, a river a wider one; under the ground where `tunnel` is other than `no` or `location=underground` |
+| `Channel` | `waterway=canal`, `drain` or `ditch` | `LineString` | water led along a bed dug for it: a canal, a ditch, an island's levadas |
+| `Other` | anything else | any | land, a place, a ford: its reader's by its tags |
 
 The roadways and the pedestrian streets are the level's **roads** (`File.Network`); a pavement,
 a crossing and steps are ways to walk, roads of none. Of a feature of a kind but `Other` the
@@ -148,6 +153,18 @@ rules read these tags alone (`mapfile.Keys`), so a map maker writes it with thes
 | `bridge`, `tunnel`, `layer` | over or under: a bridge, a tunnel, and the layer it lies on |
 | `location`, `indoor` | `location=underground` or `indoor`: under the ground or within, with no tunnel |
 | `parking` | a car park's: `surface`, `street_side`, `lane`, `underground`, `multi-storey`, `rooftop` |
+| `natural` | `coastline`: the area is the land within a coastline |
+
+Of a stream and a channel the rules read these alone (`Kind.Keys`), and `mapfile.Keys` is every
+kind's together:
+
+| Tags | What they tell |
+|---|---|
+| `waterway` | the kind: `stream`, `river`, `canal`, `drain`, `ditch` |
+| `name` | its name |
+| `width` | metres |
+| `intermittent` | `yes`: dry part of the year |
+| `tunnel`, `layer`, `location` | under the ground: a culvert or a tunnel |
 
 ### Readers
 
@@ -215,10 +232,10 @@ tiles: {side: 1024, margin: 32, tiers: [0, 3]}
   picks a multiple of its world's sector side. Tiles count from the north-west corner, as an
   image's rows do; one at the level's edge is as small as the level leaves it.
 - Two tiers. `0` is the level as it is. `3`, the overview, has tiles eight times the side,
-  heights every eighth pixel (taken, not averaged), the roads and the squares, never a way to
-  walk, and of the rest only what the cutter is told is drawn from far off
-  (`Cutting.Overview`; the mosaic's, unset: whatever is 64 m or more across). A line is never
-  simplified, in either.
+  heights every eighth pixel (taken, not averaged), the roads, the squares and the coasts, never
+  a way to walk nor a water's line, and of the rest only what the cutter is told is drawn from
+  far off (`Cutting.Overview`; the mosaic's, unset: whatever is 64 m or more across). A line is
+  never simplified, in either.
 - A tile with no height over zero and nothing on it is not written, and a tile absent is the
   sea: level zero, nothing on it.
 - A tile's heights reach one pixel into the next tile, the edge both share, and every tile is
@@ -230,10 +247,11 @@ tiles: {side: 1024, margin: 32, tiers: [0, 3]}
   `clipped=true` and keeping the area's id.
 - Places stay the level's, metres east and north of its south-west corner, in every tile.
 
-A reader takes a level in tiles as it needs it: `File.Tiled` and `File.Tier` say what there
-is, `Within` and `HeightAtTier` read the tiles a place asks for, `NetworkAt` the roads of a
-tier, `BoardWithin` the board, and `File.Hold` bounds how many tiles' heights stay read. The
-mosaic's census and bake lay its ground so, a tile at a time.
+A reader takes a level in tiles as it needs it: `File.Tiled`, `File.Tier` and `File.Margin` say
+what there is (`Margin`: how far past its tile what a tile holds may lie, an area wider than a
+tile cut to the tile grown by it), `Within` and `HeightAtTier` read the tiles a place asks for,
+`NetworkAt` the roads of a tier, `BoardWithin` the board, and `File.Hold` bounds how many
+tiles' heights stay read. The mosaic's census and bake lay its ground so, a tile at a time.
 
 ## A board in the tiles
 
