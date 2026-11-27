@@ -424,10 +424,12 @@ Madeira at 100 m a cell, gram's own examples till v0.22.0.
   middle is its anchor, `CellAt` a square of 32 m of the index then the outline (a place on an
   edge two share is the cell a ray across leaves it in, so none is in two), `CellSpan` the
   index's side; since W4 its neighbours are the level's, in the level's order (`Back` from an
-  index built as it is read, `StepOf` anchor to anchor, `Portal` as kept). A portal lies on
-  its own cell's outline, not always on the neighbour's: the bake takes the cell's longest run
-  of edges whose middles face the neighbour, and a neighbour met at a point alone its nearest
-  corner (the island: 1 % past 0.25 m, the worst 260 m off; W6 steps through them). `Lay` takes the
+  index built as it is read, `StepOf` anchor to anchor, `Portal` as kept). A portal is the
+  longest stretch both outlines share, worked out of the two rings alone, never by probing the
+  plane across an edge's middle (a run's last edge reached past the border, 260 m off at a
+  point-toucher): rings agree only within a centimetre (straightened to a millimetre, float32
+  at 48 km), and an edge of one leaving the other within that slack ends a stretch at a corner
+  of one alone, so its ends are snapped to the corner nearest both. `Lay` takes the
   kinds from the level's `geography: board:` table and the drawn surfaces' from `surfaces:`
   (`Read.Surface`, the topography's colours); a level of its own ground, kinds or ways is
   refused there, and so is a world whose unit is not the map's metre. Saved whole (stage W2):
@@ -1593,16 +1595,15 @@ a level's board (`Map.Lay`), counts it (`CensusOf`) and bakes its ground into th
   Funchal's test 97 of 2 193 triangles at L4 after L3), so a window is laid fresh and shown at L4
   before L3, never reused; the same plane laid in another order still differs at L4 by up to
   10 cm in a few corners and turns the ways up off slivers (0.1 % of the triangles), the
-  standard scale exactly, so the tests match within a unit and count the rest. **Not even one
-  binary bakes alike twice where a window's plane is sparse** (met in W3): a plane showing a box
-  of more squares than its store holds walks the store's map (the library's `refresh`), in the
-  order Go gives it, so the step faces of the kerbs there go to either cell run to run (the
-  flat testdata's standard meshes, 1–2 % of their triangles); compare bakes as the tests do,
-  never byte for byte, there. The plane snaps its sites: an anchor is the plane's lead, never
-  the board point's place. A board's cell is told across windows by its group, found through
-  any of its points laid, never by its lead in the window: a neighbour reaching past the window
-  laid has another lead there. A step's face is the cell's the plane numbers first: its kind and
-  facing follow the order of laying.
+  standard scale exactly, so the tests match within a unit and count the rest. A bake is the
+  same files every run only while the library brings points into the view in one order: a
+  plane showing a box of more squares than it holds walks the squares it holds sorted as the
+  box's (`refresh`); walked in Go's map order the kerbs' faces went to either cell run to run
+  (the flat testdata's road row), so bakes compare byte for byte. The plane snaps its sites:
+  an anchor is the plane's lead, never the board point's place. A board's cell is told across
+  windows by its group, found through any of its points laid, never by its lead in the window:
+  a neighbour reaching past the window laid has another lead there. A step's face is the
+  cell's the plane numbers first: its kind and facing follow the order of laying.
 - **The level is lean** (stage W1c, the user's word, 2026-11-26): the view's own stations of a
   line stand only as far as the drawing needs them (`mosaic/site`'s `needs`: the height and the
   rows' places, out to the line's reach, against the line through the game's stations either

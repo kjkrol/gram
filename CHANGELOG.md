@@ -168,6 +168,14 @@
   under its setting and in its line, on the ground the frame drew.
 
 **Fixed**
+- `mosaic.Bake`: a cell's portal is the longest stretch of edge its outline and its
+  neighbour's share, each end a corner of one lying on the other; a neighbour met at a point
+  alone has that point, one all round a ring the ring from its first corner to the one halfway
+  round. A stretch's last edge reached past where the two part, and a neighbour met at a point
+  had the cell's corner nearest its anchor, up to 260 m off on the island.
+- `mosaic.Bake` writes the same files on every run where a window's plane holds few points too,
+  the mosaic library walking a plane's squares in order: the faces of the kerbs went to either
+  cell beside them.
 - `mosaic.CensusOf` lays a window as far as the cells it counts reach: a cell reaching more
   than half a kilometre past its window failed the census.
 - `roads/site`: junctions whose outlines crossed themselves are shaped. A road ending loose
@@ -208,6 +216,8 @@
   leaves it over.
 
 **Changed**
+- `board/mapfile`: `cells.bin` of format 2, its portals on both cells' outlines: a level baked
+  before is refused, to be baked anew.
 - Breaking: `board/grid.Grid` is what every grid answers, its directions apart: a cell's
   neighbours one by one, `Degree(c)` of them (`Toward(c, i)` for `i` below it), which of its
   neighbour's own a cell is (`Back`), the step between their middles (`StepOf`) and the edge

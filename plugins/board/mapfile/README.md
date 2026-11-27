@@ -322,7 +322,7 @@ out/
 - `KeepGround` and `KeepCells` write a tile's, `KeepGrounded` the manifest's part;
   `File.GroundKept`, `File.GroundOf` and `File.CellsOf` read them.
 
-`cells.bin`, little-endian: `GRCL`, the format's version `1` and the rules' version (`uint32`
+`cells.bin`, little-endian: `GRCL`, the format's version `2` and the rules' version (`uint32`
 each), then a zlib stream of the body: four counts (`uint32`): cells, rings, corners, neighbours;
 then the cells, each a column of their count, the 32-bit ones as differences as `board.bin`'s:
 
@@ -338,11 +338,12 @@ then the cells, each a column of their count, the 32-bit ones as differences as 
 then a column of each ring's corners' count; then the corners, x, y and the ground's height at
 the corner on the cell's side (`float32` columns), ring after ring, cell after cell: round each
 piece the way round that turns left, round each hole the other way; then the neighbours, cell
-after cell: the neighbour's id (`uint32`), the ends of the longest stretch of edge the two share
-(x, y of one, x, y of the other, `float32`) and how much higher the ground lies on the
-neighbour's side of it (the kerb, metres, `float32`). A neighbour sharing a corner alone has its
-portal's ends both at that corner, and one all round a ring of the cell's both at the ring's
-first corner.
+after cell: the neighbour's id (`uint32`), the ends of the longest stretch of edge the two
+outlines share, each a corner of one lying on the other (x, y of one, x, y of the other,
+`float32`), and how much higher the ground lies on the neighbour's side of it (the kerb, metres,
+`float32`). A neighbour met at a point alone has its portal's ends both at that point, its kerb
+0, and one all round a ring of the cell's the ring from its first corner to the one halfway
+round. A reader refuses the format before, whose portals could end off the neighbour's outline.
 
 `ground.bin`, little-endian:
 

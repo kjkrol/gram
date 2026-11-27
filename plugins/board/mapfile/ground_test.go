@@ -1,6 +1,7 @@
 package mapfile_test
 
 import (
+	"encoding/binary"
 	"math"
 	"os"
 	"path/filepath"
@@ -208,5 +209,14 @@ func TestATilesCellsAreReadAsTheyWereKept(t *testing.T) {
 		if read, err := l.CellsOf(0, 0, rules); err == nil && reflect.DeepEqual(read, cells) {
 			t.Errorf("the byte %d changed, the cells read as kept", at)
 		}
+	}
+	// the format before kept a portal off the neighbour's outline
+	old := append([]byte(nil), raw...)
+	binary.LittleEndian.PutUint32(old[4:], 1)
+	if err := os.WriteFile(file, old, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := l.CellsOf(0, 0, rules); err == nil {
+		t.Error("cells of the format 1 read")
 	}
 }

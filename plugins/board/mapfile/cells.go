@@ -50,7 +50,7 @@ type Neighbour struct {
 
 const (
 	cellsFile   = "cells.bin"
-	cellsFormat = 1
+	cellsFormat = 2
 )
 
 var cellsMagic = [4]byte{'G', 'R', 'C', 'L'}

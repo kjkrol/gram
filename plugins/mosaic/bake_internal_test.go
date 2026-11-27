@@ -506,3 +506,47 @@ func TestABakedLevelKeepsTheCellsOfTheGame(t *testing.T) {
 		kinds[GroundCell]+kinds[SeaCell], most)
 	coreHolds(t, read)
 }
+
+// TestAPortalIsTheLongestStretchBothOutlinesShare holds a cell's portal to the outlines it lies
+// between: a stretch ending where a third cell meets the side, the longer of two, a point, a
+// ring all round both ways, outlines millimetres apart, and an edge leaving the side within
+// reach of it.
+func TestAPortalIsTheLongestStretchBothOutlinesShare(t *testing.T) {
+	v := geom.NewVec
+	box := [][]geom.Vec{{v(0, 0), v(4, 0), v(4, 2), v(0, 2)}}
+	holed := [][]geom.Vec{
+		{v(0, 0), v(10, 0), v(10, 10), v(0, 10)},
+		{v(4, 4), v(4, 6), v(6, 6), v(6, 4)},
+	}
+	island := [][]geom.Vec{{v(4, 4), v(6, 4), v(6, 6), v(4, 6)}}
+	leaving := v(1+(0.0098-0.0014)/math.Sqrt2, 2+(0.0098+0.0014)/math.Sqrt2)
+	cases := []struct {
+		name          string
+		rings, theirs [][]geom.Vec
+		want          [2]geom.Vec
+	}{
+		{"to a third cell", box, [][]geom.Vec{{v(0, 2), v(2, 2), v(2, 3), v(0, 3)}},
+			[2]geom.Vec{v(2, 2), v(0, 2)}},
+		{"the longer of two", [][]geom.Vec{{v(0, 0), v(10, 0), v(10, 2), v(0, 2)}},
+			[][]geom.Vec{{v(0, 2), v(3, 2), v(3, 3), v(6, 3), v(6, 2), v(10, 2), v(10, 5),
+				v(0, 5)}},
+			[2]geom.Vec{v(10, 2), v(6, 2)}},
+		{"a point", [][]geom.Vec{{v(0, 0), v(1, 0), v(1, 1), v(0, 1)}},
+			[][]geom.Vec{{v(1, 1), v(2, 1), v(2, 2), v(1, 2)}}, [2]geom.Vec{v(1, 1), v(1, 1)}},
+		{"a hole all round", holed, island, [2]geom.Vec{v(4, 4), v(6, 6)}},
+		{"an island all round", island, holed, [2]geom.Vec{v(4, 4), v(6, 6)}},
+		{"millimetres apart", box, [][]geom.Vec{{v(0, 2.003), v(2, 2.002), v(2, 3), v(0, 3)}},
+			[2]geom.Vec{v(2, 2.002), v(0, 2.003)}},
+		{"leaving within reach",
+			[][]geom.Vec{{v(0, 0), v(4, 0), v(4, 2), v(1, 2), v(0, 3)}},
+			[][]geom.Vec{{v(4, 2), v(4, 4), v(0.5, 4), leaving, v(1, 2)}},
+			[2]geom.Vec{v(4, 2), v(1, 2)}},
+	}
+	for _, c := range cases {
+		run := portalOf(c.rings, sidesOf(c.rings, nil), boxOf(slices.Concat(c.rings...)),
+			c.theirs, turning(c.rings))
+		if run.ends != c.want && run.ends != [2]geom.Vec{c.want[1], c.want[0]} {
+			t.Errorf("%s: the portal runs %v, want %v", c.name, run.ends, c.want)
+		}
+	}
+}
