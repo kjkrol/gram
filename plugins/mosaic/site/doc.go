@@ -36,18 +36,21 @@
 // last row before it mirrored past its edge.
 //
 // A junction's outline holds its cells: a point of its middle near it has its mirror across
-// it, of the land beyond a kerb or of an arm's lane, and a point of the land near a kerb its
-// own in the middle; an end line has a pair more beside each kerb its lanes' rows stand far
-// from, and no other point of the middle stands nearer it than they do; a kerb's row folding
-// on a tight bend is led in nearer the kerb, paired; against a road across with no land
-// between, the junction's kerb is the line. Nothing of the middle stands past the outline and
-// nothing of the land within it, its own or another road's; a junction no road leaves is
-// closed round by a verge of its own.
+// it, of an arm's lane across an end line, and across a corner's kerb a station of the
+// corner's rows at its foot, the kerb's own row as deep as the point where it stands nearer
+// than the middle's row, so every edge of the land beyond stays on its pairs; a point of the
+// land near a kerb has its own in the middle; an end line has a pair more beside each kerb its
+// lanes' rows stand far from, and no other point of the middle stands nearer it than they do;
+// a kerb's row folding on a tight bend is led in nearer the kerb, paired; against a road across
+// with no land between, the junction's kerb is the line. Nothing of the middle stands past the
+// outline and nothing of the land within it, its own or another road's; a junction no road
+// leaves is closed round by a verge of its own.
 //
 // What stands beyond a kerb is told at each of its places by the network's reaches: its
 // pavement and its verge where the land has room for them, else the land between roads, a
 // separator, one cell of the land's (every 400 m along it at most) down to its tips and the
-// noses where two roads part, held along both its edges by pairs of rows mirrored in them,
+// noses where two roads part, held along both its edges by pairs of rows mirrored in them, as
+// deep along an edge whichever side lays them and square to it,
 // the pavement ending on a line across where it has no room, the land two kerbs face each
 // other across one land's however the network walked it; with no land left, the two kerbs
 // are one line amid it. An islet, an island between roads, is one cell of its own; a
@@ -64,6 +67,10 @@
 // mirrored in the cut, where both halves come under and stay whole; a road's strip's cell of
 // more than 32 is cut amid its stations into the fewest runs that bring each under, none of
 // its points moved.
+//
+// What closes a cell with nothing laid past it, a road's end meeting nothing, a cap, a loose
+// footway's end, a square's or a car park's closing row and a junction's closing verge, is
+// closed in the picture by a row of the bank past it, as a road's verge along it is.
 //
 // A board is the same wherever its map lies in the world: a line's rows are laid in the frame
 // of its path's start, a place the board works out is kept on a grid of 1/256 m (what a

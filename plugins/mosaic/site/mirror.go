@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	roads "github.com/kjkrol/gram/plugins/roads/site"
+	"github.com/kjkrol/mosaic/plane"
 )
 
 // The rules of the mirrors across a junction's outline, from the mosaic's proof, lengths in
@@ -25,6 +26,9 @@ const (
 	mirrorDonor = 3.0
 	// the side of the squares the laid points are found by place in
 	mirrorCell = 2.0
+	// how near a corner's kerb a mirror's foot lies to be that corner's, and how much nearer
+	// the kerb than its own row a point of the middle stands to have its own mirror beyond it
+	mirrorSame = 0.05
 )
 
 // laidIndex is the board's laid points by the squares of mirrorCell they stand in
@@ -149,6 +153,8 @@ func (b *builder) mirrorJunction(j *junc, ix laidIndex) {
 		b.board.Points = append(b.board.Points, p)
 		k := mirrorKey(xyOf(p.At))
 		ix[k] = append(ix[k], len(b.board.Points)-1)
+		at := xyOf(p.At)
+		b.laid[laidKey(at)] = append(b.laid[laidKey(at)], laidPoint{at, p.Group, notThing})
 		return true
 	}
 	for _, i := range outer {
@@ -200,6 +206,9 @@ func (b *builder) mirrorJunction(j *junc, ix laidIndex) {
 				pt.Height += b.ground(m)
 				pt.Group = b.cellOf(cell)
 			} else {
+				if b.kerbHeld(j, ix, f, d) {
+					continue
+				}
 				donor := b.donor(j, ix, m)
 				if donor < 0 || b.overRoad(j, m, d) {
 					continue
@@ -212,6 +221,53 @@ func (b *builder) mirrorJunction(j *junc, ix laidIndex) {
 			put(pt)
 		}
 	}
+}
+
+// kerbHeld holds a corner's kerb against a point of the middle d inside it, f its foot on the
+// kerb: a station of the corner's rows stands at f, the kerb's own row d beyond it where the
+// point stands nearer than the middle's row. A lone point of the land there toothed every edge
+// beyond it.
+func (b *builder) kerbHeld(j *junc, ix laidIndex, f xy, d float64) bool {
+	ci, s := b.cornerNear(j, f)
+	if ci < 0 || j.kerbs[ci] == nil {
+		return false
+	}
+	k := j.kerbs[ci]
+	if at := k.path.point(s); at.sub(f).len() > mirrorSame {
+		return false
+	}
+	// within a cut's pair of rows, or an end's, a station would stand amid the pair, and by a
+	// footway amid its own
+	for _, c := range k.cuts {
+		if math.Abs(c-s) < cutHalf {
+			return false
+		}
+	}
+	reach, byFoot := math.Abs(float64(k.sd.bank.off))+cutHalf, false
+	b.footsNear(f, -1, reach, func(ft *foot, off, along float64) {
+		byFoot = byFoot || along > -reach && along < ft.path.total+reach &&
+			math.Abs(off) < float64(ft.rows.reach())+cutHalf
+	})
+	if byFoot {
+		return false
+	}
+	from := len(b.board.Points)
+	at, dir := k.path.frame(s)
+	pt := plane.Point{At: at.placed(), Height: b.ground(at), Keep: b.cfg.Keep}
+	st := station{at: at, left: dir.left(), p: pt, n: b.numbered()}
+	b.cornerRows(j, ci, st, s, d)
+	b.accept()
+	held := false
+	for i := from; i < len(b.board.Points); i++ {
+		p := b.board.Points[i]
+		if p.Drawn || p.Group == 0 {
+			continue
+		}
+		q := mirrorKey(xyOf(p.At))
+		ix[q] = append(ix[q], i)
+		held = held || p.laid == st.n && !inside(j.outline, xyOf(p.At))
+	}
+	return held
 }
 
 // footOn is the place on a piece of a junction's outline, its edges given, nearest a place

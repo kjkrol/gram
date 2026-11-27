@@ -44,8 +44,8 @@ func TestTheBoardOfFunchal(t *testing.T) {
 	if c.Unlaid != 0 {
 		t.Errorf("%d junctions of the ground not laid", c.Unlaid)
 	}
-	want := map[site.Kind]int{site.Lane: 129, site.Pavement: 47, site.Verge: 264,
-		site.Middle: 52, site.Sector: 6, site.Island: 1, site.Separator: 3, site.Islet: 3,
+	want := map[site.Kind]int{site.Lane: 129, site.Pavement: 46, site.Verge: 262,
+		site.Middle: 52, site.Sector: 6, site.Island: 1, site.Separator: 4, site.Islet: 2,
 		site.Square: 6, site.Pedestrian: 9, site.Footway: 22, site.Green: 23, site.Crossing: 12,
 		site.Steps: 2, site.CarPark: 5}
 	for k, n := range want {
@@ -91,7 +91,7 @@ func TestTheBoardOfFunchal(t *testing.T) {
 		t.Errorf("crossings by the sides they reach a walkable cell on %v, costing %d cells, "+
 			"the most %d", c.Crossings, c.Cost, c.Costliest)
 	}
-	if c.Walks != 44 || c.WalksApart != 53 || c.Parked < 12000 {
+	if c.Walks != 42 || c.WalksApart != 51 || c.Parked < 12000 {
 		t.Errorf("the walkable cells in %d parts, %d with no crossing; car parks of %.0f m²",
 			c.Walks, c.WalksApart, c.Parked)
 	}

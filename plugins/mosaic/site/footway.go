@@ -570,6 +570,14 @@ func (b *builder) footEnd(f *foot, e int) {
 					turn: turnCap, test: Verge, foot: f.fi + 1})
 			}
 		}
+		w := 0.0
+		for _, st := range f.f.Across.Strips {
+			if !st.Kind.Within() && st.Offset > 0 {
+				w = float64(st.Width)
+			}
+		}
+		b.closeAcross(at, out, left, h+math.Max(2*(w-h), bankLeast), f.rows,
+			cand{thing: f.thing, foot: f.fi + 1})
 		reach := float64(f.rows.reach()) + margin
 		b.board.Masks = append(b.board.Masks, corridor([]xy{at, at.add(out.mul(reach))}, reach))
 		return

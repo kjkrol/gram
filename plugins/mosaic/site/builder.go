@@ -122,8 +122,10 @@ type junc struct {
 	own     map[int]bool
 	kerb    float32
 	stopgap bool
-	// ends are the places of the rows across each arm's end line on the arm's side
-	ends [][]xy
+	// ends are the places of the rows across each arm's end line on the arm's side, kerbs
+	// what each corner with land of a road's beyond it lays along its kerb
+	ends  [][]xy
+	kerbs []*kerbRows
 }
 
 // in reports whether a place lies in the junction's ground deeper than slack
@@ -220,6 +222,8 @@ type builder struct {
 	passageSegs  map[[2]int][]*passage
 	linkBreaks   map[int][]float64
 	refugeBreaks map[int][]float64
+	// the points laid by the squares of laidSide they stand in
+	laid map[[2]int][]laidPoint
 }
 
 // the side of the squares the roads are found by place in
@@ -393,6 +397,9 @@ func (b *builder) plan() {
 				}
 			case p.Kind == roads.DeadEnd:
 				r.ends[e], r.half[e] = deadEnd, h
+			case p.Kind != roads.Edge:
+				// an end meeting nothing laid is a line across too, closed past it
+				r.half[e] = h
 			}
 		}
 		n := max(1, int(math.Ceil(r.path.total/longest)))
@@ -639,16 +646,10 @@ func (b *builder) add(c cand) { b.cands = append(b.cands, c) }
 // them: they tell where a row runs between the game's points
 func (b *builder) accept() {
 	slices.SortStableFunc(b.cands, func(x, y cand) int { return x.turn - y.turn })
-	type laid struct {
-		at    xy
-		group plane.Group
-		thing int
+	if b.laid == nil {
+		b.laid = map[[2]int][]laidPoint{}
 	}
-	const near = 2.0
-	grid := map[[2]int][]laid{}
-	sq := func(p xy) [2]int {
-		return [2]int{int(math.Floor(p.x / near)), int(math.Floor(p.y / near))}
-	}
+	grid, sq := b.laid, laidKey
 	for _, c := range b.cands {
 		at := xyOf(c.p.At)
 		if !b.inArea(at) {
@@ -693,12 +694,30 @@ func (b *builder) accept() {
 			b.board.Report.Dropped[c.test.String()+": too near another point"]++
 			continue
 		}
-		grid[s] = append(grid[s], laid{at, g, c.thing})
+		grid[s] = append(grid[s], laidPoint{at, g, c.thing})
 		c.p.Group = g
 		b.board.Points = append(b.board.Points, Point{Point: c.p, Kind: c.kind,
 			station: c.station, laid: c.laid, off: c.off})
 	}
 	b.cands = nil
+}
+
+// laidPoint is a point laid, by its place: its group and its thing, notThing where no more told
+type laidPoint struct {
+	at    xy
+	group plane.Group
+	thing int
+}
+
+// the side of the squares the laid points are found by place in, metres, and the thing of a
+// point laid past the turns
+const (
+	laidSide = 2.0
+	notThing = math.MinInt
+)
+
+func laidKey(p xy) [2]int {
+	return [2]int{int(math.Floor(p.x / laidSide)), int(math.Floor(p.y / laidSide))}
 }
 
 // how far round the ground's extent a thing is laid, metres: its points within the extent

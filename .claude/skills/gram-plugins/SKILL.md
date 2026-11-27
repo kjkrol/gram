@@ -1574,7 +1574,11 @@ a level's board (`Map.Lay`), counts it (`CensusOf`) and bakes its ground into th
   face), cut along its longest stretch every 400 m: a tip, a nose and the reach between are
   one cell without the proof's joining. The proof's bundles (one road's stations carried
   across) are replaced by each side laying the pair at the far edge too (`rowsBeyond`):
-  without it a 1.5 m median had teeth a metre deep between the two sides' stations. Traps
+  without it a 1.5 m median had teeth a metre deep between the two sides' stations. Every pair
+  along a narrow land's edge is as deep whichever side lays it and square to that edge (W7c):
+  pairs of two depths, or laid square to the road across where the land narrows, sawed it. The
+  two sides' reaches may disagree on a pavement kept: the kerb across that keeps one by its own
+  reach gets no pair from across (a lane's point stood amid its pavement's pairs). Traps
   met: a dead end the board cuts back still faces the kerb in the network's reaches (`beyondAt`
   asks the road laid); across overlapping carriageways the ray leaves through the far kerb, so
   the kerb across is the near one, else the mirror rows take the far lane and the lanes
@@ -1597,7 +1601,17 @@ a level's board (`Map.Lay`), counts it (`CensusOf`) and bakes its ground into th
   land. The keep rule measures from the end line's foot to its rows, not a flat distance: a
   step's stations put the middle's row half a metre from the line amid two lanes' rows. A
   junction's stray of up to half its gap where it faces another junction or a square across no
-  land (the line amid) is by design.
+  land (the line amid) is by design. A mirror across a corner's kerb comes with the corner's
+  whole station at its foot (`kerbHeld`, stage W7c): a lone point of a strip between its pairs
+  put a tooth into every edge beyond it, up to half the stations' spacing deep (the island's
+  pavements' teeth); within half a metre of a reach's change, a corner's end or a footway the
+  old lone mirror stays.
+
+- **Whatever closes a cell with nothing laid past it is closed by a bank row** (W7c): a road's
+  end meeting nothing (a portal onto a level not laid, a joint with no road), a cap, a loose
+  footway's end, a square's or a car park's closing row, a junction's closing verge. Without it
+  the cell reached on to the ground's own points, wedges of 10–48 m. A road at the world's edge
+  stays open.
 
 - **Footways and green strips** (stage 6, 2026-11-24): a footway is laid by the board as a
   road is (rows, stations, pieces of 400 m), its sides told by the kerbs' reaches that meet it

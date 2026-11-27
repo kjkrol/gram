@@ -304,7 +304,9 @@ func (b *builder) rowsBeyond(sd side, bs beyond, at, left xy) []row {
 		}
 		return out
 	}
-	d := math.Min(c, (g-rowsApart)/2)
+	// every pair along a narrow land's edges as deep, the far edge's laid from across too:
+	// pairs of two depths along one line saw it
+	d := math.Min(c, math.Min(noseHalf, (g-rowsApart)/2))
 	land := row{kind: bs.land.Kind, cell: bs.land, lift: sd.lift, turn: turnLand}
 	if bs.land.Kind == Islet {
 		land.turn = turnIslet
@@ -319,13 +321,105 @@ func (b *builder) rowsBeyond(sd side, bs beyond, at, left xy) []row {
 	// the edge across the land held here too by a pair of rows mirrored in it, so both its
 	// edges stand on their lines whichever side's stations a place lies between
 	d2 := math.Min(noseHalf, (g-rowsApart)/2)
+	if c2, ok := b.kerbDepth(f.Kerb); ok {
+		d2 = math.Min(d2, c2)
+	}
+	// square to the kerb across, which runs at an angle to this one where the land narrows; none
+	// where that kerb keeps its pavement after all, its own pairs holding its edge
+	near, far, kept := b.across(f, at.add(left.mul(sd.sign*(edge+g))), d2)
+	if kept {
+		return out
+	}
 	if g-d2 > d+rowsApart/2 {
-		out = append(out, shift(land, edge+g-d2))
+		r := shift(land, edge+g-d2)
+		r.at = near
+		out = append(out, r)
 	}
 	if fr, ok := b.facingRow(f, at.add(left.mul(sd.sign*(edge+g+d2)))); ok {
-		out = append(out, shift(fr, edge+g+d2))
+		r := shift(fr, edge+g+d2)
+		r.at = far
+		out = append(out, r)
 	}
 	return out
+}
+
+// across is where a pair of rows d either side of the kerb across a land stands, square to it,
+// a place k on it given: this side's and the far side's, none where the kerb is no road's or
+// junction's; and whether that kerb keeps its pavement there as its own reach tells
+func (b *builder) across(f roads.Facing, k xy, d float64) (near, far *xy, kept bool) {
+	var l *line
+	out := 1.0
+	var kerb float64
+	switch {
+	case f.Kerb.Stretch >= 0:
+		o := b.roads[f.Kerb.Stretch]
+		if o == nil {
+			return nil, nil, false
+		}
+		l, kerb = o.path, float64(o.rows.half)
+		if !f.Kerb.Left {
+			out = -1
+		}
+		along, _ := l.foot(k)
+		back, narrow := b.facingAt(f.Kerb, along+o.from)
+		if narrow && back.Walk && o.walk[sideOf(out)] > 0 {
+			return nil, nil, true
+		}
+	case f.Kerb.Junction >= 0:
+		j := b.juncs[f.Kerb.Junction]
+		if j == nil || j.stopgap || j.kerbs == nil || j.kerbs[f.Kerb.Corner] == nil {
+			return nil, nil, false
+		}
+		// the land lies on a corner's kerb's right
+		l, out = j.kerbs[f.Kerb.Corner].path, -1
+	default:
+		return nil, nil, false
+	}
+	s, _ := l.foot(k)
+	if s < 0 || s > l.total {
+		return nil, nil, false
+	}
+	at, dir := l.frame(s)
+	n := dir.left().mul(out)
+	at = at.add(n.mul(kerb))
+	a, c := at.add(n.mul(d)), at.sub(n.mul(d))
+	return &a, &c, false
+}
+
+// kerbDepth is how far inside a kerb the carriageway's row nearest it stands: a road's, or a
+// junction's corner's inside its middle, which the land beyond pairs; none where neither
+func (b *builder) kerbDepth(k roads.Kerb) (float64, bool) {
+	var r *road
+	sign := -1.0
+	switch {
+	case k.Stretch >= 0:
+		r = b.roads[k.Stretch]
+		if k.Left {
+			sign = 1
+		}
+	case k.Junction >= 0:
+		if b.juncs[k.Junction] == nil || b.juncs[k.Junction].stopgap {
+			return 0, false
+		}
+		end, on := b.net.Owner(k.Junction, k.Corner)
+		r, sign = b.roads[end.Stretch], float64(on)
+	}
+	if r == nil {
+		return 0, false
+	}
+	near := math.Inf(-1)
+	for i, s := range r.s.Across.Strips {
+		if !s.Kind.Within() {
+			continue
+		}
+		for _, o := range r.rows.strips[i] {
+			near = math.Max(near, sign*float64(o))
+		}
+	}
+	if math.IsInf(near, -1) {
+		return 0, false
+	}
+	return float64(r.rows.half) - near, true
 }
 
 // facingRow is the row of what lies across a narrow land's kerb that stands at a place: the
@@ -635,6 +729,9 @@ func (b *builder) put(st station, r row, path *line, thing int, along, apart flo
 		return
 	}
 	at := st.at.add(st.left.mul(float64(r.off)))
+	if r.at != nil {
+		at = *r.at
+	}
 	p := st.p
 	p.At = at.placed()
 	p.Height += r.lift

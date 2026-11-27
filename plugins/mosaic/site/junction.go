@@ -26,6 +26,7 @@ func (j *junc) middle(at xy) Cell {
 func (b *builder) layJunction(j *junc) {
 	thing := -1 - j.ji
 	j.ends = make([][]xy, len(j.j.Arms))
+	j.kerbs = make([]*kerbRows, len(j.j.Corners))
 	mid := func(at xy, apart float64, turn int) {
 		p := b.point(at, Middle, 0)
 		p.Height += b.ground(at)
@@ -223,6 +224,7 @@ func (b *builder) corner(j *junc, ci int, c roads.Corner) {
 		at = nil
 	}
 	bounds := append(append([]float64{0}, spaced(at, 0, l.total)...), l.total)
+	j.kerbs[ci] = &kerbRows{path: l, sd: sd, kerb: kerb, cuts: append(at, 0, l.total)}
 	for q := 0; q+1 < len(bounds); q++ {
 		sub := line
 		sub.Path = vecs(l.between(bounds[q], bounds[q+1]))
@@ -237,27 +239,50 @@ func (b *builder) corner(j *junc, ci int, c roads.Corner) {
 		}
 		for _, st := range b.stationsOf(sub) {
 			s, _ := l.foot(st.at)
-			b.put(st, sd.inner, l, thing, s, 0.5)
-			bs := b.beyondAt(kerb, s, st.at, st.left.mul(-1))
-			rows := b.rowsBeyond(sd, bs, st.at, st.left)
-			// the kerb's own row: the land's nearest it
-			kerbRow := -1
-			for k, rw := range rows {
-				if land(rw.kind) && rw.square == 0 && !rw.drawn &&
-					(kerbRow < 0 || rw.off > rows[kerbRow].off) {
-					kerbRow = k
-				}
-			}
-			for k, rw := range rows {
-				if k == kerbRow && b.squeezed(st, rw, l) {
-					b.leadIn(st, rw, l, thing, s)
-					continue
-				}
-				b.put(st, rw, l, thing, s, 0.5)
-			}
+			b.cornerRows(j, ci, st, s, 0)
 		}
 	}
 	b.board.Masks = append(b.board.Masks, corridor(l.pts, bank+margin))
+}
+
+// kerbRows is what a corner lays along its kerb: its path, what it keeps beyond the kerb, the
+// kerb's name and where along the path what stands beyond it changes, its ends among them
+type kerbRows struct {
+	path *line
+	sd   side
+	kerb roads.Kerb
+	cuts []float64
+}
+
+// cornerRows puts a corner's rows at a station s along its kerb: the middle's inside it and
+// what stands beyond it there; with deep above zero, the kerb's own row stands so far beyond
+// it too, the mirror of a point of the middle that deep inside
+func (b *builder) cornerRows(j *junc, ci int, st station, s, deep float64) {
+	k := j.kerbs[ci]
+	thing := -1 - j.ji
+	b.put(st, k.sd.inner, k.path, thing, s, 0.5)
+	bs := b.beyondAt(k.kerb, s, st.at, st.left.mul(-1))
+	rows := b.rowsBeyond(k.sd, bs, st.at, st.left)
+	// the kerb's own row: the land's nearest it
+	kerbRow := -1
+	for n, rw := range rows {
+		if land(rw.kind) && rw.square == 0 && !rw.drawn &&
+			(kerbRow < 0 || rw.off > rows[kerbRow].off) {
+			kerbRow = n
+		}
+	}
+	for n, rw := range rows {
+		if n == kerbRow && b.squeezed(st, rw, k.path) {
+			b.leadIn(st, rw, k.path, thing, s)
+			continue
+		}
+		b.put(st, rw, k.path, thing, s, 0.5)
+	}
+	if kerbRow >= 0 && deep > 0 && deep < -float64(rows[kerbRow].off)-mirrorSame {
+		m := rows[kerbRow]
+		m.off = float32(-deep)
+		b.put(st, m, k.path, thing, s, 0.5)
+	}
 }
 
 // closeRound holds the outline of a junction no road leaves, with no kerb of an arm's round
@@ -287,6 +312,7 @@ func (b *builder) closeRound(j *junc, mid func(xy, float64, int)) {
 			p.Height += b.ground(outer)
 			b.add(cand{p: p, kind: Verge, cell: cell, thing: -1 - j.ji, apart: 0.5,
 				turn: turnCornerVerge, test: Verge, laid: b.outlined(round, outer)})
+			b.closeRow(k, in.mul(-1), sqHalf, cand{thing: -1 - j.ji})
 		}
 	}
 }

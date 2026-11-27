@@ -219,6 +219,14 @@
   before a hierarchy stands; one read from its file waits for nothing.
 
 **Fixed**
+- `mosaic/site`: the edges between a road's strips stay on their lines (`Rules` 8): a mirror of a
+  junction's middle across a corner's kerb comes with the corner's whole station of rows at its
+  foot, where a lone point of the land toothed the pavement's and the verge's edges up to a
+  metre deep; a narrow land's edges are held by pairs as deep from either side and square to
+  the edge, none from across where that kerb keeps its pavement, where the lanes sawed into a
+  separator; a road's end meeting nothing, a cap, a loose footway's end, a square's and a car
+  park's closing row and a junction's closing verge are closed by a row of the bank, where the
+  cell ran on in a wedge to the ground's own points.
 - `mosaic.Bake`: a cell's portal is the longest stretch of edge its outline and its
   neighbour's share, each end a corner of one lying on the other, worked out once for the pair:
   either tells the same two ends, in the order its own outline runs; a neighbour met at points

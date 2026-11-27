@@ -334,6 +334,18 @@ func (sq *square) across(k, in xy) float64 {
 // land beyond, else its closing row; a pair on the bisector where the outline turns sharply; its
 // inside filled; its innermost place; and its ground masked. A car park lies past every road's
 // land and every footway, whose rows hold its edge there.
+// closeRow closes a closing row standing h past a line at k, out its way out, in the picture:
+// a point of the bank as far past it as a road's verge's, else the row's cell would reach on
+// to the ground's own points; of the thing, the square or the car park the row is
+func (b *builder) closeRow(k, out xy, h float64, of cand) {
+	at := k.add(out.mul(h + math.Max(2*h, bankLeast)))
+	p := b.point(at, Bank, 0)
+	p.Height += b.ground(at)
+	p.Drawn = true
+	b.add(cand{p: p, kind: Bank, thing: of.thing, apart: 0.5, turn: turnBank, test: Bank,
+		square: of.square, park: of.park})
+}
+
 func (b *builder) laySquares() {
 	for _, sq := range slices.Concat(b.squares, b.parks) {
 		if sq == nil {
@@ -393,6 +405,11 @@ func (b *builder) laySquares() {
 				}
 			default:
 				put(outer, closing(k), 0.5)
+				row := cand{thing: sq.thing, square: of}
+				if sq.park {
+					row = cand{thing: sq.thing, park: sq.q + 1}
+				}
+				b.closeRow(k, in.mul(-1), h, row)
 			}
 			if inner := k.add(in.mul(h)); both && sq.holds(inner) {
 				put(inner, b.areaCell(sq, inner), 0.5)

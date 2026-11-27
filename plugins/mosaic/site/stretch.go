@@ -95,8 +95,11 @@ func (b *builder) layRoad(r *road) {
 		b.board.Masks = append(b.board.Masks, corridor(path, float64(reach)+margin))
 	}
 	for e := range 2 {
-		if r.ends[e] == deadEnd {
+		switch {
+		case r.ends[e] == deadEnd:
 			b.cap(r, e)
+		case r.half[e] > 0 && (r.ends[e] == open || r.ends[e] == atJoint && r.joined[e] < 0):
+			b.closeEnd(r, e, r.half[e])
 		}
 	}
 	plain := plane.Line{
@@ -153,6 +156,8 @@ type row struct {
 	square int
 	foot   int
 	park   int
+	// at is where the row's point stands instead of its offset across the station, where set
+	at *xy
 }
 
 // along notes the points of rows laid along one path at its stations, worked out once
@@ -212,6 +217,9 @@ func (b *builder) cap(r *road, e int) {
 		return
 	}
 	cell := Cell{Kind: Verge, Stretch: r.si, Strip: strip, Junction: -1, Piece: piece}
+	// the verge turns across the end as wide as it runs along the road
+	w := float64(r.s.Across.Strips[strip].Width)
+	b.closeEnd(r, e, r.half[e]+math.Max(2*(w-r.half[e]), bankLeast))
 	h := b.ground(at)
 	for _, rows := range r.rows.strips {
 		for _, o := range rows {
@@ -224,6 +232,31 @@ func (b *builder) cap(r *road, e int) {
 	}
 	reach := float64(r.rows.reach()) + margin
 	b.board.Masks = append(b.board.Masks, corridor([]xy{at, at.add(out.mul(reach))}, reach))
+}
+
+// closeEnd closes a road's end in the picture where nothing it meets is laid past it: a row of
+// its bank across the end so far past it, at each of its rows and its banks, else what stands
+// at the end would reach on to the ground's own points
+func (b *builder) closeEnd(r *road, e int, past float64) {
+	at, out, left := r.ending(e)
+	b.closeAcross(at, out, left, past, r.rows, cand{thing: r.si})
+}
+
+// closeAcross lays a row of the bank across an end at a place, so far out past it, at each
+// row of its cross-section and its banks, of a thing and the footway it is
+func (b *builder) closeAcross(at, out, left xy, past float64, rows across, of cand) {
+	h := b.ground(at)
+	offs := []float32{rows.banks[0], rows.banks[1]}
+	for _, rs := range rows.strips {
+		offs = append(offs, rs...)
+	}
+	for _, o := range offs {
+		p := b.point(at.add(out.mul(past)).add(left.mul(float64(o))), Bank, 0)
+		p.Height += h
+		p.Drawn = true
+		b.add(cand{p: p, kind: Bank, thing: of.thing, apart: 0.5, turn: turnBank, test: Bank,
+			foot: of.foot})
+	}
 }
 
 // layJoints holds the line two roads of two cross-sections meet on end to end: every row of
