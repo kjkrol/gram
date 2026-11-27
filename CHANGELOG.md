@@ -216,7 +216,8 @@
   (`grid.MappedOf`).
 - `navigation`: over a map's own cells a hierarchy's first build waits for the grid's walks,
   worked out off the tick on half the processors, the routes asked meanwhile searched as
-  before a hierarchy stands; one read from its file waits for nothing.
+  before a hierarchy stands; one read from its file waits for nothing, the walks worked out so
+  beside it too.
 - `topography`: over a mapped grid the ground looks as a lattice's: each kind of its surface
   grained by its `painter.Detail`, the tile laid every `Detail.Metres` in two octaves, the near
   one an eighth of the far one seen close, none where a pixel spans more than the far one's

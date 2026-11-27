@@ -245,7 +245,8 @@ var funchalHierarchy = Hierarchy{Side: 4, From: 8}
 var walledAt = geom.NewVec(450, 120)
 
 func TestNavigation_AMapsOwnCellsClimbAHierarchyOfTheSquaresOfTheirIndex(t *testing.T) {
-	g := funchal(t)
+	dir := bakeFunchal(t)
+	g := readFunchal(t, dir)
 	cache := Cache{Dir: t.TempDir(), Keep: true, Version: "funchal"}
 	mw := newClimbWorld(t, g, funchalHierarchy, cache)
 	walled := mw.walled(walledAt)
@@ -332,10 +333,12 @@ func TestNavigation_AMapsOwnCellsClimbAHierarchyOfTheSquaresOfTheirIndex(t *test
 		hs := mw.coord.Hierarchies()
 		hs.Store()
 		hs.Flush()
-		next := newClimbWorld(t, g, funchalHierarchy, cache)
+		// a run after, its grid read anew, its walks none: they are worked out off the tick for
+		// the hierarchy read too, or a group's field beside it worked them out in one tick
+		next := newClimbWorld(t, readFunchal(t, dir), funchalHierarchy, cache)
 		next.walled(walledAt)
-		if next.coord.Hierarchies().Expect(walkers); next.coord.Hierarchies().Warming() {
-			t.Error("a hierarchy read from its file waits for the walks")
+		if next.coord.Hierarchies().Expect(walkers); !next.coord.Hierarchies().Warming() {
+			t.Error("a hierarchy read from its file leaves the walks to the tick")
 		}
 		loaded, sweeps := next.built(t)
 		if got := next.coord.Hierarchies().Loaded(); got != 1 || sweeps != 0 {

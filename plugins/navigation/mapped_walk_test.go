@@ -38,6 +38,12 @@ import (
 // contributors, under the ODbL), cut into tiles of 256 m, its board kept and baked
 func funchal(t *testing.T) grid.Mapped {
 	t.Helper()
+	return readFunchal(t, bakeFunchal(t))
+}
+
+// bakeFunchal bakes the stretch of Funchal into a level of its own, the folder it lies in
+func bakeFunchal(t *testing.T) string {
+	t.Helper()
 	dir := t.TempDir()
 	err := mosaic.Cut(os.DirFS("../roads/site/testdata/funchal"), "level.yaml", dir,
 		mosaic.Cutting{Tile: 256})
@@ -60,6 +66,13 @@ func funchal(t *testing.T) grid.Mapped {
 	if err != nil {
 		t.Fatal(err)
 	}
+	return dir
+}
+
+// readFunchal is the grid of the level bakeFunchal baked into dir, read anew: none of its walks
+// worked out yet
+func readFunchal(t *testing.T, dir string) grid.Mapped {
+	t.Helper()
 	level, err := mapfile.Load(os.DirFS(dir), "level.yaml")
 	if err != nil {
 		t.Fatal(err)

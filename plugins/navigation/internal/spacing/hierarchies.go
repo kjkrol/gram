@@ -100,8 +100,8 @@ type Hierarchies struct {
 	writes chan func() error
 	done   sync.WaitGroup
 	failed atomic.Bool
-	// over a map's own cells, set once its walks are worked out off the tick for a first build;
-	// nil before that begins
+	// over a map's own cells, set once its walks are worked out off the tick for its first
+	// hierarchy, built or read; nil before that begins
 	warmed *atomic.Bool
 }
 
@@ -163,14 +163,14 @@ func (hs *Hierarchies) Expect(key pathfind.Key) {
 	hs.entries = append(hs.entries, hierarchyEntry{key: key,
 		h: hs.finder.NewHierarchy(key, hs.side, classes), since: hs.board.Passage(),
 		used: hs.update})
-	e := &hs.entries[len(hs.entries)-1]
-	if hs.load(e); !e.ready {
-		hs.warm()
-	}
+	hs.load(&hs.entries[len(hs.entries)-1])
+	hs.warm()
 }
 
-// warm has the walks of a map's own cells worked out once, off the tick, before a hierarchy is
-// first built over them: on goroutines of their own, half the processors, the rest the tick's
+// warm has the walks of a map's own cells worked out once, off the tick, as a hierarchy over them
+// is first wanted: a first build waits for them, and the fields and searches beside one read from
+// its file find them worked out; on goroutines of their own, half the processors, the rest the
+// tick's
 func (hs *Hierarchies) warm() {
 	m, ok := grid.MappedOf(hs.finder.grid)
 	if !ok || hs.warmed != nil {
@@ -184,8 +184,8 @@ func (hs *Hierarchies) warm() {
 	}()
 }
 
-// Warming reports whether the walks of a map's own cells are being worked out for a first
-// build, which waits for them.
+// Warming reports whether the walks of a map's own cells are being worked out, which a first
+// build waits for.
 func (hs *Hierarchies) Warming() bool { return hs.warmed != nil && !hs.warmed.Load() }
 
 // Keep has hs keep its hierarchies in c's files from now on.

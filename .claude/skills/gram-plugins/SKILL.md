@@ -977,7 +977,9 @@ Madeira at 100 m a cell, gram's own examples till v0.22.0.
   `near` is in metres, the grid's `Distance`; the cache's head carries `Mapped.Geometry`. A
   first build (no file, or regions stale) waits for `Mapped.Warm` on goroutines of their own
   (`Hierarchies.Warming`): a walk worked out as its cell is first asked put tens of ms into a
-  sweep, which a budget of hpastar's steps does not bound. Trap:
+  sweep, which a budget of hpastar's steps does not bound. A hierarchy read from its file starts
+  the warm too, waiting for nothing: without it a group's first field on the island worked
+  every walk out in one tick (5.8 s, W6d). Trap:
   hpastar keeps one crossing per border state and cluster across, the cheapest; on a lattice
   the steps across are alike, on a map's cells a state has up to 32 of slopes apart, and the
   one kept may lead into a costly corner where A* takes a dearer first step, so a climb over
