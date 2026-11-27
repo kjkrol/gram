@@ -293,7 +293,7 @@ func TestReaching_HoldsEveryBoxShown(t *testing.T) {
 	for _, world := range [][2]uint32{{640, 640}, {4096, 2048}, {68608, 38400}} {
 		s := sectored{w: world[0], h: world[1]}
 		for _, pose := range []string{"from above", "isometric", "turned", "turned an eighth",
-			"tilted"} {
+			"tilted", "perspective", "riding"} {
 			for range 8 {
 				cam, name := s.relief(rng, pose)
 				keepsReach(t, rng, name, cam, s.w, s.h, 0)
@@ -308,18 +308,6 @@ func TestReaching_HoldsEveryBoxShown(t *testing.T) {
 				keepsReach(t, rng, fmt.Sprintf("from above over %v, the window %v", world,
 					cam.Bounds()), cam, s.w, s.h, edges)
 			}
-		}
-	}
-}
-
-func TestReaching_NoneInPerspective(t *testing.T) {
-	rng := rand.New(rand.NewPCG(3, 4))
-	s := sectored{w: 4096, h: 4096}
-	for _, pose := range []string{"perspective", "riding"} {
-		cam, name := s.relief(rng, pose)
-		if _, ok := contract.ReachOf(cam, 256, 256); ok {
-			t.Errorf("%s tells a reach: its Visible shows boxes past its far and behind its eye",
-				name)
 		}
 	}
 }
