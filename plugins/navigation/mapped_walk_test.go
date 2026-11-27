@@ -139,7 +139,8 @@ type mappedWorld struct {
 
 func newMappedWorld(t *testing.T, g grid.Mapped, starts []geom.Vec) *mappedWorld {
 	t.Helper()
-	return newMappedWorldOf(t, g, starts, func(i int) command.Issuer { return command.Issuer(1 + i) })
+	return newMappedWorldOf(t, g, starts,
+		func(i int) command.Issuer { return command.Issuer(1 + i) })
 }
 
 // newMappedWorldOf is newMappedWorld with each walker the one's whom owner names
@@ -734,4 +735,57 @@ func roundIn(g grid.Mapped, c cell.ID, p geom.Vec, r float32) bool {
 		}
 	}
 	return true
+}
+
+// a party sent through a lane into a cell 256 m across, to a place 100 m within it, all stands
+// round the place, none joining the group at the cell's edge
+func TestMapped_APartySentIntoACellFarAcrossStandsRoundThePlaceToldInIt(t *testing.T) {
+	const lane, square, sea = 0, 9, 18
+	west := []mapfile.Cell{
+		{ID: 0, Kind: sea, Anchor: geom.NewVec(128, 63), Middle: geom.NewVec(128, 63),
+			Box: boxOf(0, 0, 256, 126), Rings: ringOf(0, 0, 0, 256, 0, 0, 256, 126, 0, 0, 126, 0),
+			Neighbours: []mapfile.Neighbour{edgeTo(1, 0, 126, 256, 126),
+				edgeTo(3, 256, 0, 256, 126)}},
+		{ID: 1, Kind: lane, Anchor: geom.NewVec(128, 128), Middle: geom.NewVec(128, 128),
+			Box:   boxOf(0, 126, 256, 130),
+			Rings: ringOf(0, 126, 0, 256, 126, 0, 256, 130, 0, 0, 130, 0),
+			Neighbours: []mapfile.Neighbour{edgeTo(0, 0, 126, 256, 126),
+				edgeTo(2, 0, 130, 256, 130), edgeTo(3, 256, 126, 256, 130)}},
+		{ID: 2, Kind: sea, Anchor: geom.NewVec(128, 193), Middle: geom.NewVec(128, 193),
+			Box:   boxOf(0, 130, 256, 256),
+			Rings: ringOf(0, 130, 0, 256, 130, 0, 256, 256, 0, 0, 256, 0),
+			Neighbours: []mapfile.Neighbour{edgeTo(1, 0, 130, 256, 130),
+				edgeTo(3, 256, 130, 256, 256)}},
+	}
+	east := []mapfile.Cell{
+		{ID: 3, Kind: square, Anchor: geom.NewVec(384, 128), Middle: geom.NewVec(384, 128),
+			Box: boxOf(256, 0, 512, 256),
+			Rings: ringOf(256, 0, 0, 512, 0, 0, 512, 256, 0, 256, 256, 0, 256, 130, 0,
+				256, 126, 0),
+			Neighbours: []mapfile.Neighbour{edgeTo(0, 256, 0, 256, 126),
+				edgeTo(1, 256, 126, 256, 130), edgeTo(2, 256, 130, 256, 256)}},
+	}
+	g := levelOf(t, 512, 256, west, east)
+	const party = 20
+	starts := make([]geom.Vec, party)
+	for k := range starts {
+		starts[k] = geom.NewVec(150+float32(k/2)*3, 127+float32(k%2)*2)
+	}
+	place := geom.NewVec(356, 128)
+	mw := newMappedWorldOf(t, g, starts, func(int) command.Issuer { return 1 })
+	mw.nav.moves.Add(command.Issuer(1), MoveTo{Cell: 3, At: place})
+	ways := make([]wayWalked, party)
+	if !mw.run(3*time.Minute, ways) {
+		t.Fatal("the party has not all stood")
+	}
+	round := float64(walkerSide) * (2 + math.Sqrt(party)) * 1.5
+	far := 0.0
+	for k, w := range ways {
+		far = max(far, dist(w.at, place))
+		if d := dist(w.at, place); d > round {
+			t.Errorf("walker %d stands %.1f m from the place, at %v", k, d, w.at)
+		}
+	}
+	t.Logf("a party of %d told a place 100 m within a cell 256 m across: the farthest stands "+
+		"%.1f m from it, within %.1f m wanted", party, far, round)
 }
