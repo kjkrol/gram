@@ -128,8 +128,8 @@ func cellUnder(cells []mapfile.Cell, at geom.Vec) *mapfile.Cell {
 // TestABakedGroundTakesTheCoversOfItsCells bakes testdata/flat without covers and with them,
 // none or a cover by a cell's middle and its height: the ground's own cells take theirs,
 // everything else kept as without; their triangles, those drawn from afar too, are drawn as the
-// cover of the cell their own point lies in, nothing of the mesh moved; and a sector keeps its
-// standard mesh where it did.
+// sea at zero, else as the cover of the cell their own point lies in, a bank's as the land it
+// cuts, nothing of the mesh moved; and a sector keeps its standard mesh where it did.
 func TestABakedGroundTakesTheCoversOfItsCells(t *testing.T) {
 	cover := func(c mapfile.Cell) uint8 {
 		if c.Height > 30 {
@@ -185,7 +185,7 @@ func TestABakedGroundTakesTheCoversOfItsCells(t *testing.T) {
 	for i := range cells {
 		byID[cells[i].ID] = &cells[i]
 	}
-	banks := 0
+	banks, seas := 0, 0
 	drawn := func(was, now *mapfile.Ground) (standard, covers, astray int) {
 		if len(was.Meshes) != len(now.Meshes) {
 			t.Fatalf("%d meshes with covers, %d without", len(now.Meshes), len(was.Meshes))
@@ -204,6 +204,9 @@ func TestABakedGroundTakesTheCoversOfItsCells(t *testing.T) {
 				w := before[i][j]
 				want := w.kind
 				switch c := cellUnder(cells, tr.point); {
+				case w.kind == Ground && tr.z[0] <= 0 && tr.z[1] <= 0 && tr.z[2] <= 0:
+					want = Sea
+					seas++
 				case c == nil:
 				case w.kind == Ground:
 					want = surfaceOf(c.Kind)
@@ -260,14 +263,17 @@ func TestABakedGroundTakesTheCoversOfItsCells(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	nearSeas := seas
 	_, farCovers, farAstray := drawn(was, now)
 	if farCovers == 0 || farAstray > 0 {
 		t.Errorf("from afar %d triangles drawn as covers, %d not as the cell their point lies "+
 			"in", farCovers, farAstray)
 	}
-	if banks == 0 {
-		t.Error("no bank's triangle drawn as the land it cuts")
+	if banks == 0 || nearSeas == 0 || seas == nearSeas {
+		t.Errorf("%d triangles of banks drawn as the land they cut, %d as the sea, %d from afar",
+			banks, nearSeas, seas-nearSeas)
 	}
 	t.Logf("%d cells, by kind %v; %d triangles drawn as covers, %d from afar; %d triangles of "+
-		"banks drawn as the land they cut", len(cells), kinds, covers, farCovers, banks)
+		"banks drawn as the land they cut; %d as the sea, %d from afar", len(cells), kinds, covers,
+		farCovers, banks, nearSeas, seas-nearSeas)
 }

@@ -43,12 +43,20 @@ func surfaceOf(kind uint8) Kind {
 	return Kinds + Kind(kind-CoverCell)
 }
 
-// taking is the shade a surface takes: a cover's the ground's
+// taking is the shade a surface takes: a cover's and the sea's the ground's
 func taking(takes [Kinds]render.Taking, k Kind) render.Taking {
-	if k >= Kinds {
+	if k >= Kinds || k == Sea {
 		k = Ground
 	}
 	return takes[k]
+}
+
+// atSea reports whether a triangle of a surface lies at the heights' zero or under, each corner
+// as a level keeps it in steps of step: the sea's, whatever cell its point lies in
+func atSea(s lib.Mesh, t int, step float32) bool {
+	p := s.Positions[9*t : 9*t+9]
+	return mapfile.StepOf(p[2], step) <= 0 && mapfile.StepOf(p[5], step) <= 0 &&
+		mapfile.StepOf(p[8], step) <= 0
 }
 
 // outlineOf is a cell's outline as a level keeps it, its rings round its pieces, each corner
@@ -118,14 +126,18 @@ func (k *baking) covering(p *plane.Plane, groups map[uid.UID64]plane.Group,
 	return w
 }
 
-// kinds is the surface each triangle of s is drawn as: the ground's own as the cover of the
-// game's cell its own cell's point lies in, a road's bank as the land it cuts (bankOf), the
-// rest as laid
+// kinds is the surface each triangle of s is drawn as: the ground's own as the sea where it
+// lies at zero, else as the cover of the game's cell its own cell's point lies in, a road's
+// bank as the land it cuts (bankOf), the rest as laid
 func (w *covering) kinds(s lib.Mesh) ([]Kind, error) {
 	out := make([]Kind, s.Triangles())
 	at := pointsOf(s)
 	for t := range out {
 		if out[t] = kindOf(s.Tags[t]); out[t] != Ground && out[t] != Roadside {
+			continue
+		}
+		if out[t] == Ground && atSea(s, t, w.k.step) {
+			out[t] = Sea
 			continue
 		}
 		id, ok := w.p.CellAt(at[t])
@@ -281,8 +293,9 @@ func squareOf(at geom.Vec) [2]int32 {
 		int32(math.Floor(float64(at.Y / afarSide)))}
 }
 
-// kinds is the surface each triangle of s is drawn as; nil, those it was laid as
-func (a *coveredAfar) kinds(s lib.Mesh) []Kind {
+// kinds is the surface each triangle of s is drawn as, its corners in steps of step; nil, those
+// it was laid as
+func (a *coveredAfar) kinds(s lib.Mesh, step float32) []Kind {
 	if a == nil {
 		return nil
 	}
@@ -290,6 +303,10 @@ func (a *coveredAfar) kinds(s lib.Mesh) []Kind {
 	at := pointsOf(s)
 	for t := range out {
 		if out[t] = kindOf(s.Tags[t]); out[t] != Ground {
+			continue
+		}
+		if atSea(s, t, step) {
+			out[t] = Sea
 			continue
 		}
 		for _, n := range a.by[squareOf(at[t])] {

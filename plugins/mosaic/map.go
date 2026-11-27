@@ -54,7 +54,8 @@ type Kind uint8
 // island, the ground a road keeps beside it, and a junction's carriageway; a square's or a
 // pedestrian street's ground, the land between roads, a footway, the green strip between a
 // footway and a carriageway, and a track's way; a pedestrian crossing, a flight of steps and a
-// car park.
+// car park; and the sea, the ground's own lying at zero or under, drawn so where a map maker
+// tells covers (Baking.Cover).
 const (
 	Ground Kind = iota
 	Carriageway
@@ -70,5 +71,6 @@ const (
 	Crossing
 	Steps
 	CarPark
+	Sea
 	Kinds
 )

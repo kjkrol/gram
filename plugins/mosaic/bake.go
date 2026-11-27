@@ -51,7 +51,8 @@ type Baking struct {
 	Afar func(highway string) bool
 	// Cover is the cover a cell of the ground's own lies under, told by its outline, its
 	// corners' heights, its middle and the height there: 0 none, the n-th of the map maker's
-	// a cell of CoverCell+n-1 whose ground is drawn as the surface Kinds+n-1; nil, none.
+	// a cell of CoverCell+n-1 whose ground is drawn as the surface Kinds+n-1, the ground at
+	// zero or under as Sea; nil, none.
 	Cover func(c mapfile.Cell) uint8
 }
 
@@ -409,10 +410,10 @@ func lean(g *mapfile.Ground, banked map[geom.AABB]bool) {
 }
 
 // drawsBoard reports whether a mesh draws any of the board: a surface of the board's kinds,
-// neither the ground's own nor a cover of it
+// neither the ground's own nor its sea nor a cover of it
 func drawsBoard(g *mapfile.Ground, ms *mapfile.GroundMesh) bool {
 	for v := range len(ms.Vertices) / mapfile.VertexWords {
-		if k := Kind(g.Vertex(ms, v).Kind); k != Ground && k < Kinds {
+		if k := Kind(g.Vertex(ms, v).Kind); k != Ground && k != Sea && k < Kinds {
 			return true
 		}
 	}
@@ -1195,7 +1196,7 @@ func (k *baking) afar(dir string) error {
 			surface := fp.Surface(clip(grown(sq, margin), world), nil)
 			ms, err := meshesOver(surface, []geom.AABB{sq},
 				func(geom.AABB) geom.Vec { return sq.TopLeft }, k.step, k.b.Takes,
-				[2]lod.Level{lod.L5, lod.L5}, under.kinds(surface))
+				[2]lod.Level{lod.L5, lod.L5}, under.kinds(surface, k.step))
 			if err != nil {
 				return err
 			}
