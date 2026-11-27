@@ -21,9 +21,10 @@ func aGround(t testing.TB, origin geom.Vec) (*mapfile.Ground, [][]mapfile.Ground
 	g := &mapfile.Ground{Origin: origin, Step: 0.05}
 	vertices := [][]mapfile.GroundVertex{{
 		{At: origin.Add(geom.NewVec(10, 10)), Height: 101.25, Up: [3]float32{0, 0, 1}, Kind: 1},
-		{At: origin.Add(geom.NewVec(-12.5, 4)), Height: 100.5, Up: [3]float32{0.6, 0, 0.8}},
+		{At: origin.Add(geom.NewVec(-12.5, 4)), Height: 100.5, Up: [3]float32{0.6, 0, 0.8},
+			Shore: true},
 		{At: origin.Add(geom.NewVec(30, 2.25)), Height: 102, Up: [3]float32{0, -0.6, 0.8},
-			Kind: 13, Takes: 9},
+			Kind: 13, Takes: 9, Shore: true},
 		{At: origin.Add(geom.NewVec(520, 300)), Height: 100.15, Up: [3]float32{1, 0, 0}},
 	}}
 	m := mapfile.GroundMesh{Square: geom.NewAABB(origin, origin.Add(geom.NewVec(256, 256))),
@@ -86,7 +87,7 @@ func TestATilesGroundIsReadAsItWasKept(t *testing.T) {
 			d := v.At.Sub(want.At)
 			if math.Abs(float64(d.X)) > 1.0/256 || math.Abs(float64(d.Y)) > 1.0/256 ||
 				math.Abs(float64(v.Height-want.Height)) > 0.025+1e-4 || v.Kind != want.Kind ||
-				v.Takes != want.Takes {
+				v.Takes != want.Takes || v.Shore != want.Shore {
 				t.Errorf("the vertex %d read as %+v, kept as %+v", k, v, want)
 			}
 			if a := angle(v.Up, want.Up); a > 1.5 {

@@ -50,9 +50,11 @@ type Shading struct {
 // Sea is how the sea over ground lower than its level looks: Clear, world units, is how deep
 // its water hides all but 1/e of the ground under it (zero: a metre of life), and Shallows the
 // colour it turns to over shallow ground, all but 1/e of it gone Shoal world units deep (zero:
-// none).
+// none). Reach, world units, is how far off the shore its swell turns to it over a level's
+// meshes (zero: nowhere, the surf still breaking); a lattice turns it three cells off.
 type Sea struct {
 	Clear    float32
 	Shoal    float32
 	Shallows color.RGBA
+	Reach    float32
 }

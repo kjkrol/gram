@@ -35,6 +35,9 @@ var groundShader = render.NewMeshShaderWith("topography mesh",
 		{Name: "Bands", Size: 1},
 		{Name: "DetailPx", Size: 1},
 		{Name: "MeshPixel", Size: 1},
+		{Name: "MeshWater", Size: 1},
+		{Name: "MeshPerspective", Size: 1},
+		{Name: "MeshShoreReach", Size: 1},
 	}).Vertexed(3)
 
 // SideStep is how many steps of a kind's column (Config.Kinds) a world unit of its detail's
@@ -50,7 +53,8 @@ type Config struct {
 	// Kinds is how each kind of surface looks, a column a kind from the left, nil till there is
 	// one: its colour over its detail's tile in Copies from 1 (0 none) in red, the tile's side
 	// in SideStep steps of a world unit in green and blue, low byte first, and how much what
-	// stands on it sways in alpha. Copies is the kinds' details at their own size and smaller
+	// stands on it sways in alpha, over how much its still water shines in red (0: none, the
+	// sea's waves where it does). Copies is the kinds' details at their own size and smaller
 	// (the painter's DetailCopies), nil none.
 	Kinds func() (kinds, copies *render.Image)
 	// Cells are the cells whose edges are drawn over the sectors seen at the standard scale's
@@ -77,6 +81,7 @@ type Renderer struct {
 	counts  [lod.Levels]int
 	ranges  []render.IndexRange
 	shading painter.Shading
+	sea     painter.Sea
 	opts    render.DrawMeshOptions
 	own     map[string]any
 	proj    []float32
@@ -92,6 +97,9 @@ type Renderer struct {
 	bands   []float32
 	detail  []float32
 	pixel   []float32
+	water   []float32
+	persp   []float32
+	reach   []float32
 	// the cells' lines of the sectors drawn at the exact standard scale, by sector, those asked
 	// to be made, and the lines' worker's queues, made as it is first asked for
 	lines    map[linesKey]*lines
@@ -103,10 +111,12 @@ type Renderer struct {
 	lineOpts render.DrawMeshOptions
 }
 
-// sight is what a camera's Compose found: the meshes to draw, its sectors' word to the ground
-// from afar and its grid of them, and whether any sector seen is left to the ground from afar
+// sight is what a camera's Compose found: the meshes to draw and whether the water in each is
+// alive, its sectors' word to the ground from afar and its grid of them, and whether any sector
+// seen is left to the ground from afar
 type sight struct {
 	parts      []*part
+	alive      []bool
 	lines      []*lines
 	word       []byte
 	cols, rows int
@@ -163,7 +173,8 @@ func (r *Renderer) Compose(f *render.Frame, cam camera.Camera) {
 		s.word = make([]byte, n)
 	}
 	clear(s.word)
-	s.parts, s.lines, s.afar, s.counts = s.parts[:0], s.lines[:0], false, [lod.Levels]int{}
+	s.parts, s.alive, s.lines = s.parts[:0], s.alive[:0], s.lines[:0]
+	s.afar, s.counts = false, [lod.Levels]int{}
 	_, _, lined := r.lined()
 	r.takeLines()
 	s.strategic, s.coarse = r.ground.strategic()
@@ -193,28 +204,29 @@ func (r *Renderer) see(s *sight, v *view.View, lined bool) {
 // sector has s draw the sector i, box, seen at level: in its own mesh where that is read, the
 // strategic one in its place till the standard one is, and at L5 where the world sees it near
 // (shifted coarser by the frame budget), never asked for there; else in the ground from afar.
-// Its cells' lines are laid where lined at L2 and closer.
+// Its cells' lines are laid where lined at L2 and closer; its water is alive short of L5, as
+// the lattice's is.
 func (r *Renderer) sector(s *sight, i int, box geom.AABB, level lod.Level, near, lined bool) {
 	s.word[4*i+1] = 255
 	s.counts[level]++
 	if level >= lod.L5 {
 		// the lattice draws a sector at L5 in its own lattice, coarser: the strategic mesh a
 		// nearer look had read is its counterpart
-		if near && r.take(box, true, false, s) {
+		if near && r.take(box, true, false, false, s) {
 			s.word[4*i] = 255
 			return
 		}
 		s.afar = true
 		return
 	}
-	if r.take(box, level >= lod.L4, true, s) {
+	if r.take(box, level >= lod.L4, true, true, s) {
 		s.word[4*i] = 255
 		if lined && level <= lod.L2 {
 			r.lineUp(s, box, false)
 		}
 		return
 	}
-	if level < lod.L4 && r.take(box, true, true, s) {
+	if level < lod.L4 && r.take(box, true, true, true, s) {
 		s.word[4*i] = 255
 		if lined && level <= lod.L2 {
 			r.lineUp(s, box, true)
@@ -232,9 +244,9 @@ func (r *Renderer) strategic(s *sight, box geom.AABB) bool {
 }
 
 // take adds the meshes of the scale coarse or not of the tiles box meets to s's, those whose
-// squares meet box, once every one of them is read; where asking, it asks for those not read,
-// and is false till they are
-func (r *Renderer) take(box geom.AABB, coarse, asking bool, s *sight) bool {
+// squares meet box, their water alive or not, once every one of them is read; where asking, it
+// asks for those not read, and is false till they are
+func (r *Renderer) take(box geom.AABB, coarse, asking, alive bool, s *sight) bool {
 	g := r.ground
 	const hair = 1e-3
 	x0, y0 := int((box.TopLeft.X+hair)/g.side), int((box.TopLeft.Y+hair)/g.side)
@@ -260,6 +272,7 @@ func (r *Renderer) take(box geom.AABB, coarse, asking bool, s *sight) bool {
 				if meets(p.square, box) && p.taken != r.frame {
 					p.taken = r.frame
 					s.parts = append(s.parts, p)
+					s.alive = append(s.alive, alive)
 				}
 			}
 		}
@@ -295,9 +308,9 @@ func (r *Renderer) neighbours(s *sight) {
 	}
 }
 
-// Draw draws the meshes cam's Compose took into the target, and the ground from afar where any
-// sector seen is left to it, under the frame's uniforms u; among what is seen through, the
-// cells' lines over them.
+// Draw draws the meshes cam's Compose took into the target, their water alive where they were
+// taken so, and the ground from afar, its water still, where any sector seen is left to it,
+// under the frame's uniforms u; among what is seen through, the cells' lines over them.
 func (r *Renderer) Draw(t render.Target, cam camera.Camera, u render.Uniforms) {
 	if t.Pass == render.SeeThrough {
 		r.drawLines(t, cam)
@@ -327,16 +340,25 @@ func (r *Renderer) Draw(t render.Target, cam camera.Camera, u render.Uniforms) {
 	r.uniforms(cam, tr, u, copies != nil)
 	// in shown pixels: a layer or a frame drawn at a lower resolution moves no detail
 	r.pixel[0] = pixelOf(field, w, h) * camera.ResolutionOf(cam)
+	r.persp[0] = 0
+	if field.DDX != ([3]float32{}) || field.DDY != ([3]float32{}) {
+		r.persp[0] = 1
+	}
 	r.opts.Images = [4]*render.Image{kinds, nil, copies, nil}
 	hole, holed := camera.Inner(cam)
 	r.opts.Depth, r.opts.WriteDepth = t.Depth, true
 	r.word[3] = 0
-	for _, p := range s.parts {
+	for i, p := range s.parts {
+		r.water[0] = 0
+		if s.alive[i] {
+			r.water[0] = 1
+		}
 		r.draw(t, tr, p, w, h, hole, holed)
 	}
 	if !s.afar {
 		return
 	}
+	r.water[0] = 0
 	r.write(s)
 	r.word[0], r.word[1], r.word[2], r.word[3] = float32(s.cols), float32(s.rows), s.side, 1
 	r.opts.Images[1] = r.sectors
@@ -405,6 +427,9 @@ func (r *Renderer) write(s *sight) {
 // SetShading styles the light on the ground as s says.
 func (r *Renderer) SetShading(s painter.Shading) { r.shading = s }
 
+// SetSea styles the sea as s says: how far off the shore its swell turns to it.
+func (r *Renderer) SetSea(s painter.Sea) { r.sea = s }
+
 func (r *Renderer) uniforms(cam camera.Camera, tr camera.Transform, u render.Uniforms,
 	detailed bool) {
 	if r.own == nil {
@@ -413,21 +438,25 @@ func (r *Renderer) uniforms(cam camera.Camera, tr camera.Transform, u render.Uni
 		r.tile, r.word = make([]float32, 4), make([]float32, 4)
 		r.tint, r.warmth = make([]float32, 3), make([]float32, 1)
 		r.bands, r.detail = make([]float32, 1), make([]float32, 1)
-		r.pixel = make([]float32, 1)
+		r.pixel, r.water, r.persp = make([]float32, 1), make([]float32, 1), make([]float32, 1)
+		r.reach = make([]float32, 1)
 		r.own = map[string]any{
-			"MeshViewProj": r.proj,
-			"MeshEye":      r.eye,
-			"MeshBend":     r.bend,
-			"Visibility":   r.seeing,
-			"MeshHazeUp":   r.hazeUp,
-			"MeshHazeWay":  r.way,
-			"MeshTile":     r.tile,
-			"MeshSectors":  r.word,
-			"ShadowTint":   r.tint,
-			"Warmth":       r.warmth,
-			"Bands":        r.bands,
-			"DetailPx":     r.detail,
-			"MeshPixel":    r.pixel,
+			"MeshViewProj":    r.proj,
+			"MeshEye":         r.eye,
+			"MeshBend":        r.bend,
+			"Visibility":      r.seeing,
+			"MeshHazeUp":      r.hazeUp,
+			"MeshHazeWay":     r.way,
+			"MeshTile":        r.tile,
+			"MeshSectors":     r.word,
+			"ShadowTint":      r.tint,
+			"Warmth":          r.warmth,
+			"Bands":           r.bands,
+			"DetailPx":        r.detail,
+			"MeshPixel":       r.pixel,
+			"MeshWater":       r.water,
+			"MeshPerspective": r.persp,
+			"MeshShoreReach":  r.reach,
 		}
 		r.opts.Uniforms = map[string]any{}
 	}
@@ -437,6 +466,7 @@ func (r *Renderer) uniforms(cam camera.Camera, tr camera.Transform, u render.Uni
 		r.detail[0] = painter.DetailPx
 	}
 	r.bands[0], r.warmth[0] = float32(r.shading.Bands), r.shading.Warmth
+	r.reach[0] = r.sea.Reach
 	r.tint[0], r.tint[1], r.tint[2] = 1, 1, 1
 	if c := r.shading.ShadowTint; c != (color.RGBA{}) {
 		r.tint[0], r.tint[1], r.tint[2] = float32(c.R)/255, float32(c.G)/255, float32(c.B)/255

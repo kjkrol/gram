@@ -348,8 +348,9 @@ func NewPlugin(worldPlugin *world.Plugin, boardPlugin *board.Plugin, lightPlugin
 
 // surfaceKinds is how each kind of a mapped level's ground looks (mesh.Config.Kinds), its
 // kind of cell's: its look's middle pixel on the board's atlas, black for a kind of none, its
-// painter.Detail's tile and side and its kind's Sway; and the painter's copies of the details
-// at their own size and smaller. Nil till the atlas is closed.
+// painter.Detail's tile and side and its kind's Sway, and its Style's Shine where its water is
+// still; and the painter's copies of the details at their own size and smaller. Nil till the
+// atlas is closed.
 func (p *Plugin) surfaceKinds() (kinds, copies *render.Image) {
 	b := p.boardPlugin.Read(0)
 	atlas := b.Atlas()
@@ -357,7 +358,7 @@ func (p *Plugin) surfaceKinds() (kinds, copies *render.Image) {
 		return nil, nil
 	}
 	if p.kinds == nil {
-		p.kinds = render.NewImage(256, 2)
+		p.kinds = render.NewImage(256, 3)
 		for k := range 256 {
 			name, ok := b.Surface(uint8(k))
 			if !ok {
@@ -374,33 +375,38 @@ func (p *Plugin) surfaceKinds() (kinds, copies *render.Image) {
 	details, baked := p.painter.Details()
 	if p.kindsAt != baked+1 {
 		p.kindsAt = baked + 1
-		p.kinds.SubImage(image.Rect(0, 1, 256, 2)).WritePixels(p.surfaceLooks(details != nil))
+		p.kinds.SubImage(image.Rect(0, 1, 256, 3)).WritePixels(p.surfaceLooks(details != nil))
 	}
 	return p.kinds, p.painter.DetailCopies()
 }
 
-// surfaceLooks is the second row of surfaceKinds, a kind's detail none where detailed is false
+// surfaceLooks is the second and the third row of surfaceKinds, a kind's detail none where
+// detailed is false
 func (p *Plugin) surfaceLooks(detailed bool) []byte {
 	b := p.boardPlugin.Read(0)
 	scale := p.worldPlugin.Read(0).Scale()
-	row := make([]byte, 4*256)
+	rows := make([]byte, 2*4*256)
 	for k := range 256 {
 		name, ok := b.Surface(uint8(k))
 		if !ok {
 			continue
 		}
 		kind := b.CellKinds().Named(name)
+		style := p.painter.StyleOf(name)
+		if style.Flow <= 0 {
+			rows[4*(256+k)] = byte(min(max(style.Shine, 0), 1)*255 + 0.5)
+		}
 		o := 4 * k
-		row[o+3] = byte(min(max(kind.Kind().Sway, 0), 1)*255 + 0.5)
+		rows[o+3] = byte(min(max(kind.Kind().Sway, 0), 1)*255 + 0.5)
 		tile := p.painter.DetailOf(kind.SpriteID())
-		side := scale.Units(p.painter.StyleOf(name).Detail.Metres) * mesh.SideStep
+		side := scale.Units(style.Detail.Metres) * mesh.SideStep
 		if !detailed || tile == 0 || side < 1 {
 			continue
 		}
 		steps := uint16(min(side+0.5, 65535))
-		row[o], row[o+1], row[o+2] = tile, byte(steps), byte(steps>>8)
+		rows[o], rows[o+1], rows[o+2] = tile, byte(steps), byte(steps>>8)
 	}
-	return row
+	return rows
 }
 
 type boardSurface struct{ p *Plugin }
@@ -498,10 +504,14 @@ func (p *Plugin) WithShading(s painter.Shading) *Plugin {
 }
 
 // WithSea styles the sea lying over ground lower than its level as s says: how deep it hides
-// its bed and the colour of its shallows. Nothing on a hex board.
+// its bed and the colour of its shallows, over a level's meshes how far off the shore its swell
+// turns to it, their sea drawn at one depth. Nothing on a hex board.
 func (p *Plugin) WithSea(s painter.Sea) *Plugin {
-	if p.ground != nil {
+	switch {
+	case p.ground != nil:
 		p.ground.SetSea(s)
+	case p.meshes != nil:
+		p.meshes.SetSea(s)
 	}
 	return p
 }

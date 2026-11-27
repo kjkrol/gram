@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"image"
 	"image/color"
+	"math"
 	"os"
 	"path/filepath"
 	"testing"
@@ -210,6 +211,218 @@ func TestAMappedGroundIsGrainedByItsKindsDetailsAsAPixelLetsThem(t *testing.T) {
 		if grained := high-low > 60; grained != want {
 			t.Errorf("the %s kind's ground from %d to %d along a row, grained %v, want %v",
 				names[col], low, high, grained, want)
+		}
+	}
+}
+
+// a camera from above, a pixel a world unit, seeing every sector at the strategic scale's
+// coarse level
+type afar struct{ near }
+
+func (afar) ScaleAt(_, _, _ float32) float32 { return 0.01 }
+
+func (a afar) Observers(each func(camera.Camera)) { each(a) }
+
+// seaPicture is level drawn width by height through cam once tiles of its tiles' meshes are
+// read, its surfaces' kinds sea, land and rock, all of the water's colour, the sea styled as
+// relief's water is and as sea says
+func seaPicture(t *testing.T, level *mapfile.File, width, height int, cam interface {
+	camera.Camera
+	sector.Observers
+}, tiles int, sea painter.Sea) []byte {
+	t.Helper()
+	g, err := grid.DefaultGrids{}.Mosaic(level, 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := world.NewPlugin(world.Config{
+		Space:    world.SpaceCfg{Width: uint32(width), Height: uint32(height)},
+		Entities: world.EntitiesCfg{MaxCount: 8, MinSize: 4, MaxSize: 4},
+		Heights:  true,
+		Sectors:  world.SectorsCfg{Buckets: 4},
+		LOD:      lod.Ladder{Scales: [lod.Levels - 1]float32{0, 0, 0.5, 0.2, 0.05, 0}},
+	})
+	b := board.NewPlugin(g, &cell.MultipleOccupancy{}, w)
+	names := []string{"sea", "land", "rock"}
+	b.Res.Laid.Surfaces = map[uint8]string{}
+	for k, name := range names {
+		b.Read(0).CellKinds().Define(name, cell.Kind{Pace: 1, Allows: cell.Land})
+		b.Res.Laid.Surfaces[uint8(k)] = name
+	}
+	p := topography.NewPlugin(w, b, nil, topography.Config{})
+	p.Style("sea", painter.Style{Under: true, Shine: 0.9}).WithSea(sea)
+	a := b.NewAtlas(8)
+	for _, name := range names {
+		a.Add(name, render.Solid(color.RGBA{R: 40, G: 90, B: 170, A: 255}))
+	}
+	a.Close()
+	ctx := topotest.NewInstallCtx()
+	for _, pl := range []interface {
+		Install(plugin.Installer) error
+	}{w, b, p} {
+		if err := pl.Install(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ecs := ctx.ECS()
+	ecs.Setup(ctx.Systems()...)
+	ecs.SetPlan(func(rc goke.RunCtx, d time.Duration) {
+		w.RunPlan(rc, d)
+		b.RunPlan(rc, d)
+		p.RunPlan(rc, d)
+		rc.Sync()
+		w.Write().Clock().Replay(rc, d)
+	})
+	w.Write().Observe(cam)
+	w.Write().NewView(cam)
+	screen := render.NewImage(width, height)
+	defer screen.Deallocate()
+	composer := render.NewComposer(ctx.Sources()...)
+	read := func() (n, reading int) {
+		p.Read(0).Reporter().Report(func(label, value string) {
+			if label == "Meshes" {
+				fmt.Sscanf(value, "read %d\nreading %d", &n, &reading)
+			}
+		})
+		return n, reading
+	}
+	for range 200 {
+		ecs.Tick(time.Second / 60)
+		composer.DrawWorld(screen, cam)
+		if n, reading := read(); n >= tiles && reading == 0 {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if n, reading := read(); n < tiles || reading != 0 {
+		t.Fatalf("%d tiles' meshes read and %d reading, want %d and none", n, reading, tiles)
+	}
+	composer.DrawWorld(screen, cam)
+	pix := make([]byte, 4*width*height)
+	screen.ReadPixels(pix)
+	return pix
+}
+
+// TestAMappedSeaWavesShortOfL5AndLiesStillAtIt draws three tiles of a mapped level from above,
+// the first of a kind styled as the sea's still water and the second of one of the same colour
+// that does not shine, at the standard scale and at L5: the sea waves at the first, its water
+// as still as the land's at the second.
+func TestAMappedSeaWavesShortOfL5AndLiesStillAtIt(t *testing.T) {
+	gputest.Need(t)
+	const width, height = 768, 256
+	// the lightest and the darkest blue along a row through tile col, its edges left out, and
+	// the mean of its red
+	along := func(pix []byte, col int) (low, high int, red float64) {
+		low, high = 255, 0
+		for x := 256*col + 8; x < 256*col+248; x++ {
+			v := int(pix[4*(128*width+x)+2])
+			low, high = min(low, v), max(high, v)
+			red += float64(pix[4*(128*width+x)])
+		}
+		return low, high, red / 240
+	}
+	cam := near{cameratest.NewFromSpace(width, height, 0)}
+	nearby := seaPicture(t, tiledLevel(t), width, height, cam, 3, painter.Sea{})
+	seaLow, seaHigh, _ := along(nearby, 0)
+	landLow, landHigh, landRed := along(nearby, 1)
+	if landHigh-landLow > 2 {
+		t.Errorf("the land's blue from %d to %d along a row, want it even", landLow, landHigh)
+	}
+	if seaHigh-seaLow < 12 {
+		t.Errorf("the sea's blue from %d to %d along a row, want waves", seaLow, seaHigh)
+	}
+	far := seaPicture(t, tiledLevel(t), width, height, afar{cam}, 0, painter.Sea{})
+	for col := range 2 {
+		low, high, red := along(far, col)
+		if high-low > 2 || math.Abs(red-landRed) > 2 {
+			t.Errorf("at L5 tile %d's blue from %d to %d and red %.1f, want the land's still "+
+				"%d to %d and %.1f", col, low, high, red, landLow, landHigh, landRed)
+		}
+	}
+}
+
+// shoreLevel is a level of 256 x 256 m in a tile: the sea at zero west of x 128, the land
+// rising east of it to 10 m, its corners on the line between them marked on the shore where
+// marked, at the standard scale and from afar
+func shoreLevel(t *testing.T, marked bool) *mapfile.File {
+	t.Helper()
+	dir := t.TempDir()
+	type corner struct {
+		x, y, h float32
+		kind    uint8
+		shore   bool
+	}
+	mesh := func(finest, coarsest uint8) mapfile.GroundMesh {
+		m := mapfile.GroundMesh{Square: geom.NewAABB(geom.NewVec(0, 0), geom.NewVec(256, 256)),
+			Finest: finest, Coarsest: coarsest}
+		// the sea's fan to its shore and the two triangles beside it, then the land's slope
+		for _, c := range []corner{
+			{128, 0, 0, 0, true}, {128, 256, 0, 0, true}, {0, 128, 0, 0, false},
+			{0, 0, 0, 0, false}, {128, 0, 0, 0, true}, {0, 128, 0, 0, false},
+			{0, 128, 0, 0, false}, {128, 256, 0, 0, true}, {0, 256, 0, 0, false},
+			{128, 0, 0, 1, true}, {256, 0, 10, 1, false}, {128, 256, 0, 1, true},
+			{256, 0, 10, 1, false}, {256, 256, 10, 1, false}, {128, 256, 0, 1, true},
+		} {
+			w, ok := mapfile.PackVertex(mapfile.GroundVertex{At: geom.NewVec(c.x, c.y),
+				Height: c.h, Up: [3]float32{0, 0, 1}, Kind: c.kind, Shore: c.shore && marked},
+				geom.Vec{}, 0, heightStep)
+			if !ok {
+				t.Fatal("a corner the mesh cannot tell")
+			}
+			m.Indices = append(m.Indices, uint32(len(m.Vertices)/mapfile.VertexWords))
+			m.Vertices = append(m.Vertices, w[:]...)
+		}
+		return m
+	}
+	b := geom.NewAABB(geom.NewVec(0, 0), geom.NewVec(256, 256))
+	ring := []mapfile.Corner{{At: b.TopLeft}, {At: geom.NewVec(256, 0)}, {At: b.BottomRight},
+		{At: geom.NewVec(0, 256)}}
+	cells := []mapfile.Cell{{ID: 0, Kind: 17, Anchor: geom.NewVec(1, 1),
+		Middle: geom.NewVec(128, 128), Height: 0, Box: b, Rings: [][]mapfile.Corner{ring}}}
+	if err := mapfile.KeepCells(dir, 0, 0, 7, cells); err != nil {
+		t.Fatal(err)
+	}
+	g := &mapfile.Ground{Step: heightStep, Meshes: []mapfile.GroundMesh{mesh(2, 3), mesh(4, 4)}}
+	if err := mapfile.KeepGround(dir, 0, 0, 0, g); err != nil {
+		t.Fatal(err)
+	}
+	far := &mapfile.Ground{Step: heightStep, Meshes: []mapfile.GroundMesh{mesh(5, 5)}}
+	if err := mapfile.KeepGround(dir, 3, 0, 0, far); err != nil {
+		t.Fatal(err)
+	}
+	manifest := "size: [256, 256]\ntiles: {side: 256, tiers: [0, 3], board: {rules: 7}, " +
+		"ground: {format: 2, tolerances: {L2: 0.25, L4: 2, L5: 4}}}\n"
+	if err := os.WriteFile(filepath.Join(dir, "level.yaml"), []byte(manifest), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	level, err := mapfile.Load(os.DirFS(dir), "level.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return level
+}
+
+// TestAMappedSeaBreaksOnTheShoreItsCornersMark draws a level from above whose sea meets the
+// land along a line its corners mark: within the surf's reach of it the sea foams, lighter
+// than any of the open water far off it; with the corners unmarked it does not.
+func TestAMappedSeaBreaksOnTheShoreItsCornersMark(t *testing.T) {
+	gputest.Need(t)
+	const side = 256
+	cam := near{cameratest.NewFromSpace(side, side, 0)}
+	// the lightest red along the row through the fan's middle, from x0 to x1
+	lightest := func(pix []byte, x0, x1 int) int {
+		most := 0
+		for x := x0; x < x1; x++ {
+			most = max(most, int(pix[4*(128*side+x)]))
+		}
+		return most
+	}
+	for _, marked := range []bool{true, false} {
+		pix := seaPicture(t, shoreLevel(t, marked), side, side, cam, 1, painter.Sea{Reach: 96})
+		surf, open := lightest(pix, 100, 126), lightest(pix, 8, 40)
+		if foams := surf > open+15; foams != marked {
+			t.Errorf("marked %v: the sea's red at most %d by the shore and %d far off, "+
+				"foaming %v, want %v", marked, surf, open, foams, marked)
 		}
 	}
 }

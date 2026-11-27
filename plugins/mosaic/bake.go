@@ -464,10 +464,11 @@ func (k *baking) meshes(s lib.Mesh, core geom.AABB, lv [2]lod.Level,
 // meshesOver lays a surface's triangles out a square at a time, each square's those touching
 // it grown by the band, told from its tile's origin in steps of step, its corners welded and
 // those covering nothing once welded left out, of the kinds given a triangle, nil those they
-// were laid as: none where a vertex is too far off to tell
+// were laid as, the shore's marked: none where a vertex is too far off to tell
 func meshesOver(s lib.Mesh, squares []geom.AABB, origin func(geom.AABB) geom.Vec, step float32,
 	takes [Kinds]render.Taking, lv [2]lod.Level, kinds []Kind) ([]mapfile.GroundMesh, error) {
 	corners := welded(s, step)
+	shore := shoreOf(corners, step)
 	grownSq := make([]geom.AABB, len(squares))
 	for i, sq := range squares {
 		grownSq[i] = grown(sq, meshBand)
@@ -506,7 +507,7 @@ func meshesOver(s lib.Mesh, squares []geom.AABB, origin func(geom.AABB) geom.Vec
 				c := corners[3*t+v]
 				w, ok := mapfile.PackVertex(mapfile.GroundVertex{
 					At: c.at, Height: c.height, Up: c.up, Kind: uint8(k),
-					Takes: uint8(taking(takes, k)),
+					Takes: uint8(taking(takes, k)), Shore: shore[c.at],
 				}, at, ms.Base, step)
 				if !ok {
 					return nil, fmt.Errorf("mosaic: a vertex at %v, %g high, too far off the "+
@@ -525,6 +526,25 @@ func meshesOver(s lib.Mesh, squares []geom.AABB, origin func(geom.AABB) geom.Vec
 		out = append(out, ms)
 	}
 	return out, nil
+}
+
+// shoreOf is the places on the shore among a surface's welded corners, three a triangle, their
+// heights in steps of step: at zero or below, a corner of a triangle with a corner above zero
+func shoreOf(corners []corner, step float32) map[geom.Vec]bool {
+	out := map[geom.Vec]bool{}
+	for t := 0; t+3 <= len(corners); t += 3 {
+		cs := corners[t : t+3]
+		if max(mapfile.StepOf(cs[0].height, step), mapfile.StepOf(cs[1].height, step),
+			mapfile.StepOf(cs[2].height, step)) <= 0 {
+			continue
+		}
+		for _, c := range cs {
+			if mapfile.StepOf(c.height, step) <= 0 {
+				out[c.at] = true
+			}
+		}
+	}
+	return out
 }
 
 // touches reports whether a triangle and a box overlap, edges and corners counted: no axis of

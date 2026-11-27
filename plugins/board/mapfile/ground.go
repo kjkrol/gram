@@ -40,15 +40,21 @@ type GroundMesh struct {
 }
 
 // GroundVertex is a vertex of a mesh: its place and height, the level's metres, the way up
-// off the ground there, its surface's kind, a number of the map maker's, and the shade it
-// takes (render.Taking).
+// off the ground there, its surface's kind, a number of the map maker's, the shade it takes
+// (render.Taking), and whether it stands on the shore: at zero or below, a corner of a triangle
+// with a corner above zero.
 type GroundVertex struct {
 	At     geom.Vec
 	Height float32
 	Up     [3]float32
 	Kind   uint8
 	Takes  uint8
+	Shore  bool
 }
+
+// shoreBit is the bit of a vertex's shade byte telling it stands on the shore, one a
+// render.Taking leaves free
+const shoreBit = 1 << 4
 
 // VertexWords is how many 32-bit words a vertex of a mesh is.
 const VertexWords = 3
@@ -76,9 +82,13 @@ func PackVertex(v GroundVertex, origin geom.Vec, base int32, step float32) ([Ver
 		return [VertexWords]uint32{}, false
 	}
 	u, w := upOf(v.Up)
+	takes := v.Takes
+	if v.Shore {
+		takes |= shoreBit
+	}
 	return [VertexWords]uint32{
 		uint32(int32(x))&0xffffff | uint32(v.Kind)<<24,
-		uint32(int32(y))&0xffffff | uint32(v.Takes)<<24,
+		uint32(int32(y))&0xffffff | uint32(takes)<<24,
 		uint32(h) | uint32(u)<<16 | uint32(w)<<24,
 	}, true
 }
@@ -99,7 +109,8 @@ func (g *Ground) Vertex(m *GroundMesh, i int) GroundVertex {
 		Height: float32(float64(int64(m.Base)+int64(w[2]&0xffff)) * float64(g.Step)),
 		Up:     upFrom(uint8(w[2]>>16), uint8(w[2]>>24)),
 		Kind:   uint8(w[0] >> 24),
-		Takes:  uint8(w[1] >> 24),
+		Takes:  uint8(w[1]>>24) &^ shoreBit,
+		Shore:  w[1]>>24&shoreBit != 0,
 	}
 }
 

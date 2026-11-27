@@ -12,6 +12,7 @@ import (
 	"github.com/kjkrol/gram/plugins/board/mapfile"
 	"github.com/kjkrol/gram/plugins/mosaic/site"
 	roads "github.com/kjkrol/gram/plugins/roads/site"
+	"github.com/kjkrol/gram/render"
 	lib "github.com/kjkrol/mosaic"
 	"github.com/kjkrol/mosaic/plane"
 )
@@ -797,5 +798,43 @@ func TestALineInItsCellTurnsBackNowhereGoingStraightKeepsWithin(t *testing.T) {
 	round := []geom.Vec{v(0, 0), v(9.9, 1.5), v(10.1, 1.5), v(10.3, 0), v(20, 0)}
 	if got := unfoldedIn(round, walled); len(got) != len(round) {
 		t.Errorf("the line round the wall %v from %v", got, round)
+	}
+}
+
+// TestABakedMeshMarksTheCornersWhereTheGroundRisesOutOfTheSea bakes a strip of the sea at zero
+// and a slope rising from it: the corners on the line between them stand on the shore, those
+// out in the sea and up the slope do not.
+func TestABakedMeshMarksTheCornersWhereTheGroundRisesOutOfTheSea(t *testing.T) {
+	var s lib.Mesh
+	for _, tr := range [4][3][3]float32{
+		{{0, 0, 0}, {10, 0, 0}, {0, 5, 0}},
+		{{10, 0, 0}, {10, 5, 0}, {0, 5, 0}},
+		{{0, 5, 0}, {10, 5, 0}, {0, 10, 4}},
+		{{10, 5, 0}, {10, 10, 4}, {0, 10, 4}},
+	} {
+		for _, c := range tr {
+			s.Positions = append(s.Positions, c[:]...)
+			s.Normals = append(s.Normals, 0, 0, 1)
+		}
+		s.Tags = append(s.Tags, uint64(Ground))
+	}
+	const step = 0.05
+	box := geom.NewAABB(geom.NewVec(0, 0), geom.NewVec(16, 16))
+	ms, err := meshesOver(s, []geom.AABB{box}, func(geom.AABB) geom.Vec { return geom.Vec{} },
+		step, [Kinds]render.Taking{}, [2]lod.Level{lod.L2, lod.L3}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := &mapfile.Ground{Step: step}
+	m := &ms[0]
+	if len(m.Indices) != 12 {
+		t.Fatalf("%d indices, want the four triangles'", len(m.Indices))
+	}
+	for _, i := range m.Indices {
+		v := g.Vertex(m, int(i))
+		if want := v.At.Y == 5; v.Shore != want {
+			t.Errorf("the corner at %v %g high on the shore %v, want %v", v.At, v.Height,
+				v.Shore, want)
+		}
 	}
 }

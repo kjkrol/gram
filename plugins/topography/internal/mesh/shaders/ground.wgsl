@@ -1,7 +1,8 @@
 // The ground of a level's meshes (board/mapfile's ground.bin), a vertex three words: its place
 // from the tile's corner U.MeshTile.xy in 1/128 m with its surface's kind, whose look is
 // image0's column of that kind (its colour, then its detail's tile, the tile's side and how much
-// what stands on it sways: mesh.Config.Kinds), and the shade it takes, its height in steps
+// what stands on it sways, then how much its still water shines: mesh.Config.Kinds), and the
+// shade it takes with whether it stands on the shore (meshShore), its height in steps
 // U.MeshTile.z over the mesh's base U.MeshTile.w and the way up off the ground. Drawn through
 // U.MeshViewProj as the relief's mesh is (camera.Transform, sunk by U.MeshBend·d² off
 // U.MeshEye), in the frame's light and air; the ground from afar (U.MeshSectors.w) only where
@@ -17,10 +18,18 @@ struct Piece {
     @location(4) @interpolate(flat) look: vec3<f32>,
     // the world units a shown pixel spans there square to the line of sight: the camera's scale
     @location(5) seen: f32,
+    // how much its kind's still water shines, 0 none
+    @location(6) @interpolate(flat) shine: f32,
+    // 1 at a corner on the shore, 0 at one off it: in a triangle of the sea, the shore's mark
+    @location(7) shore: f32,
 }
 
 // render.Shines: a surface that takes no shade at all
 const meshShines: u32 = 128u;
+
+// the bit of a vertex's shade telling it stands on the shore (board/mapfile's Shore), one a
+// render.Taking leaves free
+const meshShore: u32 = 16u;
 
 @vertex
 fn vs_main(@location(0) w: vec3<u32>) -> Piece {
@@ -35,7 +44,7 @@ fn vs_main(@location(0) w: vec3<u32>) -> Piece {
     let nx = (a + b) * 0.5;
     let ny = (a - b) * 0.5;
     let n = vec3<f32>(nx, ny, max(1.0 - abs(nx) - abs(ny), 0.0));
-    var t = w.y >> 24u;
+    var t = (w.y >> 24u) & ~meshShore;
     if t == 0u {
         t = takesRelief | takesBlocks | takesClouds | takesLamps;
     } else if (t & meshShines) != 0u {
@@ -52,20 +61,26 @@ fn vs_main(@location(0) w: vec3<u32>) -> Piece {
     let look = round(textureLoad(image0, vec2<i32>(D.rect0.xy + kind + vec2<f32>(0.0, 1.0)), 0)
         * 255.0);
     s.look = vec3<f32>(look.r, (look.g + 256.0 * look.b) / meshSideStep, look.a / 255.0);
+    s.shine = textureLoad(image0, vec2<i32>(D.rect0.xy + kind + vec2<f32>(0.0, 2.0)), 0).r;
     s.taken = f32(t);
+    s.shore = f32(((w.y >> 24u) & meshShore) / meshShore);
     return s;
 }
 
 // fs_main is the ground's colour at its point, its kind's grained by its detail where seen
 // (meshGrain), in the sun's light as the frame's shade lets it reach and the lamps' where it
-// takes theirs (lightOn), darkened as much as the clouds over it take of the sun where it takes
-// their shadow (the atmosphere's, cast while U.Cover is over 0), turned to the Fog as far off as
-// the air hazes it (U.Visibility, 0 clear). A step's face is drawn from either side, lit as its
-// way up says.
+// takes theirs (lightOn), the sea's glint and waves over a kind's still water while U.MeshWater
+// says the water is alive (water's SeaGlintAt, the lattice's), darkened as much as the clouds
+// over it take of the sun where it takes their shadow (the atmosphere's, cast while U.Cover is
+// over 0), turned to the Fog as far off as the air hazes it (U.Visibility, 0 clear). A step's
+// face is drawn from either side, lit as its way up says. Near the shore the sea's swell turns
+// to it and breaks (meshShoreAt).
 @fragment
 fn fs_main(s: Piece) -> @location(0) vec4<f32> {
     // asked before a fragment may be let go: what follows needs no derivative
-    let pixel = max(length(dpdx(s.world.xy)), length(dpdy(s.world.xy)));
+    let dx = dpdx(vec3<f32>(s.world.xy, s.shore));
+    let dy = dpdy(vec3<f32>(s.world.xy, s.shore));
+    let pixel = max(length(dx.xy), length(dy.xy));
     if U.MeshSectors.w > 0.5 && !meshDrawn(s.world.xy) {
         discard;
     }
@@ -84,15 +99,57 @@ fn fs_main(s: Piece) -> @location(0) vec4<f32> {
     }
     var rgb = paint * light;
     // a pixel at a time: the triangles outnumber the pixels, so their corners would cost more
+    var cover = 0.0;
     if U.Cover > 0.0 && U.CloudsShadeGround > 0.5 {
         if takes(s.taken, takesClouds) {
-            rgb *= 1.0 - cloudShade(cloudsShadeAt(s.world, pixel));
+            cover = cloudsShadeAt(s.world, pixel);
         }
+    }
+    if s.shine > 0.0 && U.MeshWater > 0.5 {
+        var toward = U.Toward;
+        if U.MeshPerspective > 0.5 {
+            toward = normalize(U.MeshEye - s.world);
+        }
+        var shore = vec4<f32>(0.0);
+        if s.shore > 0.0 {
+            shore = meshShoreAt(s.shore, dx, dy);
+        }
+        let sea = SeaGlintAt(s.world.xy, s.shine, lit * (1.0 - cover), shore, pixel, toward,
+            gustAt(s.world.xy, pixel));
+        rgb = sea.rgb + rgb * (1.0 - sea.a);
+    }
+    if cover > 0.0 {
+        rgb *= 1.0 - cloudShade(cover);
     }
     if U.Visibility > 0.0 {
         rgb = mix(rgb, U.Fog, 1.0 - exp(-meshHazeDepth(s.world) / U.Visibility));
     }
     return vec4<f32>(rgb, 1.0);
+}
+
+// meshShoreAt is the shore from a point of the sea where the shore's mark stands at mark, its
+// steps across a pixel dx and dy (the world's x and y, then the mark), as water's Shore tells
+// it: the way to it, how far it lies, world units, and how near, 1 on it down to 0
+// U.MeshShoreReach off (none where that is 0). The mark is linear over a triangle, so the shore
+// is where it is 1: the line through a triangle's two corners on it, exactly; none where the
+// mark is even over the triangle, three corners on the shore or none.
+fn meshShoreAt(mark: f32, dx: vec3<f32>, dy: vec3<f32>) -> vec4<f32> {
+    let det = dx.x * dy.y - dx.y * dy.x;
+    if abs(det) < 1e-12 {
+        return vec4<f32>(0.0);
+    }
+    // the mark's slope over the world, from its steps across the pixel and the world's
+    let g = vec2<f32>(dy.y * dx.z - dx.y * dy.z, dx.x * dy.z - dy.x * dx.z) / det;
+    let l = length(g);
+    if l < 1e-6 {
+        return vec4<f32>(0.0);
+    }
+    let far = (1.0 - mark) / l;
+    var near = 0.0;
+    if U.MeshShoreReach > 0.0 {
+        near = clamp(1.0 - far / U.MeshShoreReach, 0.0, 1.0);
+    }
+    return vec4<f32>(g / l, far, near);
 }
 
 // the steps a tile's side is told in, a kind's column (mesh.SideStep): a tenth of a world unit
