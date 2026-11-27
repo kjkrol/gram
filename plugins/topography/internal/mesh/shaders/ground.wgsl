@@ -129,24 +129,51 @@ fn meshGrain(p: vec2<f32>, look: vec3<f32>, pixel: f32) -> vec3<f32> {
             sheen = step(meshSwayBand, gust * windStrength()) * look.z * meshSwaySheen;
         }
     }
-    let tile = detailTile(look.x - 1.0);
     var tone = vec3<f32>(0.0);
     if near < 1.0 {
-        tone = meshOctave(tile, p + lean * side, side);
+        tone = meshOctave(look.x - 1.0, (p + lean * side) / side, spans);
     }
     if near > 0.0 {
         let small = side / meshNear;
-        tone = mix(tone, meshOctave(tile, p + lean * small, small), near);
+        tone = mix(tone, meshOctave(look.x - 1.0, (p + lean * small) / small, spans / meshNear),
+            near);
     }
     return mix(vec3<f32>(1.0), tone * 2.0 * (1.0 + sheen), far);
 }
 
-// meshOctave is the tone at p of the detail's tile at tile in GroundDetail laid side a side,
-// blended by the sampler, the tile's border carrying it across the seam.
-fn meshOctave(tile: vec2<f32>, p: vec2<f32>, side: f32) -> vec3<f32> {
-    let size = vec2<f32>(textureDimensions(GroundDetail));
-    let at = tile + 0.5 + fract(p / side) * U.DetailPx;
-    return textureSampleLevel(GroundDetail, linear, at / size, 0.0).rgb;
+// the cell of a tile's copies in image2 and the levels it holds (painter.CopiesWidth,
+// CopiesHeight, CopiesLevels)
+const meshCopiesWidth: f32 = 968.0;
+const meshCopiesHeight: f32 = 514.0;
+const meshCopiesTop: f32 = 3.0;
+
+// whether two copies a read are blended, the one under the pixel's span and the next
+const meshCopiesBlend: bool = false;
+
+// meshOctave is the tone at q, in tiles, of tile k (from 0) laid spans pixels a side, read
+// from image2's copy of it whose texels span a pixel to two (painter.DetailCopies), blended by
+// the sampler, the copy's border carrying it across the seam.
+fn meshOctave(k: f32, q: vec2<f32>, spans: f32) -> vec3<f32> {
+    // the image's width comes a hair under its pixels: by itself the last cell went uncounted
+    let cols = max(floor((D.rect2.z + 0.5) / meshCopiesWidth), 1.0);
+    let cell = vec2<f32>(k - floor(k / cols) * cols, floor(k / cols))
+        * vec2<f32>(meshCopiesWidth, meshCopiesHeight);
+    let level = log2(max(U.DetailPx / max(spans, 1e-3), 1.0));
+    let first = min(floor(level), meshCopiesTop);
+    var tone = meshCopy(cell, first, fract(q));
+    if meshCopiesBlend && first < meshCopiesTop {
+        tone = mix(tone, meshCopy(cell, first + 1.0, fract(q)), level - first);
+    }
+    return tone;
+}
+
+// meshCopy is the tone at uv of the copy at level of the tile whose cell begins at cell
+fn meshCopy(cell: vec2<f32>, level: f32, uv: vec2<f32>) -> vec3<f32> {
+    let side = U.DetailPx / exp2(level);
+    // painter.CopyX: each copy before it its side and two of border on
+    let x = 1.0 + (2.0 * U.DetailPx - 2.0 * side) + 2.0 * level;
+    let at = cell + vec2<f32>(x, 1.0) + 0.5 + uv * side;
+    return imageSrc2Linear(imageSrc2Origin() + at).rgb;
 }
 
 // meshHazeDepth is how much air lies between the eye and the ground point p, world units: its

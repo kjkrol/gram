@@ -46,10 +46,11 @@ type Config struct {
 	Air   func() air.Weather
 	Hazed func() bool
 	// Kinds is how each kind of surface looks, a column a kind from the left, nil till there is
-	// one: its colour over its detail's tile in Details from 1 (0 none) in red, the tile's
-	// side in SideStep steps of a world unit in green and blue, low byte first, and how much
-	// what stands on it sways in alpha. Details is the sheet of the kinds' details, nil none.
-	Kinds func() (kinds, details *render.Image)
+	// one: its colour over its detail's tile in Copies from 1 (0 none) in red, the tile's side
+	// in SideStep steps of a world unit in green and blue, low byte first, and how much what
+	// stands on it sways in alpha. Copies is the kinds' details at their own size and smaller
+	// (the painter's DetailCopies), nil none.
+	Kinds func() (kinds, copies *render.Image)
 	// Cells are the cells whose edges are drawn over the sectors seen at the standard scale's
 	// exact level or closer while Lines says so: in the line it gives, premultiplied, as many
 	// pixels wide. Either nil, none.
@@ -298,7 +299,7 @@ func (r *Renderer) Draw(t render.Target, cam camera.Camera, u render.Uniforms) {
 	if t.Screen == nil || t.Depth == nil || s == nil || r.cfg.Kinds == nil {
 		return
 	}
-	kinds, details := r.cfg.Kinds()
+	kinds, copies := r.cfg.Kinds()
 	if kinds == nil {
 		return
 	}
@@ -315,8 +316,8 @@ func (r *Renderer) Draw(t render.Target, cam camera.Camera, u render.Uniforms) {
 	if !ok {
 		return
 	}
-	r.uniforms(cam, tr, u, details)
-	r.opts.Images = [4]*render.Image{kinds, nil, nil, nil}
+	r.uniforms(cam, tr, u, copies != nil)
+	r.opts.Images = [4]*render.Image{kinds, nil, copies, nil}
 	hole, holed := camera.Inner(cam)
 	r.opts.Depth, r.opts.WriteDepth = t.Depth, true
 	r.word[3] = 0
@@ -395,7 +396,7 @@ func (r *Renderer) write(s *sight) {
 func (r *Renderer) SetShading(s painter.Shading) { r.shading = s }
 
 func (r *Renderer) uniforms(cam camera.Camera, tr camera.Transform, u render.Uniforms,
-	details *render.Image) {
+	detailed bool) {
 	if r.own == nil {
 		r.proj, r.eye, r.bend = make([]float32, 16), make([]float32, 3), make([]float32, 1)
 		r.seeing, r.hazeUp, r.way = make([]float32, 1), make([]float32, 1), make([]float32, 3)
@@ -420,11 +421,8 @@ func (r *Renderer) uniforms(cam camera.Camera, tr camera.Transform, u render.Uni
 	}
 	u.Into(r.opts.Uniforms)
 	r.detail[0] = 0
-	if details != nil {
-		r.opts.Uniforms["GroundDetail"] = details
+	if detailed {
 		r.detail[0] = painter.DetailPx
-	} else {
-		delete(r.opts.Uniforms, "GroundDetail")
 	}
 	r.bands[0], r.warmth[0] = float32(r.shading.Bands), r.shading.Warmth
 	r.tint[0], r.tint[1], r.tint[2] = 1, 1, 1

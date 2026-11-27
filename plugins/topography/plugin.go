@@ -348,9 +348,9 @@ func NewPlugin(worldPlugin *world.Plugin, boardPlugin *board.Plugin, lightPlugin
 
 // surfaceKinds is how each kind of a mapped level's ground looks (mesh.Config.Kinds), its
 // kind of cell's: its look's middle pixel on the board's atlas, black for a kind of none, its
-// painter.Detail's tile and side and its kind's Sway; and the painter's sheet of the details.
-// Nil till the atlas is closed.
-func (p *Plugin) surfaceKinds() (kinds, details *render.Image) {
+// painter.Detail's tile and side and its kind's Sway; and the painter's copies of the details
+// at their own size and smaller. Nil till the atlas is closed.
+func (p *Plugin) surfaceKinds() (kinds, copies *render.Image) {
 	b := p.boardPlugin.Read(0)
 	atlas := b.Atlas()
 	if atlas == nil || atlas.Atlas() == nil {
@@ -376,7 +376,7 @@ func (p *Plugin) surfaceKinds() (kinds, details *render.Image) {
 		p.kindsAt = baked + 1
 		p.kinds.SubImage(image.Rect(0, 1, 256, 2)).WritePixels(p.surfaceLooks(details != nil))
 	}
-	return p.kinds, details
+	return p.kinds, p.painter.DetailCopies()
 }
 
 // surfaceLooks is the second row of surfaceKinds, a kind's detail none where detailed is false
