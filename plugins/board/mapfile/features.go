@@ -37,7 +37,8 @@ type Feature struct {
 type Kind uint8
 
 // The kinds: a roadway and a pedestrian street are the roads of the Network; a pavement, a
-// crossing and steps are ways to walk, roads of none; a coast is the land within a coastline.
+// crossing and steps are ways to walk, roads of none; a coast is the land within a coastline;
+// a stream is water running down its own bed, a channel water led along one dug for it.
 const (
 	Other Kind = iota
 	Roadway
@@ -48,6 +49,8 @@ const (
 	Square
 	Parking
 	Coast
+	Stream
+	Channel
 )
 
 var kindNames = [...]string{
@@ -60,6 +63,8 @@ var kindNames = [...]string{
 	"square",
 	"parking",
 	"coast",
+	"stream",
+	"channel",
 }
 
 func (k Kind) String() string {
@@ -79,7 +84,11 @@ func (f Feature) Kind() Kind {
 			return Crossing
 		}
 	case Line:
-		switch {
+		switch water := f.Tags["waterway"]; {
+		case highway == "" && (water == "stream" || water == "river"):
+			return Stream
+		case highway == "" && (water == "canal" || water == "drain" || water == "ditch"):
+			return Channel
 		case highway == "":
 		case highway == "steps":
 			return Steps
@@ -136,9 +145,40 @@ var keys = []string{
 	"natural",
 }
 
+// waterKeys are the tags the rules read of a stream and a channel
+var waterKeys = []string{
+	"waterway",
+	"name",
+	"width",
+	"intermittent",
+	"tunnel",
+	"layer",
+	"location",
+}
+
 // Keys are the tags a board's rules read of a feature of a kind other than Other: the closed
 // list a map of them is written with, the README's.
-func Keys() []string { return slices.Clone(keys) }
+func Keys() []string {
+	out := slices.Clone(keys)
+	for _, k := range waterKeys {
+		if !slices.Contains(out, k) {
+			out = append(out, k)
+		}
+	}
+	return out
+}
+
+// Keys are the tags the rules read of a feature of this kind, those a map writes it with; none
+// of Other.
+func (k Kind) Keys() []string {
+	switch k {
+	case Other:
+		return nil
+	case Stream, Channel:
+		return slices.Clone(waterKeys)
+	}
+	return slices.Clone(keys)
+}
 
 func kept(tags map[string]string) map[string]string {
 	out := map[string]string{}

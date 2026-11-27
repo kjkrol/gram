@@ -299,7 +299,13 @@ func TestAFeatureIsOfTheKindItsTagsAndShapeSay(t *testing.T) {
 		{`"highway":"pedestrian","area":"yes"`, "Polygon", area, mapfile.Square},
 		{`"amenity":"parking","parking":"surface"`, "Polygon", area, mapfile.Parking},
 		{`"amenity":"parking"`, "LineString", line, mapfile.Other},
-		{`"waterway":"river"`, "LineString", line, mapfile.Other},
+		{`"waterway":"river"`, "LineString", line, mapfile.Stream},
+		{`"waterway":"stream","intermittent":"yes"`, "LineString", line, mapfile.Stream},
+		{`"waterway":"drain","name":"Levada do Norte"`, "LineString", line, mapfile.Channel},
+		{`"waterway":"canal","tunnel":"yes"`, "LineString", line, mapfile.Channel},
+		{`"waterway":"weir"`, "LineString", line, mapfile.Other},
+		{`"waterway":"stream"`, "Polygon", area, mapfile.Other},
+		{`"natural":"coastline"`, "Polygon", area, mapfile.Coast},
 		{`"landcover":"forest"`, "Polygon", area, mapfile.Other},
 		{`"highway":"bus_stop"`, "Point", `[20,10]`, mapfile.Other},
 	} {
@@ -373,5 +379,27 @@ func TestWaysToWalkAreNoRoadsAndPedestrianStreetsAre(t *testing.T) {
 	if roads, meetings = l.Network(); len(roads) != 3 || len(meetings) != 1 {
 		t.Errorf("%d roads and %d meetings, want the street meeting the road", len(roads),
 			len(meetings))
+	}
+}
+
+func TestKind_KeysAreTheTagsItsRulesReadAndAllAreAmongKeys(t *testing.T) {
+	for _, key := range []string{"waterway", "name", "width", "intermittent", "tunnel"} {
+		if !slices.Contains(mapfile.Stream.Keys(), key) ||
+			!slices.Contains(mapfile.Channel.Keys(), key) {
+			t.Errorf("a stream or a channel is written without %s", key)
+		}
+	}
+	if slices.Contains(mapfile.Roadway.Keys(), "name") {
+		t.Error("a road is written with its name")
+	}
+	if mapfile.Other.Keys() != nil {
+		t.Error("a feature of no kind is written with tags of the rules'")
+	}
+	for _, k := range []mapfile.Kind{mapfile.Roadway, mapfile.Coast, mapfile.Stream} {
+		for _, key := range k.Keys() {
+			if !slices.Contains(mapfile.Keys(), key) {
+				t.Errorf("a %v's %s is not among Keys", k, key)
+			}
+		}
 	}
 }
