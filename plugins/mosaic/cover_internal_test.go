@@ -44,7 +44,8 @@ func bakedFlat(t *testing.T, b Baking) *mapfile.File {
 	return read
 }
 
-// a triangle of a mesh kept: its corners and the kind of surface it is drawn as
+// a triangle of a mesh kept: its corners and the kind of surface it is drawn as, its first
+// corner's, as a reader paints it: its other corners may be shared with triangles of others
 type keptTriangle struct {
 	at   [3]geom.Vec
 	z    [3]float32
@@ -67,7 +68,10 @@ func keptTriangles(t *testing.T, g *mapfile.Ground) [][]keptTriangle {
 			var tr keptTriangle
 			for v := range 3 {
 				gv := g.Vertex(ms, int(ms.Indices[k+v]))
-				tr.at[v], tr.z[v], tr.up[v], tr.kind = gv.At, gv.Height, gv.Up, Kind(gv.Kind)
+				tr.at[v], tr.z[v], tr.up[v] = gv.At, gv.Height, gv.Up
+				if v == 0 {
+					tr.kind = Kind(gv.Kind)
+				}
 			}
 			tr.point = tr.at[0]
 			if fan >= 0 {
