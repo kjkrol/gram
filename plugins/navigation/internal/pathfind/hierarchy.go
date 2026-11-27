@@ -37,6 +37,10 @@ type Hierarchy struct {
 	lattice    grid.Lattice // the grid's columns and rows its clusters are cut by
 	cols, rows int
 	across     int // the clusters of level 1 a row
+	// over a grid of a map's own cells, nil over a lattice: the squares of its index its
+	// clusters are cut by, squareFold of them a coordinate's side, and the grid
+	squares squares
+	mapped  grid.Mapped
 	// by node slot, the classes standing on the node, a bit a class, h's graph holding no node
 	// none stands on; written by the builder alone, read by every Search
 	on   []uint8
@@ -53,8 +57,9 @@ type Hierarchy struct {
 const offGrid = cell.ID(math.MaxUint64)
 
 // NewHierarchy is a Hierarchy over p's grid for key's domain serving classes, at most MaxClasses
-// bodies, its clusters side cells a side, nothing built yet; p alone builds and stales it. Over a
-// Finder without levels, or a grid not of grid.DefaultGrids, it is never Ready.
+// bodies, its clusters side cells a side, on a grid of a map's own cells side squares of its
+// index, nothing built yet; p alone builds and stales it. Over a Finder without levels, or a
+// grid not of grid.DefaultGrids, it is never Ready.
 func (p *Finder) NewHierarchy(key Key, side int, classes []Body) *Hierarchy {
 	if len(classes) == 0 || len(classes) > MaxClasses {
 		panic(fmt.Sprintf("pathfind: a hierarchy serves 1 to %d classes, not %d", MaxClasses,
@@ -69,24 +74,33 @@ func (p *Finder) NewHierarchy(key Key, side int, classes []Body) *Hierarchy {
 			h.footed, h.extent = h.footed|1<<k, max(h.extent, extent(side))
 		}
 	}
-	shape, ok := shapeOf(p.grid)
-	if h.lattice, _ = grid.LatticeOf(p.grid); !ok || h.lattice == nil || p.levels == nil ||
-		p.stepped == nil {
+	if !h.layOut(p.grid, side) || p.levels == nil || p.stepped == nil {
 		return h
 	}
-	h.cols, h.rows = int(shape.Cols), int(shape.Rows)
 	h.across = (h.cols + h.side - 1) / h.side
 	h.on = make([]uint8, cell.Levels*p.grid.CellCount())
 	h.cells = make([]cell.ID, p.grid.CellCount())
-	for y := range h.rows {
-		for x := range h.cols {
-			c := h.lattice.At(uint32(x), uint32(y))
+	if h.squares != nil {
+		p.grid.EachCell(func(c cell.ID) {
 			if o, ok := p.grid.Ordinal(c); ok {
 				h.cells[o] = c
+			}
+		})
+	} else {
+		for y := range h.rows {
+			for x := range h.cols {
+				c := h.lattice.At(uint32(x), uint32(y))
+				if o, ok := p.grid.Ordinal(c); ok {
+					h.cells[o] = c
+				}
 			}
 		}
 	}
 	forward, backward := h.steps(p)
+	coords, at := h.coords, h.at
+	if h.squares != nil {
+		coords, at = h.squareCoords, h.centred
+	}
 	h.h = hpastar.NewSolver(graph.Implicit[node]{
 		Forward:   forward,
 		Heuristic: h.distance,
@@ -94,8 +108,8 @@ func (p *Finder) NewHierarchy(key Key, side int, classes []Body) *Hierarchy {
 		Of:        h.nodeOf,
 		Size:      cell.Levels*p.grid.CellCount() + 2,
 		Layout: &graph.Layout[node]{
-			Coords:   h.coords,
-			At:       h.at,
+			Coords:   coords,
+			At:       at,
 			Width:    h.cols,
 			Height:   h.rows,
 			Backward: backward,
@@ -114,14 +128,90 @@ func shapeOf(g grid.Grid) (grid.Shape, bool) {
 	return grid.ShapeOf(g)
 }
 
+// squares are a grid of a map's own cells as the squares of its index lay its cells out, each
+// in the square its middle lies in, as grid.DefaultGrids' Mosaic does
+type squares interface {
+	Squares() (cols, rows int)
+	SquareOf(c cell.ID) (x, y int, ok bool)
+	Centred(x, y int) []uint32
+}
+
+// squareFold is how many of a grid's squares a side a hierarchy's coordinate spans over a grid
+// of a map's own cells
+const squareFold = 1
+
+// squaresOf is g as the squares of its index lay its cells out, where a map laid it or a board's
+// read says one did
+func squaresOf(g grid.Grid) (squares, grid.Mapped, bool) {
+	m, ok := g.(grid.Mapped)
+	if r, read := g.(interface{ Mapped() (grid.Mapped, bool) }); !ok && read {
+		m, ok = r.Mapped()
+	}
+	if !ok {
+		return nil, nil, false
+	}
+	sq, ok := m.(squares)
+	return sq, m, ok
+}
+
+// LaysOut reports whether a hierarchy is laid over g: a grid of grid.DefaultGrids, a lattice in
+// its columns and rows or a map's own cells in the squares of its index.
+func LaysOut(g grid.Grid) bool {
+	if _, ok := shapeOf(g); ok {
+		return true
+	}
+	_, _, ok := squaresOf(g)
+	return ok
+}
+
+// layOut cuts h's clusters out of g, side of its coordinates a side: a lattice's columns and
+// rows, or the squares of a map's own cells, squareFold of them a coordinate; false for any
+// other grid
+func (h *Hierarchy) layOut(g grid.Grid, side int) bool {
+	shape, ok := shapeOf(g)
+	if h.lattice, _ = grid.LatticeOf(g); ok && h.lattice != nil {
+		h.cols, h.rows = int(shape.Cols), int(shape.Rows)
+		return true
+	}
+	if h.squares, h.mapped, ok = squaresOf(g); !ok {
+		return false
+	}
+	cols, rows := h.squares.Squares()
+	h.cols, h.rows = (cols+squareFold-1)/squareFold, (rows+squareFold-1)/squareFold
+	h.side = max((side+squareFold-1)/squareFold, 4)
+	return true
+}
+
+// eachCentred calls fn with every cell at h's coordinate x, y over a map's own cells, square by
+// square, least first in each
+func (h *Hierarchy) eachCentred(x, y int, fn func(c cell.ID)) {
+	for sy := y * squareFold; sy < (y+1)*squareFold; sy++ {
+		for sx := x * squareFold; sx < (x+1)*squareFold; sx++ {
+			for _, c := range h.squares.Centred(sx, sy) {
+				fn(cell.ID(c))
+			}
+		}
+	}
+}
+
 // Key is what h was built for.
 func (h *Hierarchy) Key() Key { return h.key }
 
 // Classes are the bodies h serves, by hpastar's index of their classes.
 func (h *Hierarchy) Classes() []Body { return h.classes }
 
-// Side is the side of h's level-1 clusters, in cells.
+// Side is the side of h's level-1 clusters in its coordinates: a lattice's cells, or squareFold
+// squares of the index of a map's own cells.
 func (h *Hierarchy) Side() int { return h.side }
+
+// Geometry is the number of the cells of the map h is laid over (grid.Mapped.Geometry); 0 over
+// a lattice.
+func (h *Hierarchy) Geometry() uint64 {
+	if h.mapped == nil {
+		return 0
+	}
+	return h.mapped.Geometry()
+}
 
 // Ready says no cluster of h is stale.
 func (h *Hierarchy) Ready() bool { return h.h != nil && h.h.Ready() }
@@ -131,14 +221,14 @@ func (h *Hierarchy) Clusters() int { return h.across * ((h.rows + h.side - 1) / 
 
 // ClusterOf is the cluster of level 1 the cell c lies in, -1 off the grid.
 func (h *Hierarchy) ClusterOf(c cell.ID) int {
-	if h.lattice == nil {
+	if h.lattice == nil && h.squares == nil {
 		return -1
 	}
-	x, y, ok := h.lattice.Coords(c)
+	k, ok := h.clusterOf(node{c, ground})
 	if !ok {
 		return -1
 	}
-	return int(y)/h.side*h.across + int(x)/h.side
+	return k
 }
 
 // EachCell calls fn with every cell of cluster k of level 1, row by row.
@@ -146,6 +236,10 @@ func (h *Hierarchy) EachCell(k int, fn func(c cell.ID)) {
 	x0, y0 := k%h.across*h.side, k/h.across*h.side
 	for y := y0; y < min(y0+h.side, h.rows); y++ {
 		for x := x0; x < min(x0+h.side, h.cols); x++ {
+			if h.squares != nil {
+				h.eachCentred(x, y, fn)
+				continue
+			}
 			fn(h.lattice.At(uint32(x), uint32(y)))
 		}
 	}
@@ -178,16 +272,56 @@ func (h *Hierarchy) at(x, y int, buf []node) []node {
 	return buf
 }
 
+// squareCoords is coords over a map's own cells: the square its middle lies in, squareFold of
+// them a coordinate
+func (h *Hierarchy) squareCoords(n node) (int, int, bool) {
+	x, y, ok := h.squares.SquareOf(n.c)
+	return x / squareFold, y / squareFold, ok
+}
+
+// centred is at over a map's own cells: the nodes of the cells whose middles lie at x, y
+func (h *Hierarchy) centred(x, y int, buf []node) []node {
+	for sy := y * squareFold; sy < (y+1)*squareFold; sy++ {
+		for sx := x * squareFold; sx < (x+1)*squareFold; sx++ {
+			for _, k := range h.squares.Centred(sx, sy) {
+				c := cell.ID(k)
+				o, ok := h.grid.Ordinal(c)
+				if !ok {
+					continue
+				}
+				for l := range uint8(cell.Levels) {
+					if h.on[cell.Levels*o+int(l)] != 0 {
+						buf = append(buf, node{c, l})
+					}
+				}
+			}
+		}
+	}
+	return buf
+}
+
 func (h *Hierarchy) distance(a, b node) float64 { return h.grid.Distance(a.c, b.c) }
 
-// near is how far apart a route's ends lie at least for h to climb it, twice a cluster's side:
-// hpastar would search a nearer one itself, in a dictionary every Search would keep besides the
-// Finder's, which searches it instead
-func (h *Hierarchy) near() float64 { return 2 * float64(h.side) }
+// near is how far apart a route's ends lie at least for h to climb it, twice a cluster's side by
+// the grid's Distance, in cells on a lattice and in world units over a map's own cells: hpastar
+// would search a nearer one itself, in a dictionary every Search would keep besides the Finder's,
+// which searches it instead
+func (h *Hierarchy) near() float64 {
+	if h.squares != nil {
+		return 2 * float64(h.side) * squareFold * float64(h.grid.CellSpan())
+	}
+	return 2 * float64(h.side)
+}
 
 // clusterOf is n's cluster of level 1, as hpastar lays them out from the Layout's coordinates
 func (h *Hierarchy) clusterOf(n node) (int, bool) {
-	x, y, ok := h.coords(n)
+	var x, y int
+	var ok bool
+	if h.squares != nil {
+		x, y, ok = h.squareCoords(n)
+	} else {
+		x, y, ok = h.coords(n)
+	}
 	if !ok {
 		return 0, false
 	}
@@ -274,11 +408,17 @@ func (p *Finder) building(h *Hierarchy) {
 // lay reads which of h's classes stand on each node of h's cells, h then stale against the
 // board's passage as it is
 func (p *Finder) lay(h *Hierarchy) {
-	for y := range h.rows {
-		for x := range h.cols {
-			c := h.lattice.At(uint32(x), uint32(y))
-			o, _ := p.grid.Ordinal(c)
+	if h.squares != nil {
+		for o, c := range h.cells {
 			p.standing(h, c, o)
+		}
+	} else {
+		for y := range h.rows {
+			for x := range h.cols {
+				c := h.lattice.At(uint32(x), uint32(y))
+				o, _ := p.grid.Ordinal(c)
+				p.standing(h, c, o)
+			}
 		}
 	}
 	h.since, h.laid = p.passage(), true
@@ -318,29 +458,44 @@ func (p *Finder) Stale(h *Hierarchy, since uint64) int {
 		h.stale = 1
 	}
 	marked := 0
+	if h.squares != nil {
+		for _, c := range h.cells {
+			if cells == nil || cells.CellPassage(c) > since {
+				marked += p.staleCell(h, c, cells != nil)
+			}
+		}
+		h.since = now
+		return marked
+	}
 	for y := range h.rows {
 		for x := range h.cols {
 			c := h.lattice.At(uint32(x), uint32(y))
 			if cells != nil && cells.CellPassage(c) <= since {
 				continue
 			}
-			marked += p.staleAt(h, c)
-			if cells == nil {
-				continue
-			}
-			if h.extent > 0 {
-				marked += p.staleRound(h, c)
-				continue
-			}
-			// a step reads its neighbours: the corners it cuts, the bands over it, the slope
-			for i := range p.grid.Directions() {
-				if n, ok := p.grid.Toward(c, i); ok {
-					marked += p.staleAt(h, n)
-				}
-			}
+			marked += p.staleCell(h, c, cells != nil)
 		}
 	}
 	h.since = now
+	return marked
+}
+
+// staleCell is Stale of c, a cell whose passage moved, where counted the terrain counts each
+// cell's: the ring round it too, as a step from it reads its neighbours
+func (p *Finder) staleCell(h *Hierarchy, c cell.ID, counted bool) int {
+	marked := p.staleAt(h, c)
+	if !counted {
+		return marked
+	}
+	if h.extent > 0 {
+		return marked + p.staleRound(h, c)
+	}
+	// a step reads its neighbours: the corners it cuts, the bands over it, the slope
+	for i := range p.grid.Degree(c) {
+		if n, ok := p.grid.Toward(c, i); ok {
+			marked += p.staleAt(h, n)
+		}
+	}
 	return marked
 }
 

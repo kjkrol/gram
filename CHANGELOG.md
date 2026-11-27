@@ -195,6 +195,13 @@
   the stretch lies beside the walker, and crosses onto the next line within its stretch, a cell
   of no line crossed straight through the stretch, by its middle where the straight way leaves
   it and the ways by the middle do not.
+- `navigation`: the long routes over a map's own cells are climbed through a hierarchy as over
+  a lattice, its regions cut out of the squares the grid is indexed by, a cell in the square
+  its middle lies in; `Hierarchy.Side` and `From` are told in those squares there, a region 32
+  of them a side unless set, and the file a hierarchy is kept in names the level's cells, so a
+  file of another level is built anew.
+- `board`: a board's grid as a map laid it (`BoardRead.Mapped`); a map's own cells listed by
+  the square of its index their middles lie in, as the grid is read.
 
 **Fixed**
 - `mosaic.Bake`: a cell's portal is the longest stretch of edge its outline and its
@@ -323,6 +330,9 @@
   lies in it, no cell of it wider than 384 m: an island's sea in some 15 cells a square
   kilometre where it had some 130. `CensusOf` counts such a cell once and judges the ground's
   own cells, in pieces or of more than 32 neighbours, as it judges the board's.
+
+- `navigation`: a party's routes are read off its field on a board of up to `1<<19` cells,
+  `1<<18` before: a map's own cells of an island fill one.
 
 **Removed**
 - `mosaic`'s plugin and all it worked out as a game ran (`Plugin`, `NewPlugin`, `Config`,

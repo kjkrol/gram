@@ -90,7 +90,9 @@
 // or not after, and again where a cell's passage changes, the route searched meanwhile. The
 // shorter routes, a party's read off its field, those round the units a unit learnt of and the
 // routes drawn are planned as before, and a target no route reaches is given up without a search
-// for every cell round it.
+// for every cell round it. Over a map's own cells (grid.Mapped) the regions are cut out of the
+// squares the grid is indexed by, a cell in the one its middle lies in, and the side and the
+// distance are told in those squares, a region 32 of them a side unless set.
 // [Plugin.WithHierarchy] sets the regions' side and the distance, or has every route searched;
 // [Read.Hierarchy] says what was decided. [Plugin.WithCache] keeps the hierarchies in files
 // between runs ([Cache]): read as a domain's is first asked for, written once built and

@@ -948,7 +948,7 @@ Madeira at 100 m a cell, gram's own examples till v0.22.0.
   MoveTos to one cell share it. The field is a Dijkstra from the goal through `Finder.step`, the
   one A* uses, so a cell's cost in it is `Find`'s from there. A route asked goes kept answer →
   field walk → climb → search. Searched as before: units with learned cells, parties under four,
-  orders giving way with goals queued, boards past `1<<18` cells, finders that see the others,
+  orders giving way with goals queued, boards past `1<<19` cells, finders that see the others,
   units off the field, last legs not found.
 - A `March` keeps a `Formation`: `Coordinator.Form` lays every formation out before the units
   move, the members ordered by the field's cost at the body's point, continuous from cell to cell
@@ -957,6 +957,15 @@ Madeira at 100 m a cell, gram's own examples till v0.22.0.
   trailed (no loop of trails); a closed column's head waits while a gap over its slack closes,
   `StallAfter` more once it stops closing; no stall counts while paced or while the head waits;
   a step aside keeps the formation.
+- Over a map's own cells (`grid.Mapped`, reached through `BoardRead.Mapped`) the hierarchy's
+  `Layout` is the squares of the grid's index (`Mosaic.Squares`, `SquareOf`, `Centred`: a cell
+  in the square its middle lies in, counted once as the grid is read), `squareFold` of them a
+  coordinate; `Side` and `From` are told in those squares (32 a side by default, 1024 m) and
+  `near` is in metres, the grid's `Distance`; the cache's head carries `Mapped.Geometry`. Trap:
+  hpastar keeps one crossing per border state and cluster across, the cheapest; on a lattice
+  the steps across are alike, on a map's cells a state has up to 32 of slopes apart, and the
+  one kept may lead into a costly corner where A* takes a dearer first step, so a climb over
+  steep ground and small regions costs well past hpastar's bound now and then.
 - Long routes: ends `From` cells apart or more (64 by default; the relief demo 32) climb a
   hierarchy of hpastar's, one a domain serving the classes of its units' bodies: the table comes
   from `board.Plugin.UnitKinds` at Setup (at most 8 a domain, the nearest merged beyond into a

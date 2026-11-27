@@ -17,7 +17,6 @@ import (
 	"time"
 
 	"github.com/kjkrol/gram/plugins/board/cell"
-	"github.com/kjkrol/gram/plugins/board/grid"
 	"github.com/kjkrol/gram/plugins/navigation/internal/bodies"
 	"github.com/kjkrol/gram/plugins/navigation/internal/pathfind"
 )
@@ -35,9 +34,9 @@ type Cache struct {
 const dumpEvery = 5 * time.Second
 
 // a file's head: the magic, the Cache's Version, the classes' fingerprint, the side and the
-// count of the clusters of level 1, then by cluster the fingerprint of its cells as the file's
-// hierarchy was built over them, then hpastar's stream; the magic's last letter moves with the
-// nodes' keys, cell.Levels a cell since 2
+// count of the clusters of level 1, over a map's own cells the number of its cells, then by
+// cluster the fingerprint of its cells as the file's hierarchy was built over them, then
+// hpastar's stream; the magic's last letter moves with the nodes' keys, cell.Levels a cell since 2
 var cacheMagic = [4]byte{'G', 'R', 'M', '3'}
 
 // the work an Update spends building a hierarchy, in hpastar's steps: a step of a cluster of level
@@ -101,33 +100,22 @@ type Hierarchies struct {
 	failed atomic.Bool
 }
 
-// Bind has hs keep hierarchies of clusters side cells a side, built through f, for routes whose
-// ends lie at least from cells apart: f blind to the others and planning by levels over a grid of
-// grid.DefaultGrids and a board counting the passage of its cells. Over any other, or a side of
-// 0, none.
+// Bind has hs keep hierarchies of clusters side cells a side (pathfind.Finder.NewHierarchy),
+// built through f, for routes whose ends lie at least from apart by the grid's Distance: f blind
+// to the others and planning by levels over a grid of grid.DefaultGrids and a board counting the
+// passage of its cells. Over any other, or a side of 0, none.
 func (hs *Hierarchies) Bind(f *Finder, side int, from float64) {
 	hs.Flush()
 	*hs = Hierarchies{side: side, from: from, budget: buildBudget, update: 1, cache: hs.cache,
 		every: dumpEvery}
 	if _, blind := f.Occupancy.(OpenOccupancy); !blind || side <= 0 || !f.leveled ||
-		!laidOut(f.grid) {
+		!pathfind.LaysOut(f.grid) {
 		return
 	}
 	if b, ok := f.Terrain.(passages); ok {
 		hs.finder, hs.board = f, b
 		hs.printer, _ = f.Terrain.(fingerprints)
 	}
-}
-
-// whether g is a grid of grid.DefaultGrids, which a hierarchy is laid over; a board's read says
-// it of the grid it embeds
-func laidOut(g grid.Grid) bool {
-	if s, ok := g.(interface{ Shape() (grid.Shape, bool) }); ok {
-		_, ok = s.Shape()
-		return ok
-	}
-	_, ok := grid.ShapeOf(g)
-	return ok
 }
 
 // On reports whether hs keeps hierarchies.
@@ -195,7 +183,8 @@ func (hs *Hierarchies) file(e *hierarchyEntry) string {
 }
 
 // head is what a file of e's hierarchy opens with, before the clusters' fingerprints: the
-// Cache's Version, the classes it serves, the side of its clusters and how many there are
+// Cache's Version, the classes it serves, the side of its clusters and how many there are, and
+// over a map's own cells the number of its cells, so a file of another level is built anew
 func (hs *Hierarchies) head(e *hierarchyEntry) []byte {
 	var b bytes.Buffer
 	b.Write(cacheMagic[:])
@@ -205,6 +194,9 @@ func (hs *Hierarchies) head(e *hierarchyEntry) []byte {
 	fmt.Fprintf(classes, "%+v", e.h.Classes())
 	binary.Write(&b, binary.LittleEndian, [3]uint64{classes.Sum64(), uint64(e.h.Side()),
 		uint64(e.h.Clusters())})
+	if g := e.h.Geometry(); g != 0 {
+		binary.Write(&b, binary.LittleEndian, g)
+	}
 	return b.Bytes()
 }
 

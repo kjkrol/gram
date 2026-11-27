@@ -22,7 +22,7 @@ type Field struct {
 const fieldEnd = 0xff
 
 // the most cells a board may have for a fill: a group on a larger one searches its routes
-const fieldCells = 1 << 18
+const fieldCells = 1 << 19
 
 // how near its own target, by the grid's distance, a walk leaves the field for a search
 const fieldLastLeg = 2

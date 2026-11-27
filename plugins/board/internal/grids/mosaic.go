@@ -54,6 +54,10 @@ type Mosaic struct {
 	cols, rows int
 	squares    []uint32
 	inSquare   []uint32
+	// the cells by the square of the index their middles lie in, row by row: a square's from
+	// centred[i] to centred[i+1] in middled, least first
+	centred []uint32
+	middled []uint32
 	// the number of the cells, worked out as it is first asked for
 	geometry     uint64
 	geometryOnce sync.Once
@@ -211,6 +215,7 @@ func newMosaic(all []*mapfile.Cell, width, height float32) (*Mosaic, error) {
 	m.runs, m.stretches = make([]atomic.Uint32, len(m.nears)), make([]atomic.Uint64, len(m.nears))
 	m.ran, m.stretched = make([]atomic.Bool, n), make([]atomic.Bool, n)
 	m.index()
+	m.centre()
 	return m, nil
 }
 
@@ -308,6 +313,58 @@ func (m *Mosaic) squaresOf(b geom.AABB) (x0, y0, x1, y1 int) {
 	}
 	return at(b.TopLeft.X, m.cols), at(b.TopLeft.Y, m.rows), at(b.BottomRight.X, m.cols),
 		at(b.BottomRight.Y, m.rows)
+}
+
+// centre lists every cell in the square of the index its middle lies in, by a count of each
+// square's first
+func (m *Mosaic) centre() {
+	m.centred = make([]uint32, m.cols*m.rows+1)
+	for _, v := range m.middles {
+		x, y := m.squareAt(v)
+		m.centred[y*m.cols+x+1]++
+	}
+	for i := 1; i < len(m.centred); i++ {
+		m.centred[i] += m.centred[i-1]
+	}
+	m.middled = make([]uint32, len(m.middles))
+	fill := append([]uint32(nil), m.centred[:len(m.centred)-1]...)
+	for c, v := range m.middles {
+		x, y := m.squareAt(v)
+		i := y*m.cols + x
+		m.middled[fill[i]] = uint32(c)
+		fill[i]++
+	}
+}
+
+// squareAt is the column and the row of the index's square holding p, clamped to the index
+func (m *Mosaic) squareAt(p geom.Vec) (x, y int) {
+	at := func(v float32, n int) int {
+		return min(max(int(math.Floor(float64(v/IndexSide))), 0), n-1)
+	}
+	return at(p.X, m.cols), at(p.Y, m.rows)
+}
+
+// Squares is how many columns and rows of squares of IndexSide the index has.
+func (m *Mosaic) Squares() (cols, rows int) { return m.cols, m.rows }
+
+// SquareOf is the column and the row of the index's square c's middle lies in; false for no
+// cell.
+func (m *Mosaic) SquareOf(c cell.ID) (x, y int, ok bool) {
+	if c >= cell.ID(len(m.middles)) {
+		return 0, 0, false
+	}
+	x, y = m.squareAt(m.middles[c])
+	return x, y, true
+}
+
+// Centred is the numbers of the cells whose middles lie in the index's square at column x and
+// row y, least first, none off the index: the grid's own, never to be changed.
+func (m *Mosaic) Centred(x, y int) []uint32 {
+	if x < 0 || y < 0 || x >= m.cols || y >= m.rows {
+		return nil
+	}
+	i := y*m.cols + x
+	return m.middled[m.centred[i]:m.centred[i+1]]
 }
 
 // File is the level the grid's cells were read from; nil for a grid made of cells given.

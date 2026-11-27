@@ -197,7 +197,7 @@ func (p *Finder) rings(target cell.ID, dom, costs cell.Domain) iter.Seq[cell.ID]
 			if !yield(r.c) {
 				return
 			}
-			for i := range p.grid.Directions() {
+			for i := range p.grid.Degree(r.c) {
 				nb, ok := p.grid.Toward(r.c, i)
 				if !ok {
 					continue

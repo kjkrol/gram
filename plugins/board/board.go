@@ -79,6 +79,12 @@ func (r *BoardRead) Shape() (grid.Shape, bool) { return grid.ShapeOf(r.Grid) }
 // directions; false for a grid of a map's own cells.
 func (r *BoardRead) Lattice() (grid.Lattice, bool) { return grid.LatticeOf(r.Grid) }
 
+// Mapped is the board's grid as a map laid it, its cells a level's own; false for a lattice.
+func (r *BoardRead) Mapped() (grid.Mapped, bool) {
+	m, ok := r.Grid.(grid.Mapped)
+	return m, ok
+}
+
 // Ordinal is c's slot in a table of one per cell.
 func (r *BoardRead) Ordinal(c cell.ID) (int, bool) { return r.cells.Ordinal(c) }
 
