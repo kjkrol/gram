@@ -8,6 +8,7 @@ import (
 
 	"github.com/kjkrol/aabbworld/geom"
 	"github.com/kjkrol/gram/plugins/mosaic/site"
+	roads "github.com/kjkrol/gram/plugins/roads/site"
 	"github.com/kjkrol/mosaic/plane"
 	"github.com/kjkrol/uid"
 )
@@ -53,8 +54,18 @@ func TestTheKindsOfFunchalMeetWhereTheirRowsMeanThem(t *testing.T) {
 			if walk == 0 {
 				continue
 			}
-			// the land lies on the kerb's right
+			kerb := roads.Kerb{Stretch: -1, Junction: ji, Corner: ci}
+			s := 0.9
+			// the land lies on the kerb's right; where it is narrow and keeps no pavement the
+			// pavement ends on a line across, and no edge of it is meant
 			everyAlong(c.Path, 1, 1, func(x, y, rx, ry float64) {
+				s += 0.1
+				for _, re := range n.Reaches {
+					if re.Kerb == kerb && float32(s) >= re.From && float32(s) <= re.To &&
+						!re.At(float32(s)).Walk {
+						return
+					}
+				}
 				in, ok := kindAt(x+rx*(walk-0.05), y+ry*(walk-0.05))
 				out, ok2 := kindAt(x+rx*(walk+0.05), y+ry*(walk+0.05))
 				if !ok || !ok2 || !walkOrVerge(in) || !walkOrVerge(out) {
@@ -93,7 +104,7 @@ func TestTheKindsOfFunchalMeetWhereTheirRowsMeanThem(t *testing.T) {
 				}
 			})
 	}
-	if corners < 5000 || cornerTeeth > 560 || kerbs < 4000 || kerbTeeth > 20 {
+	if corners < 5000 || cornerTeeth > 540 || kerbs < 4000 || kerbTeeth > 20 {
 		t.Errorf("of %d places along the corners' pavements' edges %d swapped, of %d along "+
 			"narrow lands' kerbs %d", corners, cornerTeeth, kerbs, kerbTeeth)
 	}
