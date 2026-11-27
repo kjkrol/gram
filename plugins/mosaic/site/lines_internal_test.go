@@ -49,3 +49,42 @@ func TestALineTurningBackIsCutAtItsEndAndThinnedWithin(t *testing.T) {
 		t.Errorf("the line %v, from %v", got, way)
 	}
 }
+
+// TestASeparatorsLineRunsOnceAmidItsKerbs holds a separator's pieces of line laid along its two
+// kerbs, 3 m apart, the other way round, to one amid the two, a piece going on past its end
+// kept to be joined there.
+func TestASeparatorsLineRunsOnceAmidItsKerbs(t *testing.T) {
+	along := []xy{{0, 0}, {4, 0}, {8, 0}, {12, 0}}
+	across := []xy{{12, 3}, {8, 3}, {4, 3}, {1, 3}}
+	on := []xy{{12, 0}, {16, 0}, {20, 0}}
+	got := amid([][]xy{on, across, along})
+	want := [][]xy{{{0, 1.5}, {4, 1.5}, {8, 1.5}, {12, 1.5}}, on}
+	if len(got) != len(want) || !slices.Equal(got[0], want[0]) || !slices.Equal(got[1], want[1]) {
+		t.Errorf("the pieces %v, want %v", got, want)
+	}
+}
+
+// TestASeparatorsLineOutAndBackRunsOnceAmidItsWays holds the line of a separator laid out to its
+// tip along one kerb and back along the other (the island's separator 143326) to one amid the
+// two, half as long and turning back nowhere, and a line bent at a right angle to itself.
+func TestASeparatorsLineOutAndBackRunsOnceAmidItsWays(t *testing.T) {
+	way := []xy{{43997.09, 31212.066}, {43988.254, 31208.773}, {43985.918, 31207.547},
+		{43985.484, 31206.36}, {43983.8, 31205.285}, {43983.06, 31206.227}, {43983.5, 31206.953},
+		{43984.36, 31206.664}, {43990.113, 31209.633}, {43997.785, 31212.102},
+		{43999.426, 31214.52}}
+	got := halved(way)
+	if l, half := lineOf(got).total, lineOf(way).total/2; l > half+1 || l < half-3 {
+		t.Errorf("the line %v, %.2f m long, want about %.2f", got, l, half)
+	}
+	for i := range got {
+		for j := i + 1; j < len(got); j++ {
+			if lineOf(got[i:j+1]).total >= 6 && got[i].sub(got[j]).len() <= 1 {
+				t.Errorf("the line %v turns back between %v and %v", got, got[i], got[j])
+			}
+		}
+	}
+	bent := []xy{{0, 0}, {5, 0}, {10, 0}, {10, 5}, {10, 10}}
+	if got := halved(bent); !slices.Equal(got, bent) {
+		t.Errorf("a bent line made %v", got)
+	}
+}

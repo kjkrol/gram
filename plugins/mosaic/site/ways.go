@@ -100,9 +100,15 @@ func (b *builder) ways() {
 			}
 			pieces = append(pieces, piece)
 		}
+		if b.board.Cells[g-1].Kind == Separator {
+			pieces = amid(pieces)
+		}
 		way := chained(pieces)
 		if len(way) < 2 {
 			way = alone(byPath[paths[0]][0])
+		}
+		if b.board.Cells[g-1].Kind == Separator {
+			way = halved(way)
 		}
 		if way = unfolded(way); len(way) >= 2 {
 			b.board.Ways[g-1] = vecs(way)
@@ -206,6 +212,114 @@ func chained(pieces [][]xy) []xy {
 	}
 	return way
 }
+
+// amid are a separator's pieces of its line with those laid along its kerb across from the
+// longest, half their places or more beside it within sepAcross, made one with it: each of its
+// places moved halfway to the nearest place beside it of theirs, or as the nearest of its
+// places that has one, so its line runs once amid its two kerbs, not up one and back down the
+// other
+func amid(pieces [][]xy) [][]xy {
+	slices.SortStableFunc(pieces, func(a, c []xy) int {
+		return cmp.Or(cmp.Compare(len(c), len(a)), cmp.Compare(a[0].x, c[0].x),
+			cmp.Compare(a[0].y, c[0].y))
+	})
+	if len(pieces[0]) < 2 {
+		return pieces
+	}
+	main := lineOf(pieces[0])
+	beside := func(l *line, u xy) (xy, bool) {
+		s, off := l.foot(u)
+		return l.point(s), s >= 0 && s <= l.total && math.Abs(off) <= sepAcross
+	}
+	var across []*line
+	out := [][]xy{nil}
+	for _, p := range pieces[1:] {
+		n := 0
+		for _, u := range p {
+			if _, ok := beside(main, u); ok {
+				n++
+			}
+		}
+		if len(p) >= 2 && 2*n >= len(p) {
+			across = append(across, lineOf(p))
+		} else {
+			out = append(out, p)
+		}
+	}
+	if len(across) == 0 {
+		return pieces
+	}
+	way := slices.Clone(pieces[0])
+	half := make([]xy, len(way))
+	held := make([]bool, len(way))
+	for k, u := range way {
+		near := math.Inf(1)
+		for _, l := range across {
+			if q, ok := beside(l, u); ok && q.sub(u).len() < near {
+				half[k], held[k], near = q.sub(u).mul(0.5), true, q.sub(u).len()
+			}
+		}
+	}
+	// a place with none of theirs beside it is moved as the nearest one with one is
+	for k := range way {
+		for d := 0; d < len(way); d++ {
+			if j := k - d; j >= 0 && held[j] {
+				way[k] = way[k].add(half[j])
+				break
+			}
+			if j := k + d; j < len(way) && held[j] {
+				way[k] = way[k].add(half[j])
+				break
+			}
+		}
+	}
+	out[0] = way
+	return out
+}
+
+// halved is a separator's line run out to its tip, the place farthest from its nearer end, and
+// back, along its kerbs one after the other, made one amid the two: the longer way made one
+// with the other, half its places or more beside it within halvedAcross short of the tip, as
+// amid makes a piece laid along the kerb across; any other line as it is
+func halved(way []xy) []xy {
+	if len(way) < 3 {
+		return way
+	}
+	// the tip: the place farthest from the nearer of the line's ends
+	first, last := way[0], way[len(way)-1]
+	k, far := 1, -1.0
+	for j := 1; j < len(way)-1; j++ {
+		if d := math.Min(way[j].sub(first).len(), way[j].sub(last).len()); d > far {
+			k, far = j, d
+		}
+	}
+	out, back := slices.Clone(way[:k+1]), reversed(way[k:])
+	if lineOf(out).total < lineOf(back).total {
+		out, back = back, out
+	}
+	l := lineOf(out)
+	n := 0
+	for _, u := range back {
+		if s, off := l.foot(u); s >= 0 && s <= l.total-1 && math.Abs(off) <= halvedAcross {
+			n++
+		}
+	}
+	if 2*n < len(back) {
+		return way
+	}
+	if one := amid([][]xy{out, back}); len(one) == 1 {
+		return one[0]
+	}
+	return way
+}
+
+// how far apart a separator's line's way out and way back may run and be made one, metres: a
+// separator is land too narrow for two verges
+const halvedAcross = 5.0
+
+// how far across a separator its kerbs' pieces of its line may lie apart and be made one,
+// metres
+const sepAcross = 10.0
 
 // how a piece goes on past a line: at its tail or its head, either way round
 type goesOn uint8
