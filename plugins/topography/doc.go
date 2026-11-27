@@ -58,7 +58,9 @@
 // ([Write.SetHaze], [Haze]): far off from an eye, over the ground from above, all clear by
 // default. How a kind looks beyond its sprite is its painter.Style ([Plugin.Style]): its
 // shine, its flow, how it spreads, and its painter.Detail, a texture laid over its cells seen
-// near as a grain round the kind's own colour, fading out as a cell shrinks on the screen; what
+// near as a grain round the kind's own colour, fading out as a cell shrinks on the screen (over a
+// mapped grid laid every Detail.Metres, and an eighth of that too where it is seen close, none
+// where a pixel spans more than a texel of the wider); what
 // sways on a cell (cell.Kind.Sway) leans its grain with the weather's wind and lightens under
 // its gusts, bands going over the ground with it; the sea's waves run with the wind and stand
 // steeper under a gust. How the light is styled is a painter.Shading ([Plugin.WithShading]):
@@ -77,29 +79,28 @@
 //
 // The plugin draws the ground, a render.Direct in the opaque pass of the world's picture, handing
 // the frame its heights (render.GroundHeights), the board's grid on it in the board's line
-// (board.Surface), and under no atmosphere hands the frame its still sky, giving way to a sky
-// some other source hands it. In a world cut into sectors the ground drawn is that of the
-// sectors a camera sees, each at the level it sees it at as the lod package's words for the
-// ground say (on a hex board the cells' tops alone from L3, a quad a sector at L5; over a mapped
-// grid the level's mesh of the sector's square drawn at the level, read as it is first seen,
-// the coarser drawn till it is, the ground from afar at L5, the cells' edges the level keeps
-// drawn on it from L2 in as the board's grid), the skirt to
-// the horizon as at L5, turning into the fog before its sight's end; from L4 the sheet of what
-// stands there (world.Read.Sheet) rises over the ground as relief in the frame's light, at L5
-// in half, the skirt bare; a camera with an eye, riding or free in the perspective, sees no
-// sheet, a photograph from above where what stands hangs as discs in the air from the side: the
-// world draws what stands there as points for it. The world's entities stand on the relief as
-// billboards, upright or lying; a kind with a body (world.Body) stands whole, each part met in
-// the pixel, as far as the world's bodies reach and as a card of it beyond, both in the frame's
-// light and leant with the wind's gusts. What a look has uncovered (world.Slot.Uncovered) shows
-// through what gives way before it (world.Slot.GivesWay), a billboard, a card, a body or what
-// lies, left out in part round it, unless the ground hides it.
+// (board.Surface), and under no atmosphere hands the frame its still sky, giving way to a sky some
+// other source hands it. In a world cut into sectors the ground drawn is that of the sectors a
+// camera sees, each at the level it sees it at as the lod package's words for the ground say (on a
+// hex board the cells' tops alone from L3, a quad a sector at L5; over a mapped grid the level's
+// mesh of the sector's square drawn at the level, read as it is first seen, the coarser drawn till
+// it is, at L5 by the frame budget's shift the strategic mesh where it is read (as a lattice draws
+// such a sector in its own lattice, coarser), else the ground from afar, the cells' edges the level
+// keeps drawn on it from L2 in as the board's grid), the skirt to the horizon as at L5, turning
+// into the fog before its sight's end; from L4 the sheet of what stands there (world.Read.Sheet)
+// rises over the ground as relief in the frame's light, at L5 in half, the skirt bare; a camera
+// with an eye, riding or free in the perspective, sees no sheet, a photograph from above where what
+// stands hangs as discs in the air from the side: the world draws what stands there as points for
+// it. The world's entities stand on the relief as billboards, upright or lying; a kind with a body
+// (world.Body) stands whole, each part met in the pixel, as far as the world's bodies reach and as
+// a card of it beyond, both in the frame's light and leant with the wind's gusts. What a look has
+// uncovered (world.Slot.Uncovered) shows through what gives way before it (world.Slot.GivesWay), a
+// billboard, a card, a body or what lies, left out in part round it, unless the ground hides it.
 // [Read.Reporter] is the panel's line on how many sectors a frame drew at each level, and over a
-// mapped grid how many tiles' meshes are read.
-// [Write.Miniature] is the board painted flat as one picture, a minimap's ground. It is a
-// plugin.CommandHandler for the shaping's and the haze's commands ([Plugin.Queues],
-// [Plugin.DefaultBindings]); call [Plugin.RunPlan] after the world has moved and before the
-// cameras' RunPlan.
+// mapped grid how many tiles' meshes are read. [Write.Miniature] is the board painted flat as one
+// picture, a minimap's ground. It is a plugin.CommandHandler for the shaping's and the haze's
+// commands ([Plugin.Queues], [Plugin.DefaultBindings]); call [Plugin.RunPlan] after the world has
+// moved and before the cameras' RunPlan.
 //
 // # Vocabulary
 //

@@ -3,12 +3,15 @@ package mesh
 import (
 	"embed"
 	"image"
+	"image/color"
 	"sync"
 
 	"github.com/kjkrol/aabbworld/geom"
 	"github.com/kjkrol/gram/camera"
 	"github.com/kjkrol/gram/lod"
 	"github.com/kjkrol/gram/plugins/atmosphere/air"
+	ipainter "github.com/kjkrol/gram/plugins/topography/internal/painter"
+	"github.com/kjkrol/gram/plugins/topography/painter"
 	"github.com/kjkrol/gram/plugins/world/view"
 	"github.com/kjkrol/gram/render"
 )
@@ -17,7 +20,7 @@ import (
 var shaders embed.FS
 
 var groundShader = render.NewMeshShaderWith("topography mesh",
-	render.Files(shaders, "shaders/ground.wgsl"),
+	append(render.Files(shaders, "shaders/ground.wgsl"), ipainter.Grounds()...),
 	[]render.Uniform{
 		{Name: "MeshViewProj", Size: 16},
 		{Name: "MeshEye", Size: 3},
@@ -26,17 +29,27 @@ var groundShader = render.NewMeshShaderWith("topography mesh",
 		{Name: "MeshHazeUp", Size: 1},
 		{Name: "MeshTile", Size: 4},
 		{Name: "MeshSectors", Size: 4},
+		{Name: "ShadowTint", Size: 3},
+		{Name: "Warmth", Size: 1},
+		{Name: "Bands", Size: 1},
+		{Name: "DetailPx", Size: 1},
 	}).Vertexed(3)
 
+// SideStep is how many steps of a kind's column (Config.Kinds) a world unit of its detail's
+// tile's side is told in.
+const SideStep = 10
+
 // Config is what the meshes are drawn by: the sectors each camera sees and at which level, the
-// air hazing them and whether it does, and the colour each kind of surface is drawn in.
+// air hazing them and whether it does, and how each kind of surface looks.
 type Config struct {
 	Seen  func(camera.Camera) *view.View
 	Air   func() air.Weather
 	Hazed func() bool
-	// Colours is the colour of each kind of surface, a texel a kind from the left, nil till
-	// there is one.
-	Colours func() *render.Image
+	// Kinds is how each kind of surface looks, a column a kind from the left, nil till there is
+	// one: its colour over its detail's tile in Details from 1 (0 none) in red, the tile's
+	// side in SideStep steps of a world unit in green and blue, low byte first, and how much
+	// what stands on it sways in alpha. Details is the sheet of the kinds' details, nil none.
+	Kinds func() (kinds, details *render.Image)
 	// Cells are the cells whose edges are drawn over the sectors seen at the standard scale's
 	// exact level or closer while Lines says so: in the line it gives, premultiplied, as many
 	// pixels wide. Either nil, none.
@@ -60,6 +73,7 @@ type Renderer struct {
 	sectors *render.Image
 	counts  [lod.Levels]int
 	ranges  []render.IndexRange
+	shading painter.Shading
 	opts    render.DrawMeshOptions
 	own     map[string]any
 	proj    []float32
@@ -70,6 +84,10 @@ type Renderer struct {
 	way     []float32
 	tile    []float32
 	word    []float32
+	tint    []float32
+	warmth  []float32
+	bands   []float32
+	detail  []float32
 	// the cells' lines of the sectors drawn at the exact standard scale, by sector, those asked
 	// to be made, and the lines' worker's queues, made as it is first asked for
 	lines    map[linesKey]*lines
@@ -91,6 +109,9 @@ type sight struct {
 	side       float32
 	afar       bool
 	counts     [lod.Levels]int
+	// the tiles whose strategic meshes are read, and whether any is
+	strategic [4]int
+	coarse    bool
 }
 
 var _ render.Direct = (*Renderer)(nil)
@@ -108,8 +129,9 @@ func (r *Renderer) Levels() [lod.Levels]int { return r.counts }
 func (r *Renderer) Counts() (read, asked int) { return r.ground.count() }
 
 // Compose asks for the opaque pass and for the meshes of every sector cam sees at the level
-// it sees it, each drawn where it is read and the coarser in its place till then, and for the
-// cells' lines over those it sees at the standard scale's exact level or closer.
+// it sees it, each drawn where it is read and the coarser in its place till then, one the frame
+// budget's shift draws at L5 in its strategic mesh where that is read, and for the cells' lines
+// over those it sees at the standard scale's exact level or closer.
 func (r *Renderer) Compose(f *render.Frame, cam camera.Camera) {
 	if r.cfg.Seen == nil {
 		return
@@ -140,28 +162,11 @@ func (r *Renderer) Compose(f *render.Frame, cam camera.Camera) {
 	s.parts, s.lines, s.afar, s.counts = s.parts[:0], s.lines[:0], false, [lod.Levels]int{}
 	_, _, lined := r.lined()
 	r.takeLines()
+	s.strategic, s.coarse = r.ground.strategic()
 	v.Sectors(func(i int, box geom.AABB, level lod.Level) {
-		s.word[4*i+1] = 255
-		s.counts[level]++
-		if level >= lod.L5 {
-			s.afar = true
-			return
-		}
-		if r.take(box, level >= lod.L4, s) {
-			s.word[4*i] = 255
-			if lined && level <= lod.L2 {
-				r.lineUp(s, box, false)
-			}
-			return
-		}
-		if level < lod.L4 && r.take(box, true, s) {
-			s.word[4*i] = 255
-			if lined && level <= lod.L2 {
-				r.lineUp(s, box, true)
-			}
-			return
-		}
-		s.afar = true
+		// at L5 by the frame budget's shift alone: the world sees it finer
+		near := level == lod.L5 && r.strategic(s, box) && grid.Level(cam, i) < lod.L5
+		r.sector(s, i, box, level, near, lined)
 	})
 	r.neighbours(s)
 	r.counts = s.counts
@@ -176,10 +181,51 @@ func (r *Renderer) Compose(f *render.Frame, cam camera.Camera) {
 	}
 }
 
+// sector has s draw the sector i, box, seen at level: in its own mesh where that is read, the
+// strategic one in its place till the standard one is, and at L5 where the world sees it near
+// (shifted coarser by the frame budget), never asked for there; else in the ground from afar.
+// Its cells' lines are laid where lined at L2 and closer.
+func (r *Renderer) sector(s *sight, i int, box geom.AABB, level lod.Level, near, lined bool) {
+	s.word[4*i+1] = 255
+	s.counts[level]++
+	if level >= lod.L5 {
+		// the lattice draws a sector at L5 in its own lattice, coarser: the strategic mesh a
+		// nearer look had read is its counterpart
+		if near && r.take(box, true, false, s) {
+			s.word[4*i] = 255
+			return
+		}
+		s.afar = true
+		return
+	}
+	if r.take(box, level >= lod.L4, true, s) {
+		s.word[4*i] = 255
+		if lined && level <= lod.L2 {
+			r.lineUp(s, box, false)
+		}
+		return
+	}
+	if level < lod.L4 && r.take(box, true, true, s) {
+		s.word[4*i] = 255
+		if lined && level <= lod.L2 {
+			r.lineUp(s, box, true)
+		}
+		return
+	}
+	s.afar = true
+}
+
+// strategic says whether the tiles box meets lie within those whose strategic meshes are read
+func (r *Renderer) strategic(s *sight, box geom.AABB) bool {
+	side, b := r.ground.side, s.strategic
+	return s.coarse && int(box.BottomRight.X/side) >= b[0] && int(box.TopLeft.X/side) <= b[2] &&
+		int(box.BottomRight.Y/side) >= b[1] && int(box.TopLeft.Y/side) <= b[3]
+}
+
 // take adds the meshes of the scale coarse or not of the tiles box meets to s's, those whose
-// squares meet box, once every one of them is read; it asks for those not read and is false
-// till they are
-func (r *Renderer) take(box geom.AABB, coarse bool, s *sight) bool {
+// squares meet box, once every one of them is read; where asking, it asks for those not read,
+// and is false till they are
+func (r *Renderer) take(box geom.AABB, coarse, asking bool, s *sight) bool {
 	g := r.ground
 	const hair = 1e-3
 	x0, y0 := int((box.TopLeft.X+hair)/g.side), int((box.TopLeft.Y+hair)/g.side)
@@ -188,6 +234,9 @@ func (r *Renderer) take(box geom.AABB, coarse bool, s *sight) bool {
 	for y := y0; y <= y1; y++ {
 		for x := x0; x <= x1; x++ {
 			if u := (unit{x, y, coarse}); g.meshesOf(u, r.frame) == nil {
+				if !asking {
+					return false
+				}
 				g.ask(u)
 				all = false
 			}
@@ -246,11 +295,11 @@ func (r *Renderer) Draw(t render.Target, cam camera.Camera, u render.Uniforms) {
 		return
 	}
 	s := r.seen[camera.OriginOf(cam)]
-	if t.Screen == nil || t.Depth == nil || s == nil || r.cfg.Colours == nil {
+	if t.Screen == nil || t.Depth == nil || s == nil || r.cfg.Kinds == nil {
 		return
 	}
-	colours := r.cfg.Colours()
-	if colours == nil {
+	kinds, details := r.cfg.Kinds()
+	if kinds == nil {
 		return
 	}
 	rays, ok := cam.(camera.Rays)
@@ -266,8 +315,8 @@ func (r *Renderer) Draw(t render.Target, cam camera.Camera, u render.Uniforms) {
 	if !ok {
 		return
 	}
-	r.uniforms(cam, tr, u)
-	r.opts.Images = [4]*render.Image{colours, nil, nil, nil}
+	r.uniforms(cam, tr, u, details)
+	r.opts.Images = [4]*render.Image{kinds, nil, nil, nil}
 	hole, holed := camera.Inner(cam)
 	r.opts.Depth, r.opts.WriteDepth = t.Depth, true
 	r.word[3] = 0
@@ -342,11 +391,17 @@ func (r *Renderer) write(s *sight) {
 	r.written = append(r.written[:0], s.word...)
 }
 
-func (r *Renderer) uniforms(cam camera.Camera, tr camera.Transform, u render.Uniforms) {
+// SetShading styles the light on the ground as s says.
+func (r *Renderer) SetShading(s painter.Shading) { r.shading = s }
+
+func (r *Renderer) uniforms(cam camera.Camera, tr camera.Transform, u render.Uniforms,
+	details *render.Image) {
 	if r.own == nil {
 		r.proj, r.eye, r.bend = make([]float32, 16), make([]float32, 3), make([]float32, 1)
 		r.seeing, r.hazeUp, r.way = make([]float32, 1), make([]float32, 1), make([]float32, 3)
 		r.tile, r.word = make([]float32, 4), make([]float32, 4)
+		r.tint, r.warmth = make([]float32, 3), make([]float32, 1)
+		r.bands, r.detail = make([]float32, 1), make([]float32, 1)
 		r.own = map[string]any{
 			"MeshViewProj": r.proj,
 			"MeshEye":      r.eye,
@@ -356,10 +411,26 @@ func (r *Renderer) uniforms(cam camera.Camera, tr camera.Transform, u render.Uni
 			"MeshHazeWay":  r.way,
 			"MeshTile":     r.tile,
 			"MeshSectors":  r.word,
+			"ShadowTint":   r.tint,
+			"Warmth":       r.warmth,
+			"Bands":        r.bands,
+			"DetailPx":     r.detail,
 		}
 		r.opts.Uniforms = map[string]any{}
 	}
 	u.Into(r.opts.Uniforms)
+	r.detail[0] = 0
+	if details != nil {
+		r.opts.Uniforms["GroundDetail"] = details
+		r.detail[0] = painter.DetailPx
+	} else {
+		delete(r.opts.Uniforms, "GroundDetail")
+	}
+	r.bands[0], r.warmth[0] = float32(r.shading.Bands), r.shading.Warmth
+	r.tint[0], r.tint[1], r.tint[2] = 1, 1, 1
+	if c := r.shading.ShadowTint; c != (color.RGBA{}) {
+		r.tint[0], r.tint[1], r.tint[2] = float32(c.R)/255, float32(c.G)/255, float32(c.B)/255
+	}
 	copy(r.proj, tr.M[:])
 	copy(r.eye, tr.Eye[:])
 	r.bend[0] = tr.Bend

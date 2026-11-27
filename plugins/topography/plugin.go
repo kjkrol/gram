@@ -86,8 +86,10 @@ type Plugin struct {
 	ground *terrain.Renderer
 	hexes  *hexes.Ground
 	meshes *mesh.Renderer
-	// the colour of each kind of a mapped level's ground, made once the board's atlas is
-	colours *render.Image
+	// how each kind of a mapped level's ground looks, made once the board's atlas is, its
+	// details laid as the painter's sheet was last baked (one more than its count; 0 none)
+	kinds   *render.Image
+	kindsAt uint64
 
 	hazing  command.Queue[Haze]
 	kept    *plugin.Kept[Settings]
@@ -311,11 +313,11 @@ func NewPlugin(worldPlugin *world.Plugin, boardPlugin *board.Plugin, lightPlugin
 	worldPlugin.Sheets()
 	if ground != nil {
 		p.meshes = mesh.NewRenderer(ground, mesh.Config{
-			Seen:    worldPlugin.Read(0).ViewFor,
-			Air:     func() air.Weather { return p.sky.DrawnAir() },
-			Hazed:   func() bool { return p.drawnSettings().Haze },
-			Colours: p.surfaceColours,
-			Cells:   brd.Grid.(grid.Mapped),
+			Seen:  worldPlugin.Read(0).ViewFor,
+			Air:   func() air.Weather { return p.sky.DrawnAir() },
+			Hazed: func() bool { return p.drawnSettings().Haze },
+			Kinds: p.surfaceKinds,
+			Cells: brd.Grid.(grid.Mapped),
 			Lines: func() ([4]float32, float32, bool) {
 				g := p.drawnGrid()
 				return g.Grid()
@@ -344,32 +346,61 @@ func NewPlugin(worldPlugin *world.Plugin, boardPlugin *board.Plugin, lightPlugin
 	return p
 }
 
-// surfaceColours is the colour each kind of a mapped level's ground is drawn in, a texel a
-// kind: its kind of cell's look's middle pixel on the board's atlas, black for a kind of none;
-// nil till the atlas is closed
-func (p *Plugin) surfaceColours() *render.Image {
-	if p.colours != nil {
-		return p.colours
-	}
+// surfaceKinds is how each kind of a mapped level's ground looks (mesh.Config.Kinds), its
+// kind of cell's: its look's middle pixel on the board's atlas, black for a kind of none, its
+// painter.Detail's tile and side and its kind's Sway; and the painter's sheet of the details.
+// Nil till the atlas is closed.
+func (p *Plugin) surfaceKinds() (kinds, details *render.Image) {
 	b := p.boardPlugin.Read(0)
 	atlas := b.Atlas()
 	if atlas == nil || atlas.Atlas() == nil {
-		return nil
+		return nil, nil
 	}
-	p.colours = render.NewImage(256, 1)
+	if p.kinds == nil {
+		p.kinds = render.NewImage(256, 2)
+		for k := range 256 {
+			name, ok := b.Surface(uint8(k))
+			if !ok {
+				continue
+			}
+			x0, y0, x1, y1 := atlas.UV(b.CellKinds().Named(name).SpriteID())
+			x, y := int((x0+x1)/2), int((y0+y1)/2)
+			var op render.DrawImageOptions
+			op.GeoM.Translate(float64(k), 0)
+			p.kinds.SubImage(image.Rect(k, 0, k+1, 1)).
+				DrawImage(atlas.Atlas().SubImage(image.Rect(x, y, x+1, y+1)), &op)
+		}
+	}
+	details, baked := p.painter.Details()
+	if p.kindsAt != baked+1 {
+		p.kindsAt = baked + 1
+		p.kinds.SubImage(image.Rect(0, 1, 256, 2)).WritePixels(p.surfaceLooks(details != nil))
+	}
+	return p.kinds, details
+}
+
+// surfaceLooks is the second row of surfaceKinds, a kind's detail none where detailed is false
+func (p *Plugin) surfaceLooks(detailed bool) []byte {
+	b := p.boardPlugin.Read(0)
+	scale := p.worldPlugin.Read(0).Scale()
+	row := make([]byte, 4*256)
 	for k := range 256 {
 		name, ok := b.Surface(uint8(k))
 		if !ok {
 			continue
 		}
-		x0, y0, x1, y1 := atlas.UV(b.CellKinds().Named(name).SpriteID())
-		x, y := int((x0+x1)/2), int((y0+y1)/2)
-		var op render.DrawImageOptions
-		op.GeoM.Translate(float64(k), 0)
-		p.colours.SubImage(image.Rect(k, 0, k+1, 1)).
-			DrawImage(atlas.Atlas().SubImage(image.Rect(x, y, x+1, y+1)), &op)
+		kind := b.CellKinds().Named(name)
+		o := 4 * k
+		row[o+3] = byte(min(max(kind.Kind().Sway, 0), 1)*255 + 0.5)
+		tile := p.painter.DetailOf(kind.SpriteID())
+		side := scale.Units(p.painter.StyleOf(name).Detail.Metres) * mesh.SideStep
+		if !detailed || tile == 0 || side < 1 {
+			continue
+		}
+		steps := uint16(min(side+0.5, 65535))
+		row[o], row[o+1], row[o+2] = tile, byte(steps), byte(steps>>8)
 	}
-	return p.colours
+	return row
 }
 
 type boardSurface struct{ p *Plugin }
@@ -457,8 +488,11 @@ func (p *Plugin) Style(name string, s painter.Style) *Plugin {
 // WithShading styles the light on the relief as s says: the sun's light in bands, the shade
 // tinted, the sun warmed. Nothing on a hex board.
 func (p *Plugin) WithShading(s painter.Shading) *Plugin {
-	if p.ground != nil {
+	switch {
+	case p.ground != nil:
 		p.ground.SetShading(s)
+	case p.meshes != nil:
+		p.meshes.SetShading(s)
 	}
 	return p
 }

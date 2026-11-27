@@ -1,6 +1,7 @@
 package topography_test
 
 import (
+	"image"
 	"math"
 	"os"
 	"path/filepath"
@@ -13,6 +14,7 @@ import (
 	"github.com/kjkrol/gram/plugins/board/grid"
 	"github.com/kjkrol/gram/plugins/board/mapfile"
 	"github.com/kjkrol/gram/plugins/topography"
+	"github.com/kjkrol/gram/plugins/topography/painter"
 	"github.com/kjkrol/gram/plugins/world"
 )
 
@@ -130,5 +132,49 @@ func TestAReliefOfPointsIsTheGroundTheLevelsMeshesTell(t *testing.T) {
 	}
 	if topo.Write().Grade(0, []float32{1, 2, 3, 4}) {
 		t.Error("a cell of a map's ground graded")
+	}
+}
+
+// TestAMappedGroundsKindsTellTheirDetailsSidesAndSways styles two kinds of a mapped level's
+// ground with details of their own and a third with one of no side: each kind's column tells
+// its detail's tile, the tile's side in tenths of a metre and how much it sways, none for a
+// kind of no detail, of no side or with the details off.
+func TestAMappedGroundsKindsTellTheirDetailsSidesAndSways(t *testing.T) {
+	g, err := grid.DefaultGrids{}.Mosaic(mappedLevel(t), 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := world.NewPlugin(world.Config{
+		Space:    world.SpaceCfg{Width: 512, Height: 256},
+		Entities: world.EntitiesCfg{MaxCount: 8, MinSize: 1, MaxSize: 16},
+		Heights:  true,
+	})
+	brd := board.NewPlugin(g, &cell.MultipleOccupancy{}, w)
+	kinds := brd.Read(0).CellKinds()
+	kinds.Define("ground", cell.Kind{Pace: 1, Allows: cell.Land, Sway: 0.6})
+	kinds.Define("lane", cell.Kind{Pace: 1, Allows: cell.Land})
+	kinds.Define("sea", cell.Kind{Pace: 1, Allows: cell.Water, Sway: 0.2})
+	brd.Res.Laid.Surfaces = map[uint8]string{0: "ground", 3: "lane", 7: "sea"}
+	topo := topography.NewPlugin(w, brd, nil, topography.Config{})
+	grain := func() image.Image { return image.NewRGBA(image.Rect(0, 0, 8, 8)) }
+	topo.Style("ground", painter.Style{Detail: painter.Detail{Image: grain(), Metres: 600}})
+	topo.Style("lane", painter.Style{Detail: painter.Detail{Image: grain(), Metres: 300.25}})
+	topo.Style("sea", painter.Style{Detail: painter.Detail{Image: grain(), Across: 6}})
+	// the sheet's tiles by name: ground, lane, sea
+	want := map[int][4]byte{
+		0: {1, 6000 & 255, 6000 >> 8, 153},
+		3: {2, 3003 & 255, 3003 >> 8, 0},
+		7: {0, 0, 0, 51},
+	}
+	row := topo.SurfaceLooks(true)
+	for k := range 256 {
+		got := [4]byte(row[4*k : 4*k+4])
+		if got != want[k] {
+			t.Errorf("the kind %d's look %v, want %v", k, got, want[k])
+		}
+	}
+	row = topo.SurfaceLooks(false)
+	if got := [4]byte(row[0:4]); got != [4]byte{0, 0, 0, 153} {
+		t.Errorf("without the details, the ground's look %v, want its sway alone", got)
 	}
 }

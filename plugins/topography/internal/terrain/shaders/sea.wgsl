@@ -79,7 +79,8 @@ fn fs_main(s: Surface) -> @location(0) vec4<f32> {
     if U.SeaShoal > 0.0 {
         water = mix(water, U.SeaShallows, exp(-s.deep / U.SeaShoal));
     }
-    let body = water * lightOn(vec3<f32>(0.0, 0.0, 1.0), sun, p, lit, taken);
+    let body = water * lightOn(vec3<f32>(0.0, 0.0, 1.0), sun, p, lit,
+        LEVEL <= 3u && takes(taken, takesLamps));
     let through = exp(-s.deep / max(toward.z, 0.05) / U.SeaClear);
     var c = vec4<f32>(sea.rgb + body * (1.0 - through) * (1.0 - sea.a),
         1.0 - through * (1.0 - sea.a)) * shown;

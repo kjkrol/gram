@@ -9,6 +9,7 @@ import (
 
 	"github.com/kjkrol/aabbworld/geom"
 	"github.com/kjkrol/gram/internal/f32"
+	"github.com/kjkrol/gram/lod"
 	"github.com/kjkrol/gram/plugins/board/grid"
 	"github.com/kjkrol/gram/plugins/board/mapfile"
 	"github.com/kjkrol/gram/plugins/topography/internal/relief"
@@ -291,4 +292,57 @@ func TestACellsLevelIsTheMapsWhateverMeshIsRead(t *testing.T) {
 	check("the finest read")
 	g.forget(2)
 	check("its meshes let go")
+}
+
+// TestASectorShiftedToL5IsDrawnInItsStrategicMeshOnceRead sees a sector at L5 by the frame
+// budget's shift before and after the first one's tile's strategic mesh is read: the ground
+// from afar till then, nothing asked for, its own strategic mesh after, the second's never
+// asked for; seen at L5 by the world itself, the ground from afar.
+func TestASectorShiftedToL5IsDrawnInItsStrategicMeshOnceRead(t *testing.T) {
+	g, err := New(keepLevel(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := NewRenderer(g, Config{})
+	sector := func(i int) geom.AABB {
+		return geom.NewAABB(geom.NewVec(float32(256*i), 0), geom.NewVec(float32(256*i+256), 256))
+	}
+	see := func(near bool) *sight {
+		r.frame++
+		s := &sight{word: make([]byte, 8), cols: 2, rows: 1, side: 256}
+		s.strategic, s.coarse = g.strategic()
+		for i := range 2 {
+			r.sector(s, i, sector(i), lod.L5, near, false)
+		}
+		return s
+	}
+	s := see(true)
+	if !s.afar || len(s.parts) != 0 || s.word[0] != 0 || s.word[4] != 0 {
+		t.Errorf("unread, the sectors at L5 drawn of their own %v, %d meshes, from afar %v",
+			s.word, len(s.parts), s.afar)
+	}
+	if read, asked := g.count(); read != 0 || asked != 0 {
+		t.Errorf("unread, a sector at L5 has %d units read and %d asked for, want none", read,
+			asked)
+	}
+	read(t, g, unit{0, 0, true})
+	s = see(true)
+	if len(s.parts) != 1 || s.word[0] != 255 || s.word[4] != 0 || !s.afar {
+		t.Fatalf("its strategic mesh read, the sectors drawn of their own %v, %d meshes, "+
+			"from afar %v; want the first alone in its mesh", s.word, len(s.parts), s.afar)
+	}
+	if !near(s.parts[0].low, coarse(0, 0)) {
+		t.Errorf("the first sector drawn in the mesh standing at %v, want the strategic %v",
+			s.parts[0].low, coarse(0, 0))
+	}
+	if _, asked := g.count(); asked != 0 {
+		t.Errorf("a sector at L5 asked for %d units, want none", asked)
+	}
+	if !r.strategic(s, sector(0)) || r.strategic(s, sector(1)) {
+		t.Error("the tiles of strategic meshes read are told otherwise than the first alone")
+	}
+	if s = see(false); len(s.parts) != 0 || s.word[0] != 0 {
+		t.Errorf("seen at L5 by the world, the sectors drawn of their own %v, %d meshes",
+			s.word, len(s.parts))
+	}
 }

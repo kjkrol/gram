@@ -18,6 +18,7 @@ import (
 	"github.com/kjkrol/gram/camera"
 	"github.com/kjkrol/gram/lod"
 	"github.com/kjkrol/gram/plugins/atmosphere/air"
+	ipainter "github.com/kjkrol/gram/plugins/topography/internal/painter"
 	"github.com/kjkrol/gram/plugins/topography/internal/water"
 	"github.com/kjkrol/gram/plugins/topography/painter"
 	"github.com/kjkrol/gram/plugins/world"
@@ -27,8 +28,6 @@ import (
 
 //go:embed shaders/*.wgsl
 var shaders embed.FS
-
-func init() { render.RegisterImage("GroundDetail") }
 
 // the ground's shader for each level it draws, mesh.wgsl's LEVEL, the close levels drawn as
 // Standard
@@ -76,14 +75,16 @@ func leveled(level lod.Level) *render.Shader {
 	src := render.Files(shaders, "shaders/lattice.wgsl", "shaders/light.wgsl",
 		"shaders/surface.wgsl", "shaders/detail.wgsl", "shaders/sway.wgsl", "shaders/grid.wgsl",
 		"shaders/ground.wgsl", "shaders/mesh.wgsl")
-	src = append([]byte(fmt.Sprintf("const LEVEL: u32 = %du;\n", level)), src...)
+	src = append(append([]byte(fmt.Sprintf("const LEVEL: u32 = %du;\n", level)), src...),
+		ipainter.Grounds()...)
 	return render.NewMeshShaderWith(fmt.Sprintf("terrain-level%d", level), src, uniforms)
 }
 
 func sea(level lod.Level) *render.Shader {
 	src := render.Files(shaders, "shaders/lattice.wgsl", "shaders/light.wgsl",
 		"shaders/surface.wgsl", "shaders/ground.wgsl", "shaders/sea.wgsl")
-	src = append([]byte(fmt.Sprintf("const LEVEL: u32 = %du;\n", level)), src...)
+	src = append(append([]byte(fmt.Sprintf("const LEVEL: u32 = %du;\n", level)), src...),
+		ipainter.Grounds()...)
 	own := append(slices.Clone(uniforms), render.Uniform{Name: "SeaClear", Size: 1},
 		render.Uniform{Name: "SeaShoal", Size: 1}, render.Uniform{Name: "SeaShallows", Size: 3})
 	return render.NewMeshShaderWith(fmt.Sprintf("sea-level%d", level), src, own)

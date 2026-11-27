@@ -217,6 +217,11 @@
 - `navigation`: over a map's own cells a hierarchy's first build waits for the grid's walks,
   worked out off the tick on half the processors, the routes asked meanwhile searched as
   before a hierarchy stands; one read from its file waits for nothing.
+- `topography`: over a mapped grid the ground looks as a lattice's: each kind of its surface
+  grained by its `painter.Detail`, the tile laid every `Detail.Metres` in two octaves, the near
+  one an eighth of the far one seen close, none where a pixel spans more than the far one's
+  texel; the grain leaning with the wind and lightening under its gusts where the kind sways;
+  lit as `WithShading` styles it and in the frame's baked shade where it has one.
 
 **Fixed**
 - `mosaic/site`: a road's bank meets the ground at one in one (`Rules` 10): where the ground
@@ -298,6 +303,9 @@
   leaves it over.
 
 **Changed**
+- `topography`: over a mapped grid a sector the frame budget's shift draws at L5 is drawn in its
+  strategic mesh where that is read, so the shift keeps the roads under the camera; a sector the
+  world sees at L5 is the ground from afar, as before.
 - `board/mapfile`: `cells.bin` of format 3, a pair's one portal on both cells' outlines, the
   cells' middles, lines and widths in it; `board.bin` of format 2, a cell's line in it: a level
   baked or laid before is refused, to be laid and baked anew.

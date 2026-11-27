@@ -29,11 +29,13 @@ const (
 )
 
 // Detail is a texture laid over a kind's cells seen near, repeating every Across cells (1 where
-// 0): its tone is taken as variation round the kind's own colour, so the colour stays the kind's
-// and the texture gives the grain. The zero Detail is none.
+// 0) on a lattice and every Metres over a level's meshes (none where 0), seen close an eighth
+// of that too: its tone is taken as variation round the kind's own colour, so the colour stays
+// the kind's and the texture gives the grain. The zero Detail is none.
 type Detail struct {
 	Image  image.Image
 	Across float32
+	Metres float32
 }
 
 // Shading is how the relief's light is styled: Bands quantises the sun's light into that many

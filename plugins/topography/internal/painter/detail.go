@@ -23,6 +23,13 @@ const (
 	MaxDetails  = public.MaxDetails
 )
 
+// the sheet the details are baked into, as the grounds read it
+func init() { render.RegisterImage("GroundDetail") }
+
+// Grounds is the WGSL the topography's grounds share, the lattice's and the meshes': the light
+// on the ground as a Shading styles it, and where a detail's tile lies in the sheet Details bakes.
+func Grounds() []byte { return render.Files(shaders, "shaders/grounds.wgsl") }
+
 type detailSheet struct {
 	img    *render.Image
 	of     map[render.SpriteID]byte // the detail a sprite's kind carries, 0 none
@@ -39,6 +46,10 @@ func (l *Painter) Details() (sheet *render.Image, baked uint64) {
 	}
 	return l.details.img, l.detailsBaked
 }
+
+// DetailOf is the tile in the sheet Details bakes of the detail the kind drawn from sprite
+// carries, from 1; 0 none.
+func (l *Painter) DetailOf(sprite render.SpriteID) byte { return l.detailOf(sprite) }
 
 func (l *Painter) detailOf(sprite render.SpriteID) byte {
 	l.bakeDetails()

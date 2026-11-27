@@ -42,6 +42,8 @@
 // [Painter.Kinds] is the board painted as the albedo is but each pixel its kind's detail, edged
 // hard where the albedo fades; the ground's shader blends the details between the pixels and
 // multiplies the albedo by them, so the kind's colour stays and the detail gives the grain.
+// [Grounds] is the WGSL every ground the topography draws reads: the light as a Shading styles
+// it and where a detail's tile lies in the sheet.
 //
 // # Painted once
 //

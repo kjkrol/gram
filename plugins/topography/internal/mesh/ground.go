@@ -255,6 +255,25 @@ func (g *Ground) meshesOf(u unit, frame uint64) []*part {
 	return m.parts
 }
 
+// strategic is the box of tiles whose meshes at the strategic scale are read, the least column
+// and row and the most, whole; false none is
+func (g *Ground) strategic() (box [4]int, ok bool) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	for u := range g.read {
+		if !u.coarse {
+			continue
+		}
+		if !ok {
+			box, ok = [4]int{u.col, u.row, u.col, u.row}, true
+			continue
+		}
+		box = [4]int{min(box[0], u.col), min(box[1], u.row), max(box[2], u.col),
+			max(box[3], u.row)}
+	}
+	return box, ok
+}
+
 // forget lets go of the meshes not drawn since frame, their GPU's buffers released
 func (g *Ground) forget(frame uint64) {
 	g.mu.Lock()

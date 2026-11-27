@@ -276,11 +276,11 @@ What is left to do. Take an item out when it lands.
 - **The weather over a unit, for rules** — the board's cells hear the air over them
   (`weathering.Overhead`); a rule about the rain over a unit (taking shelter) needs it too.
 - **The mosaic, what is left** — the ground of a mapped grid (`grid.Mapped`, the topography's
-  meshes) is drawn in the frame's light and air and nothing more: its baked shade and its
-  height image for the other plugins' shaders; the level's other features on the mosaic
-  (other areas, buildings, what stands); the walkable cells round the junctions' corners,
-  across the mouths of the roads with no pavement and to the crossings meeting nothing on a
-  side; the close scale's own detail. Then on the third grid:
+  meshes) is drawn in the frame's light and air, grained and lit in bands as the kinds' styles
+  say, and nothing more: its baked shade and its height image for the other plugins' shaders;
+  the level's other features on the mosaic (other areas, buildings, what stands); the walkable
+  cells round the junctions' corners, across the mouths of the roads with no pavement and to the
+  crossings meeting nothing on a side; the close scale's own detail. Then on the third grid:
   roads laid and removed with the tool, HPA* without a rectangle, a step through a portal,
   clearance in place of footprints.
 

@@ -666,29 +666,39 @@ Madeira at 100 m a cell, gram's own examples till v0.22.0.
   2026-10-18); the camera trap behind it is the atmosphere's.
 - **Over a mapped grid (`grid.Mapped`, the mosaic's cells) the ground is the level's meshes**
   (2026-11-26, stage W1b): `irelief.Over` (a third relief, heights at the diagram's points
-  through `Points`) and the drawer `internal/mesh`. A tile's meshes are read on workers of
-  their own by unit (a tile at the standard scale or the strategic one) as a camera first sees
-  a sector, the coarser drawn till they are, the ground from afar (the overview's tier, read
-  whole at the start) at L5 and in every sector seen whose own mesh is not read, cut away by a
-  texel a sector (`meshDrawn`: drawn of its own, seen, the neighbours drawn) but a 16 m band;
-  units undrawn 600 frames are let go. A height is read through the finest mesh read there,
-  never by loading one on the asker's goroutine. Nothing is seeded, shaped or saved; the
-  painter, the sea, the sheets, the minimap and the shade wait (W7–W12). The ground from afar
-  is joined into one mesh as it is read (its tiles' vertices told from one corner and base),
-  drawn in one call: 170 draws a frame cost the drawing thread ~2.8 ms. A sector's tile keeps
-  its standard mesh only where it draws the board (stage W1c): elsewhere one mesh serves L2 to
-  L4, and a unit of either scale takes every mesh drawn at a level of it, so the two units read
-  that mesh alike (a unit holding no mesh is never told read). Trap met: the ground from afar
-  baked as the relief's sparsest rung with the main roads' ribbons was 4.2 M triangles, sub-pixel
-  from the whole island's height (57–59 FPS there, 123 without it); thinned to the pixel at the
+  through `Points`) and the drawer `internal/mesh`. A tile's meshes are read on workers of their
+  own by unit (a tile at the standard scale or the strategic one) as a camera first sees a
+  sector, the coarser drawn till they are, a sector the frame budget's shift draws at L5 (the
+  world's own level finer: `Sectors.Level`) in its strategic mesh where it is read, never asked
+  for at L5 (so the shift keeps the roads), the ground from afar (the overview's tier, read
+  whole at the start) in every other sector seen whose own mesh is not read, cut away by a texel
+  a sector (`meshDrawn`: drawn of its own, seen, the neighbours drawn) but a 16 m band; units
+  undrawn 600 frames are let go. A height is read through the finest mesh read there, never by
+  loading one on the asker's goroutine. A kind's look is a column of an image (its colour, its
+  detail's tile, the tile's side, its sway) read in the vertex stage; its `painter.Detail` is
+  laid every `Metres` in two octaves, the near an eighth of the far, mixed by the ground a pixel
+  spans (no mipmaps: the far one none where a pixel's wide side spans more than its texel, the
+  near one whole where its texel spans a pixel's mean side; the isometric view's pixel is twice
+  as long as it is wide, and judged by its long side alone the near one never showed at 12 px a
+  metre, the far one a blur there; a sixteenth for the near one left 6–12 px a metre to that
+  blur). The light in bands and a detail's tile in the sheet are the internal painter's
+  `Grounds` WGSL, read by both grounds. Nothing is seeded, shaped or saved; the painter's
+  albedo, the sea, the sheets, the minimap and the shade wait (W7e–W12). The ground from afar is
+  joined into one mesh as it is read (its tiles' vertices told from one corner and base), drawn
+  in one call: 170 draws a frame cost the drawing thread ~2.8 ms. A sector's tile keeps its
+  standard mesh only where it draws the board (stage W1c): elsewhere one mesh serves L2 to L4,
+  and a unit of either scale takes every mesh drawn at a level of it, so the two units read that
+  mesh alike (a unit holding no mesh is never told read). Trap met: the ground from afar baked
+  as the relief's sparsest rung with the main roads' ribbons was 4.2 M triangles, sub-pixel from
+  the whole island's height (57–59 FPS there, 123 without it); thinned to the pixel at the
   cameras' floor and without roads, 0.23 M (117 FPS). A ground with a nearer floor bakes it
   nearer (`Baking.Far`; `examples/look/ground` 16 m): at the island's 128 m an 8 km ground's
   banks spread round its roads from afar. Tried for the mosaic's own drawing before (12g): a
-  bilinear mask of the parts in place of a texel a sector, four parts blending near a corner
-  and the ground from afar covering a lone part's corners for ~200 m. The clouds' shade is
-  worked out a pixel at a time, not at the corners as the lattice's: the meshes lay millions of
-  triangles, a far view drawing most of them (some 8 ms a frame on an Intel iGPU under clouds;
-  a coarse image of the shade a frame, read once a pixel, is the way down); the haze needs the
+  bilinear mask of the parts in place of a texel a sector, four parts blending near a corner and
+  the ground from afar covering a lone part's corners for ~200 m. The clouds' shade is worked
+  out a pixel at a time, not at the corners as the lattice's: the meshes lay millions of
+  triangles, a far view drawing most of them (some 8 ms a frame on an Intel iGPU under clouds; a
+  coarse image of the shade a frame, read once a pixel, is the way down); the haze needs the
   world's `Scale`.
 - **The cells' lines over a mapped grid are the board's grid** (stage W2): drawn as the routes
   are (an instance a piece of an edge no longer than 4 m, its quad laid along it on the screen
