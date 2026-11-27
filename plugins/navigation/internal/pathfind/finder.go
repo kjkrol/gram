@@ -714,23 +714,30 @@ func (p *Finder) stepsInto(t node, rt *read, i int, n cell.ID) stepsIn {
 	return in
 }
 
-// a band narrower than the body across a step along it on level keeps it from stepping; the
+// a band narrower than the body across a step along it on level keeps it from stepping, and
+// so does a passage between a map's own cells narrower than it, but as squeezes has it; the
 // cells round a body bigger than a cell are its footprint's to take
 func (p *Finder) fits(from, n cell.ID, level uint8, body Body) bool {
-	if p.lanes == nil || body.Size == (geom.Vec{}) {
+	if body.Size == (geom.Vec{}) || p.lanes == nil && p.lattice != nil {
 		return true
 	}
-	lane := p.lanes.Lane(from, n, p.domain, cell.Level(level))
+	lane := p.laneOf(from, n, level)
 	return f32.IsInf(lane, 1) || p.fitsLane(lane, from, n, body)
 }
 
-// laneOf is how wide a body may be across the step from from to n on level: +Inf where no band
-// narrows it
+// laneOf is how wide a body may be across the step from from to n on level: the narrower of a
+// band along it and the passage the grid tells, +Inf where neither narrows it
 func (p *Finder) laneOf(from, n cell.ID, level uint8) float32 {
-	if p.lanes == nil {
-		return f32.Inf(1)
+	lane := f32.Inf(1)
+	if p.lanes != nil {
+		lane = p.lanes.Lane(from, n, p.domain, cell.Level(level))
 	}
-	return p.lanes.Lane(from, n, p.domain, cell.Level(level))
+	if p.lattice == nil { // a lattice's passages have no bound
+		if way, ok := grid.Way(p.grid, from, n); ok {
+			lane = min(lane, p.grid.PassageWidth(from, way))
+		}
+	}
+	return lane
 }
 
 // fitsLane is fits with the step's lane read
@@ -742,8 +749,34 @@ func (p *Finder) fitsLane(lane float32, from, n cell.ID, body Body) bool {
 	if !ok {
 		return true
 	}
+	if p.lattice == nil {
+		return p.squeezes(from, way, lane, body)
+	}
 	return breadth(p.grid.StepOf(from, way), body.Size) <= lane
 }
+
+// squeezes says whether body passes from from to its way-th neighbour through a passage lane
+// wide: no wider along the edge the two share than it, or, where it is, a point among them, as
+// a lattice takes a slantwise step: only where every cell it lies over as it passes the
+// passage's middle takes it
+func (p *Finder) squeezes(from cell.ID, way int, lane float32, body Body) bool {
+	a, b := p.grid.Portal(from, way)
+	if lane > 0 && breadth(geom.NewVec(a.Y-b.Y, b.X-a.X), body.Size) <= lane {
+		return true
+	}
+	mid := geom.NewVec((a.X+b.X)/2, (a.Y+b.Y)/2)
+	half := geom.NewVec(body.Size.X/2, body.Size.Y/2)
+	for _, d := range squeezed {
+		c, ok := p.grid.CellAt(geom.NewVec(mid.X+d.X*half.X, mid.Y+d.Y*half.Y))
+		if !ok || !p.enterable(p.at(c)) || p.blocked != nil && p.blocked(c) {
+			return false
+		}
+	}
+	return true
+}
+
+// the places of a body's box, its middle and corners, by halves of its size from the middle
+var squeezed = [...]geom.Vec{{}, {X: -1, Y: -1}, {X: 1, Y: -1}, {X: 1, Y: 1}, {X: -1, Y: 1}}
 
 // breadth is how wide a box of size is across a step along s
 func breadth(s, size geom.Vec) float32 {

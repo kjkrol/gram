@@ -56,6 +56,7 @@ type System struct {
 	pace    goke.OptComp[steering.Pace]
 	levels  bodies.Levels
 	route   []geom.Vec
+	walked  []geom.Vec // a walk the grid tells, apart from route
 
 	owners      goke.OptComp[tag.Tags[owner.Family]]
 	lastOrder   goke.OptComp[order.LastOrder]
@@ -432,7 +433,8 @@ func (s *System) head(w *walker, changed bool, d time.Duration) stepped {
 	if changed && p.Index < p.Length && !s.admitsAll(p.Steps[p.Index:p.Length], w.domain) {
 		p.Length = 0
 	}
-	if !leg.Active && p.Index < p.Length && w.actual != order.At(p) {
+	if !leg.Active && p.Index < p.Length && w.actual != order.At(p) &&
+		!s.beside(w.actual, order.At(p), p.Steps[p.Index]) {
 		p.Length = 0 // moved off its route by another, the board following it
 	}
 
@@ -474,7 +476,7 @@ func (s *System) head(w *walker, changed bool, d time.Duration) stepped {
 		*leg = order.Leg{}
 		p.Length = 0
 		st.RequestSpeed(0)
-	case leg.Active && !order.Covers(*leg, w.actual):
+	case leg.Active && !order.Covers(*leg, w.actual) && !s.beside(w.actual, leg.From, leg.To):
 		s.releaseLeg(*leg, w.id)
 		s.occupancy.Enter(w.actual, w.on, w.id, w.domain)
 		s.moveTo(w, w.actual)
@@ -720,12 +722,20 @@ func (s *System) tail(w *walker, d time.Duration) {
 	if dist > 0 {
 		o.Way = geom.NewVec(dx/dist, dy/dist)
 	}
+	reach := lookaheadReach(st, dt)
+	if s.lattice == nil && dist > 0 {
+		from := w.at.Cell
+		if leg.Active {
+			from = leg.From
+		}
+		route, _ := s.ahead(have, want, from, p, waypoint, target, end, w.off, reach)
+		o.Way = wayOf(have, route, reach)
+	}
 	s.keep.Watch(w.m, o, waypoint, want, d)
 
-	reach := lookaheadReach(st, dt)
 	if final && o.Queued > 0 && o.Linger > 0 {
 		if within := s.keep.Within(w.m); dist > within {
-			dir := geom.NewVec(dx, dy)
+			dir := s.heading(geom.NewVec(dx, dy), o.Way)
 			s.keep.Steer(w.m, st, dir, approach(st, dist, within)*turnFactor(w.base.Vel.Dir, dir))
 			return
 		}
@@ -745,9 +755,9 @@ func (s *System) tail(w *walker, d time.Duration) {
 		if leg.Active {
 			from = leg.From
 		}
-		if !passed(have, want, s.unwrap(have, s.place(from, w.off)), reach) {
-			s.drive(w.m, st, w.base.Vel.Dir, have, s.ahead(have, want, p, waypoint, target, end,
-				w.off), reach, st.MaxSpeed)
+		if !passed(have, want, s.planeFrom(have, from, waypoint, want, w.off), reach) {
+			route, _ := s.ahead(have, want, from, p, waypoint, target, end, w.off, reach)
+			s.drive(w.m, st, w.base.Vel.Dir, have, route, reach, st.MaxSpeed)
 			return
 		}
 		if leg.Active && w.actual != leg.To {
@@ -775,17 +785,17 @@ func (s *System) tail(w *walker, d time.Duration) {
 		if leg.Active {
 			from = leg.From
 		}
-		if !passed(have, want, s.unwrap(have, s.place(from, w.off)), reach) {
-			s.drive(w.m, st, w.base.Vel.Dir, have, s.ahead(have, want, p, waypoint, target, end,
-				w.off), reach, st.MaxSpeed)
+		if !passed(have, want, s.planeFrom(have, from, waypoint, want, w.off), reach) {
+			route, _ := s.ahead(have, want, from, p, waypoint, target, end, w.off, reach)
+			s.drive(w.m, st, w.base.Vel.Dir, have, route, reach, st.MaxSpeed)
 			return
 		}
 		if leg.Active && w.actual != leg.To {
 			// passed by the lookahead, not yet entered: a wide turner looks further ahead
 			// than half a cell, and let go the next tick finds it short of its cell and
 			// plans again
-			s.drive(w.m, st, w.base.Vel.Dir, have,
-				s.ahead(have, want, p, waypoint, target, end, w.off)[1:], reach, st.MaxSpeed)
+			route, past := s.ahead(have, want, from, p, waypoint, target, end, w.off, reach)
+			s.drive(w.m, st, w.base.Vel.Dir, have, route[past+1:], reach, st.MaxSpeed)
 			return
 		}
 		if leg.Active {
@@ -801,13 +811,13 @@ func (s *System) tail(w *walker, d time.Duration) {
 		if p.Index < p.Length {
 			w.at.Next = p.Steps[p.Index]
 		}
-		s.drive(w.m, st, w.base.Vel.Dir, have,
-			s.ahead(have, want, p, waypoint, target, end, w.off)[1:], reach, st.MaxSpeed)
+		route, past := s.ahead(have, want, from, p, waypoint, target, end, w.off, reach)
+		s.drive(w.m, st, w.base.Vel.Dir, have, route[past+1:], reach, st.MaxSpeed)
 		return
 	}
 
 	if within := s.keep.Within(w.m); dist > within {
-		dir := geom.NewVec(dx, dy)
+		dir := s.heading(geom.NewVec(dx, dy), o.Way)
 		s.keep.Steer(w.m, st, dir, approach(st, dist, within)*turnFactor(w.base.Vel.Dir, dir))
 		return
 	}
@@ -893,10 +903,13 @@ type arrival struct {
 	cell cell.ID
 }
 
-// a unit vector, the short way round
+// a unit vector, the short way round: along the walk from a's middle on a map's own cells
 func (s *System) wayBetween(a, b cell.ID) geom.Vec {
 	from := s.grid.CellCenter(a)
 	to := s.unwrap(from, s.grid.CellCenter(b))
+	if s.lattice == nil {
+		return s.wayAlong(from, a, b, to, 0)
+	}
 	d := geom.NewVec(to.X-from.X, to.Y-from.Y)
 	if l := f32.Hypot(d.X, d.Y); l > 0 {
 		d = geom.NewVec(d.X/l, d.Y/l)
@@ -1195,10 +1208,13 @@ func (s *System) stepAside(m bodies.Member, o *order.MoveOrder, of uid.UID64) {
 	*o = aside
 }
 
-// a unit vector
+// a unit vector: along the walk from where m stands on a map's own cells
 func (s *System) wayTo(m bodies.Member, c cell.ID) geom.Vec {
 	have := m.Centre()
 	to := s.unwrap(have, s.place(c, s.offOf(m.Pos.Size)))
+	if s.lattice == nil {
+		return s.wayAlong(have, m.Cell, c, to, 0)
+	}
 	d := geom.NewVec(to.X-have.X, to.Y-have.Y)
 	if l := f32.Hypot(d.X, d.Y); l > 0 {
 		d = geom.NewVec(d.X/l, d.Y/l)
@@ -1323,28 +1339,6 @@ func (s *System) unwrap(have, to geom.Vec) geom.Vec {
 		have.X+spacing.ShortestAxisDelta(have.X, to.X, s.space.Width, s.space.Edges.WrapsX()),
 		have.Y+spacing.ShortestAxisDelta(have.Y, to.Y, s.space.Height, s.space.Edges.WrapsY()),
 	)
-}
-
-func (s *System) ahead(have, want geom.Vec, p *order.Path, waypoint, target cell.ID, end,
-	off geom.Vec) []geom.Vec {
-	s.route = append(s.route[:0], want)
-	if waypoint == target && !order.Through(p, waypoint) {
-		return s.route
-	}
-	k := int(p.Index)
-	if k < int(p.Length) && p.Steps[k] == waypoint {
-		k++
-	}
-	last := want
-	for ; k < int(p.Length) && len(s.route) < maxAhead; k++ {
-		c := s.place(p.Steps[k], off)
-		if p.Steps[k] == target && k == int(p.Length)-1 {
-			c = end
-		}
-		last = s.unwrap(last, c)
-		s.route = append(s.route, last)
-	}
-	return s.route
 }
 
 const maxAhead = 8

@@ -57,7 +57,8 @@ type Coordinator struct {
 
 	ranks     []ranked // the formations' members an Update lays out, in their order once sorted
 	forms     []formed
-	unordered bool // a formation marching unordered was said in the log
+	walk      []geom.Vec // a step's walk the grid tells, as a member's cost is read along it
+	unordered bool       // a formation marching unordered was said in the log
 
 	query  *goke.Query
 	forks  []*goke.Query // by goroutine, query the first
@@ -506,7 +507,7 @@ func (c *Coordinator) Form(ids []uid.UID64) {
 		}
 		level := pathfind.On(on)
 		if cost, on := f.field.Cost(at, level); on {
-			r.cost, r.per = costAt(brd, f.field, at, level, cost, r.laid)
+			r.cost, r.per = costAt(brd, f.field, at, level, cost, r.laid, &c.walk)
 		}
 	}
 	slices.SortFunc(c.ranks, func(a, b ranked) int {
@@ -608,33 +609,44 @@ func (c *Coordinator) unorder() {
 // costAt is the cost of the way to f's goal from p, in c on level l, c's cost being cost, and
 // what a world unit of it costs there: between c's middle and the next cell's along the field's
 // step out of c, behind c's middle along the step from the neighbour that leads into c, so it
-// runs on unbroken from cell to cell; else as at full pace
+// runs on unbroken from cell to cell; else as at full pace. A step runs along the walk the grid
+// tells, kept in walk.
 func costAt(g grid.Grid, f *pathfind.Field, c cell.ID, l pathfind.Level, cost float32,
-	p geom.Vec) (at, per float32) {
+	p geom.Vec, walk *[]geom.Vec) (at, per float32) {
 	mid := g.CellCenter(c)
 	d := geom.NewVec(p.X-mid.X, p.Y-mid.Y)
 	t, drop, span := float32(-1), float32(0), float32(0)
 	if n, nl, ok := f.Next(c, l); ok {
-		t, drop, span = onStep(g, f, c, n, nl, cost, d)
+		t, drop, span = onStep(g, f, c, n, nl, cost, d, walk)
 	}
 	if t >= 0 {
 		return cost - min(t, 1)*drop, drop / span
 	}
-	if at, per, ok := behind(g, f, c, cost, d); ok {
+	if at, per, ok := behind(g, f, c, cost, d, walk); ok {
 		return at, per
 	}
 	if span > 0 {
 		return cost - max(t, -1)*drop, drop / span
 	}
-	step := g.StepOf(c, 0)
-	unit := f32.Hypot(step.X, step.Y)
+	unit := stepLength(g, c, d)
 	return cost + min(f32.Hypot(d.X, d.Y), unit)/unit, 1 / unit
+}
+
+// stepLength is how long a step out of c is: any of a lattice's straight ones, the one d points
+// nearest on a map's own cells
+func stepLength(g grid.Grid, c cell.ID, d geom.Vec) float32 {
+	if _, ok := grid.LatticeOf(g); ok {
+		step := g.StepOf(c, 0)
+		return f32.Hypot(step.X, step.Y)
+	}
+	n, _ := g.Toward(c, grid.Nearest(g, c, d))
+	return float32(g.NeighborCost(c, n))
 }
 
 // behind is costAt for d, off c's middle, on the step into c from the neighbour d points to,
 // where the field leads that one into c; false where it does not
 func behind(g grid.Grid, f *pathfind.Field, c cell.ID, cost float32,
-	d geom.Vec) (at, per float32, ok bool) {
+	d geom.Vec, walk *[]geom.Vec) (at, per float32, ok bool) {
 	i := grid.Nearest(g, c, d)
 	u, ok := g.Toward(c, i)
 	if !ok {
@@ -643,29 +655,73 @@ func behind(g grid.Grid, f *pathfind.Field, c cell.ID, cost float32,
 	if into, _, ok := f.Next(u, pathfind.Either); !ok || into != c {
 		return 0, 0, false
 	}
-	s := g.StepOf(c, i)
 	back, _ := f.Cost(u, pathfind.Either)
-	ss := s.X*s.X + s.Y*s.Y
 	rise := back - cost
-	if rise <= 0 || ss <= 0 {
+	t, span := stepAlong(g, c, i, d, walk)
+	if rise <= 0 || span <= 0 {
 		return 0, 0, false
 	}
-	return cost + min((d.X*s.X+d.Y*s.Y)/ss, 1)*rise, rise / f32.Sqrt(ss), true
+	return cost + min(t, 1)*rise, rise / span, true
 }
 
 // onStep is where d, off c's middle, lies along the step from c to n, a share of it, what the
 // step costs and how long it is; a share of -1 where the step is none
 func onStep(g grid.Grid, f *pathfind.Field, c, n cell.ID, nl pathfind.Level, cost float32,
-	d geom.Vec) (t, drop, span float32) {
+	d geom.Vec, walk *[]geom.Vec) (t, drop, span float32) {
 	i, way := grid.Way(g, c, n)
 	if !way {
 		return -1, 0, 0
 	}
-	s := g.StepOf(c, i)
 	next, _ := f.Cost(n, nl)
-	ss := s.X*s.X + s.Y*s.Y
-	if drop = cost - next; drop <= 0 || ss <= 0 {
+	t, span = stepAlong(g, c, i, d, walk)
+	if drop = cost - next; drop <= 0 || span <= 0 {
 		return -1, 0, 0
 	}
-	return (d.X*s.X + d.Y*s.Y) / ss, drop, f32.Sqrt(ss)
+	return t, drop, span
+}
+
+// stepAlong is where d, off c's middle, lies along the step from c to its i-th neighbour, a
+// share of it, short of its start or past its end too, and how long the step is: along the
+// straight way between their middles on a lattice, along the walk the grid tells on a map's
+// own cells
+func stepAlong(g grid.Grid, c cell.ID, i int, d geom.Vec, walk *[]geom.Vec) (t, span float32) {
+	s := g.StepOf(c, i)
+	if _, ok := grid.LatticeOf(g); ok {
+		ss := s.X*s.X + s.Y*s.Y
+		if ss <= 0 {
+			return 0, 0
+		}
+		return (d.X*s.X + d.Y*s.Y) / ss, f32.Sqrt(ss)
+	}
+	mid := g.CellCenter(c)
+	n, _ := g.Toward(c, i)
+	*walk = g.Through(c, mid, i, g.CellCenter(n), (*walk)[:0])
+	p := geom.NewVec(mid.X+d.X, mid.Y+d.Y)
+	at, far, length := float32(0), f32.Inf(1), float32(0)
+	from := mid
+	for k, q := range *walk {
+		leg := q.Sub(from)
+		l := f32.Hypot(leg.X, leg.Y)
+		if l > 0 {
+			u := (p.X-from.X)*leg.X/l + (p.Y-from.Y)*leg.Y/l
+			along := min(max(u, 0), l)
+			if k == 0 {
+				along = min(u, l) // short of the start along the first leg
+			}
+			if k == len(*walk)-1 {
+				along = max(along, u) // past the end along the last
+			}
+			x := geom.NewVec(from.X+leg.X/l*min(max(along, 0), l),
+				from.Y+leg.Y/l*min(max(along, 0), l))
+			if off := f32.Hypot(p.X-x.X, p.Y-x.Y); off < far {
+				at, far = length+along, off
+			}
+		}
+		length += l
+		from = q
+	}
+	if length <= 0 {
+		return 0, 0
+	}
+	return at / length, length
 }

@@ -255,6 +255,16 @@
   anchor: a step (`StepOf`), its cost and the distance run between middles, a cell's height
   and a step's rise are read there. A game saved over a level of before is refused
   (`Mapped.Geometry` counts the middles, lines, portals, widths and feet).
+- `navigation`: over a map's own cells a unit walks a step as the grid tells it, aiming along
+  the step's walk joined where it runs nearest the unit and passing a waypoint beyond the plane
+  square to the walk's last leg; one beside the step it is on, a turn or a leg having crossed a
+  third cell, walks back onto it, its route kept. A goal's places are looked for round the place
+  told, within its cell's box, so a unit stops where it was told on a strip of 400 m. A body is
+  held against the passage between two cells as against a deck's band, a passage narrower than
+  it, a point among them, taken as a lattice takes a slantwise step. Routes are drawn along the
+  walks, a formation's field read along them; a lattice's walks, routes and crowds are as were.
+- `board`: over a map's own cells the standing pass paces a unit by the step it walks the way
+  of along the grid's walk, not within a quarter turn of the straight way between two middles.
 - Breaking: `board/grid.Grid` asks `PassageWidth` and `Through` of a grid of a game's own. A
   mapped grid's step costs the length of its walk from middle to middle (`NeighborCost`),
   worked out as a cell is first asked for, its distance still the straight way between them.

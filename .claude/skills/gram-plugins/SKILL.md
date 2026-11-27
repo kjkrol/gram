@@ -814,6 +814,22 @@ Madeira at 100 m a cell, gram's own examples till v0.22.0.
 
 ## navigation
 
+- **Over a map's own cells** (stage W6b, 2026-11-27) a step is walked as `grid.Through` tells
+  it. The aim is the step's walk from its from cell's middle, joined where it runs nearest the
+  unit (`traffic.ahead`, `onto`); aimed along the walk from where the unit stands instead, a unit
+  having left a strip's line to cross was pulled back onto it each tick and circled. A step
+  within the cell walks from where it stands (the step's walk from the middle missed the half
+  of a strip folded back). Every waypoint is a cell's middle, so a route between parallel strips
+  walks to the next strip's middle and back; the U-turn swung into the strip beside, the board's
+  keep moved the unit there and the route planned anew from it came back the same way: a loop.
+  Hence a unit off its route but beside either end of its step keeps its route and walks back
+  (`traffic.beside`): the board's keep moves `unit.At` before navigation runs, so the test is
+  against the route's cells, never `At`. The lookahead is the turning radius from the steering's
+  speed, not the step motion lets: the island's walker told 75 m/s looks 8.3 m ahead and cuts
+  a strip's bend into the cells inside it (at its real 18 m/s, 2 m: a lane looped round 141 m
+  is walked whole). A passage narrower than the body is taken where the cells under its box at
+  the passage's middle take it (`pathfind.squeezes`); `laneOf` folds the passage in, so the
+  hierarchy's `bodily` is true on every step of a mapped grid.
 - **Levels** (2026-11-04, second design): a unit's `bodies.Member.Level` is its own sector's
   mark (`bodies.Levels`, once a chunk). At L4 or coarser the unit walks the same refined route of
   cells the climb gives (`Finder.Climb`, 64 steps, re-asked when spent; the hierarchy not ready →

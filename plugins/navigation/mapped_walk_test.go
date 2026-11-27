@@ -1,0 +1,510 @@
+package navigation
+
+import (
+	"fmt"
+	"math"
+	"math/rand/v2"
+	"os"
+	"sort"
+	"testing"
+	"testing/fstest"
+	"time"
+
+	"github.com/kjkrol/aabbworld/geom"
+	"github.com/kjkrol/aabbworld/plane"
+	"github.com/kjkrol/ceremony/command"
+	"github.com/kjkrol/ceremony/comp"
+	"github.com/kjkrol/goke/v3"
+	"github.com/kjkrol/gram/entity/kind"
+	"github.com/kjkrol/gram/plugins/board"
+	"github.com/kjkrol/gram/plugins/board/cell"
+	"github.com/kjkrol/gram/plugins/board/grid"
+	"github.com/kjkrol/gram/plugins/board/mapfile"
+	"github.com/kjkrol/gram/plugins/board/unit"
+	"github.com/kjkrol/gram/plugins/collision"
+	"github.com/kjkrol/gram/plugins/driving"
+	"github.com/kjkrol/gram/plugins/mosaic"
+	"github.com/kjkrol/gram/plugins/mosaic/site"
+	"github.com/kjkrol/gram/plugins/motion"
+	"github.com/kjkrol/gram/plugins/motion/steering"
+	"github.com/kjkrol/gram/plugins/players/owner"
+	"github.com/kjkrol/gram/plugins/selection"
+	"github.com/kjkrol/gram/plugins/world"
+	"github.com/kjkrol/uid"
+)
+
+// funchal is the grid of the stretch of Funchal in roads/site's testdata (© OpenStreetMap
+// contributors, under the ODbL), cut into tiles of 256 m, its board kept and baked
+func funchal(t *testing.T) grid.Mapped {
+	t.Helper()
+	dir := t.TempDir()
+	err := mosaic.Cut(os.DirFS("../roads/site/testdata/funchal"), "level.yaml", dir,
+		mosaic.Cutting{Tile: 256})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := mosaic.Load(os.DirFS(dir), "level.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	kept := m.Lay(funchalSide, funchalSide).Kept()
+	if err := mapfile.CutBoard(dir, "level.yaml", kept); err != nil {
+		t.Fatal(err)
+	}
+	baked, err := mosaic.Load(os.DirFS(dir), "level.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = mosaic.Bake(baked, m.Roads, funchalSide, funchalSide, dir, "level.yaml", mosaic.Baking{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	level, err := mapfile.Load(os.DirFS(dir), "level.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	g, err := grid.DefaultGrids{}.Mosaic(level, site.Rules)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return g
+}
+
+const funchalSide = 592
+
+// the kinds of a map's cells a walker goes on, by the map's numbers: the island's, all of the
+// land but the sea
+var mappedKinds = []struct {
+	name string
+	pace float64
+}{
+	{"lane", 1}, {"pavement", 1}, {"verge", 0.6}, {"middle", 1}, {"sector", 1}, {"island", 0.6},
+	{"bank", 0.5}, {"separator", 0.6}, {"islet", 0.6}, {"square", 1}, {"pedestrian", 1},
+	{"footway", 1}, {"green", 0.6}, {"track", 0.8}, {"crossing", 1}, {"steps", 0.5},
+	{"car park", 1}, {"ground", 0.4}, {"sea", 1},
+}
+
+// the island's walker, 0.6 m wide, steered as a walker of the island at the speed it walks
+// there: half its body a tick, as motion lets it, of the 75 m/s it is told
+var (
+	walkerSide = float32(0.6)
+	islandWalk = steering.Steering{MaxSpeed: 18, Accel: 36, Brake: 72, V0: 9, TurnRate: 0.15}
+)
+
+// mappedWorld is a world of a board over g, walkers under BodySpacing on it, cells holding any
+// number: each walker its own player's, selected
+type mappedWorld struct {
+	grid  grid.Mapped
+	ecs   *goke.ECS
+	nav   *Plugin
+	brd   *board.Plugin
+	q     *goke.Query
+	base  goke.Comp[world.Base]
+	at    goke.Comp[unit.At]
+	order goke.OptComp[MoveOrder]
+	ids   []uid.UID64
+}
+
+func newMappedWorld(t *testing.T, g grid.Mapped, starts []geom.Vec) *mappedWorld {
+	t.Helper()
+	mw := &mappedWorld{grid: g}
+	width, height := g.(interface{ Size() (float32, float32) }).Size()
+	w := world.NewPlugin(world.Config{
+		Space:    world.SpaceCfg{Width: uint32(width), Height: uint32(height)},
+		Entities: world.EntitiesCfg{MaxCount: len(starts), MinSize: 0, MaxSize: 1},
+		Heights:  true,
+		Scale:    world.Scale{Metres: 1},
+	})
+	m := motion.NewPlugin(w)
+	c := collision.NewPlugin(w, m)
+	brd := board.NewPlugin(g, &cell.MultipleOccupancy{}, w).
+		WithMotion(m, cell.DefaultHiking).WithCollision(c)
+	level := "geography:\n  board: {"
+	for k, mk := range mappedKinds {
+		allows := cell.Land
+		if mk.name == "sea" {
+			allows = cell.Water
+		}
+		brd.Read(0).CellKinds().Define(mk.name, cell.Kind{Pace: mk.pace, Allows: allows})
+		level += fmt.Sprintf("%d: %s, ", k, mk.name)
+	}
+	if _, err := brd.Lay(fstest.MapFS{"board.yaml": {Data: []byte(level + "}\n")}},
+		"board.yaml"); err != nil {
+		t.Fatal(err)
+	}
+	if err := brd.Populate(); err != nil {
+		t.Fatal(err)
+	}
+	sel := selection.NewPlugin(w)
+	drv := driving.NewPlugin(w, m, sel).WithGround(brd)
+	mw.brd = brd
+	mw.nav = NewPlugin(brd, w, m, sel, drv).WithCollision(c).WithSpacing(BodySpacing)
+	if err := w.Carry(mw.nav); err != nil {
+		t.Fatal(err)
+	}
+	ctx := &stubInstallCtx{ecs: goke.New()}
+	for _, install := range []func() error{
+		func() error { return w.Install(ctx) }, func() error { return m.Install(ctx) },
+		func() error { return c.Install(ctx) }, func() error { return brd.Install(ctx) },
+		func() error { return mw.nav.Install(ctx) }, func() error { return drv.Install(ctx) },
+	} {
+		if err := install(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	kinds := make([]kind.ID, len(starts))
+	for i, at := range starts {
+		s := kind.Spec{
+			comp.Load(func(at geom.Vec) world.Position {
+				return world.Position{AABB: plane.NewAABB(geom.NewVec(at.X-walkerSide/2,
+					at.Y-walkerSide/2), walkerSide, walkerSide)}
+			}),
+			comp.Const(world.Velocity{}),
+			comp.Const(islandWalk),
+			comp.Load(func(at geom.Vec) unit.At { c, _ := g.CellAt(at); return unit.At{Cell: c} }),
+			comp.Const(collision.Collider{}),
+			comp.Const(world.Layers(cell.Land)),
+			comp.Const(collision.Physics{}),
+			comp.Const(unit.Mover{Domain: cell.Land}),
+			comp.Const(steering.Pace{Share: 1}),
+			comp.Tagged(sel.Tags().Selectable, sel.Tags().Selected),
+			comp.Tagged(owner.Of(command.Issuer(1 + i))),
+		}
+		kind.Define[geom.Vec](w.Kinds(), fmt.Sprintf("walker%d", i), s)
+		k := kind.Named[geom.Vec](w.Kinds(), fmt.Sprintf("walker%d", i))
+		kinds[i] = k.ID()
+		w.Write().Seed(k.Entry(at))
+	}
+	if err := w.Populate(); err != nil {
+		t.Fatal(err)
+	}
+	var systems []goke.System
+	for _, produce := range ctx.pending {
+		systems = append(systems, produce()...)
+	}
+	systems = append(systems, asKinds(mw.nav), goke.SystemFn{OnInit: func(si *goke.SysInit) {
+		mw.q = si.NewQueryBuilder(&mw.base, &mw.at).Optional(&mw.order).Build()
+	}})
+	ctx.ecs.Setup(systems...)
+	ctx.ecs.SetPlan(func(rc goke.RunCtx, d time.Duration) {
+		w.RunPlan(rc, d)
+		m.RunPlan(rc, d)
+		c.RunPlan(rc, d)
+		brd.RunPlan(rc, d)
+		mw.nav.RunPlan(rc, d)
+		drv.RunPlan(rc, d)
+		rc.Sync()
+		w.Write().Clock().Replay(rc, d)
+	})
+	mw.ecs = ctx.ecs
+	mw.ids = make([]uid.UID64, len(starts))
+	for mw.q.All(); mw.q.Next(); {
+		cur := mw.q.Cursor()
+		bases := mw.base.Slice(cur)
+		for i, id := range cur.IDs {
+			for k, kd := range kinds {
+				if bases[i].TypeID == kd {
+					mw.ids[k] = id
+				}
+			}
+		}
+	}
+	return mw
+}
+
+// wayWalked is what a walker did on its way: where it stands, its route's cells, how far it
+// strayed off them, how far it walked and how long its route is, priced step by step
+type wayWalked struct {
+	at            geom.Vec
+	cell          cell.ID
+	order         bool
+	cells         map[cell.ID]bool
+	stray         float64
+	walked, route float64
+	refused       int
+	visited       []cell.ID
+	last          MoveOrder
+	strayAt       geom.Vec // where it strayed farthest
+	strayIn       cell.ID  // the cell it stood in there
+	strayOff      cell.ID  // the cell its step left
+}
+
+// run ticks the world till no walker has an order or limit passes, telling each walker's way
+func (mw *mappedWorld) run(limit time.Duration, ways []wayWalked) bool {
+	byID := map[uid.UID64]int{}
+	for k, id := range mw.ids {
+		byID[id] = k
+		ways[k].cells = map[cell.ID]bool{}
+	}
+	for tick := 0; time.Duration(tick)*time.Second/60 < limit; tick++ {
+		mw.ecs.Tick(time.Second / 60)
+		busy := false
+		for mw.q.All(); mw.q.Next(); {
+			cur := mw.q.Cursor()
+			bases, ats, orders := mw.base.Slice(cur), mw.at.Slice(cur), mw.order.Slice(cur)
+			for i, id := range cur.IDs {
+				w := &ways[byID[id]]
+				p := bases[i].Pos.Center()
+				if tick > 0 {
+					w.walked += dist(w.at, p)
+				}
+				w.at, w.order = p, orders != nil
+				if c, ok := mw.grid.CellAt(p); !ok || !mw.admits(c) {
+					w.refused++
+				}
+				if n := len(w.visited); n == 0 || w.visited[n-1] != ats[i].Cell {
+					if n > 0 {
+						w.route += mw.grid.NeighborCost(w.visited[n-1], ats[i].Cell)
+					}
+					w.visited = append(w.visited, ats[i].Cell)
+				}
+				w.cell = ats[i].Cell
+				if orders == nil {
+					continue
+				}
+				busy = true
+				o := &orders[i]
+				w.last = *o
+				clear(w.cells)
+				w.cells[o.Target] = true
+				if o.Leg.Active {
+					w.cells[o.Leg.From], w.cells[o.Leg.To] = true, true
+				}
+				for k := max(int(o.Path.Index)-1, 0); k < int(o.Path.Length); k++ {
+					w.cells[o.Path.Steps[k]] = true
+				}
+				if o.Path.Index == 0 && o.Path.Length > 0 {
+					w.cells[o.Path.From] = true
+				}
+				if off := mw.offCells(p, w.cells); off > w.stray {
+					w.stray, w.strayAt, w.strayOff = off, p, ats[i].Cell
+					w.strayIn, _ = mw.grid.CellAt(p)
+					if o.Leg.Active {
+						w.strayOff = o.Leg.From
+					}
+				}
+			}
+		}
+		// the orders a MoveTo gives come a tick or two after it
+		if !busy && tick > 10 {
+			return true
+		}
+	}
+	return false
+}
+
+func (mw *mappedWorld) admits(c cell.ID) bool {
+	kind, _ := mw.grid.KindOf(c)
+	return mappedKinds[kind].name != "sea"
+}
+
+// offCells is how far p lies off the nearest of cells, none where one holds it
+func (mw *mappedWorld) offCells(p geom.Vec, cells map[cell.ID]bool) float64 {
+	if c, ok := mw.grid.CellAt(p); ok && cells[c] {
+		return 0
+	}
+	near := math.Inf(1)
+	for c := range cells {
+		mw.grid.Rings(c, func(r []geom.Vec) {
+			for k := range r {
+				near = min(near, offPiece(p, r[k], r[(k+1)%len(r)]))
+			}
+		})
+	}
+	return near
+}
+
+func offPiece(p, a, b geom.Vec) float64 {
+	ab, ap := b.Sub(a), p.Sub(a)
+	l := float64(ab.X*ab.X + ab.Y*ab.Y)
+	t := 0.0
+	if l > 0 {
+		t = math.Max(0, math.Min(1, float64(ap.X*ab.X+ap.Y*ab.Y)/l))
+	}
+	return math.Hypot(float64(ap.X)-float64(ab.X)*t, float64(ap.Y)-float64(ab.Y)*t)
+}
+
+func dist(a, b geom.Vec) float64 {
+	return math.Hypot(float64(b.X-a.X), float64(b.Y-a.Y))
+}
+
+// a place within c, drawn from its box till one lies in it
+func placeIn(g grid.Mapped, c cell.ID, r *rand.Rand) geom.Vec {
+	box := g.CellBoxes(c, nil)[0]
+	for range 1000 {
+		p := geom.NewVec(box.TopLeft.X+r.Float32()*(box.BottomRight.X-box.TopLeft.X),
+			box.TopLeft.Y+r.Float32()*(box.BottomRight.Y-box.TopLeft.Y))
+		if in, ok := g.CellAt(p); ok && in == c {
+			return p
+		}
+	}
+	return g.CellCenter(c)
+}
+
+// alongWay is the place a share of its length along c's line
+func alongWay(g grid.Mapped, c cell.ID, share float64) geom.Vec {
+	way := g.Way(c, nil)
+	total := 0.0
+	for k := 1; k < len(way); k++ {
+		total += dist(way[k-1], way[k])
+	}
+	s := share * total
+	for k := 1; k < len(way); k++ {
+		l := dist(way[k-1], way[k])
+		if s <= l {
+			t := float32(s / l)
+			a, b := way[k-1], way[k]
+			return geom.NewVec(a.X+(b.X-a.X)*t, a.Y+(b.Y-a.Y)*t)
+		}
+		s -= l
+	}
+	return way[len(way)-1]
+}
+
+func lengthOfWay(g grid.Mapped, c cell.ID) float64 {
+	way := g.Way(c, nil)
+	total := 0.0
+	for k := 1; k < len(way); k++ {
+		total += dist(way[k-1], way[k])
+	}
+	return total
+}
+
+// TestMapped_WalkersGoAlongTheStripsOfTheirRoutesAndStopWhereTold sends island walkers over the
+// stretch of Funchal through the plugins' real path: fifty between places drawn at random, two
+// to places a quarter and three quarters along strips over 100 m, one round the bend of a strip
+// folded back. Each arrives, stands on no cell it may not, keeps near its route's cells, walks
+// no more than twice its route's length and stops within a metre of a place told on a strip.
+
+// a walk a walker is sent on: from where it stands to a place in a cell, told on a strip where
+// it is to be reached within a metre
+type sent struct {
+	from, to geom.Vec
+	cell     cell.ID
+	told     bool
+}
+
+// funchalWalks are fifty walks between places drawn at random among the land's cells, two to
+// places a quarter and three quarters along strips over 100 m and one round the bend of a strip
+// folded back, which is folded
+func funchalWalks(t *testing.T, g grid.Mapped) (walks []sent, folded cell.ID) {
+	t.Helper()
+	r := rand.New(rand.NewPCG(6, 2))
+	var land, long []cell.ID
+	folds := false
+	g.EachCell(func(c cell.ID) {
+		kind, _ := g.KindOf(c)
+		if mappedKinds[kind].name == "sea" {
+			return
+		}
+		land = append(land, c)
+		way := g.Way(c, nil)
+		if len(way) < 2 {
+			return
+		}
+		l := lengthOfWay(g, c)
+		if l > 100 && mappedKinds[kind].name != "verge" {
+			long = append(long, c)
+		}
+		if !folds && l > 100 && dist(way[0], way[len(way)-1]) < 0.2*l {
+			folded, folds = c, true
+		}
+	})
+	if len(long) < 2 || !folds {
+		t.Fatalf("the stretch has %d strips over 100 m, folded %v: the test tells nothing",
+			len(long), folds)
+	}
+	for range 50 {
+		from, to := land[r.IntN(len(land))], land[r.IntN(len(land))]
+		walks = append(walks, sent{from: g.CellCenter(from), to: placeIn(g, to, r), cell: to})
+	}
+	for k, share := range []float64{0.25, 0.75} {
+		c := long[k*len(long)/2]
+		walks = append(walks, sent{from: g.CellCenter(land[r.IntN(len(land))]),
+			to: alongWay(g, c, share), cell: c, told: true})
+	}
+	walks = append(walks, sent{from: alongWay(g, folded, 0.02), to: alongWay(g, folded, 0.98),
+		cell: folded})
+	return walks, folded
+}
+
+func TestMapped_WalkersGoAlongTheStripsOfTheirRoutesAndStopWhereTold(t *testing.T) {
+	g := funchal(t)
+	walks, folded := funchalWalks(t, g)
+	starts := make([]geom.Vec, len(walks))
+	for k, s := range walks {
+		starts[k] = s.from
+	}
+	mw := newMappedWorld(t, g, starts)
+	for k, s := range walks {
+		mw.nav.moves.Add(command.Issuer(1+k), MoveTo{Cell: s.cell, At: s.to})
+	}
+	ways := make([]wayWalked, len(walks))
+	if !mw.run(3*time.Minute, ways) {
+		for k, w := range ways {
+			if w.order {
+				t.Errorf("walker %d from %v to %v stands at %v in %d, its order not done: "+
+					"path %d of %d, ask %d, waited %v, retry %v, stalled %v, leg %v", k,
+					walks[k].from, walks[k].to, w.at, w.cell, w.last.Path.Index,
+					w.last.Path.Length, w.last.Ask, w.last.Waited, w.last.Retry, w.last.Stalled,
+					w.last.Leg)
+			}
+		}
+	}
+	var strays []float64
+	longest, told := 0.0, []float64{}
+	for k, w := range ways {
+		strays = append(strays, w.stray)
+		short := dist(w.at, walks[k].to)
+		if w.route > 0 {
+			longest = max(longest, w.walked/w.route)
+		}
+		if walks[k].told {
+			told = append(told, short)
+		}
+		if w.refused > 0 || w.cell != walks[k].cell && !w.order {
+			t.Errorf("walker %d stood %d ticks where it may not, ends in %d, not %d, %.1f m off "+
+				"the place, its order's target %d at %v", k, w.refused, w.cell, walks[k].cell,
+				short, w.last.Target, w.last.Spot)
+		}
+		if walks[k].told && short > 1 {
+			t.Errorf("walker %d told to %v along a strip stops %.2f m off it", k, walks[k].to,
+				short)
+		}
+		if w.route > 0 && w.walked > 2*w.route+2 {
+			t.Errorf("walker %d walked %.0f m along a route of %.0f m", k, w.walked, w.route)
+		}
+	}
+	fold := ways[len(ways)-1]
+	if fold.walked < 0.8*lengthOfWay(g, folded) || fold.stray > 1 {
+		t.Errorf("the walker round the strip folded back walked %.0f m of its %.0f, %.2f m off "+
+			"it", fold.walked, lengthOfWay(g, folded), fold.stray)
+	}
+	worst := make([]int, len(ways))
+	for k := range worst {
+		worst[k] = k
+	}
+	sort.Slice(worst, func(a, b int) bool { return ways[worst[a]].stray > ways[worst[b]].stray })
+	for _, k := range worst[:3] {
+		w := ways[k]
+		in, _ := g.KindOf(w.strayIn)
+		off, _ := g.KindOf(w.strayOff)
+		t.Logf("walker %d strayed %.2f m at %v, in %s %d, its step from %s %d", k, w.stray,
+			w.strayAt, mappedKinds[in].name, w.strayIn, mappedKinds[off].name, w.strayOff)
+	}
+	t.Logf("a walk %.2f times its route's length at the most; the places told on strips reached "+
+		"to %.2f m; the strip folded back walked %.0f m of its %.0f", longest, told, fold.walked,
+		lengthOfWay(g, folded))
+	sort.Float64s(strays)
+	at := func(q float64) float64 { return strays[min(int(q*float64(len(strays))), len(strays)-1)] }
+	over := len(strays) - sort.SearchFloat64s(strays, 1+1e-9)
+	t.Logf("%d walks: off their routes' cells at most, the median %.2f m, p90 %.2f m, the worst "+
+		"%.2f m; %d over 1 m", len(strays), at(0.5), at(0.9), strays[len(strays)-1], over)
+	if strays[len(strays)-1] > strayBound {
+		t.Errorf("a walker strayed %.2f m off its route's cells", strays[len(strays)-1])
+	}
+}
+
+// strayBound is how far off its route's cells a walker may stray: a leg of a walk across a bay
+// of a ragged outline (walkHolds, the grid's) and the corner its turn cuts
+const strayBound = 8

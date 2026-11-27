@@ -44,6 +44,7 @@ type standingSystem struct {
 	about  func(i int) unit.Standing // bound once
 	cols   *cgoke.Columns
 	dirs   []geom.Vec // a lattice's directions, each of length 1; nil on a map's own cells
+	walk   []geom.Vec // the places of a walk the grid tells, kept for the next
 	span   float32    // a cell's, past which a unit's footprint may be laid off its middle
 }
 
@@ -178,7 +179,8 @@ func (s *standingSystem) share(i int) float32 {
 }
 
 // the cell the i-th unit is led into from c: c itself for a step within it, on the level as the
-// planner prices it, or a neighbour within a quarter turn of the way the unit goes
+// planner prices it, or a neighbour it goes the way of: within a quarter turn of the step on a
+// lattice, of the walk the grid tells from where it stands on a map's own cells
 func (s *standingSystem) led(i int, c cell.ID, dir geom.Vec) (cell.ID, bool) {
 	next := s.ats[i].Next
 	switch next {
@@ -191,12 +193,33 @@ func (s *standingSystem) led(i int, c cell.ID, dir geom.Vec) (cell.ID, bool) {
 	if !ok {
 		return 0, false
 	}
+	if s.dirs == nil {
+		return next, s.walks(i, c, k, next, dir)
+	}
 	d := s.dirOf(c, k)
 	if d.X*dir.X+d.Y*dir.Y <= 0 {
 		return 0, false
 	}
 	return next, true
 }
+
+// walks reports whether the way dir points lies within a quarter turn of the walk from the i-th
+// unit's place in c to its k-th neighbour next: of the way to one of the walk's first places
+// past where it stands, the line it keeps to among them
+func (s *standingSystem) walks(i int, c cell.ID, k int, next cell.ID, dir geom.Vec) bool {
+	at := s.bases[i].Pos.Center()
+	s.walk = s.r.grid.Through(c, at, k, s.r.grid.CellCenter(next), s.walk[:0])
+	for _, p := range s.walk[:min(len(s.walk), walkAhead)] {
+		if d := p.Sub(at); d.X*dir.X+d.Y*dir.Y > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// how many of a walk's places a unit may go the way of and be led along it: the first may lie
+// across the line from where it stands
+const walkAhead = 2
 
 // the way from c to its k-th neighbour, of length 1
 func (s *standingSystem) dirOf(c cell.ID, k int) geom.Vec {

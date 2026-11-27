@@ -67,9 +67,11 @@ func (s *System) tailFar(w *walker, d time.Duration) {
 	target := o.Target
 	for p.Index < p.Length {
 		c := p.Steps[p.Index]
-		if c == target && !order.Through(p, c) ||
-			!passed(have, s.unwrap(have, s.place(c, w.off)), s.unwrap(have,
-				s.place(order.At(p), w.off)), reach) {
+		if c == target && !order.Through(p, c) {
+			break
+		}
+		if at := s.unwrap(have, s.place(c, w.off)); !passed(have, at,
+			s.planeFrom(have, order.At(p), c, at, w.off), reach) {
 			break
 		}
 		p.Index++
@@ -92,15 +94,24 @@ func (s *System) tailFar(w *walker, d time.Duration) {
 	if dist > 0 {
 		o.Way = geom.NewVec(dx/dist, dy/dist)
 	}
+	step := w.at.Cell
+	if p.Length > 0 {
+		step = order.At(p)
+	}
+	if s.lattice == nil && dist > 0 {
+		route, _ := s.ahead(have, want, step, p, waypoint, target, end, w.off, reach)
+		o.Way = wayOf(have, route, reach)
+	}
 	s.keep.Watch(w.m, o, waypoint, want, d)
 	from := have // with no route, at its goal's cell
 	if p.Length > 0 {
-		from = s.unwrap(have, s.place(order.At(p), w.off))
+		from = s.planeFrom(have, step, waypoint, want, w.off)
 	}
 	speed := st.MaxSpeed * s.stepPace(w)
 	switch {
 	case !final:
-		s.driveFar(w, have, s.ahead(have, want, p, waypoint, target, end, w.off), reach, speed)
+		route, _ := s.ahead(have, want, step, p, waypoint, target, end, w.off, reach)
+		s.driveFar(w, have, route, reach, speed)
 	case o.Queued > 0 && passed(have, want, from, reach):
 		order.Advance(o)
 		s.route = append(s.route[:0], s.unwrap(have, s.goal(o.Target, o.Spot, w.off)))
@@ -115,7 +126,7 @@ func (s *System) tailFar(w *walker, d time.Duration) {
 			s.arriveFar(w, want, geom.NewVec(dx, dy))
 			return
 		}
-		dir := geom.NewVec(dx, dy)
+		dir := s.heading(geom.NewVec(dx, dy), o.Way)
 		st.Request(dir)
 		st.RequestSpeed(min(speed, approach(st, dist, within)) *
 			turnFactor(w.base.Vel.Dir, dir))
