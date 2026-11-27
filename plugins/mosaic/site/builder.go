@@ -952,7 +952,12 @@ func (b *builder) vergeOf(c cand, at xy) cand {
 	return c
 }
 
-// point is a point of the board's at a place, of a kind
+// point is a point of the board's at a place, of a kind, so far over the ground: a pavement's
+// less by a crossing
 func (b *builder) point(at xy, k Kind, lift float32) plane.Point {
+	if k == Pavement && lift > 0 {
+		own := float64(b.ground(at))
+		lift = float32(b.lowered(at, own, float64(lift)) - own)
+	}
 	return plane.Point{At: at.placed(), Height: lift, Keep: b.cfg.Keep, Step: stepOf(k)}
 }

@@ -219,6 +219,11 @@
   before a hierarchy stands; one read from its file waits for nothing.
 
 **Fixed**
+- `mosaic/site`: a crossing's kerbs are dropped (`Rules` 9): the pavement across its way stands
+  at the carriageway's height and rises to its kerb along a ramp of one in ten either side, an
+  end line's rows of a junction's middle at its arm's height across it; a walker met a kerb at
+  both ends of every crossing. It needs the mosaic's corner beside a step read from the cells
+  meeting at it.
 - `mosaic/site`: the edges between a road's strips stay on their lines (`Rules` 8): a mirror of a
   junction's middle across a corner's kerb comes with the corner's whole station of rows at its
   foot, where a lone point of the land toothed the pavement's and the verge's edges up to a

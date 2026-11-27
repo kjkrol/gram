@@ -1607,6 +1607,13 @@ a level's board (`Map.Lay`), counts it (`CensusOf`) and bakes its ground into th
   pavements' teeth); within half a metre of a reach's change, a corner's end or a footway the
   old lone mirror stays.
 
+- **A crossing's kerbs are dropped** (W7c): the pavement's points within the crossing's way and
+  the pair either side stand at the carriageway's height at their foot, the ramp past them at
+  one in ten. It holds only with the mosaic reading a corner beside a step from the cells of
+  its step meeting at it: read from the whole step, the lowered pavement's corners took the
+  raised pavement's height from along and across the lane (12 cm stayed). An end line's rows of
+  the middle stand at the arm's height across, else a crossing at it kept a step of a few cm.
+
 - **Whatever closes a cell with nothing laid past it is closed by a bank row** (W7c): a road's
   end meeting nothing (a portal onto a level not laid, a joint with no road), a cap, a loose
   footway's end, a square's or a car park's closing row, a junction's closing verge. Without it

@@ -26,7 +26,9 @@
 //
 // A crossing is one cell across its stretch's whole carriageway between two lines across the
 // road, each held by a pair of rows mirrored in it; at an arm's end line it meets the junction's
-// middle, and the pavements, verges and green strips beside it go on past it. Where the network
+// middle, and the pavements, verges and green strips beside it go on past it. Its kerbs are
+// dropped: the pavement across its way stands at the carriageway's height, rising to its kerb
+// along the pavement either side at one in ten. Where the network
 // tells a side a link, the footway's own cell goes on from the crossing's kerb straight across
 // the green strip, the strip cut there; where it tells a refuge, the crossing's own cell goes on
 // straight across the land between roads to the kerb across, the land's cells cut there, of two

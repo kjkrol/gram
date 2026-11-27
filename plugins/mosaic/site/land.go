@@ -734,7 +734,11 @@ func (b *builder) put(st station, r row, path *line, thing int, along, apart flo
 	}
 	p := st.p
 	p.At = at.placed()
-	p.Height += r.lift
+	raised := r.lift
+	if r.kind == Pavement && raised > 0 {
+		raised = float32(b.lowered(at, float64(p.Height), float64(r.lift))) - p.Height
+	}
+	p.Height += raised
 	p.Drawn = p.Drawn || r.drawn
 	p.Step = stepOf(r.kind)
 	c := cand{p: p, kind: r.kind, cell: r.cell, thing: thing, apart: apart, turn: r.turn,
@@ -768,7 +772,7 @@ func (b *builder) put(st station, r row, path *line, thing int, along, apart flo
 	}
 	if pa := b.passageAt(at, r.kind); pa != nil {
 		c.cell, c.kind = pa.cell, pa.cell.Kind
-		c.p.Height += lift(c.kind, pa.r.s.Across.Kerb) - r.lift
+		c.p.Height += lift(c.kind, pa.r.s.Across.Kerb) - raised
 		c.p.Step = stepOf(c.kind)
 	}
 	b.add(c)

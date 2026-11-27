@@ -104,6 +104,42 @@ func (r *road) stripCell(i int, s float64) Cell {
 	return Cell{Kind: k, Stretch: r.si, Strip: i, Junction: -1, Piece: piece}
 }
 
+// A crossing's kerbs are dropped: the pavement stands at the carriageway's height across the
+// crossing and the pair of rows either side of it, rising to its kerb along the pavement at
+// one in dropSlope.
+const dropSlope = 10.0
+
+// dropped is how much of its kerb a pavement's point at a place keeps, none on a crossing's way
+// across the pavement and all past its ramps, and the height of the carriageway it comes
+// down to there
+func (b *builder) dropped(at xy) (keep, base float64) {
+	keep = 1.0
+	b.others(at, -1, 30, func(o *road, off, along float64) {
+		if len(o.crossings) == 0 || math.Abs(off) > o.paved(off)+cutHalf {
+			return
+		}
+		ramp := dropSlope * float64(o.s.Across.Kerb)
+		for _, c := range o.crossings {
+			d := math.Max(c.from-cutHalf-along, along-c.to-cutHalf)
+			if ramp > 0 && d < ramp && math.Max(0, d)/ramp < keep {
+				keep = math.Max(0, d) / ramp
+				base = float64(b.ground(o.path.point(along)))
+			}
+		}
+	})
+	return keep, base
+}
+
+// lowered is a pavement's point's height at a place over its own height there, its kerb
+// dropped by a crossing: from the carriageway's height on the crossing's way up its ramp
+func (b *builder) lowered(at xy, own, lift float64) float64 {
+	keep, base := b.dropped(at)
+	if keep >= 1 {
+		return own + lift
+	}
+	return own + (1-keep)*(base-own) + keep*lift
+}
+
 // bounds are the places a piece of a road from from to to is cut across at: where what stands
 // beyond a kerb changes, and every crossing's two ends, a change nearer a crossing's end than
 // changeLeast none

@@ -77,7 +77,8 @@ func (b *builder) endLine(j *junc, k int) {
 	mid := func(o float64) {
 		p := at.add(out.mul(h)).add(left.mul(o))
 		pt := b.point(p, Middle, 0)
-		pt.Height += b.ground(p)
+		// level across as the arm is: a crossing at the line meets them with no step
+		pt.Height += b.ground(at.add(out.mul(h)))
 		c := j.middle(p)
 		b.add(cand{p: pt, kind: c.Kind, cell: c, thing: thing, apart: 0.3, turn: turnMiddle,
 			test: Middle, end: true})
