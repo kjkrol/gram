@@ -49,26 +49,16 @@ func (m *Mosaic) Through(c cell.ID, from geom.Vec, i int, to geom.Vec,
 }
 
 // Into keeps to a strip's line where a cell has one only till the stretch to the neighbour
-// lies beside the walker: from the place of c's line nearest from along it to the stretch's
-// feet where they lie ahead or behind, then across onto the neighbour's line within its own
-// feet, the walk in there; a cell of no line is crossed straight, by its middle where the
-// straight way leaves it and the ways by the middle do not, one is entered at the place of the
-// stretch the walk crosses.
+// lies beside the walker or the straight way to it keeps within c: from the place of c's line
+// nearest from along it to the stretch's feet where they lie ahead or behind, then across onto
+// the neighbour's line within its own feet, the walk in there; a cell of no line is crossed
+// straight, by its middle where the straight way leaves it and the ways by the middle do not,
+// one is entered at the place of the stretch the walk crosses.
 func (m *Mosaic) Into(c cell.ID, from geom.Vec, i int, dst []geom.Vec) []geom.Vec {
 	w := walk{dst: dst, from: len(dst), last: from}
 	at, ok := m.nearAt(c, i)
 	if !ok {
 		return dst
-	}
-	out, line := from, m.line(c)
-	if len(line) >= 2 {
-		feet := m.feet[at]
-		a := nearest(line, from, 0, f32.Inf(1))
-		if a.s < feet[0]-besideSlack || a.s > feet[1]+besideSlack {
-			x := nearest(line, from, feet[0], feet[1])
-			w.along(line, a, x)
-			out = x.at
-		}
 	}
 	n, s := cell.ID(m.nears[at]), m.stretchOf(c, at)
 	next, feet := m.line(n), [2]float32{}
@@ -76,6 +66,19 @@ func (m *Mosaic) Into(c cell.ID, from geom.Vec, i int, dst []geom.Vec) []geom.Ve
 	onto := len(next) >= 2 && j != noBack
 	if onto {
 		feet = m.feet[m.near[n]+uint32(j)]
+	}
+	out, line := from, m.line(c)
+	// a line is kept to only where the way across leaves the cell: one bending within a body's
+	// turn (a verge's end round a kerb) is circled by a walker following it
+	if len(line) >= 2 {
+		own := m.feet[at]
+		a := nearest(line, from, 0, f32.Inf(1))
+		if (a.s < own[0]-besideSlack || a.s > own[1]+besideSlack) &&
+			!m.clear(c, from, s.via(from, m.toward(next, from, feet, onto))) {
+			x := nearest(line, from, own[0], own[1])
+			w.along(line, a, x)
+			out = x.at
+		}
 	}
 	if len(line) < 2 && !m.clear(c, out, s.via(out, m.toward(next, out, feet, onto))) {
 		// by the middle where both ways to it and on keep within the cell, else straight

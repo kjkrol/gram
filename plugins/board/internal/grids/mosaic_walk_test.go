@@ -198,8 +198,10 @@ func TestAWalkOnItsWayCrossesWhereTheWalkerIs(t *testing.T) {
 		{"off the ground onto the lane", m.Into(2, v(300, 200), 1, nil), []geom.Vec{v(300, 64)}},
 		{"onto the lane by its start", m.Into(0, v(100, 128), 0, nil), []geom.Vec{v(280, 64)}},
 		{"across the hairpin's gap", h.Into(0, v(40, 10), 2, nil), []geom.Vec{v(40, 12)}},
-		{"back along the arm to the cell at its start", h.Into(0, v(40, 10), 0, nil),
-			[]geom.Vec{v(12, 10), v(10, 10)}},
+		{"straight to the cell at the arm's start, the way within the arm",
+			h.Into(0, v(40, 10), 0, nil), []geom.Vec{v(10, 10)}},
+		{"round the bend, the way across leaving the hairpin", h.Into(0, v(58, 10), 1, nil),
+			[]geom.Vec{v(60, 10), v(63, 13), v(60, 16), v(12, 16), v(10, 16)}},
 	}
 	for _, c := range cases {
 		if !slices.EqualFunc(c.got, c.want, func(a, b geom.Vec) bool {
