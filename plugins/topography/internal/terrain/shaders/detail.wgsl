@@ -5,12 +5,6 @@
 // acrossScale. U.DetailPx is 0 without any.
 
 const acrossScale = 16.0;
-// pixels a cell spans on the screen below which the detail has faded out, and from which it is
-// whole: a tile's texels would shimmer with no mipmaps, so the ground falls back to its colour
-const detailFar = 14.0;
-const detailNear = 40.0;
-// how many cells across a tile the two are meant for
-const detailWhole = 3.0;
 
 // detailAcross is how many cells tile k spans (k from 1), from the header.
 fn detailAcross(k: f32) -> f32 {

@@ -61,10 +61,8 @@ fn vs_main(@location(0) w: vec3<u32>) -> Piece {
 // way up says.
 @fragment
 fn fs_main(s: Piece) -> @location(0) vec4<f32> {
-    // asked before a fragment may be let go: what follows needs no derivative; a pixel's
-    // ground across and down the screen
-    let across = vec2<f32>(length(dpdx(s.world.xy)), length(dpdy(s.world.xy)));
-    let pixel = max(across.x, across.y);
+    // asked before a fragment may be let go: what follows needs no derivative
+    let pixel = max(length(dpdx(s.world.xy)), length(dpdy(s.world.xy)));
     if U.MeshSectors.w > 0.5 && !meshDrawn(s.world.xy) {
         discard;
     }
@@ -79,7 +77,7 @@ fn fs_main(s: Piece) -> @location(0) vec4<f32> {
     let light = lightOn(normalize(s.normal), sun, s.world, lit, takes(s.taken, takesLamps));
     var paint = s.paint;
     if s.look.x > 0.5 && U.DetailPx > 0.0 {
-        paint *= meshGrain(s.world.xy, s.look, pixel, sqrt(across.x * across.y));
+        paint *= meshGrain(s.world.xy, s.look, pixel);
     }
     var rgb = paint * light;
     // a pixel at a time: the triangles outnumber the pixels, so their corners would cost more
@@ -107,20 +105,20 @@ const meshSwaySheen: f32 = 0.3;
 const meshSwayBand: f32 = 0.15;
 
 // meshGrain is what the detail look tells (its tile, the tile's side, how much sways) makes of
-// the ground's colour at p, where a pixel spans pixel world units at its widest and fine on
-// the mean of its two ways: the tile's tone, doubled round a half, in two octaves, the far one
-// seen as its texel comes to span two pixels, none where a pixel spans more, the near one a
-// meshNear of its side laid over it as its texel comes to span a fine pixel; where what stands
-// sways, the grain leans with the wind and lightens under its gusts, in bands as the light is.
-// 1 where neither octave is seen.
-fn meshGrain(p: vec2<f32>, look: vec3<f32>, pixel: f32, fine: f32) -> vec3<f32> {
+// the ground's colour at p, where a pixel spans pixel world units at its widest: the tile's
+// tone, doubled round a half, in two octaves each seen as the lattice's detail is by how many
+// pixels its tile spans (whole from detailNear·detailWhole, gone under detailFar·detailWhole),
+// the near one a meshNear of the far one's side laid over it; where what stands sways, the
+// grain leans with the wind and lightens under its gusts, in bands as the light is. 1 where
+// neither octave is seen.
+fn meshGrain(p: vec2<f32>, look: vec3<f32>, pixel: f32) -> vec3<f32> {
     let side = look.y;
-    let texel = side / U.DetailPx;
-    let far = smoothstep(1.0, 2.0, texel / max(pixel, 1e-6));
+    let spans = side / max(pixel, 1e-6);
+    let far = smoothstep(detailFar * detailWhole, detailNear * detailWhole, spans);
     if far <= 0.0 {
         return vec3<f32>(1.0);
     }
-    let near = smoothstep(0.5, 1.0, texel / meshNear / max(fine, 1e-6));
+    let near = smoothstep(detailFar * detailWhole, detailNear * detailWhole, spans / meshNear);
     var lean = vec2<f32>(0.0);
     var sheen = 0.0;
     if look.z > 0.0 {
