@@ -1,6 +1,7 @@
 package mosaic
 
 import (
+	"maps"
 	"os"
 	"slices"
 	"testing"
@@ -89,6 +90,31 @@ func keptTriangles(t *testing.T, g *mapfile.Ground) [][]keptTriangle {
 	return out
 }
 
+// bankDrawn is the surface a bank's triangle is drawn as whose point lies in a cell: the land
+// it cuts, the cell's own cover, else the kind most of the land's cells beside it are
+func bankDrawn(c *mapfile.Cell, byID map[uint32]*mapfile.Cell) Kind {
+	land := func(kind uint8) bool { return kind == GroundCell || kind >= CoverCell }
+	if land(c.Kind) {
+		return surfaceOf(c.Kind)
+	}
+	if c.Kind == SeaCell {
+		return Roadside
+	}
+	count := map[uint8]int{}
+	for _, n := range c.Neighbours {
+		if o := byID[n.ID]; o != nil && land(o.Kind) {
+			count[o.Kind]++
+		}
+	}
+	k, most := Roadside, 0
+	for _, kind := range slices.Sorted(maps.Keys(count)) {
+		if count[kind] > most {
+			k, most = surfaceOf(kind), count[kind]
+		}
+	}
+	return k
+}
+
 // cellUnder is the cell of those whose outline holds a place, nil none
 func cellUnder(cells []mapfile.Cell, at geom.Vec) *mapfile.Cell {
 	for i := range cells {
@@ -155,6 +181,11 @@ func TestABakedGroundTakesTheCoversOfItsCells(t *testing.T) {
 		}
 	}
 	// a triangle of the ground's own is drawn as the cover of the cell its point lies in
+	byID := map[uint32]*mapfile.Cell{}
+	for i := range cells {
+		byID[cells[i].ID] = &cells[i]
+	}
+	banks := 0
 	drawn := func(was, now *mapfile.Ground) (standard, covers, astray int) {
 		if len(was.Meshes) != len(now.Meshes) {
 			t.Fatalf("%d meshes with covers, %d without", len(now.Meshes), len(was.Meshes))
@@ -172,9 +203,14 @@ func TestABakedGroundTakesTheCoversOfItsCells(t *testing.T) {
 			for j, tr := range after[i] {
 				w := before[i][j]
 				want := w.kind
-				if w.kind == Ground {
-					if c := cellUnder(cells, tr.point); c != nil {
-						want = surfaceOf(c.Kind)
+				switch c := cellUnder(cells, tr.point); {
+				case c == nil:
+				case w.kind == Ground:
+					want = surfaceOf(c.Kind)
+				case w.kind == Roadside:
+					want = bankDrawn(c, byID)
+					if want != Roadside {
+						banks++
 					}
 				}
 				if want >= Kinds {
@@ -229,6 +265,9 @@ func TestABakedGroundTakesTheCoversOfItsCells(t *testing.T) {
 		t.Errorf("from afar %d triangles drawn as covers, %d not as the cell their point lies "+
 			"in", farCovers, farAstray)
 	}
-	t.Logf("%d cells, by kind %v; %d triangles drawn as covers, %d from afar", len(cells),
-		kinds, covers, farCovers)
+	if banks == 0 {
+		t.Error("no bank's triangle drawn as the land it cuts")
+	}
+	t.Logf("%d cells, by kind %v; %d triangles drawn as covers, %d from afar; %d triangles of "+
+		"banks drawn as the land they cut", len(cells), kinds, covers, farCovers, banks)
 }

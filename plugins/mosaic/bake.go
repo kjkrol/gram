@@ -344,11 +344,15 @@ func (k *baking) window(g *ground, wx, wy int, dir string) error {
 		shown[i] = g.plane.Surface(view, nil)
 	}
 	kinds := make([][]Kind, len(shown))
+	var banked map[geom.AABB]bool
 	if k.b.Cover != nil {
 		w := k.covering(g.plane, groups, cells)
 		for i, s := range shown {
 			if kinds[i], err = w.kinds(s); err != nil {
 				return err
+			}
+			if bakedLevels[i][0] == lod.L2 {
+				banked = k.banked(s, kinds[i], core)
 			}
 		}
 	}
@@ -363,7 +367,7 @@ func (k *baking) window(g *ground, wx, wy int, dir string) error {
 		}
 	}
 	for at, tile := range grounds {
-		lean(tile)
+		lean(tile, banked)
 		slices.SortFunc(tile.Meshes, func(a, b mapfile.GroundMesh) int {
 			return cmp.Or(cmp.Compare(a.Square.TopLeft.Y, b.Square.TopLeft.Y),
 				cmp.Compare(a.Square.TopLeft.X, b.Square.TopLeft.X),
@@ -383,13 +387,14 @@ func (k *baking) window(g *ground, wx, wy int, dir string) error {
 }
 
 // lean lets a tile keep a sector's mesh of the standard scale only where it draws some of the
-// board: elsewhere the sector's mesh of the strategic scale serves every level
-func lean(g *mapfile.Ground) {
+// board, a bank drawn as the land it cuts among it (banked's squares): elsewhere the sector's
+// mesh of the strategic scale serves every level
+func lean(g *mapfile.Ground, banked map[geom.AABB]bool) {
 	coarse := map[geom.AABB]bool{}
 	kept := g.Meshes[:0]
 	for i := range g.Meshes {
 		ms := &g.Meshes[i]
-		if lod.Level(ms.Finest) < lod.L4 && !drawsBoard(g, ms) {
+		if lod.Level(ms.Finest) < lod.L4 && !drawsBoard(g, ms) && !banked[ms.Square] {
 			coarse[ms.Square] = true
 			continue
 		}

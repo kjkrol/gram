@@ -2,7 +2,9 @@ package mosaic
 
 import (
 	"fmt"
+	"maps"
 	"math"
+	"slices"
 
 	"github.com/kjkrol/aabbworld/geom"
 	"github.com/kjkrol/gram/plugins/board/mapfile"
@@ -101,13 +103,15 @@ type covering struct {
 	groups map[uid.UID64]plane.Group
 	found  map[geom.Vec]uint8
 	of     map[uid.UID64]uint8
+	banks  map[uid.UID64]Kind
 	rings  [][]geom.Vec
+	near   []uid.UID64
 }
 
 func (k *baking) covering(p *plane.Plane, groups map[uid.UID64]plane.Group,
 	cells []baked) *covering {
 	w := &covering{k: k, p: p, groups: groups, found: map[geom.Vec]uint8{},
-		of: map[uid.UID64]uint8{}}
+		of: map[uid.UID64]uint8{}, banks: map[uid.UID64]Kind{}}
 	for _, c := range cells {
 		w.found[c.cell.Anchor] = c.cell.Kind
 	}
@@ -115,16 +119,24 @@ func (k *baking) covering(p *plane.Plane, groups map[uid.UID64]plane.Group,
 }
 
 // kinds is the surface each triangle of s is drawn as: the ground's own as the cover of the
-// game's cell its own cell's point lies in, the rest as laid
+// game's cell its own cell's point lies in, a road's bank as the land it cuts (bankOf), the
+// rest as laid
 func (w *covering) kinds(s lib.Mesh) ([]Kind, error) {
 	out := make([]Kind, s.Triangles())
 	at := pointsOf(s)
 	for t := range out {
-		if out[t] = kindOf(s.Tags[t]); out[t] != Ground {
+		if out[t] = kindOf(s.Tags[t]); out[t] != Ground && out[t] != Roadside {
 			continue
 		}
 		id, ok := w.p.CellAt(at[t])
 		if !ok {
+			continue
+		}
+		var err error
+		if out[t] == Roadside {
+			if out[t], err = w.bankOf(id); err != nil {
+				return nil, err
+			}
 			continue
 		}
 		kind, err := w.kindOf(id)
@@ -134,6 +146,68 @@ func (w *covering) kinds(s lib.Mesh) ([]Kind, error) {
 		out[t] = surfaceOf(kind)
 	}
 	return out, nil
+}
+
+// banked are the sectors of a core a surface's banks drawn as the land they cut touch, the
+// band round each counted: the board lies there all the same
+func (k *baking) banked(s lib.Mesh, kinds []Kind, core geom.AABB) map[geom.AABB]bool {
+	out := map[geom.AABB]bool{}
+	squares := k.sectors(core)
+	for t := range s.Triangles() {
+		if kindOf(s.Tags[t]) != Roadside || kinds[t] == Roadside {
+			continue
+		}
+		p := s.Positions[9*t : 9*t+9]
+		a, b, c := geom.NewVec(p[0], p[1]), geom.NewVec(p[3], p[4]), geom.NewVec(p[6], p[7])
+		for _, sq := range squares {
+			if touches(a, b, c, grown(sq, meshBand)) {
+				out[sq] = true
+			}
+		}
+	}
+	return out
+}
+
+// bankOf is the surface a road's bank is drawn as where its point lies in a game's cell: the
+// land it cuts, the cover of that cell where it is the ground's own, else the kind most of the
+// ground's own cells beside it are; the bank's own where no land lies there
+func (w *covering) bankOf(id uid.UID64) (Kind, error) {
+	if k, ok := w.banks[id]; ok {
+		return k, nil
+	}
+	k := Roadside
+	if w.groups[id] == 0 {
+		kind, err := w.kindOf(id)
+		if err != nil {
+			return 0, err
+		}
+		if kind != SeaCell {
+			k = surfaceOf(kind)
+		}
+	} else {
+		count := map[uint8]int{}
+		w.near = w.p.Neighbours(id, w.near[:0])
+		for _, n := range slices.Clone(w.near) {
+			if w.groups[n] > 0 {
+				continue
+			}
+			kind, err := w.kindOf(n)
+			if err != nil {
+				return 0, err
+			}
+			if kind != SeaCell {
+				count[kind]++
+			}
+		}
+		most := 0
+		for _, kind := range slices.Sorted(maps.Keys(count)) {
+			if count[kind] > most {
+				k, most = surfaceOf(kind), count[kind]
+			}
+		}
+	}
+	w.banks[id] = k
+	return k, nil
 }
 
 // kindOf is a game's cell's kind as a level keeps it, but a board's: none of the ground's

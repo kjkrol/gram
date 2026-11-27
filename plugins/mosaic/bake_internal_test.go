@@ -352,7 +352,7 @@ func TestASectorKeepsItsStandardMeshWhereItDrawsTheBoard(t *testing.T) {
 		mesh(256, coarse, Ground, Kinds, Kinds+1), mesh(256, fine, Kinds, Kinds+2, Ground),
 	}
 	bare := g.Meshes[1]
-	lean(g)
+	lean(g, nil)
 	levels := map[float32][][2]uint8{}
 	for _, ms := range g.Meshes {
 		x := ms.Square.TopLeft.X
