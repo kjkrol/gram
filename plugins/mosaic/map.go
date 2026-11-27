@@ -26,6 +26,18 @@ type Map struct {
 	// in tiles the heights are read from
 	level *mapfile.File
 	tiles *mapfile.File
+	// the level's coasts, which Ground and Far are told by, and the shore drawn along; the
+	// heights before them, which the ground's points are chosen by: a coast moves no cell
+	coast   *coast
+	heights func(at geom.Vec) float32
+}
+
+// choosing is the heights the ground's points are chosen by: the level's own, its coasts aside
+func (m Map) choosing() func(at geom.Vec) float32 {
+	if m.heights != nil {
+		return m.heights
+	}
+	return m.Ground
 }
 
 func (m Map) filled() Map {

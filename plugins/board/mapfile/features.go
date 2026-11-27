@@ -37,7 +37,7 @@ type Feature struct {
 type Kind uint8
 
 // The kinds: a roadway and a pedestrian street are the roads of the Network; a pavement, a
-// crossing and steps are ways to walk, roads of none.
+// crossing and steps are ways to walk, roads of none; a coast is the land within a coastline.
 const (
 	Other Kind = iota
 	Roadway
@@ -47,6 +47,7 @@ const (
 	Steps
 	Square
 	Parking
+	Coast
 )
 
 var kindNames = [...]string{
@@ -58,6 +59,7 @@ var kindNames = [...]string{
 	"steps",
 	"square",
 	"parking",
+	"coast",
 }
 
 func (k Kind) String() string {
@@ -96,6 +98,8 @@ func (f Feature) Kind() Kind {
 			return Square
 		case f.Tags["amenity"] == "parking":
 			return Parking
+		case f.Tags["natural"] == "coastline":
+			return Coast
 		}
 	}
 	return Other
@@ -128,6 +132,8 @@ var keys = []string{
 	"indoor",
 
 	"parking",
+
+	"natural",
 }
 
 // Keys are the tags a board's rules read of a feature of a kind other than Other: the closed

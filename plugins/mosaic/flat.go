@@ -68,14 +68,14 @@ func (g *ground) flatten(i int, terrain []plane.Point, b partBoard) map[plane.Gr
 			areas = band(box, flatBand, world)
 		}
 		for _, a := range areas {
-			for _, p := range plane.Relief(a, g.m.Apart, g.m.Seed, g.m.Ground, g.m.Rungs) {
+			for _, p := range plane.Relief(a, g.m.Apart, g.m.Seed, g.m.choosing(), g.m.Rungs) {
 				if p.Keep >= g.within {
 					near = append(near, p.At)
 				}
 			}
 		}
 		for _, p := range plane.Coarse(clip(grown(all, flatSide), world), g.m.Apart, g.m.Seed,
-			g.m.Ground, g.m.Rungs, min(sparseFrom, g.m.Rungs-1)) {
+			g.m.choosing(), g.m.Rungs, min(sparseFrom, g.m.Rungs-1)) {
 			if p.Keep >= g.within {
 				far = append(far, p.At)
 			}
@@ -91,7 +91,7 @@ func (g *ground) flatten(i int, terrain []plane.Point, b partBoard) map[plane.Gr
 			if !holds(box, sq) {
 				// a square wider than the part: its own points and what of the board lies in
 				// it read whole, as every part it lies in reads them
-				own = plane.Relief(sq, g.m.Apart, g.m.Seed, g.m.Ground, g.m.Rungs)
+				own = plane.Relief(sq, g.m.Apart, g.m.Seed, g.m.choosing(), g.m.Rungs)
 				held = held[:0]
 				for j := range g.parts {
 					if j == i {

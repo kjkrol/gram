@@ -125,8 +125,9 @@ func (m Map) Lay(width, height float32) *site.Board {
 			}
 			mu.Unlock()
 			r.once.Do(func() {
-				for _, p := range plane.Relief(area, m.Apart, m.Seed, m.Ground, m.Rungs) {
+				for _, p := range plane.Relief(area, m.Apart, m.Seed, m.choosing(), m.Rungs) {
 					if p.Keep >= within {
+						p.Height = m.Ground(p.At)
 						r.points = append(r.points, p)
 					}
 				}

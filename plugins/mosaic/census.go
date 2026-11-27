@@ -149,7 +149,7 @@ func (k *counting) ground(windows []int) int {
 		all.Go(func() {
 			for i := int(next.Add(1)) - 1; i < len(parts); i = int(next.Add(1)) - 1 {
 				part := parts[i]
-				terrain := plane.Relief(g.parts[part].box, g.m.Apart, g.m.Seed, g.m.Ground,
+				terrain := plane.Relief(g.parts[part].box, g.m.Apart, g.m.Seed, g.m.choosing(),
 					g.m.Rungs)
 				for j := range terrain {
 					terrain[j].Drawn = terrain[j].Keep < g.within

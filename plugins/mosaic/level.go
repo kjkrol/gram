@@ -48,6 +48,13 @@ func Load(fsys fs.FS, name string) (Map, error) {
 			}
 		}
 	}
+	c, err := coastOf(l)
+	if err != nil {
+		return Map{}, fmt.Errorf("mosaic: %s: %w", name, err)
+	}
+	if c != nil {
+		m = m.coasted(c)
+	}
 	boarded, err := l.Boarded(site.Rules)
 	if err != nil {
 		return Map{}, fmt.Errorf("mosaic: %s: %w", name, err)

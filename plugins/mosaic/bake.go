@@ -22,9 +22,8 @@ import (
 )
 
 // The kinds of a cell of the game's a level keeps past the board's (mosaic/site's): the
-// ground's own, the sea's, the ground's own lying at zero or under at its anchor and every
-// corner, and from CoverCell on the covers a map maker tells the ground's own by
-// (Baking.Cover), in its order.
+// ground's own, the sea's, the ground's own drawn at zero or under over most of it, and from
+// CoverCell on the covers a map maker tells the ground's own by (Baking.Cover), in its order.
 const (
 	GroundCell = uint8(site.Kinds)
 	SeaCell    = GroundCell + 1
@@ -54,6 +53,9 @@ type Baking struct {
 	// a cell of CoverCell+n-1 whose ground is drawn as the surface Kinds+n-1, the ground at
 	// zero or under as Sea; nil, none.
 	Cover func(c mapfile.Cell) uint8
+	// Islet is the cover the land of a cell of the sea's is drawn as where no cell of the
+	// ground's own lies beside it: an islet; 0, the ground's own.
+	Islet uint8
 }
 
 // MainRoad reports whether a highway is a main road's: a motorway, a trunk road, a primary,
@@ -601,7 +603,7 @@ func (k *baking) cellsOf(p *plane.Plane, core geom.AABB,
 		sign := turning(rings)
 		var low bool
 		c.Rings, c.Box, low = outlineOf(p, rings, at)
-		if low && c.Kind == GroundCell {
+		if c.Kind == GroundCell && mostlySea(p, rings, c.Rings, c.Box, low, k.step) {
 			c.Kind = SeaCell
 		}
 		if gr > 0 {

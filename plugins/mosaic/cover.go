@@ -112,6 +112,7 @@ type covering struct {
 	found  map[geom.Vec]uint8
 	of     map[uid.UID64]uint8
 	banks  map[uid.UID64]Kind
+	land   map[uid.UID64]uint8
 	rings  [][]geom.Vec
 	near   []uid.UID64
 }
@@ -119,16 +120,17 @@ type covering struct {
 func (k *baking) covering(p *plane.Plane, groups map[uid.UID64]plane.Group,
 	cells []baked) *covering {
 	w := &covering{k: k, p: p, groups: groups, found: map[geom.Vec]uint8{},
-		of: map[uid.UID64]uint8{}, banks: map[uid.UID64]Kind{}}
+		of: map[uid.UID64]uint8{}, banks: map[uid.UID64]Kind{}, land: map[uid.UID64]uint8{}}
 	for _, c := range cells {
 		w.found[c.cell.Anchor] = c.cell.Kind
 	}
 	return w
 }
 
-// kinds is the surface each triangle of s is drawn as: the ground's own as the sea where it
-// lies at zero, else as the cover of the game's cell its own cell's point lies in, a road's
-// bank as the land it cuts (bankOf), the rest as laid
+// kinds is the surface each triangle of s is drawn as: the ground's own and a road's bank as
+// the sea where they lie at zero, else as the cover of the game's cell its own cell's point
+// lies in, the land beside it in a cell of the sea's (landOf), a road's bank as the land it
+// cuts (bankOf), the rest as laid
 func (w *covering) kinds(s lib.Mesh) ([]Kind, error) {
 	out := make([]Kind, s.Triangles())
 	at := pointsOf(s)
@@ -136,7 +138,7 @@ func (w *covering) kinds(s lib.Mesh) ([]Kind, error) {
 		if out[t] = kindOf(s.Tags[t]); out[t] != Ground && out[t] != Roadside {
 			continue
 		}
-		if out[t] == Ground && atSea(s, t, w.k.step) {
+		if atSea(s, t, w.k.step) {
 			out[t] = Sea
 			continue
 		}
@@ -152,12 +154,48 @@ func (w *covering) kinds(s lib.Mesh) ([]Kind, error) {
 			continue
 		}
 		kind, err := w.kindOf(id)
+		if err == nil && kind == SeaCell {
+			kind, err = w.landOf(id)
+		}
 		if err != nil {
 			return nil, err
 		}
 		out[t] = surfaceOf(kind)
 	}
 	return out, nil
+}
+
+// landOf is the kind the land of a cell of the sea's is drawn as: the kind most of the ground's
+// own cells beside it are, the islet's (Baking.Islet) where none is
+func (w *covering) landOf(id uid.UID64) (uint8, error) {
+	if k, ok := w.land[id]; ok {
+		return k, nil
+	}
+	count := map[uint8]int{}
+	w.near = w.p.Neighbours(id, w.near[:0])
+	for _, n := range slices.Clone(w.near) {
+		if w.groups[n] > 0 {
+			continue
+		}
+		kind, err := w.kindOf(n)
+		if err != nil {
+			return 0, err
+		}
+		if kind != SeaCell {
+			count[kind]++
+		}
+	}
+	k, most := GroundCell, 0
+	if w.k.b.Islet > 0 {
+		k = CoverCell + w.k.b.Islet - 1
+	}
+	for _, kind := range slices.Sorted(maps.Keys(count)) {
+		if count[kind] > most {
+			k, most = kind, count[kind]
+		}
+	}
+	w.land[id] = k
+	return k, nil
 }
 
 // banked are the sectors of a core a surface's banks drawn as the land they cut touch, the
@@ -239,7 +277,7 @@ func (w *covering) kindOf(id uid.UID64) (uint8, error) {
 		var low bool
 		c.Rings, c.Box, low = outlineOf(w.p, w.rings, at)
 		kind = SeaCell
-		if !low {
+		if !mostlySea(w.p, w.rings, c.Rings, c.Box, low, w.k.step) {
 			c.Middle = middleOf(nil, w.rings, c.Box, at)
 			c.Height, _ = w.p.HeightAt(c.Middle)
 			var err error

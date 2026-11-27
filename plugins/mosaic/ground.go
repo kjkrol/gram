@@ -98,13 +98,29 @@ func (g *ground) stand(want func(i int) bool) {
 // make works a part out in full apart from the plane: any goroutine may
 func (g *ground) make(i int) *laying {
 	b := g.boardOf(i)
-	l := &laying{terrain: plane.Relief(g.parts[i].box, g.m.Apart, g.m.Seed, g.m.Ground,
+	l := &laying{terrain: plane.Relief(g.parts[i].box, g.m.Apart, g.m.Seed, g.m.choosing(),
 		g.m.Rungs)}
 	// the points the heights ask for more finely than a board needs are the picture's
 	for k := range l.terrain {
 		l.terrain[k].Drawn = l.terrain[k].Keep < g.within
 	}
 	g.flatten(i, l.terrain, b)
+	if c := g.m.coast; c != nil {
+		// the sea is a step of its own, no corner of it reading the land's heights; the
+		// picture's own points give way to the shore's pairs, whose cells alone meet on the line
+		kept := l.terrain[:0]
+		for _, p := range l.terrain {
+			if p.Drawn && c.near(p.At, shoreMost/2) {
+				continue
+			}
+			if p.Height = g.m.Ground(p.At); !c.land(p.At) {
+				p.Step = seaStep
+			}
+			kept = append(kept, p)
+		}
+		l.terrain = append(kept, c.shore(g.parts[i].box,
+			geom.NewAABB(geom.NewVec(0, 0), geom.NewVec(g.width, g.height)), g.m.Ground)...)
+	}
 	l.steps = stepsOf(b)
 	return l
 }

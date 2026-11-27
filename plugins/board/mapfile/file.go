@@ -188,6 +188,15 @@ func (l *File) Tiled() (side float32, ok bool) {
 	return l.tiles.side, true
 }
 
+// Margin is how far past its tile what a tile holds may lie, metres; an area wider than a tile
+// is cut to the tile grown by it.
+func (l *File) Margin() float32 {
+	if l.tiles == nil {
+		return 0
+	}
+	return l.tiles.margin
+}
+
 // Tier reports whether a level has a tier of tiles; one in one piece has the finest alone.
 func (l *File) Tier(tier int) bool {
 	if l.tiles == nil {

@@ -1,6 +1,7 @@
 package mosaic
 
 import (
+	"io/fs"
 	"maps"
 	"os"
 	"slices"
@@ -16,9 +17,14 @@ import (
 // baked a window of a part at a time, a part round it, as b says
 func bakedFlat(t *testing.T, b Baking) *mapfile.File {
 	t.Helper()
+	return bakedFlatOf(t, os.DirFS("testdata/flat"), b)
+}
+
+func bakedFlatOf(t *testing.T, flat fs.FS, b Baking) *mapfile.File {
+	t.Helper()
 	const side = 2048
 	dir := t.TempDir()
-	if err := Cut(os.DirFS("testdata/flat"), "level.yaml", dir, Cutting{Tile: 512}); err != nil {
+	if err := Cut(flat, "level.yaml", dir, Cutting{Tile: 512}); err != nil {
 		t.Fatal(err)
 	}
 	worked, err := Load(os.DirFS(dir), "level.yaml")
@@ -115,6 +121,24 @@ func bankDrawn(c *mapfile.Cell, byID map[uint32]*mapfile.Cell) Kind {
 	return k
 }
 
+// landDrawn is the surface the land of a cell of the sea's is drawn as: the kind most of the
+// ground's own cells beside it are, the ground's where none is
+func landDrawn(c *mapfile.Cell, byID map[uint32]*mapfile.Cell) Kind {
+	count := map[uint8]int{}
+	for _, n := range c.Neighbours {
+		if o := byID[n.ID]; o != nil && (o.Kind == GroundCell || o.Kind >= CoverCell) {
+			count[o.Kind]++
+		}
+	}
+	k, most := Ground, 0
+	for _, kind := range slices.Sorted(maps.Keys(count)) {
+		if count[kind] > most {
+			k, most = surfaceOf(kind), count[kind]
+		}
+	}
+	return k
+}
+
 // cellUnder is the cell of those whose outline holds a place, nil none
 func cellUnder(cells []mapfile.Cell, at geom.Vec) *mapfile.Cell {
 	for i := range cells {
@@ -185,7 +209,7 @@ func TestABakedGroundTakesTheCoversOfItsCells(t *testing.T) {
 	for i := range cells {
 		byID[cells[i].ID] = &cells[i]
 	}
-	banks, seas := 0, 0
+	banks, seas, otherwise := 0, 0, 0
 	drawn := func(was, now *mapfile.Ground) (standard, covers, astray int) {
 		if len(was.Meshes) != len(now.Meshes) {
 			t.Fatalf("%d meshes with covers, %d without", len(now.Meshes), len(was.Meshes))
@@ -204,10 +228,18 @@ func TestABakedGroundTakesTheCoversOfItsCells(t *testing.T) {
 				w := before[i][j]
 				want := w.kind
 				switch c := cellUnder(cells, tr.point); {
-				case w.kind == Ground && tr.z[0] <= 0 && tr.z[1] <= 0 && tr.z[2] <= 0:
+				case (w.kind == Ground || w.kind == Roadside) && tr.z[0] <= 0 && tr.z[1] <= 0 &&
+					tr.z[2] <= 0:
 					want = Sea
 					seas++
 				case c == nil:
+				case w.kind == Ground && c.Kind == SeaCell:
+					// the land beside as the window saw it, or the far ground's own: land
+					if want = landDrawn(c, byID); tr.kind != want &&
+						(tr.kind == Ground || tr.kind >= Kinds) {
+						want = tr.kind
+						otherwise++
+					}
 				case w.kind == Ground:
 					want = surfaceOf(c.Kind)
 				case w.kind == Roadside:
@@ -274,6 +306,7 @@ func TestABakedGroundTakesTheCoversOfItsCells(t *testing.T) {
 			banks, nearSeas, seas-nearSeas)
 	}
 	t.Logf("%d cells, by kind %v; %d triangles drawn as covers, %d from afar; %d triangles of "+
-		"banks drawn as the land they cut; %d as the sea, %d from afar", len(cells), kinds, covers,
-		farCovers, banks, nearSeas, seas-nearSeas)
+		"banks drawn as the land they cut; %d as the sea, %d from afar; %d of the land of a "+
+		"cell of the sea's drawn as other land than most of the cells beside it", len(cells),
+		kinds, covers, farCovers, banks, nearSeas, seas-nearSeas, otherwise)
 }
