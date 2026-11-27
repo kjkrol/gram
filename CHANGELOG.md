@@ -178,11 +178,15 @@
 - `mosaic/site`: every strip's cell's line as its rows were laid (`Board.Ways`): a lane, a
   pavement, a verge, a separator, a pedestrian street, a footway, a green strip, a track's way
   and steps, at each station the place amid the cell's rows, in order along the path; a cell
-  standing at one station alone along the stretch of path its rows are laid along.
+  standing at one station alone along the stretch of path its rows are laid along; cut where it
+  turns back within a metre of an end, without such a place elsewhere.
 - `mosaic.Bake`: a strip's cell keeps its line as far as it lies within the cell, led round
   the outline where the rules' line leaves it, through a neck as narrow as the cell is there,
-  and thinned to the standard scale's tolerance; a cell's middle is halfway along its line,
-  else the place of its outline deepest within it.
+  and thinned to the standard scale's tolerance, turning back by more than a right angle
+  within a metre nowhere going straight on keeps within; a cell's middle is halfway along its
+  line, else the place of its outline deepest within it. A stretch's feet keep short of its
+  line's end as the line's places summed in float32 make it: a foot a hair past it lay on no
+  piece of the line.
 - `board/grid`: a mapped grid's line of a cell (`Mapped.Way`), the width of a passage to a
   neighbour (`Mapped.Width`), where it lies along the line (`Mapped.Feet`) and the ground's
   height at a cell's middle as the level keeps it (`Mapped.HeightOf`).

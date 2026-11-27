@@ -354,7 +354,8 @@ two outlines share, each a corner of one lying on the other (x, y of one, x, y o
 neighbour's side of it (the kerb, metres, `float32`); how long the stretch is along the edge
 (the width, whole centimetres down, `uint32`); and how far along the cell's line from its start
 the stretch lies beside it, the least and the greatest of the places of the line nearest its
-corners (the feet, whole centimetres down, `uint32` each, 0 where the cell has no line); then
+corners, never past the line's length as its places summed in `float32` make it (the feet,
+whole centimetres down, `uint32` each, 0 where the cell has no line); then
 the places along the cells' lines, x and y (`float32` columns), cell after cell.
 
 A pair of neighbours tells one portal, worked out once for the pair: each tells the same two
@@ -365,8 +366,9 @@ pulled to one corner; one all round a ring, or round it but for a gap its ends a
 across to one corner, the ring from its least corner, by x and then y, to the corner farthest
 from it, as wide as the stretch is long. A cell's line is its strip's line in the
 board (`board.bin`) as far as it lies within the cell, thinned to the standard scale's
-tolerance with no stretch of it crossing the outline; a cell of fewer than two places of it
-within has none. A reader refuses the format before, whose pairs could tell two portals and
+tolerance with no stretch of it crossing the outline, turning back by more than a right angle
+within a metre nowhere but where going straight on would leave the cell; a cell of fewer than
+two places of it within has none. A reader refuses the format before, whose pairs could tell two portals and
 whose cells kept no middle, line or width.
 
 `ground.bin`, little-endian:

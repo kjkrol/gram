@@ -33,3 +33,19 @@ func TestACellOfOneStationRunsAlongTheStretchOfItsPath(t *testing.T) {
 		t.Errorf("a station alone of no stretch has the line %v", got)
 	}
 }
+
+// TestALineTurningBackIsCutAtItsEndAndThinnedWithin holds a line folding back and forth over a
+// metre at its start (Funchal's pavement 262) and once amid it: cut at its start, without one
+// place amid it, it turns back nowhere.
+func TestALineTurningBackIsCutAtItsEndAndThinnedWithin(t *testing.T) {
+	way := []xy{{285.3, 255.8}, {284.3, 254.9}, {285.5, 255.4}, {286.5, 253.8}, {286.5, 254.8},
+		{290, 258}, {300, 265}, {310, 272}, {309.5, 271.2}, {320, 279}, {330, 286}}
+	got := unfolded(way)
+	if foldAt(lineOf(got)) >= 0 {
+		t.Errorf("the line %v still turns back", got)
+	}
+	if got[len(got)-1] != way[len(way)-1] || got[0].sub(way[0]).len() > foldEnd ||
+		len(got) != len(way)-3 {
+		t.Errorf("the line %v, from %v", got, way)
+	}
+}

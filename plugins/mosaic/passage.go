@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	"github.com/kjkrol/aabbworld/geom"
+	"github.com/kjkrol/gram/internal/f32"
 )
 
 // wayIn is a strip's line as a level keeps it, within the cell's outline: its places past the
@@ -51,7 +52,56 @@ func wayIn(way []geom.Vec, rings [][]geom.Vec, tolerance float32) []geom.Vec {
 			out = append(out, u)
 		}
 	}
-	return out
+	return unfoldedIn(out, rings)
+}
+
+// how far a line is read back and ahead of a place to tell whether it turns back there, and how
+// near an end a place it turns back at cuts the line there, metres
+const (
+	foldReach = 1.0
+	foldEnd   = 2.0
+)
+
+// unfoldedIn is a line within a cell that turns back by more than a right angle within
+// foldReach nowhere but where going straight on would leave the cell: cut at such a place within
+// foldEnd of an end, without the place elsewhere
+func unfoldedIn(way []geom.Vec, rings [][]geom.Vec) []geom.Vec {
+	for from := 1; len(way) >= 3; {
+		k := foldIn(way, from)
+		if k < 0 {
+			break
+		}
+		at, length := lengthAlong(way[:k+1]), lengthAlong(way)
+		switch {
+		case at <= foldEnd:
+			way, from = way[k:], 1
+		case length-at <= foldEnd:
+			way = way[:k+1]
+		case !crosses(rings, way[k-1], way[k+1]):
+			way, from = append(way[:k:k], way[k+1:]...), max(k-1, 1)
+		default:
+			from = k + 1
+		}
+	}
+	return way
+}
+
+// foldIn is the first place of a line from the from-th where it turns back by more than a
+// right angle, the way it comes over foldReach before against the way it goes over foldReach
+// after; -1 none
+func foldIn(way []geom.Vec, from int) int {
+	length := lengthAlong(way)
+	at := lengthAlong(way[:from])
+	for k := from; k+1 < len(way); k++ {
+		back := placeAlong(way, math.Max(at-foldReach, 0))
+		ahead := placeAlong(way, math.Min(at+foldReach, length))
+		in, out := way[k].Sub(back), ahead.Sub(way[k])
+		if in.X*out.X+in.Y*out.Y < 0 {
+			return k
+		}
+		at += dist64(way[k], way[k+1])
+	}
+	return -1
 }
 
 const (
@@ -495,8 +545,19 @@ func feetOf(way, run []geom.Vec) [2]float32 {
 		s := footAlong(way, u)
 		lo, hi = math.Min(lo, s), math.Max(hi, s)
 	}
-	return [2]float32{float32(lo), float32(hi)}
+	var length float32
+	for k := 1; k < len(way); k++ {
+		d := way[k].Sub(way[k-1])
+		length += f32.Hypot(d.X, d.Y)
+	}
+	end := math.Max(float64(length)-footShort, 0)
+	return [2]float32{float32(math.Min(lo, end)), float32(math.Min(hi, end))}
 }
+
+// how far short of its line's end a foot keeps, metres: a reader summing the line in float32
+// finds it a hair shorter than the bake does in float64, and a foot past the end it reads lies
+// on no piece of it
+const footShort = 0.001
 
 // pair has each pair of neighbours share the portal the lesser of the two worked out: the other
 // tells its ends the other way round, as long and its kerb the other way up, and each its feet

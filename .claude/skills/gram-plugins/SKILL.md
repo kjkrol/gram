@@ -437,7 +437,10 @@ Madeira at 100 m a cell, gram's own examples till v0.22.0.
   side's own told other ends for a ring all round, cells met at several points and ends among
   corners a centimetre apart (436 pairs on the island). Both ends pulled to one corner make
   a point up to 2 cm, else the ring's rule: five pairs of the island had ends at one place and a
-  width. A strip's line (`Mapped.Way`) is the
+  width. A foot is kept a millimetre short of its line's end as a float32 sum makes it: floored
+  to centimetres from the bake's float64 length it lay a hair past a reader's sum, and a walk
+  looking for a piece within the feet found none and took the line's start (82 m off on the
+  island). A strip's line (`Mapped.Way`) is the
   rules' (`site.Board.Ways`, through `board.bin`), never worked out of the outline: the bake
   reads the board from the level's files. `Lay` takes the
   kinds from the level's `geography: board:` table and the drawn surfaces' from `surfaces:`

@@ -73,7 +73,9 @@ var alongKinds = map[uint8]bool{
 // tell one portal, the other way round, and one width, no shorter than its chord less a
 // centimetre and zero alone at a point; each cell's middle lies in it; a strip's cell has a
 // line of two places or more where the rules laid one through it, never off it farther than
-// the tolerance, the feet of its portals along it in order, and no other cell has one.
+// the tolerance nor turning back within a metre, the feet of its portals along it in order,
+// within it as a float32 sums it, each foot's place as near the stretch the two share as the
+// line comes but for the tolerance, and no other cell has one.
 func passageHolds(t *testing.T, g grid.Mapped, level *mapfile.File, tolerance float32) {
 	t.Helper()
 	kept, err := level.BoardWithin(geom.NewAABB(geom.NewVec(0, 0),
@@ -87,8 +89,8 @@ func passageHolds(t *testing.T, g grid.Mapped, level *mapfile.File, tolerance fl
 		laid[cell.ID(bc.Group-1)] = bc.Way
 	}
 	apart, wide, chord, point, middle, lines, lineless, astray, feet := 0, 0, 0, 0, 0, 0, 0, 0, 0
-	unlaid := 0
-	farthest := 0.0
+	unlaid, folded, within, aside, ended := 0, 0, 0, 0, 0
+	farthest, endedOff := 0.0, 0.0
 	var way []geom.Vec
 	g.EachCell(func(c cell.ID) {
 		if at, ok := g.CellAt(g.CellCenter(c)); !ok || at != c {
@@ -104,14 +106,27 @@ func passageHolds(t *testing.T, g grid.Mapped, level *mapfile.File, tolerance fl
 		case !alongKinds[kind] && len(way) > 0:
 			lines++
 		}
+		var rings [][]geom.Vec
 		if len(way) >= 2 {
 			off := wayOff(g, c, way)
 			farthest = max(farthest, off)
 			if off > float64(tolerance) {
 				astray++
 			}
+			g.Rings(c, func(r []geom.Vec) { rings = append(rings, slices.Clone(r)) })
+			f, kept := folds(way, rings)
+			if f > 0 {
+				folded++
+			}
+			if kept > 0 {
+				within++
+			}
 		}
-		length := lengthAlong(way)
+		var length float32
+		for k := 1; k < len(way); k++ {
+			d := way[k].Sub(way[k-1])
+			length += f32.Hypot(d.X, d.Y)
+		}
 		for i := range g.Degree(c) {
 			n, _ := g.Toward(c, i)
 			j := g.Back(c, i)
@@ -131,22 +146,117 @@ func passageHolds(t *testing.T, g grid.Mapped, level *mapfile.File, tolerance fl
 				point++
 			}
 			from, to := g.Feet(c, i)
-			// a foot kept in centimetres down is a float32 again, a hair past the line's end
-			if len(way) < 2 && (from != 0 || to != 0) || from < 0 || from > to ||
-				float64(to) > length+0.001 {
+			if len(way) < 2 && (from != 0 || to != 0) || from < 0 || from > to || to > length {
 				feet++
+			}
+			if len(way) >= 2 && a != b {
+				run, ring := stretchOf(rings, a, b)
+				// a ring the two share all round, or nearly, is the stretch whole
+				if lengthAlong(run) < float64(g.Width(c, i))-0.5 {
+					run = ring
+				}
+				near := lineToStretch(way, run)
+				lo, hi := math.Inf(1), math.Inf(-1)
+				for _, u := range run {
+					f := footAlong(way, u)
+					lo, hi = min(lo, f), max(hi, f)
+				}
+				if math.Abs(float64(from)-lo) > float64(tolerance) ||
+					math.Abs(float64(to)-hi) > float64(tolerance) {
+					aside++
+				}
+				if from == to && (from == 0 || to >= length-0.01) {
+					ended++
+					endedOff = max(endedOff, near)
+				}
 			}
 		}
 	})
-	if apart+wide+chord+point+middle+lines+lineless+astray+feet > 0 {
+	if apart+wide+chord+point+middle+lines+lineless+astray+feet+aside+folded > 0 {
 		t.Errorf("of the neighbours %d tell another portal back, %d another width, %d a width "+
 			"under the chord, %d a width of none at no point or the other way; %d cells' "+
 			"middles lie off them, %d cells have a line they should not and %d none they "+
-			"should, %d lines stray past %.3g m off their cells, %d feet lie off their lines",
-			apart, wide, chord, point, middle, lines, lineless, astray, tolerance, feet)
+			"should, %d lines stray past %.3g m off their cells, %d turn back within a metre, "+
+			"%d feet lie off their lines and %d off the span of their lines nearest their "+
+			"stretches' corners",
+			apart, wide, chord, point, middle, lines, lineless, astray, tolerance, folded, feet,
+			aside)
 	}
+	t.Logf("%d stretches lie by an end of their cell's line alone, the feet there, %.3g m off it "+
+		"at the most; %d lines turn back within a metre where going straight on would leave "+
+		"their cells", ended, endedOff, within)
 	t.Logf("a line %.3g m off its cell at most; %d strips' cells the rules laid through at fewer "+
 		"than two stations, of no line", farthest, unlaid)
+}
+
+// folds counts the places where a line turns by more than a right angle within a metre, the way
+// it comes over the metre before against the way it goes over the metre after: those where
+// going straight on stays within the cell's rings, and those where it would leave them
+func folds(way []geom.Vec, rings [][]geom.Vec) (n, kept int) {
+	at := 0.0
+	length := lengthAlong(way)
+	for k := 1; k+1 < len(way); k++ {
+		at += dist64(way[k-1], way[k])
+		back, ahead := placeAlong(way, max(at-1, 0)), placeAlong(way, min(at+1, length))
+		in, out := way[k].Sub(back), ahead.Sub(way[k])
+		switch {
+		case in.X*out.X+in.Y*out.Y >= 0:
+		case crosses(rings, way[k-1], way[k+1]):
+			kept++
+		default:
+			n++
+		}
+	}
+	return n, kept
+}
+
+// stretchOf is the stretch of c's outline from a to b the way it runs, its ring's corners
+// between the two, and the ring it runs on
+func stretchOf(rings [][]geom.Vec, a, b geom.Vec) ([]geom.Vec, []geom.Vec) {
+	where := func(p geom.Vec) (int, int, float64) {
+		ring, edge, best := 0, 0, math.Inf(1)
+		for k, r := range rings {
+			for j := range r {
+				if d := segOff(p, r[j], r[(j+1)%len(r)]); d < best {
+					ring, edge, best = k, j, d
+				}
+			}
+		}
+		return ring, edge, best
+	}
+	ra, ea, _ := where(a)
+	rb, eb, _ := where(b)
+	out := []geom.Vec{a}
+	r := rings[ra]
+	if ra == rb {
+		for j := (ea + 1) % len(r); j != (eb+1)%len(r) && len(out) <= len(r); j = (j + 1) % len(r) {
+			out = append(out, r[j])
+		}
+	}
+	return append(out, b), r
+}
+
+// offStretch is how far a place lies from a stretch of corners
+func offStretch(p geom.Vec, run []geom.Vec) float64 {
+	best := dist64(p, run[0])
+	for k := 1; k < len(run); k++ {
+		best = min(best, segOff(p, run[k-1], run[k]))
+	}
+	return best
+}
+
+// lineToStretch is how near a line comes to a stretch of corners
+func lineToStretch(way, run []geom.Vec) float64 {
+	best := math.Inf(1)
+	for _, u := range run {
+		for k := 1; k < len(way); k++ {
+			best = min(best, segOff(u, way[k-1], way[k]))
+		}
+	}
+	for _, u := range way {
+		best = min(best, offStretch(u, run))
+	}
+	return best
 }
 
 // placesIn is how many places of a line lie within c's outline

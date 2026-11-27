@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/kjkrol/aabbworld/geom"
+	"github.com/kjkrol/gram/internal/f32"
 	"github.com/kjkrol/gram/lod"
 	"github.com/kjkrol/gram/plugins/board/mapfile"
 	"github.com/kjkrol/gram/plugins/mosaic/site"
@@ -662,5 +663,25 @@ func TestACellsMiddleWithoutALineIsDeepWithinIt(t *testing.T) {
 	m := middleOf(nil, rings, boxOf(rings[0]), v(100, 100))
 	if d := depth(rings, m); d < 2-deepPrecision || dist64(m, v(102, 102)) > 0.2 {
 		t.Errorf("the middle %v lies %g m deep, want about (102, 102), 2 m deep", m, d)
+	}
+}
+
+// TestAFootAtItsLinesEndLiesOnItAsAFloat32Sums holds the feet of a stretch past a long line's
+// end, far from the world's corner, to the line's length as a reader sums it in float32: a foot
+// past it lay on no piece of the line, and a walk took the line's start for it.
+func TestAFootAtItsLinesEndLiesOnItAsAFloat32Sums(t *testing.T) {
+	var way []geom.Vec
+	for k := range 100 {
+		way = append(way, geom.NewVec(39490.76+3.9352*float32(k), 11973.738-1.2991*float32(k)))
+	}
+	end := way[len(way)-1]
+	feet := feetOf(way, []geom.Vec{end.Add(geom.NewVec(1, 0)), end.Add(geom.NewVec(30, 10))})
+	var length float32
+	for k := 1; k < len(way); k++ {
+		d := way[k].Sub(way[k-1])
+		length += f32.Hypot(d.X, d.Y)
+	}
+	if feet[0] != feet[1] || feet[1] > length || feet[1] < length-0.01 {
+		t.Errorf("the feet %v by a line %v long", feet, length)
 	}
 }

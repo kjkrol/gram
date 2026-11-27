@@ -104,7 +104,7 @@ func (b *builder) ways() {
 		if len(way) < 2 {
 			way = alone(byPath[paths[0]][0])
 		}
-		if len(way) >= 2 {
+		if way = unfolded(way); len(way) >= 2 {
 			b.board.Ways[g-1] = vecs(way)
 		}
 	}
@@ -124,6 +124,47 @@ func alone(f frame) []xy {
 		}
 	}
 	return way
+}
+
+// how far a line is read back and ahead of a place to tell whether it turns back there, and how
+// near an end a place it turns back at cuts the line there, metres
+const (
+	foldReach = 1.0
+	foldEnd   = 2.0
+)
+
+// unfolded is a line that turns back nowhere by more than a right angle within foldReach: cut at
+// such a place within foldEnd of an end, without the place elsewhere
+func unfolded(way []xy) []xy {
+	for range len(way) {
+		l := lineOf(way)
+		k := foldAt(l)
+		if k < 0 || len(way) < 3 {
+			return way
+		}
+		switch {
+		case l.at[k] <= foldEnd:
+			way = way[k:]
+		case l.total-l.at[k] <= foldEnd:
+			way = way[:k+1]
+		default:
+			way = append(way[:k:k], way[k+1:]...)
+		}
+	}
+	return way
+}
+
+// foldAt is the first place of a line where it turns back by more than a right angle, the way
+// it comes over foldReach before against the way it goes over foldReach after; -1 none
+func foldAt(l *line) int {
+	for k := 1; k+1 < len(l.pts); k++ {
+		in := l.pts[k].sub(l.point(l.at[k] - foldReach))
+		out := l.point(l.at[k] + foldReach).sub(l.pts[k])
+		if in.dot(out) < 0 {
+			return k
+		}
+	}
+	return -1
 }
 
 // chained is one line of a cell's pieces of it, each laid along a path of its own: the piece
