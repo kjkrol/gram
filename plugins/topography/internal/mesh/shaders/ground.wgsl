@@ -113,9 +113,10 @@ const meshSwayBand: f32 = 0.15;
 // half, in two octaves each seen as the lattice's detail is by how many shown pixels its tile
 // spans at the camera's scale (whole from detailNear·detailWhole, gone under
 // detailFar·detailWhole), so alike over every slope and every layer of the picture, and read as
-// finely as its span over the ground in drawn pixels lets it; the near one a meshNear of the
-// far one's side laid over it; where what stands sways, the grain leans with the wind and
-// lightens under its gusts, in bands as the light is. 1 where neither octave is seen.
+// finely as its span over the ground in drawn pixels lets it; the near one, a meshNear of the
+// far one's side, laid over the far one round its half, so the far one keeps the near one's
+// tile from repeating; where what stands sways, the grain leans with the wind and lightens under
+// its gusts, in bands as the light is. 1 where neither octave is seen.
 fn meshGrain(p: vec2<f32>, look: vec3<f32>, seen: f32, pixel: f32) -> vec3<f32> {
     let side = look.y;
     let spans = side / max(seen, 1e-6);
@@ -135,16 +136,13 @@ fn meshGrain(p: vec2<f32>, look: vec3<f32>, seen: f32, pixel: f32) -> vec3<f32> 
             sheen = step(meshSwayBand, gust * windStrength()) * look.z * meshSwaySheen;
         }
     }
-    var tone = vec3<f32>(0.0);
-    if near < 1.0 {
-        tone = meshOctave(look.x - 1.0, (p + lean * side) / side, over);
-    }
+    var tone = meshOctave(look.x - 1.0, (p + lean * side) / side, over) * 2.0;
     if near > 0.0 {
         let small = side / meshNear;
-        tone = mix(tone, meshOctave(look.x - 1.0, (p + lean * small) / small, over / meshNear),
-            near);
+        let fine = meshOctave(look.x - 1.0, (p + lean * small) / small, over / meshNear) * 2.0;
+        tone *= mix(vec3<f32>(1.0), fine, near);
     }
-    return mix(vec3<f32>(1.0), tone * 2.0 * (1.0 + sheen), far);
+    return mix(vec3<f32>(1.0), tone * (1.0 + sheen), far);
 }
 
 // the cell of a tile's copies in image2 and the levels it holds (painter.CopiesWidth,
