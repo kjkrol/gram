@@ -22,11 +22,13 @@ import (
 )
 
 // The kinds of a cell of the game's a level keeps past the board's (mosaic/site's): the
-// ground's own, and the sea's, the ground's own lying at zero or under at its anchor and every
-// corner.
+// ground's own, the sea's, the ground's own lying at zero or under at its anchor and every
+// corner, and from CoverCell on the covers a map maker tells the ground's own by
+// (Baking.Cover), in its order.
 const (
 	GroundCell = uint8(site.Kinds)
 	SeaCell    = GroundCell + 1
+	CoverCell  = SeaCell + 1
 )
 
 // Baking is how a level's ground is baked into its tiles.
@@ -47,6 +49,10 @@ type Baking struct {
 	// Afar says whether a road of a highway lies over the ground told from afar, a ribbon far
 	// narrower than its triangles; nil, none.
 	Afar func(highway string) bool
+	// Cover is the cover a cell of the ground's own lies under, told by its outline, its
+	// corners' heights, its middle and the height there: 0 none, the n-th of the map maker's
+	// a cell of CoverCell+n-1 whose ground is drawn as the surface Kinds+n-1; nil, none.
+	Cover func(c mapfile.Cell) uint8
 }
 
 // MainRoad reports whether a highway is a main road's: a motorway, a trunk road, a primary,
@@ -323,16 +329,31 @@ func (k *baking) window(g *ground, wx, wy int, dir string) error {
 		}
 	}
 	var cells []baked
+	var groups map[uid.UID64]plane.Group
 	var err error
-	for _, lv := range bakedLevels {
+	shown := make([]lib.Mesh, len(bakedLevels))
+	for i, lv := range bakedLevels {
 		g.plane.Show(view, k.b.Tolerances[lv[1]])
 		updated(g.plane)
 		if lv[0] == lod.L2 {
-			if cells, err = k.cellsOf(g.plane, core, k.anchored(g.plane, lo, hi)); err != nil {
+			groups = k.anchored(g.plane, lo, hi)
+			if cells, err = k.cellsOf(g.plane, core, groups); err != nil {
 				return err
 			}
 		}
-		meshes, err := k.meshes(g.plane.Surface(view, nil), core, lv)
+		shown[i] = g.plane.Surface(view, nil)
+	}
+	kinds := make([][]Kind, len(shown))
+	if k.b.Cover != nil {
+		w := k.covering(g.plane, groups, cells)
+		for i, s := range shown {
+			if kinds[i], err = w.kinds(s); err != nil {
+				return err
+			}
+		}
+	}
+	for i, lv := range bakedLevels {
+		meshes, err := k.meshes(shown[i], core, lv, kinds[i])
 		if err != nil {
 			return err
 		}
@@ -382,11 +403,11 @@ func lean(g *mapfile.Ground) {
 	g.Meshes = kept
 }
 
-// drawsBoard reports whether a mesh draws any of the board: a surface of a kind but the
-// ground's own
+// drawsBoard reports whether a mesh draws any of the board: a surface of the board's kinds,
+// neither the ground's own nor a cover of it
 func drawsBoard(g *mapfile.Ground, ms *mapfile.GroundMesh) bool {
 	for v := range len(ms.Vertices) / mapfile.VertexWords {
-		if Kind(g.Vertex(ms, v).Kind) != Ground {
+		if k := Kind(g.Vertex(ms, v).Kind); k != Ground && k < Kinds {
 			return true
 		}
 	}
@@ -414,21 +435,22 @@ func (k *baking) sectors(core geom.AABB) []geom.AABB {
 }
 
 // meshes are a surface's triangles touching each sector of a core grown by the band, as the
-// level's tiles keep them, drawn at the levels lv
-func (k *baking) meshes(s lib.Mesh, core geom.AABB, lv [2]lod.Level) ([]mapfile.GroundMesh,
-	error) {
+// level's tiles keep them, drawn at the levels lv, of the kinds given a triangle, nil those
+// they were laid as
+func (k *baking) meshes(s lib.Mesh, core geom.AABB, lv [2]lod.Level,
+	kinds []Kind) ([]mapfile.GroundMesh, error) {
 	squares := k.sectors(core)
 	return meshesOver(s, squares, func(sq geom.AABB) geom.Vec {
 		t := k.m.Tile
 		return geom.NewVec(float32(int(sq.TopLeft.X/t))*t, float32(int(sq.TopLeft.Y/t))*t)
-	}, k.step, k.b.Takes, lv)
+	}, k.step, k.b.Takes, lv, kinds)
 }
 
 // meshesOver lays a surface's triangles out a square at a time, each square's those touching
-// it grown by the band, told from its tile's origin in steps of step: none where a vertex is
-// too far off to tell
+// it grown by the band, told from its tile's origin in steps of step, of the kinds given a
+// triangle, nil those they were laid as: none where a vertex is too far off to tell
 func meshesOver(s lib.Mesh, squares []geom.AABB, origin func(geom.AABB) geom.Vec, step float32,
-	takes [Kinds]render.Taking, lv [2]lod.Level) ([]mapfile.GroundMesh, error) {
+	takes [Kinds]render.Taking, lv [2]lod.Level, kinds []Kind) ([]mapfile.GroundMesh, error) {
 	grownSq := make([]geom.AABB, len(squares))
 	for i, sq := range squares {
 		grownSq[i] = grown(sq, meshBand)
@@ -459,11 +481,15 @@ func meshesOver(s lib.Mesh, squares []geom.AABB, origin func(geom.AABB) geom.Vec
 		index := map[[mapfile.VertexWords]uint32]uint32{}
 		for _, t := range by[i] {
 			k := kindOf(s.Tags[t])
+			if kinds != nil {
+				k = kinds[t]
+			}
 			for v := range 3 {
 				p, nv := s.Positions[9*t+3*v:], s.Normals[9*t+3*v:]
 				w, ok := mapfile.PackVertex(mapfile.GroundVertex{
 					At: geom.NewVec(p[0], p[1]), Height: p[2],
-					Up: [3]float32{nv[0], nv[1], nv[2]}, Kind: uint8(k), Takes: uint8(takes[k]),
+					Up: [3]float32{nv[0], nv[1], nv[2]}, Kind: uint8(k),
+					Takes: uint8(taking(takes, k)),
 				}, at, ms.Base, step)
 				if !ok {
 					return nil, fmt.Errorf("mosaic: a vertex at %v, %g high, too far off the "+
@@ -563,30 +589,21 @@ func (k *baking) cellsOf(p *plane.Plane, core geom.AABB,
 		}
 		rings = p.Rings(id, rings[:0])
 		sign := turning(rings)
-		lo, hi := at, at
-		sea := c.Kind == GroundCell && c.Height <= 0
-		for _, r := range rings {
-			ring := make([]mapfile.Corner, len(r))
-			for j, u := range r {
-				prev, next := r[(j+len(r)-1)%len(r)], r[(j+1)%len(r)]
-				in := inward(prev, u, sign).add(inward(u, next, sign))
-				h, _ := p.HeightAt(in.from(u, nudge))
-				ring[j] = mapfile.Corner{At: u, Height: h}
-				sea = sea && h <= 0
-				lo = geom.NewVec(min(lo.X, u.X), min(lo.Y, u.Y))
-				hi = geom.NewVec(max(hi.X, u.X), max(hi.Y, u.Y))
-			}
-			c.Rings = append(c.Rings, ring)
-		}
-		if sea {
+		var low bool
+		c.Rings, c.Box, low = outlineOf(p, rings, at)
+		if low && c.Kind == GroundCell {
 			c.Kind = SeaCell
 		}
-		c.Box = geom.NewAABB(lo, hi)
 		if gr > 0 {
 			c.Way = wayIn(k.board.Ways[gr-1], rings, k.b.Tolerances[lod.L3])
 		}
 		c.Middle = middleOf(c.Way, rings, c.Box, at)
 		c.Height, _ = p.HeightAt(c.Middle)
+		if c.Kind == GroundCell {
+			if c.Kind, err = k.coverOf(c); err != nil {
+				return
+			}
+		}
 		near = p.Neighbours(id, near[:0])
 		var anchors []told
 		var runs [][]geom.Vec
@@ -1102,6 +1119,7 @@ func (k *baking) afar(dir string) error {
 	}
 	fp.Put(plane.TerrainPart(1<<kindBits), terrain...)
 	updated(fp)
+	under := k.coveredAfar()
 	// a cell's point lies no farther from any place of it than the sparsest rung stands apart
 	margin := max(viewMargin, k.m.Apart*float32(int(2)<<from)+meshBand)
 	side := k.m.Tile * 8
@@ -1113,7 +1131,7 @@ func (k *baking) afar(dir string) error {
 			surface := fp.Surface(clip(grown(sq, margin), world), nil)
 			ms, err := meshesOver(surface, []geom.AABB{sq},
 				func(geom.AABB) geom.Vec { return sq.TopLeft }, k.step, k.b.Takes,
-				[2]lod.Level{lod.L5, lod.L5})
+				[2]lod.Level{lod.L5, lod.L5}, under.kinds(surface))
 			if err != nil {
 				return err
 			}

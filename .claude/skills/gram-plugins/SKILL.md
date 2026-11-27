@@ -1720,6 +1720,19 @@ a level's board (`Map.Lay`), counts it (`CensusOf`) and bakes its ground into th
   buckets are as wide as its points stand apart. The game's cells are untouched; their heights
   are read from the drawing at the standard scale, which in a sector without the board is
   finer than the mesh drawn there.
+- **The ground's own takes covers** (stage W7a, 2026-11-27, the user's P4: one kind a cell, the
+  one over most of its area, as a lattice's cell has one): the map maker tells a cell its cover
+  (`Baking.Cover`, gramap's land cover and ground rules), `Bake` asking where it sets
+  `GroundCell`; a triangle of the ground's own takes the cover of the game's cell its own point
+  lies in (a fan's first corner; a step's face its fan's), so a cover's colour runs along the
+  view's edges beside the game's. Traps: `lean` asks for the board's kinds (`drawsBoard`): asked
+  for anything but `Ground`, every sector of the land the strategic mesh alone draws takes its
+  fine mesh back and the island's level passes its bound. The cell's cover needs the standard
+  scale's heights, so a window packs both levels' meshes once its cells are found, the L4
+  surface kept aside (showing L2 first would change L4: a plane draws by its history); a
+  triangle in the band whose cell another window anchors is told it as that window tells it, at
+  the standard scale, after the surface is taken. The ground from afar finds the cover cell under
+  its points among the cells the windows found.
 
 ## roads, with site
 

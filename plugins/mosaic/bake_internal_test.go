@@ -303,9 +303,10 @@ func drawsBoardWithin(all []drawnTriangle, box geom.AABB) bool {
 	return false
 }
 
-// TestASectorKeepsItsStandardMeshWhereItDrawsTheBoard leans a tile of two sectors, each with
+// TestASectorKeepsItsStandardMeshWhereItDrawsTheBoard leans a tile of three sectors, each with
 // a mesh of the standard scale and one of the strategic: the sector whose standard mesh draws
-// a road keeps both, the other its strategic mesh alone, drawn from L2 to L4.
+// a road keeps both, the others, the ground's own and its covers, their strategic mesh alone,
+// drawn from L2 to L4.
 func TestASectorKeepsItsStandardMeshWhereItDrawsTheBoard(t *testing.T) {
 	g := &mapfile.Ground{Step: 0.05}
 	mesh := func(x float32, lv [2]lod.Level, kinds ...Kind) mapfile.GroundMesh {
@@ -326,6 +327,7 @@ func TestASectorKeepsItsStandardMeshWhereItDrawsTheBoard(t *testing.T) {
 	g.Meshes = []mapfile.GroundMesh{
 		mesh(0, coarse, Ground, Ground, Carriageway), mesh(128, coarse, Ground, Ground, Ground),
 		mesh(0, fine, Ground, Carriageway, Pavement), mesh(128, fine, Ground, Ground, Ground),
+		mesh(256, coarse, Ground, Kinds, Kinds+1), mesh(256, fine, Kinds, Kinds+2, Ground),
 	}
 	bare := g.Meshes[1]
 	lean(g)
@@ -338,7 +340,7 @@ func TestASectorKeepsItsStandardMeshWhereItDrawsTheBoard(t *testing.T) {
 		}
 	}
 	slices.SortFunc(levels[0], func(a, b [2]uint8) int { return int(a[0]) - int(b[0]) })
-	want := map[float32][][2]uint8{0: {{2, 3}, {4, 4}}, 128: {{2, 4}}}
+	want := map[float32][][2]uint8{0: {{2, 3}, {4, 4}}, 128: {{2, 4}}, 256: {{2, 4}}}
 	for x, lv := range want {
 		if !slices.Equal(levels[x], lv) {
 			t.Errorf("the sector at %g keeps meshes of the levels %v, not %v", x, levels[x], lv)

@@ -3,6 +3,11 @@
 ## Unreleased
 
 **Added**
+- `mosaic.Bake`: the ground's own cells take the covers a map maker tells them by their outline,
+  middle and heights (`Baking.Cover`), kept as kinds from `CoverCell` on; a triangle of the
+  ground's own, near and from afar, is drawn as the cover of the cell its own point lies in (a
+  surface from `Kinds` on), and a sector keeps its standard mesh only where the board's kinds
+  lie, covers or none.
 - `mosaic`: the ground is laid a part at a time, a part a square of the map's tile
   (`Map.Tile`), a level in tiles read a tile at a time, its heights told from afar by its
   overview (`Map.Far`).

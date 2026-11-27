@@ -343,7 +343,7 @@ neighbours, places along the cells' lines; then the cells, each a column of thei
 | middle x, y, height | where one stands in it and what one aims at, within its outline: halfway along its line, else the place of its outline deepest within it; and the ground's height there (`float32`) |
 | box | its outline's least x, least y, greatest x, greatest y (`float32`) |
 | rings, neighbours, line | how many of each it has, the line's its places (`uint32`) |
-| kind | the rules' kind (`uint8`, a column of bytes); past the rules' own the ground's own and the sea's (the mosaic's: `17` and `18`) |
+| kind | the rules' kind (`uint8`, a column of bytes); past the rules' own the ground's own and the sea's (the mosaic's: `17` and `18`), then from `19` the ground's own under each of the covers the map maker tells it by, in the map maker's order |
 
 then a column of each ring's corners' count; then the corners, x, y and the ground's height at
 the corner on the cell's side (`float32` columns), ring after ring, cell after cell: round each
@@ -386,15 +386,15 @@ whose cells kept no middle, line or width.
 A mesh is the triangles of the ground drawn at its levels that touch its square grown by 16 m:
 neighbouring squares overlap in that band, the depth deciding where they meet at levels apart.
 A tile of the finest tier keeps for each world sector of it the strategic scale's (L4) and,
-where its triangles draw some of the board (a surface of a kind but the ground's own), the
-standard scale's (L2 to L3); elsewhere the strategic one's serves every level from L2. One of
-the overview's keeps one, the whole tile from afar (L5).
+where its triangles draw some of the board (a surface of the board's kinds: neither the
+ground's own nor a cover of it), the standard scale's (L2 to L3); elsewhere the strategic one's
+serves every level from L2. One of the overview's keeps one, the whole tile from afar (L5).
 Read, a mesh is the GPU's: its vertices, three 32-bit words each, and its triangles, three
 vertex numbers each (`uint32`), to be uploaded as they are:
 
 | word | bits | what |
 |---|---|---|
-| 0 | 0–23, 24–31 | x from the origin in 1/128 m, signed; the surface's kind, a number of the map maker's (the mosaic's `Kind`) |
+| 0 | 0–23, 24–31 | x from the origin in 1/128 m, signed; the surface's kind, a number of the map maker's (the mosaic's `Kind`: `0` to `13` its own, then from `14` the ground's own under the covers in the order of the cells' kinds from `19`, a triangle of the ground's own drawn as the cover of the cell its own point lies in) |
 | 1 | 0–23, 24–31 | y from the origin in 1/128 m, signed; the shade it takes (`render.Taking`, zero every one) |
 | 2 | 0–15, 16–23, 24–31 | the height in steps over the mesh's base; the way up off the ground, z no less than zero, on an octahedron unfolded over a square turned by an eighth, a byte a side: (x + y, x − y) for (x, y) over \|x\| + \|y\| + z, from −1 at 0 to 1 at 255 |
 
