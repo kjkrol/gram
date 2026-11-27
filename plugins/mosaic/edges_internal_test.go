@@ -155,10 +155,10 @@ func everyAlong(path []geom.Vec, start, end float64, fn func(x, y, rx, ry float6
 	}
 }
 
-// TestACrossingsKerbsAreDropped draws Funchal's stretch at the standard scale: the pavement
-// meets every crossing at its height, a centimetre apart at the most but where a footway's end
-// stands by it or the world ends, rises from it along a ramp with no step and keeps its kerb
-// along the lanes elsewhere (by the rules before, every one of 135 a kerb, 12 cm).
+// TestACrossingsKerbsAreDropped draws Funchal's stretch at the standard scale: the pavement and
+// the footway meet every crossing at its height, a centimetre apart at the most but for a few
+// two at the most, rise from it along a ramp with no step and keep their kerb along the lanes
+// elsewhere (by the rules before, every one of 135 a kerb, 12 cm).
 func TestACrossingsKerbsAreDropped(t *testing.T) {
 	m, err := Load(os.DirFS("../roads/site/testdata/funchal"), "level.yaml")
 	if err != nil {
@@ -228,7 +228,7 @@ func TestACrossingsKerbsAreDropped(t *testing.T) {
 		}
 	}
 	slices.Sort(kerb)
-	if crossings < 120 || over > 12 || most > 0.04 || along > 0 || kerb[len(kerb)/2] < 0.11 {
+	if crossings < 120 || over > 9 || most > 0.02 || along > 0 || kerb[len(kerb)/2] < 0.11 {
 		t.Errorf("of %d crossings' ends %d step past 1 cm, the most %.3f m; %d steps along the "+
 			"pavement; the kerb along %d lanes' edges %.3f m", crossings, over, most, along,
 			kerbs, kerb[len(kerb)/2])

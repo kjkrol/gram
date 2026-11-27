@@ -763,7 +763,7 @@ func (b *builder) put(st station, r row, path *line, thing int, along, apart flo
 	p := st.p
 	p.At = at.placed()
 	raised := r.lift
-	if r.kind == Pavement && raised > 0 {
+	if dropsKerb(r.kind) && raised > 0 {
 		raised = float32(b.lowered(at, float64(p.Height), float64(r.lift))) - p.Height
 	}
 	p.Height += raised

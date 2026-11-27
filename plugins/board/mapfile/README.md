@@ -316,7 +316,7 @@ are, working none of it out.
 
 ```
 out/
-  level.yaml                      tiles: {..., board: {rules: 10}, ground: {format: 2, tolerances: {...}}}
+  level.yaml                      tiles: {..., board: {rules: 11}, ground: {format: 2, tolerances: {...}}}
   0/<column>_<row>/cells.bin      the cells of the game's anchored in the tile
   0/<column>_<row>/ground.bin     the tile's ground, a mesh a sector and level
   3/<column>_<row>/ground.bin     the ground told from afar

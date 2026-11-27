@@ -109,8 +109,11 @@ func (r *road) stripCell(i int, s float64) Cell {
 // one in dropSlope.
 const dropSlope = 10.0
 
-// dropped is how much of its kerb a pavement's point at a place keeps, none on a crossing's way
-// across the pavement and all past its ramps, and the height of the carriageway it comes
+// dropsKerb tells the kinds whose kerb a crossing drops: a pavement's and a footway's
+func dropsKerb(k Kind) bool { return k == Pavement || k == Footway }
+
+// dropped is how much of its kerb a pavement's or a footway's point at a place keeps, none on
+// a crossing's way across it and all past its ramps, and the height of the carriageway it comes
 // down to there
 func (b *builder) dropped(at xy) (keep, base float64) {
 	keep = 1.0
@@ -130,8 +133,9 @@ func (b *builder) dropped(at xy) (keep, base float64) {
 	return keep, base
 }
 
-// lowered is a pavement's point's height at a place over its own height there, its kerb
-// dropped by a crossing: from the carriageway's height on the crossing's way up its ramp
+// lowered is a pavement's or a footway's point's height at a place over its own height there,
+// its kerb dropped by a crossing: from the carriageway's height on the crossing's way up its
+// ramp
 func (b *builder) lowered(at xy, own, lift float64) float64 {
 	keep, base := b.dropped(at)
 	if keep >= 1 {

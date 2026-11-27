@@ -225,6 +225,9 @@
   lit as `WithShading` styles it and in the frame's baked shade where it has one.
 
 **Fixed**
+- `mosaic/site`: a crossing drops a footway's kerb too (`Rules` 11): a footway's point on a
+  crossing's way stands at the carriageway's height as a pavement's does, where its kerb stood
+  over the crossing's end.
 - `mosaic/site`: a road's bank meets the ground at one in one (`Rules` 10): where the ground
   beside lies higher or lower than the road, a foot of the bank stands on it as far past the
   bank as it lies off, within the road's mask.
