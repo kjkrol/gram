@@ -300,7 +300,8 @@ a footway, `12` a green strip, `13` a track's way, `14` a crossing, `15` steps, 
 A lane, a pavement, a verge, a separator, a pedestrian street, a footway, a green strip, a
 track's way and steps have a line: at every station of the path their rows are laid along,
 the place amid the cell's rows there; of a cell laid along several paths, the one it has the
-most stations on, with those going on past either end of it.
+most stations on, with those going on past either end of it; of a cell standing at one station
+alone, from the start of the stretch of path its rows are laid along to its end, through it.
 A cell of land no road's, a separator's, an islet's, a square's, a footway's, steps' or a
 footway's verge's, a green strip's, a car park's or the verge of a small block or of a square,
 is of no stretch, strip or junction: its piece is its number among its kind's. A crossing's is
@@ -359,8 +360,10 @@ the places along the cells' lines, x and y (`float32` columns), cell after cell.
 A pair of neighbours tells one portal, worked out once for the pair: each tells the same two
 ends, its own the other way round from the other's, the same width and its kerb the other way
 up. A neighbour met at points alone has its portal's ends both at the least of them, its kerb
-and its width 0; one all round a ring the ring from its least corner, by x and then y, to the
-corner farthest from it, the ring's whole length wide. A cell's line is its strip's line in the
+and its width 0, and so has one sharing a stretch of two centimetres at the most whose ends are
+pulled to one corner; one all round a ring, or round it but for a gap its ends are pulled
+across to one corner, the ring from its least corner, by x and then y, to the corner farthest
+from it, as wide as the stretch is long. A cell's line is its strip's line in the
 board (`board.bin`) as far as it lies within the cell, thinned to the standard scale's
 tolerance with no stretch of it crossing the outline; a cell of fewer than two places of it
 within has none. A reader refuses the format before, whose pairs could tell two portals and

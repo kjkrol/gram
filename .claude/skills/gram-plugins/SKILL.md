@@ -435,7 +435,9 @@ Madeira at 100 m a cell, gram's own examples till v0.22.0.
   of one alone, so its ends are snapped to a corner of both, the least within the slack. The
   bake works it out on both sides and keeps the lesser number's for the pair (`pair`): each
   side's own told other ends for a ring all round, cells met at several points and ends among
-  corners a centimetre apart (436 pairs on the island). A strip's line (`Mapped.Way`) is the
+  corners a centimetre apart (436 pairs on the island). Both ends pulled to one corner make
+  a point up to 2 cm, else the ring's rule: five pairs of the island had ends at one place and a
+  width. A strip's line (`Mapped.Way`) is the
   rules' (`site.Board.Ways`, through `board.bin`), never worked out of the outline: the bake
   reads the board from the level's files. `Lay` takes the
   kinds from the level's `geography: board:` table and the drawn surfaces' from `surfaces:`

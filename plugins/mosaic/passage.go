@@ -55,11 +55,23 @@ func wayIn(way []geom.Vec, rings [][]geom.Vec, tolerance float32) []geom.Vec {
 }
 
 const (
-	// how far within a cell's outline a place put to keep its line within stands, metres
-	withinBy = 0.05
+	// how far within a cell's outline a place put to keep its line within stands, metres, nearer
+	// down to withinLeast where the cell is narrower there: a float32 holds a place to 4 mm at
+	// an island's 48 km
+	withinBy    = 0.05
+	withinLeast = 0.005
 	// how many times a stretch leaving a cell is bent in at the most
 	bends = 12
 )
+
+// withins are how far within a cell's outline a place put in is tried at, the nearer after
+func withins(yield func(float64) bool) {
+	for by := withinBy; by >= withinLeast; by /= 2 {
+		if !yield(by) {
+			return
+		}
+	}
+}
 
 // bentIn is a line within a cell's outline: a place of it outside moved within, and a stretch
 // of it leaving the outline led round the outline's corners between where it leaves and comes
@@ -170,8 +182,8 @@ func meetings(rings [][]geom.Vec, a, b geom.Vec) []edgeMeet {
 	return ms
 }
 
-// cornerIn is a corner of a cell's outline moved withinBy within it, along the way between its
-// two edges; false where neither side of the corner is within
+// cornerIn is a corner of a cell's outline moved withinBy within it, or nearer where the cell is
+// narrower there, along the way between its two edges; false where neither side is within
 func cornerIn(rings [][]geom.Vec, u geom.Vec) (geom.Vec, bool) {
 	for _, r := range rings {
 		for k, c := range r {
@@ -193,10 +205,12 @@ func cornerIn(rings [][]geom.Vec, u geom.Vec) (geom.Vec, bool) {
 			} else {
 				wx, wy = ix/li, iy/li
 			}
-			for _, side := range [2]float64{1, -1} {
-				q := geom.NewVec(float32(ux+side*wx*withinBy), float32(uy+side*wy*withinBy))
-				if inRings(rings, q) {
-					return q, true
+			for by := range withins {
+				for _, side := range [2]float64{1, -1} {
+					q := geom.NewVec(float32(ux+side*wx*by), float32(uy+side*wy*by))
+					if inRings(rings, q) {
+						return q, true
+					}
 				}
 			}
 		}
@@ -205,7 +219,8 @@ func cornerIn(rings [][]geom.Vec, u geom.Vec) (geom.Vec, bool) {
 }
 
 // keptIn is a place of a cell's outline: itself where it lies within, else withinBy within the
-// outline from its edge's place nearest it
+// outline from its edge's place nearest it, nearer where the cell is narrower there, farther
+// where the nearest edge is no way in
 func keptIn(rings [][]geom.Vec, p geom.Vec) geom.Vec {
 	if inRings(rings, p) {
 		return p
@@ -221,7 +236,7 @@ func keptIn(rings [][]geom.Vec, p geom.Vec) geom.Vec {
 	if best == 0 {
 		return p
 	}
-	for by := withinBy; by <= 1; by *= 2 {
+	for by := range keptBy {
 		f := 1 + by/best
 		q := geom.NewVec(float32(float64(p.X)+(float64(near.X)-float64(p.X))*f),
 			float32(float64(p.Y)+(float64(near.Y)-float64(p.Y))*f))
@@ -518,4 +533,19 @@ func reversedRun(run []geom.Vec) []geom.Vec {
 		out[len(run)-1-k] = u
 	}
 	return out
+}
+
+// keptBy are how far within a cell's outline a place outside it is tried at: withins, then
+// farther up to a metre
+func keptBy(yield func(float64) bool) {
+	for by := range withins {
+		if !yield(by) {
+			return
+		}
+	}
+	for by := 2 * withinBy; by <= 1; by *= 2 {
+		if !yield(by) {
+			return
+		}
+	}
 }

@@ -468,6 +468,18 @@ func (b *builder) stationsOf(l plane.Line) []station {
 		p.At = at.add(o).placed()
 		out = append(out, station{at: at.add(o), left: left, p: p, n: b.numbered()})
 	}
+	if n := len(l.Path); n >= 2 && len(out) > 0 {
+		ends := [2]xy{xyOf(l.Path[0]), xyOf(l.Path[n-1])}
+		lefts := [2]xy{xyOf(l.Path[1]).sub(ends[0]).unit().left(),
+			ends[1].sub(xyOf(l.Path[n-2])).unit().left()}
+		// the way left as the rows are laid, whichever way round the plane lays them
+		if lefts[0].dot(out[0].left) < 0 {
+			lefts = [2]xy{lefts[0].mul(-1), lefts[1].mul(-1)}
+		}
+		for i := range out {
+			out[i].ends, out[i].lefts = ends, lefts
+		}
+	}
 	needs(out, l)
 	for i := range out {
 		if p := out[i].p; p.Drawn && p.Keep < l.Detail {
@@ -578,8 +590,10 @@ type station struct {
 	p        plane.Point
 	// its number among the stations of the view's own the drawing may leave out, 0 none
 	id int32
-	// its number among every station laid, from 1
-	n int32
+	// its number among every station laid, from 1; the ends of the path its line's rows are laid
+	// along between and the way left at each, none where it stands alone
+	n           int32
+	ends, lefts [2]xy
 }
 
 // squeezed reports whether a row folds back over its path at a station: on a bend tighter
@@ -629,7 +643,8 @@ func (b *builder) put(st station, r row, path *line, thing int, along, apart flo
 	c := cand{p: p, kind: r.kind, cell: r.cell, thing: thing, apart: apart, turn: r.turn,
 		test: r.kind, along: along, side: math.Copysign(1, float64(r.off)), square: r.square,
 		park: r.park, station: st.id, laid: st.n, off: r.off}
-	b.frames[st.n-1] = frame{at: st.at, left: st.left, path: path, s: along}
+	b.frames[st.n-1] = frame{at: st.at, left: st.left, path: path, s: along, ends: st.ends,
+		lefts: st.lefts}
 	if fi := b.footOf(thing); fi >= 0 {
 		c.foot = fi + 1
 	}

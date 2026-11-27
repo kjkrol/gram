@@ -177,10 +177,12 @@
   (`Neighbour.Width`) and where along the cell's line it lies (`Neighbour.Feet`).
 - `mosaic/site`: every strip's cell's line as its rows were laid (`Board.Ways`): a lane, a
   pavement, a verge, a separator, a pedestrian street, a footway, a green strip, a track's way
-  and steps, at each station the place amid the cell's rows, in order along the path.
-- `mosaic.Bake`: a strip's cell keeps its line as far as it lies within the cell, thinned to
-  the standard scale's tolerance; a cell's middle is halfway along its line, else the place of
-  its outline deepest within it.
+  and steps, at each station the place amid the cell's rows, in order along the path; a cell
+  standing at one station alone along the stretch of path its rows are laid along.
+- `mosaic.Bake`: a strip's cell keeps its line as far as it lies within the cell, led round
+  the outline where the rules' line leaves it, through a neck as narrow as the cell is there,
+  and thinned to the standard scale's tolerance; a cell's middle is halfway along its line,
+  else the place of its outline deepest within it.
 - `board/grid`: a mapped grid's line of a cell (`Mapped.Way`), the width of a passage to a
   neighbour (`Mapped.Width`), where it lies along the line (`Mapped.Feet`) and the ground's
   height at a cell's middle as the level keeps it (`Mapped.HeightOf`).
@@ -189,8 +191,10 @@
 - `mosaic.Bake`: a cell's portal is the longest stretch of edge its outline and its
   neighbour's share, each end a corner of one lying on the other, worked out once for the pair:
   either tells the same two ends, in the order its own outline runs; a neighbour met at points
-  alone has the least of them, one all round a ring the ring from its least corner to the one
-  farthest from it, an end within a centimetre of several corners the least of them. A
+  alone, or along two centimetres whose ends are pulled to one corner, has the least of them,
+  one all round a ring, or round it but for a gap its ends are pulled across, the ring from its
+  least corner to the one farthest from it, an end within a centimetre of several corners the
+  least of them. A
   stretch's last edge reached past where the two part, and a neighbour met at a point had the
   cell's corner nearest its anchor, up to 260 m off on the island; the two of a pair told
   different ends where a ring ran all round, the cells met at several points or an end lay

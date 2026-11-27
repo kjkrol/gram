@@ -540,7 +540,9 @@ func TestABakedFlatGroundHoldsTheGridsContract(t *testing.T) {
 // TestAPortalIsTheLongestStretchBothOutlinesShare holds a cell's portal to the outlines it lies
 // between, and its length along them: a stretch ending where a third cell meets the side, the
 // longer of two, a point, the least of two points, a ring all round both ways, outlines
-// millimetres apart, and an edge leaving the side within reach of it.
+// millimetres apart, an edge leaving the side within reach of it, a stretch round a corner
+// whose ends are both pulled to it, and a ring all round but for a gap at a corner its ends
+// are both pulled to.
 func TestAPortalIsTheLongestStretchBothOutlinesShare(t *testing.T) {
 	v := geom.NewVec
 	box := [][]geom.Vec{{v(0, 0), v(4, 0), v(4, 2), v(0, 2)}}
@@ -550,6 +552,13 @@ func TestAPortalIsTheLongestStretchBothOutlinesShare(t *testing.T) {
 	}
 	island := [][]geom.Vec{{v(4, 4), v(6, 4), v(6, 6), v(4, 6)}}
 	leaving := v(1+(0.0098-0.0014)/math.Sqrt2, 2+(0.0098+0.0014)/math.Sqrt2)
+	// a square 4.25 m a side and the cell round it, the corner's gap 1.5 cm across
+	square := [][]geom.Vec{{v(4, 4), v(8.25, 4), v(8.25, 8.25), v(4, 8.25)}}
+	gapped := [][]geom.Vec{
+		{v(0, 0), v(12, 0), v(12, 12), v(0, 12)},
+		{v(4, 4.0075), v(4, 8.25), v(8.25, 8.25), v(8.25, 4), v(4.0075, 4), v(4.0075, 3.5),
+			v(3.5, 3.5), v(3.5, 4.0075)},
+	}
 	cases := []struct {
 		name          string
 		rings, theirs [][]geom.Vec
@@ -575,6 +584,12 @@ func TestAPortalIsTheLongestStretchBothOutlinesShare(t *testing.T) {
 			[][]geom.Vec{{v(0, 0), v(4, 0), v(4, 2), v(1, 2), v(0, 3)}},
 			[][]geom.Vec{{v(4, 2), v(4, 4), v(0.5, 4), leaving, v(1, 2)}},
 			[2]geom.Vec{v(4, 2), v(1, 2)}, 3},
+		{"round a corner, its ends pulled to it", box,
+			[][]geom.Vec{{v(-1, 0.007), v(0, 0.007), v(0, 0), v(0.007, 0), v(0.007, -1),
+				v(-1, -1)}},
+			[2]geom.Vec{v(0, 0), v(0, 0)}, 0},
+		{"nearly all round, its ends pulled to a corner", square, gapped,
+			[2]geom.Vec{v(4, 4), v(8.25, 8.25)}, 16.985},
 	}
 	for _, c := range cases {
 		run := portalOf(c.rings, sidesOf(c.rings, nil), boxOf(slices.Concat(c.rings...)),
@@ -582,7 +597,7 @@ func TestAPortalIsTheLongestStretchBothOutlinesShare(t *testing.T) {
 		if run.ends != c.want && run.ends != [2]geom.Vec{c.want[1], c.want[0]} {
 			t.Errorf("%s: the portal runs %v, want %v", c.name, run.ends, c.want)
 		}
-		if math.Abs(run.length-c.length) > 0.02 {
+		if math.Abs(run.length-c.length) > 0.005 {
 			t.Errorf("%s: the portal %g long, want %g", c.name, run.length, c.length)
 		}
 		if first, last := run.run[0], run.run[len(run.run)-1]; first != run.ends[0] ||

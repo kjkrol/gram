@@ -74,7 +74,8 @@
 // green strip, a track's way or steps, has a line through its middle as its rows were laid:
 // at every station of the path they stand at, the place amid its rows there, in order along
 // the path; of a cell laid along several, the one of the most stations and those going on
-// past either end of it.
+// past either end of it; of a cell at one station alone, the stretch of path its rows are laid
+// along, through the station.
 //
 // A [Board] is plain values: its [Point]s, its [Cell]s with their lines and its masks are
 // written and read back as they are, and kept in a level's tiles as board/mapfile keeps a

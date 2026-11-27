@@ -715,8 +715,8 @@ type piece struct {
 
 // portalOf is the longest stretch of a cell's outline, its rings and their sides, that a
 // neighbour's runs along, each end a corner of one lying on the other: of a ring the two share
-// all round, from its least corner to the one farthest from it; where the two meet at points
-// alone, the least of them.
+// all round, or nearly, its ends meeting, from its least corner to the one farthest from it;
+// where the two meet at points alone, or along two centimetres at the most, the least of them.
 func portalOf(rings [][]geom.Vec, sides []side, box geom.AABB, theirs [][]geom.Vec,
 	sign float64) portal {
 	their := geom.NewAABB(theirs[0][0], theirs[0][0])
@@ -735,6 +735,8 @@ func portalOf(rings [][]geom.Vec, sides []side, box geom.AABB, theirs [][]geom.V
 		}
 	}
 	best := portal{length: -1}
+	var ring []geom.Vec
+	var ringSides []side
 	first := 0
 	var pieces []piece
 	for _, r := range rings {
@@ -754,7 +756,7 @@ func portalOf(rings [][]geom.Vec, sides []side, box geom.AABB, theirs [][]geom.V
 			slices.SortFunc(pieces[from:], func(a, b piece) int { return cmp.Compare(a.at, b.at) })
 		}
 		if run, ok := longestRound(r, own, pieces, sign); ok && run.length > best.length {
-			best = run
+			best, ring, ringSides = run, r, own
 		}
 	}
 	if best.length <= shared {
@@ -765,6 +767,18 @@ func portalOf(rings [][]geom.Vec, sides []side, box geom.AABB, theirs [][]geom.V
 		best.ends = [2]geom.Vec{meeting(sides, edges, best.ends[0]), meeting(sides, edges,
 			best.ends[1])}
 		best.run[0], best.run[len(best.run)-1] = best.ends[0], best.ends[1]
+	}
+	// a stretch whose ends meet where they are pulled to a corner: of two centimetres at the
+	// most a point, longer one coming round its ring
+	if !best.round && best.ends[0] == best.ends[1] {
+		if best.length <= 2*shared {
+			at := best.ends[0]
+			return portal{ends: [2]geom.Vec{at, at}, run: []geom.Vec{at}}
+		}
+		last := ringSides[len(ringSides)-1]
+		looped := allRound(ring, ringSides, last.start+last.length, sign)
+		looped.length = best.length
+		return looped
 	}
 	d := best.ends[1].Sub(best.ends[0])
 	best.length = max(best.length, math.Hypot(float64(d.X), float64(d.Y)))

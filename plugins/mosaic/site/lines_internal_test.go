@@ -1,6 +1,9 @@
 package site
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
 // TestAPlaceWorkedOutIsKeptAlikeWhereverItLies keeps places half a grain off the grid either
 // side of the world's corner and moved across the world by whole grains: each lies where it
@@ -14,5 +17,19 @@ func TestAPlaceWorkedOutIsKeptAlikeWhereverItLies(t *testing.T) {
 				t.Errorf("%g kept at %v, moved by %g at %v", x, at, by, moved)
 			}
 		}
+	}
+}
+
+// TestACellOfOneStationRunsAlongTheStretchOfItsPath holds the line of a cell whose rows stand at
+// one station alone to the stretch of path they are laid along, through the station, and a
+// station standing alone, of no such stretch, to none.
+func TestACellOfOneStationRunsAlongTheStretchOfItsPath(t *testing.T) {
+	f := frame{at: xy{5, 101}, ends: [2]xy{{0, 101}, {9, 101.2}}}
+	want := []xy{{0, 101}, {5, 101}, {9, 101.2}}
+	if got := alone(f); !slices.Equal(got, want) {
+		t.Errorf("the line %v, want %v", got, want)
+	}
+	if got := alone(frame{at: xy{5, 101}}); got != nil {
+		t.Errorf("a station alone of no stretch has the line %v", got)
 	}
 }

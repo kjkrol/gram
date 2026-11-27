@@ -10,11 +10,13 @@ import (
 )
 
 // frame is a station as its rows are put on: its place on the path they are laid along, the
-// way left there, the path and how far along it
+// way left there, the path and how far along it, and the ends of the stretch of the path its
+// rows are laid along between with the way left at each, none where it stands alone
 type frame struct {
-	at, left xy
-	path     *line
-	s        float64
+	at, left    xy
+	path        *line
+	s           float64
+	ends, lefts [2]xy
 }
 
 // numbered is the number of the next station laid, from 1
@@ -81,7 +83,9 @@ func (b *builder) ways() {
 			if _, ok := byPath[f.path]; !ok {
 				paths = append(paths, f.path)
 			}
-			f.at = f.at.add(f.left.mul(float64(st.lo+st.hi) / 2))
+			mid := float64(st.lo+st.hi) / 2
+			f.at = f.at.add(f.left.mul(mid))
+			f.ends = [2]xy{f.ends[0].add(f.lefts[0].mul(mid)), f.ends[1].add(f.lefts[1].mul(mid))}
 			byPath[f.path] = append(byPath[f.path], f)
 		}
 		pieces := make([][]xy, 0, len(paths))
@@ -96,10 +100,30 @@ func (b *builder) ways() {
 			}
 			pieces = append(pieces, piece)
 		}
-		if way := chained(pieces); len(way) >= 2 {
+		way := chained(pieces)
+		if len(way) < 2 {
+			way = alone(byPath[paths[0]][0])
+		}
+		if len(way) >= 2 {
 			b.board.Ways[g-1] = vecs(way)
 		}
 	}
+}
+
+// alone is the line of a cell whose rows stand at one station of its path alone: from the end
+// of the stretch of the path they are laid along to the other, through the station, at its
+// rows' middle across
+func alone(f frame) []xy {
+	if f.ends[0] == f.ends[1] {
+		return nil
+	}
+	var way []xy
+	for _, u := range [3]xy{f.ends[0], f.at, f.ends[1]} {
+		if n := len(way); n == 0 || u.sub(way[n-1]).len() > 1e-6 {
+			way = append(way, u)
+		}
+	}
+	return way
 }
 
 // chained is one line of a cell's pieces of it, each laid along a path of its own: the piece
