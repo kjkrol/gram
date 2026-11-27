@@ -165,6 +165,31 @@ func (w *covering) kinds(s lib.Mesh) ([]Kind, error) {
 	return out, nil
 }
 
+// landBeside is landOf told by a level's cells, their neighbours by number
+func (k *baking) landBeside(c *mapfile.Cell, byID map[uint32]*mapfile.Cell) uint8 {
+	count := map[uint8]int{}
+	for _, n := range c.Neighbours {
+		if o := byID[n.ID]; o != nil && (o.Kind == GroundCell || o.Kind >= CoverCell) {
+			count[o.Kind]++
+		}
+	}
+	return k.mostOf(count)
+}
+
+// mostOf is the kind counted most, the least of a tie, the islet's (Baking.Islet) where none is
+func (k *baking) mostOf(count map[uint8]int) uint8 {
+	kind, most := GroundCell, 0
+	if k.b.Islet > 0 {
+		kind = CoverCell + k.b.Islet - 1
+	}
+	for _, c := range slices.Sorted(maps.Keys(count)) {
+		if count[c] > most {
+			kind, most = c, count[c]
+		}
+	}
+	return kind
+}
+
 // landOf is the kind the land of a cell of the sea's is drawn as: the kind most of the ground's
 // own cells beside it are, the islet's (Baking.Islet) where none is
 func (w *covering) landOf(id uid.UID64) (uint8, error) {
@@ -185,15 +210,7 @@ func (w *covering) landOf(id uid.UID64) (uint8, error) {
 			count[kind]++
 		}
 	}
-	k, most := GroundCell, 0
-	if w.k.b.Islet > 0 {
-		k = CoverCell + w.k.b.Islet - 1
-	}
-	for _, kind := range slices.Sorted(maps.Keys(count)) {
-		if count[kind] > most {
-			k, most = kind, count[kind]
-		}
-	}
+	k := w.k.mostOf(count)
 	w.land[id] = k
 	return k, nil
 }
@@ -295,10 +312,11 @@ func (w *covering) kindOf(id uid.UID64) (uint8, error) {
 const afarSide = 64
 
 // coveredAfar is the ground told from afar drawn with the covers of the level's cells: a
-// triangle of the ground's own as the cover of the cell its own point lies in; nil without
-// Baking.Cover
+// triangle of the ground's own as the cover of the cell its own point lies in, the land of a
+// cell of the sea's as near (covering.landOf); nil without Baking.Cover
 type coveredAfar struct {
 	cells []*mapfile.Cell
+	drawn []uint8
 	by    map[[2]int32][]int32
 }
 
@@ -307,14 +325,25 @@ func (k *baking) coveredAfar() *coveredAfar {
 		return nil
 	}
 	a := &coveredAfar{by: map[[2]int32][]int32{}}
+	byID := map[uint32]*mapfile.Cell{}
+	for _, cs := range k.cells {
+		for i := range cs {
+			byID[cs[i].cell.ID] = &cs[i].cell
+		}
+	}
 	for _, cs := range k.cells {
 		for i := range cs {
 			c := &cs[i].cell
-			if c.Kind < CoverCell {
+			kind := c.Kind
+			if kind == SeaCell {
+				kind = k.landBeside(c, byID)
+			}
+			if kind < CoverCell {
 				continue
 			}
 			n := int32(len(a.cells))
 			a.cells = append(a.cells, c)
+			a.drawn = append(a.drawn, kind)
 			lo, hi := squareOf(c.Box.TopLeft), squareOf(c.Box.BottomRight)
 			for y := lo[1]; y <= hi[1]; y++ {
 				for x := lo[0]; x <= hi[0]; x++ {
@@ -349,7 +378,7 @@ func (a *coveredAfar) kinds(s lib.Mesh, step float32) []Kind {
 		}
 		for _, n := range a.by[squareOf(at[t])] {
 			if c := a.cells[n]; holds(c.Box, geom.NewAABB(at[t], at[t])) && inCell(c, at[t]) {
-				out[t] = surfaceOf(c.Kind)
+				out[t] = surfaceOf(a.drawn[n])
 				break
 			}
 		}

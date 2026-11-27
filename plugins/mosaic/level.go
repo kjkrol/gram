@@ -24,6 +24,9 @@ func Load(fsys fs.FS, name string) (Map, error) {
 	var own struct {
 		Apart float32 `yaml:"apart"`
 		Rungs int     `yaml:"rungs"`
+		Coast struct {
+			Least *float32 `yaml:"least"`
+		} `yaml:"coast"`
 	}
 	if _, err := l.Part("mosaic", &own); err != nil {
 		return Map{}, err
@@ -53,7 +56,11 @@ func Load(fsys fs.FS, name string) (Map, error) {
 		return Map{}, fmt.Errorf("mosaic: %s: %w", name, err)
 	}
 	if c != nil {
-		m = m.coasted(c)
+		if own.Coast.Least == nil {
+			return Map{}, fmt.Errorf("mosaic: %s: the level's coasts name no least height of "+
+				"the land within them (mosaic: {coast: {least: …}})", name)
+		}
+		m = m.coasted(c, *own.Coast.Least)
 	}
 	boarded, err := l.Boarded(site.Rules)
 	if err != nil {

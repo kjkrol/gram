@@ -6,6 +6,7 @@ import (
 	"math"
 	"os"
 	"slices"
+	"strings"
 	"testing"
 	"testing/fstest"
 
@@ -51,6 +52,12 @@ func coastedFlat(t *testing.T) fs.FS {
 		}
 		over[name] = &fstest.MapFile{Data: raw}
 	}
+	manifest := strings.Replace(string(over["level.yaml"].Data), "mosaic:\n",
+		"mosaic:\n  coast: {least: 0.5}\n", 1)
+	if manifest == string(over["level.yaml"].Data) {
+		t.Fatal("testdata/flat has no mosaic part")
+	}
+	over["level.yaml"].Data = []byte(manifest)
 	return over
 }
 

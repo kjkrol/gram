@@ -9,10 +9,6 @@ import (
 	"github.com/kjkrol/mosaic/plane"
 )
 
-// coastLeast is the least height of the land within a coastline, metres: what the heights put
-// at zero or under there is land all the same, a step over the sea
-const coastLeast float32 = 0.5
-
 // coastBucket is the side of the squares a coast's tile files its edges by, metres
 const coastBucket float32 = 64
 
@@ -22,6 +18,9 @@ type coast struct {
 	side       float32
 	cols, rows int
 	tiles      []*coastTile
+	// the least height of the land within a coastline, metres: what the heights put at zero or
+	// under there is land all the same, a step over the sea
+	least float32
 }
 
 // coastTile is a tile's coasts: their outlines' edges, filed by square, the cuts the tile made
@@ -34,6 +33,9 @@ type coastTile struct {
 	filed      []int32
 	a, b       []geom.Vec
 	cut        []bool
+	// each edge's neighbours along its outline, and whether the outline is an islet's
+	prev, next []int32
+	small      []bool
 }
 
 // coastOf is the coasts a level holds, nil where it holds none
@@ -96,6 +98,7 @@ func newCoastTile(box, clipped geom.AABB, rings [][]geom.Vec) *coastTile {
 	t.rows = max(int(math.Ceil(float64((box.BottomRight.Y-box.TopLeft.Y)/coastBucket))), 1)
 	on := func(v float32, side float32) bool { return math.Abs(float64(v-side)) < 1e-3 }
 	for _, r := range rings {
+		first, length := len(t.a), 0.0
 		for j, u := range r {
 			v := r[(j+1)%len(r)]
 			if u == v {
@@ -106,6 +109,20 @@ func newCoastTile(box, clipped geom.AABB, rings [][]geom.Vec) *coastTile {
 				on(u.Y, clipped.TopLeft.Y) && on(v.Y, clipped.TopLeft.Y) ||
 				on(u.Y, clipped.BottomRight.Y) && on(v.Y, clipped.BottomRight.Y)
 			t.a, t.b, t.cut = append(t.a, u), append(t.b, v), append(t.cut, cut)
+			d := v.Sub(u)
+			length += math.Hypot(float64(d.X), float64(d.Y))
+		}
+		last := len(t.a)
+		for e := first; e < last; e++ {
+			prev, next := e-1, e+1
+			if e == first {
+				prev = last - 1
+			}
+			if e == last-1 {
+				next = first
+			}
+			t.prev, t.next = append(t.prev, int32(prev)), append(t.next, int32(next))
+			t.small = append(t.small, length < shoreIslet)
 		}
 	}
 	// each square's edges, by the box round them
@@ -214,9 +231,10 @@ func crossing(p, q, a, b geom.Vec) bool {
 	return side(a, b, p) != side(a, b, q) && side(p, q, a) != side(p, q, b)
 }
 
-// coasted is the map with its heights told by coasts, the heights before them kept to choose
-// the ground's points by
-func (m Map) coasted(c *coast) Map {
+// coasted is the map with its heights told by coasts, the land within them never under least,
+// the heights before them kept to choose the ground's points by
+func (m Map) coasted(c *coast, least float32) Map {
+	c.least = least
 	heights := func(geom.Vec) float32 { return 0 }
 	if m.Ground != nil {
 		heights = m.Ground
@@ -230,14 +248,14 @@ func (m Map) coasted(c *coast) Map {
 	return m
 }
 
-// ground is a level's heights told by its coasts: within one never under coastLeast, the sea
+// ground is a level's heights told by its coasts: within one never under the least, the sea
 // at zero outside every one
 func (c *coast) ground(heights func(geom.Vec) float32) func(geom.Vec) float32 {
 	return func(at geom.Vec) float32 {
 		if !c.land(at) {
 			return 0
 		}
-		return max(heights(at), coastLeast)
+		return max(heights(at), c.least)
 	}
 }
 
@@ -283,6 +301,20 @@ func (c *coast) shore(area, world geom.AABB, height func(geom.Vec) float32) []pl
 							Step: seaStep},
 						plane.Point{At: dry, Height: height(dry), Keep: float32(math.Inf(1)),
 							Drawn: true})
+					// by a corner and round an islet the land's cells beside a pair would reach
+					// out between the sea's until the next of its points, far off on a flat sea
+					sharp := t.small[e] || k == 0 && t.turns(int(t.prev[e]), e) ||
+						k == n-1 && t.turns(e, int(t.next[e]))
+					if !sharp {
+						continue
+					}
+					away := wet.Sub(dry)
+					l := float32(math.Hypot(float64(away.X), float64(away.Y)))
+					guard := wet.Add(geom.NewVec(away.X/l*shoreGuard, away.Y/l*shoreGuard))
+					if inSquare(guard, world) && !c.land(guard) && !c.near(guard, 1) {
+						out = append(out, plane.Point{At: guard, Keep: float32(math.Inf(1)),
+							Drawn: true, Step: seaStep})
+					}
 				}
 			}
 		}
@@ -339,4 +371,12 @@ func (c *coast) across(at, d geom.Vec, length float64) (wet, dry geom.Vec, ok bo
 		}
 	}
 	return wet, dry, false
+}
+
+// turns reports whether the outline turns sharply from edge e to edge f
+func (t *coastTile) turns(e, f int) bool {
+	u, v := t.b[e].Sub(t.a[e]), t.b[f].Sub(t.a[f])
+	dot := float64(u.X)*float64(v.X) + float64(u.Y)*float64(v.Y)
+	l := math.Hypot(float64(u.X), float64(u.Y)) * math.Hypot(float64(v.X), float64(v.Y))
+	return l > 0 && dot < l*math.Cos(shoreTurn)
 }

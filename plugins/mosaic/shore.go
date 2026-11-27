@@ -12,6 +12,11 @@ const (
 	// how far apart a shore's pair stands across its line, and along it at the most, metres
 	shoreApart = 1.0
 	shoreMost  = 8.0
+	// how far out past a pair by a corner or round an islet a point of the sea's more stands,
+	// metres; how sharply the line turns there, radians; how long an islet's outline is at most
+	shoreGuard = 3.0
+	shoreTurn  = math.Pi / 9
+	shoreIslet = 200.0
 	// the Step of the ground's own points in the sea, a pair's on the sea's side among them,
 	// one no point of the board's stands at (mosaic/site's are 0 and 1): the corners round
 	// them are the sea's alone, at zero, whatever the land beside weighs
