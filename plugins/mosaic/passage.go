@@ -603,33 +603,49 @@ func placeAlong(way []geom.Vec, s float64) geom.Vec {
 
 // footAlong is how far along a line from its start the place of it nearest p lies
 func footAlong(way []geom.Vec, p geom.Vec) float64 {
-	best, at, run := math.Inf(1), 0.0, 0.0
+	s, _ := footWithin(way, p, math.Inf(-1), math.Inf(1))
+	return s
+}
+
+// footWithin is how far along a line from its start the place of its part from lo to hi along
+// it nearest p lies, and how far p lies from it
+func footWithin(way []geom.Vec, p geom.Vec, lo, hi float64) (float64, float64) {
+	best, at, run := math.Inf(1), math.Max(lo, 0), 0.0
 	for k := 1; k < len(way); k++ {
 		a, b := way[k-1], way[k]
 		ax, ay := float64(a.X), float64(a.Y)
 		dx, dy := float64(b.X)-ax, float64(b.Y)-ay
 		l := math.Hypot(dx, dy)
+		if run > hi || run+l < lo {
+			run += l
+			continue
+		}
 		t := 0.0
 		if l > 0 {
-			t = math.Max(0, math.Min(1, ((float64(p.X)-ax)*dx+(float64(p.Y)-ay)*dy)/(l*l)))
+			t0, t1 := math.Max((lo-run)/l, 0), math.Min((hi-run)/l, 1)
+			t = math.Max(t0, math.Min(t1, ((float64(p.X)-ax)*dx+(float64(p.Y)-ay)*dy)/(l*l)))
 		}
 		if d := math.Hypot(float64(p.X)-ax-t*dx, float64(p.Y)-ay-t*dy); d < best {
 			best, at = d, run+t*l
 		}
 		run += l
 	}
-	return at
+	return at, best
 }
 
 // feetOf is the span of a cell's line a stretch of its edge lies beside: the least and the
-// greatest of the places of the line nearest the stretch's corners; zeros with no line
+// greatest of the places of the line nearest the stretch's corners within reach of the place
+// nearest its middle, so a line passing the stretch on two sides, or come round to its start
+// beside it, gives the span on its middle's side; zeros with no line
 func feetOf(way, run []geom.Vec) [2]float32 {
 	if len(way) < 2 || len(run) == 0 {
 		return [2]float32{}
 	}
+	m, off := footWithin(way, placeAlong(run, lengthAlong(run)/2), math.Inf(-1), math.Inf(1))
+	reach := lengthAlong(run)/2 + 2*off + footSlack
 	lo, hi := math.Inf(1), math.Inf(-1)
 	for _, u := range run {
-		s := footAlong(way, u)
+		s, _ := footWithin(way, u, m-reach, m+reach)
 		lo, hi = math.Min(lo, s), math.Max(hi, s)
 	}
 	var length float32
@@ -640,6 +656,10 @@ func feetOf(way, run []geom.Vec) [2]float32 {
 	end := math.Max(float64(length)-footShort, 0)
 	return [2]float32{float32(math.Min(lo, end)), float32(math.Min(hi, end))}
 }
+
+// how much farther along its line than half the stretch, and twice the line's way off it, a
+// stretch's corners are looked for from its middle's place, metres
+const footSlack = 2.0
 
 // how far short of its line's end a foot keeps, metres: a reader summing the line in float32
 // finds it a hair shorter than the bake does in float64, and a foot past the end it reads lies

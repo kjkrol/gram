@@ -924,17 +924,30 @@ func longestRound(ring []geom.Vec, sides []side, pieces []piece, sign float64) (
 	}
 	run := portal{ends: [2]geom.Vec{pieces[best.first].from, pieces[best.last].by},
 		length: best.length}
-	for k := best.first; ; k = (k + 1) % len(pieces) {
-		for _, u := range [2]geom.Vec{pieces[k].from, pieces[k].by} {
-			if len(run.run) == 0 || run.run[len(run.run)-1] != u {
-				run.run = append(run.run, u)
-			}
-		}
-		if k == best.last {
-			break
+	// the stretch's corners are the ring's own between its ends, as the other cell reads them
+	// along this one's outline
+	from := pieces[best.first].at
+	span := math.Mod(pieces[best.last].to-from+round, round)
+	run.run = append(run.run, run.ends[0])
+	for j := range sides {
+		s := sides[(lowSide(sides, from)+j)%len(sides)]
+		if d := math.Mod(s.start-from+round, round); d > 0 && d < span && s.u != run.ends[0] &&
+			s.u != run.ends[1] {
+			run.run = append(run.run, s.u)
 		}
 	}
+	run.run = append(run.run, run.ends[1])
 	return amid(sides, run, math.Mod(pieces[best.first].at+best.length/2, round), sign), true
+}
+
+// lowSide is the first of a ring's sides starting past a distance round it
+func lowSide(sides []side, at float64) int {
+	for j, s := range sides {
+		if s.start > at {
+			return j
+		}
+	}
+	return 0
 }
 
 // allRound is the portal of a ring two cells share all round: from its least corner to the

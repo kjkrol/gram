@@ -92,7 +92,8 @@ func passageHolds(t *testing.T, g grid.Mapped, level *mapfile.File, tolerance fl
 	unlaid, folded, within, aside, ended := 0, 0, 0, 0, 0
 	farthest, endedOff := 0.0, 0.0
 	var way []geom.Vec
-	var asides []string
+	var asides, seamed []string
+	seams, widest := 0, 0.0
 	g.EachCell(func(c cell.ID) {
 		if at, ok := g.CellAt(g.CellCenter(c)); !ok || at != c {
 			middle++
@@ -151,7 +152,9 @@ func passageHolds(t *testing.T, g grid.Mapped, level *mapfile.File, tolerance fl
 				feet++
 			}
 			if len(way) >= 2 && a != b {
-				run, lo, hi := spanOfStretch(way, rings, ringsIn(g, n), a, b, g.Width(c, i))
+				run := stretchRead(rings, ringsIn(g, n), c, n, a, b, g.Width(c, i))
+				span := feetOf(way, run)
+				lo, hi := float64(span[0]), float64(span[1])
 				near := lineToStretch(way, run)
 				if math.Abs(float64(from)-lo) > float64(tolerance) ||
 					math.Abs(float64(to)-hi) > float64(tolerance) {
@@ -160,6 +163,15 @@ func passageHolds(t *testing.T, g grid.Mapped, level *mapfile.File, tolerance fl
 						asides = append(asides, fmt.Sprintf("%d %s to %d: feet %.2f to %.2f, "+
 							"the span %.2f to %.2f, the stretch %v to %v", c, kindNamed(kind),
 							n, from, to, lo, hi, a, b))
+					}
+				}
+				if gap, ok := atSeam(way, run); ok {
+					seams++
+					widest = max(widest, gap)
+					if len(seamed) < 40 {
+						seamed = append(seamed, fmt.Sprintf("%d %s to %d: feet %.2f to %.2f of "+
+							"%.2f, its line's ends %.2f m apart", c, kindNamed(kind), n, from, to,
+							length, gap))
 					}
 				}
 				if from == to && (from == 0 || to >= length-0.01) {
@@ -174,13 +186,18 @@ func passageHolds(t *testing.T, g grid.Mapped, level *mapfile.File, tolerance fl
 			"under the chord, %d a width of none at no point or the other way; %d cells' "+
 			"middles lie off them, %d cells have a line they should not and %d none they "+
 			"should, %d lines stray past %.3g m off their cells, %d turn back within a metre, "+
-			"%d feet lie off their lines and %d off the span of their lines nearest their "+
-			"stretches' corners",
+			"%d feet lie off their lines and %d off the span of their lines beside their "+
+			"stretches",
 			apart, wide, chord, point, middle, lines, lineless, astray, tolerance, folded, feet,
 			aside)
 		for _, a := range asides {
 			t.Logf("   %s", a)
 		}
+	}
+	t.Logf("%d stretches lie at the seam of a line come round to its start, its ends %.3g m "+
+		"apart at the most", seams, widest)
+	for _, s := range seamed {
+		t.Logf("   %s", s)
 	}
 	t.Logf("%d stretches lie by an end of their cell's line alone, the feet there, %.3g m off it "+
 		"at the most; %d lines turn back within a metre where going straight on would leave "+
@@ -189,27 +206,49 @@ func passageHolds(t *testing.T, g grid.Mapped, level *mapfile.File, tolerance fl
 		"than two stations, of no line", farthest, unlaid)
 }
 
-// spanOfStretch is the stretch of a cell's outline, its rings, a portal from a to b, width
-// long, runs along a neighbour's, theirs, and the span of its line nearest its corners
-func spanOfStretch(way []geom.Vec, rings, theirs [][]geom.Vec, a, b geom.Vec,
-	width float32) ([]geom.Vec, float64, float64) {
-	run, ring := stretchOf(rings, a, b)
-	// a stretch come round, or nearly, from its least corner to the farthest: the corners of
-	// its ring on the neighbour's outline
-	if lengthAlong(run) < float64(width)-0.5 {
-		run = run[:0:0]
-		for _, u := range ring {
-			if offRings(theirs, u) <= 0.02 {
-				run = append(run, u)
-			}
+// stretchRead is the stretch of edge a cell c, its rings mine, shares with its neighbour n,
+// theirs, as the bake reads it, from a to b: along the lesser's outline, the greater's the
+// other way round; one not width long round the ring between its ends, come round, the
+// corners of the lesser's ring on the other's outline from the one at its first end
+func stretchRead(mine, theirs [][]geom.Vec, c, n cell.ID, a, b geom.Vec,
+	width float32) []geom.Vec {
+	if n < c {
+		return reversedRun(stretchRead(theirs, mine, n, c, b, a, width))
+	}
+	run, ring := stretchOf(mine, a, b)
+	if math.Abs(lengthAlong(run)-float64(width)) <= 0.5 {
+		return run
+	}
+	first := 0
+	for k, u := range ring {
+		if dist64(u, a) < dist64(ring[first], a) {
+			first = k
 		}
 	}
-	lo, hi := math.Inf(1), math.Inf(-1)
-	for _, u := range run {
-		f := footAlong(way, u)
-		lo, hi = min(lo, f), max(hi, f)
+	run = run[:0:0]
+	for k := range ring {
+		if u := ring[(first+k)%len(ring)]; offRings(theirs, u) <= 0.02 {
+			run = append(run, u)
+		}
 	}
-	return run, lo, hi
+	return run
+}
+
+// atSeam reports whether a stretch lies beside both ends of a line come round to its start,
+// its ends a quarter of its length apart at the most, the stretch shorter than half the line
+// and the places of the line nearest its corners within a metre of either end; and how far
+// apart the line's ends lie
+func atSeam(way, run []geom.Vec) (float64, bool) {
+	length, gap := lengthAlong(way), dist64(way[0], way[len(way)-1])
+	if gap > length/4 || lengthAlong(run) > length/2 {
+		return gap, false
+	}
+	start, end := false, false
+	for _, u := range run {
+		s := footAlong(way, u)
+		start, end = start || s <= 1, end || s >= length-1
+	}
+	return gap, start && end
 }
 
 // kindNamed is a cell's kind as the rules or the ground name it

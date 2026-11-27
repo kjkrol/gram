@@ -733,6 +733,30 @@ func TestAJunctionsMiddleSeesItsArms(t *testing.T) {
 	}
 }
 
+// TestAStretchsFeetLieOnItsMiddlesSideOfItsLine holds the feet of a stretch to the side of its
+// line its middle is nearest: of a line up and back down a narrow cell, the stretch between the
+// two, the way down; of a line come round to within a metre of its start, the stretch round
+// its start, the line's first metres.
+func TestAStretchsFeetLieOnItsMiddlesSideOfItsLine(t *testing.T) {
+	v := geom.NewVec
+	cases := []struct {
+		name     string
+		way, run []geom.Vec
+		want     [2]float32
+	}{
+		{"up and back down", []geom.Vec{v(0, 0), v(0, 10), v(2, 10), v(2, 0)},
+			[]geom.Vec{v(0.9, 2), v(1.2, 6)}, [2]float32{16, 20}},
+		{"come round", []geom.Vec{v(0, 0), v(10, 0), v(10, 10), v(0, 10), v(0, 1)},
+			[]geom.Vec{v(3, -1), v(-1, -1), v(-1, 3)}, [2]float32{0, 3}},
+	}
+	for _, c := range cases {
+		got := feetOf(c.way, c.run)
+		if f32.Abs(got[0]-c.want[0]) > 0.01 || f32.Abs(got[1]-c.want[1]) > 0.01 {
+			t.Errorf("%s: the feet %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
 // TestAFootAtItsLinesEndLiesOnItAsAFloat32Sums holds the feet of a stretch past a long line's
 // end, far from the world's corner, to the line's length as a reader sums it in float32: a foot
 // past it lay on no piece of the line, and a walk took the line's start for it.
