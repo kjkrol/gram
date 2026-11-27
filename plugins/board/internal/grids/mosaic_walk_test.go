@@ -250,3 +250,65 @@ func must(m *grids.Mosaic, err error) *grids.Mosaic {
 	}
 	return m
 }
+
+// a low lane along the foot, a high one over it and an embankment between them, 6 m up in the
+// 3 m from the low lane's edge to its middle, 6 m in 23 between the lanes' middles and its; at
+// the left end a ramp from lane to lane, 6 m up in its 8
+func embankment() []mapfile.Cell {
+	ring := func(pts ...float32) [][]mapfile.Corner {
+		var r []mapfile.Corner
+		for i := 0; i < len(pts); i += 3 {
+			r = append(r, mapfile.Corner{At: geom.NewVec(pts[i], pts[i+1]), Height: pts[i+2]})
+		}
+		return [][]mapfile.Corner{r}
+	}
+	box := func(x0, y0, x1, y1 float32) geom.AABB {
+		return geom.NewAABB(geom.NewVec(x0, y0), geom.NewVec(x1, y1))
+	}
+	edge := func(id uint32, x0, y0, x1, y1 float32) mapfile.Neighbour {
+		return mapfile.Neighbour{ID: id, Portal: [2]geom.Vec{geom.NewVec(x0, y0),
+			geom.NewVec(x1, y1)}, Width: max(x1-x0, y1-y0)}
+	}
+	return []mapfile.Cell{
+		{ID: 0, Kind: 0, Anchor: geom.NewVec(50, 44), Middle: geom.NewVec(50, 44), Height: 3,
+			Box:   box(0, 40, 100, 48),
+			Rings: ring(0, 40, 0, 100, 40, 0, 100, 48, 6, 0, 48, 6),
+			Neighbours: []mapfile.Neighbour{edge(1, 0, 40, 100, 40), edge(2, 100, 40, 100, 48),
+				edge(3, 0, 48, 100, 48)}},
+		{ID: 1, Kind: 0, Anchor: geom.NewVec(256, 20), Middle: geom.NewVec(256, 20),
+			Box:        box(0, 0, 512, 40),
+			Rings:      ring(0, 0, 0, 512, 0, 0, 512, 40, 0, 100, 40, 0, 0, 40, 0),
+			Neighbours: []mapfile.Neighbour{edge(0, 0, 40, 100, 40), edge(2, 100, 40, 512, 40)}},
+		{ID: 2, Kind: 2, Anchor: geom.NewVec(256, 43), Middle: geom.NewVec(256, 43), Height: 6,
+			Box:   box(100, 40, 512, 48),
+			Rings: ring(100, 40, 0, 512, 40, 0, 512, 48, 6, 100, 48, 6),
+			Neighbours: []mapfile.Neighbour{edge(0, 100, 40, 100, 48),
+				edge(1, 100, 40, 512, 40), edge(3, 100, 48, 512, 48)}},
+		{ID: 3, Kind: 0, Anchor: geom.NewVec(256, 88), Middle: geom.NewVec(256, 88), Height: 6,
+			Box:        box(0, 48, 512, 128),
+			Rings:      ring(0, 48, 6, 100, 48, 6, 512, 48, 6, 512, 128, 6, 0, 128, 6),
+			Neighbours: []mapfile.Neighbour{edge(0, 0, 48, 100, 48), edge(2, 100, 48, 512, 48)}},
+	}
+}
+
+func TestAStepIsAsSteepAsItsSteeperLeg(t *testing.T) {
+	m := must(grids.NewMosaic(embankment(), 512, 128))
+	const ramp, low, bank, high = 0, 1, 2, 3
+	for _, step := range []struct {
+		from, to cell.ID
+		rise     float32
+	}{
+		{low, bank, 2}, {bank, low, -2}, {bank, high, 0}, {high, bank, 0}, {low, high, 0},
+	} {
+		if got := m.Rise(step.from, step.to); f32.Abs(got-step.rise) > 1e-3 {
+			t.Errorf("the step %d->%d rises %.3f in 1, want %.3f", step.from, step.to, got,
+				step.rise)
+		}
+	}
+	for _, step := range [][2]cell.ID{{low, ramp}, {ramp, high}, {high, ramp}, {ramp, low}} {
+		if got := m.Rise(step[0], step[1]); got == 0 || f32.Abs(got) >= 1 {
+			t.Errorf("the ramp's step %d->%d rises %.3f in 1, want some under 1", step[0],
+				step[1], got)
+		}
+	}
+}

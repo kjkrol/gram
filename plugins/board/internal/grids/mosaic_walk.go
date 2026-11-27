@@ -159,8 +159,132 @@ func (m *Mosaic) runsOf(c cell.ID) {
 		at := m.near[c] + uint32(i)
 		walk := m.Through(c, from, i, m.middles[m.nears[at]], buf[:0])
 		m.runs[at].Store(math.Float32bits(float32(lengthOf(from, walk))))
+		m.rises[at].Store(math.Float32bits(m.legs(c, at, walk)))
 	}
 	m.ran[c].Store(true)
+}
+
+// Rise is how steep the step from from to its neighbour to is where it is steepest: from
+// from's middle to the place it crosses the stretch the two share, or on from there to to's,
+// each the ground's rise over its walk, negative downhill; 0 for no step.
+func (m *Mosaic) Rise(from, to cell.ID) float32 {
+	if from >= cell.ID(len(m.kinds)) {
+		return 0
+	}
+	for at := m.near[from]; at < m.near[from+1]; at++ {
+		if cell.ID(m.nears[at]) == to {
+			m.runsOf(from)
+			return math.Float32frombits(m.rises[at].Load())
+		}
+	}
+	return 0
+}
+
+// legs is how steep the walk from c's middle through places to its neighbour's at at in nears
+// is at its steeper leg: up to where it crosses the stretch the two share, and on from there,
+// each the rise between the heights at its ends over its way, the crossing's on each cell's own
+// side (a kerb between the two is no leg's)
+func (m *Mosaic) legs(c cell.ID, at uint32, places []geom.Vec) float32 {
+	n := cell.ID(m.nears[at])
+	x, before, after := crossing(m.stretchOf(c, at), m.middles[c], places)
+	rise, told := float32(0), false
+	for _, leg := range [2]struct{ run, low, high float32 }{
+		{before, m.heights[c], m.heightOn(c, x)},
+		{after, m.heightOn(n, x), m.heights[n]},
+	} {
+		if leg.run < legRun {
+			continue
+		}
+		if r := (leg.high - leg.low) / leg.run; !told || f32.Abs(r) > f32.Abs(rise) {
+			rise, told = r, true
+		}
+	}
+	if run := before + after; !told && run > 0 {
+		rise = (m.heights[n] - m.heights[c]) / run
+	}
+	return rise
+}
+
+// legRun is the shortest leg, world units, a step's slope is told by: a middle by the outline
+// leaves a leg too short to tell a slope from a kerb
+const legRun = 1
+
+// crossing is where the walk from from through places first meets the stretch s and how far it
+// walks before and after; the place of s the straight way to the last place passes by where
+// the walk meets it nowhere
+func crossing(s stretch, from geom.Vec, places []geom.Vec) (x geom.Vec, before, after float32) {
+	p, crossed := from, false
+	for _, q := range places {
+		l := apart(p, q)
+		if !crossed {
+			if y, t, ok := s.meet(p, q); ok {
+				x, crossed = y, true
+				before += l * t
+				after += l * (1 - t)
+			} else {
+				before += l
+			}
+		} else {
+			after += l
+		}
+		p = q
+	}
+	if !crossed && len(places) > 0 {
+		to := places[len(places)-1]
+		x = s.via(from, to)
+		before, after = apart(from, x), apart(x, to)
+	}
+	return x, before, after
+}
+
+// meet is the first place the way from p to q meets s at, and how far along the way it lies,
+// a share of it; a place within the slack two outlines meet within meets it
+func (s stretch) meet(p, q geom.Vec) (geom.Vec, float32, bool) {
+	best, at, met := float32(2), geom.Vec{}, false
+	pq := q.Sub(p)
+	for k := range s.pieces() {
+		a, b := s.piece(k)
+		if offPiece(p, a, b) <= cornerSlack {
+			return p, 0, true
+		}
+		ab, ap := b.Sub(a), a.Sub(p)
+		if den := pq.X*ab.Y - pq.Y*ab.X; den != 0 {
+			t, u := (ap.X*ab.Y-ap.Y*ab.X)/den, (ap.X*pq.Y-ap.Y*pq.X)/den
+			if t >= 0 && t <= 1 && u >= 0 && u <= 1 && t < best {
+				best, at, met = t, geom.NewVec(p.X+pq.X*t, p.Y+pq.Y*t), true
+			}
+		}
+		if !met && offPiece(q, a, b) <= cornerSlack {
+			best, at, met = 1, q, true
+		}
+	}
+	return at, best, met
+}
+
+// heightOn is the ground's height at p on c's side of its outline: along the edge of its rings
+// nearest p, between the heights at its corners
+func (m *Mosaic) heightOn(c cell.ID, p geom.Vec) float32 {
+	first := uint32(0)
+	if r := m.rings[c]; r > 0 {
+		first = m.ends[r-1]
+	}
+	best, height := f32.Inf(1), m.heights[c]
+	for _, end := range m.ends[m.rings[c]:m.rings[c+1]] {
+		for k := first; k < end; k++ {
+			j := k + 1
+			if j == end {
+				j = first
+			}
+			a, ab := m.corners[k], m.corners[j].Sub(m.corners[k])
+			t := min(max(footOf(a, ab, p), 0), 1)
+			if d := apart(p, geom.NewVec(a.X+ab.X*t, a.Y+ab.Y*t)); d < best {
+				best = d
+				height = m.cornerHeights[k] + (m.cornerHeights[j]-m.cornerHeights[k])*t
+			}
+		}
+		first = end
+	}
+	return height
 }
 
 // lengthOf is how long the way from from through places is

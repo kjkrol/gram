@@ -60,6 +60,9 @@ type Mapped interface {
 	// Feet are how far along c's Way from its start the stretch it shares with its i-th
 	// neighbour lies beside it, the least and the greatest; zeros where c has no Way.
 	Feet(c cell.ID, i int) (from, to float32)
+	// Rise is how steep the step from from to its neighbour to is at its steeper leg, from
+	// from's middle to where it crosses the stretch the two share or on to to's; 0 for no step.
+	Rise(from, to cell.ID) float32
 	// Squares is how many columns and rows the squares the grid is indexed by have, each
 	// CellSpan a side: a cell lies in the one its middle lies in.
 	Squares() (cols, rows int)

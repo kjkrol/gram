@@ -422,19 +422,22 @@ func TestAMosaicWarmedTellsTheWalksAsAskedCellByCell(t *testing.T) {
 			warmed.Warm(4)
 			close(done)
 		}()
-		steps := func(g *grids.Mosaic, fn func(c, n cell.ID, cost float64)) {
+		steps := func(g *grids.Mosaic, fn func(c, n cell.ID, cost float64, rise float32)) {
 			g.EachCell(func(c cell.ID) {
 				for i := range g.Degree(c) {
 					n, _ := g.Toward(c, i)
-					fn(c, n, g.NeighborCost(c, n))
+					fn(c, n, g.NeighborCost(c, n), g.Rise(c, n))
 				}
 			})
 		}
-		steps(warmed, func(cell.ID, cell.ID, float64) {})
+		steps(warmed, func(cell.ID, cell.ID, float64, float32) {})
 		<-done
-		steps(warmed, func(c, n cell.ID, cost float64) {
+		steps(warmed, func(c, n cell.ID, cost float64, rise float32) {
 			if want := asked.NeighborCost(c, n); cost != want {
 				t.Errorf("%s: the step %d->%d warmed costs %v, asked %v", name, c, n, cost, want)
+			}
+			if want := asked.Rise(c, n); rise != want {
+				t.Errorf("%s: the step %d->%d warmed rises %v, asked %v", name, c, n, rise, want)
 			}
 		})
 	}

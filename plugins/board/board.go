@@ -21,6 +21,8 @@ import (
 // through a BoardRead on any, a BoardRead to a goroutine
 type board struct {
 	grid.Grid
+	// the grid as a map laid it: its steps' slopes are its own; nil for a lattice
+	mapped grid.Mapped
 
 	cells   *terrain.Cells
 	field   *field.Field // the main read's
@@ -39,6 +41,7 @@ func NewBoard(g grid.Grid) (*BoardRead, *BoardWrite) {
 
 func newBoard(g grid.Grid) *board {
 	b := &board{Grid: g, cells: terrain.New(g)}
+	b.mapped, _ = grid.MappedOf(g)
 	b.read = BoardRead{Grid: g, b: b, cells: b.cells.Read()}
 	b.cells.Edge = b.read.edge
 	b.write.b = b
@@ -293,11 +296,11 @@ func (r *BoardRead) CellFingerprint(c cell.ID) uint64 {
 // onto its head.
 func (r *BoardRead) rise(from, to cell.ID, level cell.Level) float64 {
 	if !r.cells.Storeyed() {
-		return r.b.mapping.Rise(from, to)
+		return r.groundRise(from, to)
 	}
 	off := r.built(from)
 	if level == cell.OnGround && !off.Levelled() {
-		return r.b.mapping.Rise(from, to)
+		return r.groundRise(from, to)
 	}
 	onto := r.built(to)
 	f := onto.On(level)
@@ -313,10 +316,10 @@ func (r *BoardRead) rise(from, to cell.ID, level cell.Level) float64 {
 			}
 		}
 		if g == (cell.Floor{}) {
-			return r.b.mapping.Rise(from, to)
+			return r.groundRise(from, to)
 		}
 	} else if f == (cell.Floor{}) {
-		return r.b.mapping.Rise(from, to)
+		return r.groundRise(from, to)
 	}
 	_, low := r.b.mapping.Top(from, 0)
 	_, high := r.b.mapping.Top(to, 0)
@@ -328,12 +331,22 @@ func (r *BoardRead) rise(from, to cell.ID, level cell.Level) float64 {
 	return float64(high+f.Height-low-g.Height) / run
 }
 
+// groundRise is how steep the ground's step from from to to is: the Map's, but over a map's own
+// cells in relief the grid's at the step's steeper leg, whose ground the relief is (the rise
+// over the whole walk between two middles hides an embankment within one of them)
+func (r *BoardRead) groundRise(from, to cell.ID) float64 {
+	if r.b.mapped != nil && r.b.mapping.Heights() != nil {
+		return float64(r.b.mapped.Rise(from, to))
+	}
+	return r.b.mapping.Rise(from, to)
+}
+
 // ledRise is how steep the step from from to to is for whoever stands on on of from: along
 // its floor where that runs on, off it onto the ground where it ends, and from the ground onto
 // a floor that begins there, a bridge's deck or a tunnel's, as a route leads.
 func (r *BoardRead) ledRise(from, to cell.ID, on cell.Level) float64 {
 	if !r.cells.Storeyed() {
-		return r.b.mapping.Rise(from, to)
+		return r.groundRise(from, to)
 	}
 	onto := r.built(to)
 	if on != cell.OnGround {

@@ -2,8 +2,11 @@ package navigation
 
 import (
 	"bytes"
+	"fmt"
 	"math"
 	"math/rand/v2"
+	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 	"time"
@@ -13,6 +16,9 @@ import (
 	"github.com/kjkrol/gram/plugins/board"
 	"github.com/kjkrol/gram/plugins/board/cell"
 	"github.com/kjkrol/gram/plugins/board/grid"
+	"github.com/kjkrol/gram/plugins/board/ground"
+	"github.com/kjkrol/gram/plugins/board/look"
+	"github.com/kjkrol/gram/plugins/board/mapfile"
 	"github.com/kjkrol/gram/plugins/board/unit"
 	"github.com/kjkrol/gram/plugins/driving"
 	"github.com/kjkrol/gram/plugins/motion"
@@ -35,8 +41,17 @@ type climbWorld struct {
 
 func newClimbWorld(t *testing.T, g grid.Mapped, h Hierarchy, c Cache) *climbWorld {
 	t.Helper()
+	return newClimbWorldOver(t, g, h, c, nil)
+}
+
+// newClimbWorldOver is newClimbWorld's world over relief in place of the topography where it is
+// not nil: over a level keeping no ground drawn ahead
+func newClimbWorldOver(t *testing.T, g grid.Mapped, h Hierarchy, c Cache,
+	relief board.Map) *climbWorld {
+	t.Helper()
+	width, height := g.(interface{ Size() (float32, float32) }).Size()
 	w := world.NewPlugin(world.Config{
-		Space:    world.SpaceCfg{Width: funchalSide, Height: funchalSide},
+		Space:    world.SpaceCfg{Width: uint32(width), Height: uint32(height)},
 		Entities: world.EntitiesCfg{MaxCount: 16, MaxSize: 16},
 		Heights:  true,
 	})
@@ -44,7 +59,12 @@ func newClimbWorld(t *testing.T, g grid.Mapped, h Hierarchy, c Cache) *climbWorl
 	brd := board.NewPlugin(g, &cell.MultipleOccupancy{}, w).
 		WithMotion(m, steep{cell.DefaultHiking})
 	layMapped(t, brd)
-	topo := topography.NewPlugin(w, brd, nil, topography.Config{})
+	var topo *topography.Plugin
+	if relief != nil {
+		brd.WithMap(relief)
+	} else {
+		topo = topography.NewPlugin(w, brd, nil, topography.Config{})
+	}
 	sel := selection.NewPlugin(w)
 	drive := driving.NewPlugin(w, m, sel).WithGround(brd)
 	nav := NewPlugin(brd, w, m, sel, drive).WithSpacing(BodySpacing).WithHierarchy(h).
@@ -61,7 +81,12 @@ func newClimbWorld(t *testing.T, g grid.Mapped, h Hierarchy, c Cache) *climbWorl
 		func() error { return w.Install(ctx) },
 		func() error { return m.Install(ctx) },
 		func() error { return brd.Install(ctx) },
-		func() error { return topo.Install(ctx) },
+		func() error {
+			if topo == nil {
+				return nil
+			}
+			return topo.Install(ctx)
+		},
 		func() error { return sel.Install(ctx) },
 		func() error { return drive.Install(ctx) },
 		func() error { return nav.Install(ctx) },
@@ -85,7 +110,9 @@ func newClimbWorld(t *testing.T, g grid.Mapped, h Hierarchy, c Cache) *climbWorl
 		w.RunPlan(rc, d)
 		m.RunPlan(rc, d)
 		brd.RunPlan(rc, d)
-		topo.RunPlan(rc, d)
+		if topo != nil {
+			topo.RunPlan(rc, d)
+		}
 		nav.RunPlan(rc, d)
 		rc.Sync()
 	})
@@ -418,4 +445,133 @@ func (s steep) Pace(st cell.Step) float64 {
 		return 0
 	}
 	return s.Hiking.Pace(st)
+}
+
+// embankment is the grid of a level of 512 x 128 m: a low lane along its foot, a high one over
+// it and an embankment between them, 6 m up in the 3 m from the low lane's edge to its middle
+// and 6 m in 23 from the low lane's middle to its; at the left end a ramp from lane to lane
+func embankment(t *testing.T) (g grid.Mapped, ramp, low, bank, high cell.ID) {
+	t.Helper()
+	const lane, verge = 0, 2
+	west := []mapfile.Cell{
+		{ID: 0, Kind: lane, Anchor: geom.NewVec(50, 44), Middle: geom.NewVec(50, 44),
+			Height: 3, Box: boxOf(0, 40, 100, 48),
+			Rings: ringOf(0, 40, 0, 100, 40, 0, 100, 48, 6, 0, 48, 6),
+			Neighbours: []mapfile.Neighbour{edgeTo(1, 0, 40, 100, 40),
+				edgeTo(2, 100, 40, 100, 48), edgeTo(3, 0, 48, 100, 48)}},
+	}
+	east := []mapfile.Cell{
+		{ID: 1, Kind: lane, Anchor: geom.NewVec(256, 20), Middle: geom.NewVec(256, 20),
+			Box:   boxOf(0, 0, 512, 40),
+			Rings: ringOf(0, 0, 0, 512, 0, 0, 512, 40, 0, 100, 40, 0, 0, 40, 0),
+			Neighbours: []mapfile.Neighbour{edgeTo(0, 0, 40, 100, 40),
+				edgeTo(2, 100, 40, 512, 40)}},
+		{ID: 2, Kind: verge, Anchor: geom.NewVec(256, 43), Middle: geom.NewVec(256, 43),
+			Height: 6, Box: boxOf(100, 40, 512, 48),
+			Rings: ringOf(100, 40, 0, 512, 40, 0, 512, 48, 6, 100, 48, 6),
+			Neighbours: []mapfile.Neighbour{edgeTo(0, 100, 40, 100, 48),
+				edgeTo(1, 100, 40, 512, 40), edgeTo(3, 100, 48, 512, 48)}},
+		{ID: 3, Kind: lane, Anchor: geom.NewVec(256, 88), Middle: geom.NewVec(256, 88),
+			Height: 6, Box: boxOf(0, 48, 512, 128),
+			Rings: ringOf(0, 48, 6, 100, 48, 6, 512, 48, 6, 512, 128, 6, 0, 128, 6),
+			Neighbours: []mapfile.Neighbour{edgeTo(0, 0, 48, 100, 48),
+				edgeTo(2, 100, 48, 512, 48)}},
+	}
+	return levelOf(t, 512, 128, west, east), 0, 1, 2, 3
+}
+
+// levelOf is the grid of a level of width x height m in a row of tiles of 256 m, the cells of
+// each tile in turn
+func levelOf(t *testing.T, width, height int, tiles ...[]mapfile.Cell) grid.Mapped {
+	t.Helper()
+	dir := t.TempDir()
+	for col, cells := range tiles {
+		if err := mapfile.KeepCells(dir, col, 0, 7, cells); err != nil {
+			t.Fatal(err)
+		}
+	}
+	manifest := fmt.Sprintf("size: [%d, %d]\ntiles: {side: 256, tiers: [0], board: {rules: 7}}\n",
+		width, height)
+	if err := os.WriteFile(filepath.Join(dir, "level.yaml"), []byte(manifest), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	level, err := mapfile.Load(os.DirFS(dir), "level.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	g, err := grid.DefaultGrids{}.Mosaic(level, 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return g
+}
+
+// ringOf is an outline of one ring, its corners as x, y and the ground's height there
+func ringOf(pts ...float32) [][]mapfile.Corner {
+	var r []mapfile.Corner
+	for i := 0; i < len(pts); i += 3 {
+		r = append(r, mapfile.Corner{At: geom.NewVec(pts[i], pts[i+1]), Height: pts[i+2]})
+	}
+	return [][]mapfile.Corner{r}
+}
+
+func boxOf(x0, y0, x1, y1 float32) geom.AABB {
+	return geom.NewAABB(geom.NewVec(x0, y0), geom.NewVec(x1, y1))
+}
+
+// edgeTo is the neighbour id sharing the straight edge from (x0, y0) to (x1, y1), along an axis
+func edgeTo(id uint32, x0, y0, x1, y1 float32) mapfile.Neighbour {
+	return mapfile.Neighbour{ID: id, Portal: [2]geom.Vec{geom.NewVec(x0, y0),
+		geom.NewVec(x1, y1)}, Width: max(x1-x0, y1-y0)}
+}
+
+// a step whose whole rise between the middles is gentle but whose leg up an embankment is too
+// steep is refused, the routes between the lanes going round by the ramp
+func TestNavigation_ARouteOverAMapsOwnCellsGoesRoundAnEmbankmentTooSteepToClimb(t *testing.T) {
+	g, ramp, low, bank, high := embankment(t)
+	mw := newClimbWorldOver(t, g, Hierarchy{Side: 4}, Cache{}, levelRelief{g})
+	h, _ := mw.built(t)
+	f, body := mw.nav.finder, h.Classes()[0]
+	if share := f.Pace(low, bank, f.KindAt(bank, cell.OnGround), cell.OnGround,
+		cell.Land); share != 0 {
+		t.Errorf("the step up the embankment is walked at %.3f of the pace, want refused", share)
+	}
+	var found [64]cell.ID
+	for _, way := range [][3]cell.ID{{low, ramp, high}, {high, ramp, low}} {
+		n, ok := f.Find(1, cell.Land, body, way[0], way[2], pathfind.Either, found[:])
+		if !ok || !slices.Equal(found[:n], way[1:]) {
+			t.Errorf("the route from %d to %d is %v (found %v), want by the ramp %v", way[0],
+				way[2], found[:n], ok, way[1:])
+		}
+	}
+}
+
+// levelRelief is the ground of a level's cells as the topography lays it: a cell's height its
+// middle's, a step's rise theirs over the distance between them
+type levelRelief struct{ g grid.Mapped }
+
+var _ board.Map = levelRelief{}
+
+func (levelRelief) Look() look.Look           { return look.Flat }
+func (r levelRelief) Heights() ground.Heights { return r }
+func (levelRelief) Dressing() look.Dressing   { return nil }
+
+func (r levelRelief) Top(c cell.ID, height float32) (corners [4]float32, level float32) {
+	h := r.g.HeightOf(c)
+	return [4]float32{h + height, h + height, h + height, h + height}, h
+}
+
+func (r levelRelief) At(p geom.Vec) float32 {
+	c, _ := r.g.CellAt(p)
+	return r.g.HeightOf(c)
+}
+
+func (levelRelief) Step() float32 { return 1 }
+
+func (r levelRelief) Rise(from, to cell.ID) float64 {
+	run := r.g.Distance(from, to)
+	if run <= 0 {
+		return 0
+	}
+	return float64(r.g.HeightOf(to)-r.g.HeightOf(from)) / run
 }

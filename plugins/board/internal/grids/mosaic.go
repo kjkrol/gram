@@ -34,6 +34,8 @@ type Mosaic struct {
 	rings   []uint32
 	ends    []uint32
 	corners []geom.Vec
+	// by corner, the ground's height there on its cell's side
+	cornerHeights []float32
 	// by cell the first of its neighbours in nears; by neighbour, as nears has them, which of
 	// its own neighbours the cell is (noBack where none) and the ends of the edge the two share
 	near    []uint32
@@ -49,6 +51,9 @@ type Mosaic struct {
 	runs           []atomic.Uint32
 	stretches      []atomic.Uint64
 	ran, stretched []atomic.Bool
+	// by neighbour, as nears has them, how steep the walk from the cell's middle to its is at
+	// its steeper leg, its float's bits: worked out with runs
+	rises []atomic.Uint32
 	// the index: the squares row by row, the cells whose boxes meet each from squares[i] to
 	// squares[i+1] in inSquare
 	cols, rows int
@@ -193,6 +198,7 @@ func newMosaic(all []*mapfile.Cell, width, height float32) (*Mosaic, error) {
 	}
 	m.ends = make([]uint32, 0, rings)
 	m.corners = make([]geom.Vec, 0, corners)
+	m.cornerHeights = make([]float32, 0, corners)
 	m.nears = make([]uint32, 0, nears)
 	m.portals = make([][2]geom.Vec, 0, nears)
 	for i, c := range all {
@@ -200,6 +206,7 @@ func newMosaic(all []*mapfile.Cell, width, height float32) (*Mosaic, error) {
 		for _, r := range c.Rings {
 			for _, k := range r {
 				m.corners = append(m.corners, k.At)
+				m.cornerHeights = append(m.cornerHeights, k.Height)
 			}
 			m.ends = append(m.ends, uint32(len(m.corners)))
 		}
@@ -213,6 +220,7 @@ func newMosaic(all []*mapfile.Cell, width, height float32) (*Mosaic, error) {
 	m.passages(all)
 	m.backs()
 	m.runs, m.stretches = make([]atomic.Uint32, len(m.nears)), make([]atomic.Uint64, len(m.nears))
+	m.rises = make([]atomic.Uint32, len(m.nears))
 	m.ran, m.stretched = make([]atomic.Bool, n), make([]atomic.Bool, n)
 	m.index()
 	m.centre()
