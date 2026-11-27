@@ -72,13 +72,15 @@ func unfoldedIn(way []geom.Vec, rings [][]geom.Vec) []geom.Vec {
 			break
 		}
 		at, length := lengthAlong(way[:k+1]), lengthAlong(way)
+		// a place gone, the places before it read the way on over another metre: look again
+		// from the first
 		switch {
 		case at <= foldEnd:
 			way, from = way[k:], 1
 		case length-at <= foldEnd:
-			way = way[:k+1]
+			way, from = way[:k+1], 1
 		case !crosses(rings, way[k-1], way[k+1]):
-			way, from = append(way[:k:k], way[k+1:]...), max(k-1, 1)
+			way, from = append(way[:k:k], way[k+1:]...), 1
 		default:
 			from = k + 1
 		}
@@ -91,7 +93,7 @@ func unfoldedIn(way []geom.Vec, rings [][]geom.Vec) []geom.Vec {
 // after; -1 none
 func foldIn(way []geom.Vec, from int) int {
 	length := lengthAlong(way)
-	at := lengthAlong(way[:from])
+	at := lengthAlong(way[:from+1])
 	for k := from; k+1 < len(way); k++ {
 		back := placeAlong(way, math.Max(at-foldReach, 0))
 		ahead := placeAlong(way, math.Min(at+foldReach, length))

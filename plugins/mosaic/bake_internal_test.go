@@ -710,3 +710,24 @@ func TestAFootAtItsLinesEndLiesOnItAsAFloat32Sums(t *testing.T) {
 		t.Errorf("the feet %v by a line %v long", feet, length)
 	}
 }
+
+// TestALineInItsCellTurnsBackNowhereGoingStraightKeepsWithin holds a line folding twice amid a
+// box, the second fold showing only once the first is gone, and once round a wall going
+// straight would cross: thinned of both folds, it keeps the one round the wall.
+func TestALineInItsCellTurnsBackNowhereGoingStraightKeepsWithin(t *testing.T) {
+	v := geom.NewVec
+	box := [][]geom.Vec{{v(-1, -2), v(30, -2), v(30, 2), v(-1, 2)}}
+	way := []geom.Vec{v(0, 0), v(5, 0), v(4.5, 0.3), v(5.2, 0.1), v(4.8, 0.2), v(10, 0),
+		v(20, 0)}
+	got := unfoldedIn(way, box)
+	if n, _ := folds(got, box); n > 0 || got[0] != way[0] || got[len(got)-1] != way[len(way)-1] {
+		t.Errorf("the line %v from %v", got, way)
+	}
+	// a wall up from the box's floor to a metre short of its ceiling, the line round its end
+	walled := [][]geom.Vec{{v(-1, -2), v(10, -2), v(10, 1), v(10.2, 1), v(10.2, -2), v(30, -2),
+		v(30, 2), v(-1, 2)}}
+	round := []geom.Vec{v(0, 0), v(9.9, 1.5), v(10.1, 1.5), v(10.3, 0), v(20, 0)}
+	if got := unfoldedIn(round, walled); len(got) != len(round) {
+		t.Errorf("the line round the wall %v from %v", got, round)
+	}
+}
