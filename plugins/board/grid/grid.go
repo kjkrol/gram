@@ -25,6 +25,13 @@ type Grid interface {
 	// Portal is the two ends of the edge c shares with its i-th neighbour, one point twice where
 	// the two meet at a corner alone.
 	Portal(c cell.ID, i int) (a, b geom.Vec)
+	// PassageWidth is how wide the way from c to its i-th neighbour is, in world units: a
+	// lattice's has no bound.
+	PassageWidth(c cell.ID, i int) float32
+	// Through appends to dst the places a walk from from, a place in c, passes on its way to to,
+	// a place in c's i-th neighbour, to the last; with i under 0 it walks within c. A lattice's
+	// walk is to alone.
+	Through(c cell.ID, from geom.Vec, i int, to geom.Vec, dst []geom.Vec) []geom.Vec
 	// Directions is the most neighbours a cell of the grid has: every Degree is at most it.
 	Directions() int
 	CellCenter(c cell.ID) geom.Vec

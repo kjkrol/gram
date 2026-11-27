@@ -69,6 +69,14 @@ func (g *Hex) Portal(c cell.ID, i int) (geom.Vec, geom.Vec) {
 	return g.corner(center, (7-i)%6), g.corner(center, (8-i)%6)
 }
 
+// PassageWidth has no bound: what narrows a step on a lattice is a band along it.
+func (g *Hex) PassageWidth(cell.ID, int) float32 { return f32.Inf(1) }
+
+// Through is to alone: a lattice's cells are walked straight from middle to middle.
+func (g *Hex) Through(_ cell.ID, _ geom.Vec, _ int, to geom.Vec, dst []geom.Vec) []geom.Vec {
+	return append(dst, to)
+}
+
 func (g *Hex) Opposite(i int) int { return (i + 3) % 6 }
 
 func (g *Hex) Offset(i int) (int, int) { return int(hexDirs[i][0]), int(hexDirs[i][1]) }

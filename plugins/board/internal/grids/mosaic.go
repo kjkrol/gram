@@ -42,6 +42,13 @@ type Mosaic struct {
 	portals [][2]geom.Vec
 	widths  []float32
 	feet    [][2]float32
+	// by neighbour, as nears has them, how long the walk from the cell's middle to its is, its
+	// float's bits, and where in corners the stretch the two share begins and ends, the first
+	// in the high half; by cell whether its neighbours' are worked out: each as a cell is
+	// first asked for
+	runs           []atomic.Uint32
+	stretches      []atomic.Uint64
+	ran, stretched []atomic.Bool
 	// the index: the squares row by row, the cells whose boxes meet each from squares[i] to
 	// squares[i+1] in inSquare
 	cols, rows int
@@ -201,6 +208,8 @@ func newMosaic(all []*mapfile.Cell, width, height float32) (*Mosaic, error) {
 	}
 	m.passages(all)
 	m.backs()
+	m.runs, m.stretches = make([]atomic.Uint32, len(m.nears)), make([]atomic.Uint64, len(m.nears))
+	m.ran, m.stretched = make([]atomic.Bool, n), make([]atomic.Bool, n)
 	m.index()
 	return m, nil
 }
@@ -525,8 +534,19 @@ func (b *band) inside(k int, p geom.Vec) bool {
 	return in
 }
 
-// NeighborCost is how far apart the middles of a and b lie.
-func (m *Mosaic) NeighborCost(a, b cell.ID) float64 { return m.Distance(a, b) }
+// NeighborCost is how long the walk from a's middle to its neighbour b's is, as Through leads
+// it; how far apart the middles lie for cells no neighbours.
+func (m *Mosaic) NeighborCost(a, b cell.ID) float64 {
+	if a < cell.ID(len(m.kinds)) {
+		m.runsOf(a)
+		for at := m.near[a]; at < m.near[a+1]; at++ {
+			if cell.ID(m.nears[at]) == b {
+				return float64(math.Float32frombits(m.runs[at].Load()))
+			}
+		}
+	}
+	return m.Distance(a, b)
+}
 
 // Distance is how far apart the middles of a and b lie.
 func (m *Mosaic) Distance(a, b cell.ID) float64 {

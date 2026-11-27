@@ -103,6 +103,14 @@ func (g *Square) Portal(c cell.ID, i int) (geom.Vec, geom.Vec) {
 	return corners[squarePortals[i][0]], corners[squarePortals[i][1]]
 }
 
+// PassageWidth has no bound: what narrows a step on a lattice is a band along it.
+func (g *Square) PassageWidth(cell.ID, int) float32 { return f32.Inf(1) }
+
+// Through is to alone: a lattice's cells are walked straight from middle to middle.
+func (g *Square) Through(_ cell.ID, _ geom.Vec, _ int, to geom.Vec, dst []geom.Vec) []geom.Vec {
+	return append(dst, to)
+}
+
 func (g *Square) Opposite(i int) int { return squareBack[i] }
 
 func (g *Square) Offset(i int) (int, int) { return int(squareDirs[i][0]), int(squareDirs[i][1]) }

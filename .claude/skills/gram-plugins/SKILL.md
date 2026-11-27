@@ -448,6 +448,18 @@ Madeira at 100 m a cell, gram's own examples till v0.22.0.
   `GobDecode` refuses other cells: the refusal must come as the resources are decoded, before
   `ecs.Load` puts the saved cells' entities over a grid they are not of; the engine ends the
   game on any load it cannot carry out.
+- **A walk through a map's cells** (stage W6b, 2026-11-27): `Through` keeps to a strip's line,
+  leaves it abreast of where it goes within the stretch's `Feet`, and crosses through the
+  stretch the two cells share, never its chord: a stretch bends (a strip's side 140 m long, a
+  ring round an island) and its chord lies tens of metres off it. The stretches and each
+  step's length are worked out as a cell is first asked for (`stretchesOf`, `runsOf`: 12 B a
+  neighbour; worked out as the grid was read they took the island's read from 1.1 s to 6 s): a
+  portal's end lies on its cell's outline, one of the two often on an edge, a corner of the
+  other cell alone, and their order is no ring's, so the way round is the one lying on the
+  neighbour's outline. What still strays (2 % of the island's walks past 0.25 m) are the legs
+  between a line and a stretch across the bays of a verge's ragged outer side or a junction's
+  middle that is not convex, nothing working an outline out as it walks; and, to 83 m, a walk
+  whose `Feet` lie at its line's far end from the stretch they are of.
 - **Units over a map's cells** (stage W5, 2026-11-27): the square game's walker unchanged, its
   level's rows naming a cell by a place `[x, y]` in metres (`leveler.placed`, the lattice's
   `[column, row]` untouched), standing at its cell's middle. Any number a cell

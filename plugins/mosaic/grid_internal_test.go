@@ -58,6 +58,7 @@ func coreHolds(t *testing.T, level *mapfile.File) {
 		"off its cell's outline at most, %.3g m off the neighbour's", g.CellCount(), links,
 		points, own, other)
 	passageHolds(t, g, level, tolerance)
+	walkHolds(t, g, tolerance)
 }
 
 // alongKinds are the kinds of the board's cells the rules lay by rows along a path: each has a

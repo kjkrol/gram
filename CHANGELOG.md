@@ -186,6 +186,12 @@
 - `board/grid`: a mapped grid's line of a cell (`Mapped.Way`), the width of a passage to a
   neighbour (`Mapped.Width`), where it lies along the line (`Mapped.Feet`) and the ground's
   height at a cell's middle as the level keeps it (`Mapped.HeightOf`).
+- `board/grid`: what every grid tells of the way between two neighbours: how wide it is
+  (`Grid.PassageWidth`) and the places a walk from a place in one cell to a place in the next,
+  or within a cell, passes (`Grid.Through`). A lattice's way has no bound and its walk runs
+  straight to where it goes; a mapped grid's way is as wide as the stretch the two share, its
+  walk keeps to a strip's line till abreast of where it goes and crosses onto the next line
+  within its stretch, a cell of no line crossed straight through the stretch the two share.
 
 **Fixed**
 - `mosaic.Bake`: a cell's portal is the longest stretch of edge its outline and its
@@ -249,6 +255,9 @@
   anchor: a step (`StepOf`), its cost and the distance run between middles, a cell's height
   and a step's rise are read there. A game saved over a level of before is refused
   (`Mapped.Geometry` counts the middles, lines, portals, widths and feet).
+- Breaking: `board/grid.Grid` asks `PassageWidth` and `Through` of a grid of a game's own. A
+  mapped grid's step costs the length of its walk from middle to middle (`NeighborCost`),
+  worked out as a cell is first asked for, its distance still the straight way between them.
 - Breaking: `board/grid.Grid` is what every grid answers, its directions apart: a cell's
   neighbours one by one, `Degree(c)` of them (`Toward(c, i)` for `i` below it), which of its
   neighbour's own a cell is (`Back`), the step between their middles (`StepOf`) and the edge
