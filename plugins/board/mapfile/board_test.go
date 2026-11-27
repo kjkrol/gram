@@ -16,8 +16,8 @@ import (
 const rules = 7
 
 // aBoard is a board over the level in testdata cut in tiles of 128 m: a lane's cell across the
-// seam at x 128, a verge's in one tile, a road told plainly over three, and a mask from one
-// tile into the next
+// seam at x 128 with its line, a verge's in one tile, a road told plainly over three, and a
+// mask from one tile into the next
 func aBoard() *mapfile.Board {
 	inf := float32(math.Inf(1))
 	return &mapfile.Board{
@@ -41,7 +41,8 @@ func aBoard() *mapfile.Board {
 			{geom.NewVec(290, 290), geom.NewVec(310, 290), geom.NewVec(300, 310)},
 		},
 		Cells: []mapfile.BoardCell{
-			{Group: 1, Stretch: 4, Strip: 1, Junction: -1, Piece: 0},
+			{Group: 1, Stretch: 4, Strip: 1, Junction: -1, Piece: 0,
+				Way: []geom.Vec{geom.NewVec(100, 50), geom.NewVec(150, 50.5)}},
 			{Group: 2, Kind: 2, Stretch: 9, Strip: 3, Junction: -1, Piece: 1},
 		},
 	}
@@ -157,6 +158,15 @@ func TestABoardOfOtherRulesOrNoneIsRefused(t *testing.T) {
 	if _, err := l.BoardWithin(everywhere(), rules); err == nil ||
 		!strings.Contains(err.Error(), "the rules of version 8") {
 		t.Errorf("a tile of other rules: %v", err)
+	}
+	// the layout before, whose cells kept no line
+	raw[4] = 1
+	if err := os.WriteFile(filepath.Join(dir, tile), raw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := l.BoardWithin(everywhere(), rules); err == nil ||
+		!strings.Contains(err.Error(), "format 1") {
+		t.Errorf("a tile of the format before: %v", err)
 	}
 	// and a file of another layout
 	raw[4] = 9

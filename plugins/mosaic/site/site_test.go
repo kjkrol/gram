@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/kjkrol/aabbworld/geom"
+	"github.com/kjkrol/gram/internal/f32"
 	"github.com/kjkrol/gram/plugins/board/mapfile"
 	"github.com/kjkrol/gram/plugins/mosaic/site"
 	roads "github.com/kjkrol/gram/plugins/roads/site"
@@ -117,6 +118,39 @@ func TestAStripIsACellFromEndToEndCutEvery400m(t *testing.T) {
 			if a.Piece+1 != c.Piece || a.Strip != c.Strip {
 				t.Errorf("across the cut at %g, %g: %+v and %+v", cut, y, a, c)
 			}
+		}
+	}
+}
+
+// TestAStripsCellHasItsLineAlongItsRoad lays a straight road of two lanes in three pieces:
+// each strip's cell has a line from its piece's start to its end the way the road runs, within
+// its strip across.
+func TestAStripsCellHasItsLineAlongItsRoad(t *testing.T) {
+	_, b, _ := board(t, line{"residential", nil,
+		[]geom.Vec{geom.NewVec(0, 100), geom.NewVec(1000, 100)}})
+	// how far off the road's line each kind's strip lies across, metres
+	bands := map[site.Kind][2]float32{
+		site.Lane: {0, 3}, site.Pavement: {3, 5}, site.Verge: {5, 6.5},
+	}
+	for g, c := range b.Cells {
+		way := b.Ways[g]
+		if len(way) < 2 {
+			t.Errorf("the %v's cell %+v has no line", c.Kind, c)
+			continue
+		}
+		band := bands[c.Kind]
+		for k, u := range way {
+			if off := f32.Abs(u.Y - 100); off <= band[0] || off >= band[1] {
+				t.Errorf("the %v's cell %+v has its line's place %v %g m off the road's", c.Kind,
+					c, u, off)
+			}
+			if k > 0 && u.X <= way[k-1].X {
+				t.Errorf("the %v's cell %+v has its line run back at %v", c.Kind, c, u)
+			}
+		}
+		if run := way[len(way)-1].X - way[0].X; run < 320 {
+			t.Errorf("the %v's cell %+v has a line of %g m along its road's piece of 333 m",
+				c.Kind, c, run)
 		}
 	}
 }

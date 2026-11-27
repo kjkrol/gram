@@ -421,15 +421,23 @@ Madeira at 100 m a cell, gram's own examples till v0.22.0.
 - **A board over a map's cells** (`grid.DefaultGrids.Mosaic`, 2026-11-26, stage W1b): the
   grid is the level's cells read whole at the start (the island's 407 342, 14 M corners: about
   1.1 s on eight cores, ~180 MB), every cell an entity at Setup as on a square board; a cell's
-  middle is its anchor, `CellAt` a square of 32 m of the index then the outline (a place on an
-  edge two share is the cell a ray across leaves it in, so none is in two), `CellSpan` the
-  index's side; since W4 its neighbours are the level's, in the level's order (`Back` from an
-  index built as it is read, `StepOf` anchor to anchor, `Portal` as kept). A portal is the
+  middle is the level's (stage W6a: halfway along a strip's line, else its outline's deepest
+  place; the anchor, the cell's westmost point, stays its identity in the files alone: at a
+  strip's end, up to 400 m from its other), `CellAt` a square of 32 m of the index then the
+  outline (a place on an edge two share is the cell a ray across leaves it in, so none is in
+  two), `CellSpan` the index's side; since W4 its neighbours are the level's, in the level's
+  order (`Back` from an index built as it is read, `StepOf` middle to middle, `Portal` as
+  kept). A portal is the
   longest stretch both outlines share, worked out of the two rings alone, never by probing the
   plane across an edge's middle (a run's last edge reached past the border, 260 m off at a
   point-toucher): rings agree only within a centimetre (straightened to a millimetre, float32
   at 48 km), and an edge of one leaving the other within that slack ends a stretch at a corner
-  of one alone, so its ends are snapped to the corner nearest both. `Lay` takes the
+  of one alone, so its ends are snapped to a corner of both, the least within the slack. The
+  bake works it out on both sides and keeps the lesser number's for the pair (`pair`): each
+  side's own told other ends for a ring all round, cells met at several points and ends among
+  corners a centimetre apart (436 pairs on the island). A strip's line (`Mapped.Way`) is the
+  rules' (`site.Board.Ways`, through `board.bin`), never worked out of the outline: the bake
+  reads the board from the level's files. `Lay` takes the
   kinds from the level's `geography: board:` table and the drawn surfaces' from `surfaces:`
   (`Read.Surface`, the topography's colours); a level of its own ground, kinds or ways is
   refused there, and so is a world whose unit is not the map's metre. Saved whole (stage W2):
@@ -440,7 +448,7 @@ Madeira at 100 m a cell, gram's own examples till v0.22.0.
   game on any load it cannot carry out.
 - **Units over a map's cells** (stage W5, 2026-11-27): the square game's walker unchanged, its
   level's rows naming a cell by a place `[x, y]` in metres (`leveler.placed`, the lattice's
-  `[column, row]` untouched), standing at its cell's anchor. Any number a cell
+  `[column, row]` untouched), standing at its cell's middle. Any number a cell
   (`cell.MultipleOccupancy`, the user's word: cells of 4 m to 400 m), bodies kept apart by
   collision among themselves: `WithCollision` hands collision no field without a lattice (the
   user's rule: collision does not stand on Voronoi; the field's generic path would have tested
@@ -457,7 +465,10 @@ Madeira at 100 m a cell, gram's own examples till v0.22.0.
   asked); the mesh's `Ground.HeightAt` likewise while the meshes read stand (`reading`), a
   bucket's triangles' corners together (`near`). Both answer bit for bit what the whole rings
   and the mesh did; a hint of the cell found last would make the answer in a sliver two rings
-  share within their centimetre hang on what was asked before, so none is kept.
+  share within their centimetre hang on what was asked before, so none is kept. A cell's level
+  (`Relief.Altitude`, a step's rise, the pace, a route's price) is the map's own height at its
+  middle (`Mapped.HeightOf`, stage W6a), never the ground read there: read through the mesh it
+  moved as the cameras did, a cell far from them answering from the coarse ground.
 - **A hex board keeps to a rectangle** (the user's word, 2026-11-21: the parallelogram was a
   bug): every other row half a cell east. A cell's id stays axial and so does all geometry
   (`CellCenter`, `CellAt`, `Step`, `Offset`); only which cells exist and their numbering

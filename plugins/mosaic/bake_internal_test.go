@@ -507,10 +507,40 @@ func TestABakedLevelKeepsTheCellsOfTheGame(t *testing.T) {
 	coreHolds(t, read)
 }
 
+// TestABakedFlatGroundHoldsTheGridsContract bakes testdata/flat, its road's strips among its
+// flat squares and its hill's single points, in tiles of 512 m, and holds what the board's grid
+// reads of it (coreHolds).
+func TestABakedFlatGroundHoldsTheGridsContract(t *testing.T) {
+	const side = 2048
+	dir := t.TempDir()
+	if err := Cut(os.DirFS("testdata/flat"), "level.yaml", dir, Cutting{Tile: 512}); err != nil {
+		t.Fatal(err)
+	}
+	worked, err := Load(os.DirFS(dir), "level.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := mapfile.CutBoard(dir, "level.yaml", worked.Lay(side, side).Kept()); err != nil {
+		t.Fatal(err)
+	}
+	m, err := Load(os.DirFS(dir), "level.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := Bake(m, worked.Roads, side, side, dir, "level.yaml", Baking{}); err != nil {
+		t.Fatal(err)
+	}
+	read, err := mapfile.Load(os.DirFS(dir), "level.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	coreHolds(t, read)
+}
+
 // TestAPortalIsTheLongestStretchBothOutlinesShare holds a cell's portal to the outlines it lies
-// between: a stretch ending where a third cell meets the side, the longer of two, a point, a
-// ring all round both ways, outlines millimetres apart, and an edge leaving the side within
-// reach of it.
+// between, and its length along them: a stretch ending where a third cell meets the side, the
+// longer of two, a point, the least of two points, a ring all round both ways, outlines
+// millimetres apart, and an edge leaving the side within reach of it.
 func TestAPortalIsTheLongestStretchBothOutlinesShare(t *testing.T) {
 	v := geom.NewVec
 	box := [][]geom.Vec{{v(0, 0), v(4, 0), v(4, 2), v(0, 2)}}
@@ -524,23 +554,27 @@ func TestAPortalIsTheLongestStretchBothOutlinesShare(t *testing.T) {
 		name          string
 		rings, theirs [][]geom.Vec
 		want          [2]geom.Vec
+		length        float64
 	}{
 		{"to a third cell", box, [][]geom.Vec{{v(0, 2), v(2, 2), v(2, 3), v(0, 3)}},
-			[2]geom.Vec{v(2, 2), v(0, 2)}},
+			[2]geom.Vec{v(2, 2), v(0, 2)}, 2},
 		{"the longer of two", [][]geom.Vec{{v(0, 0), v(10, 0), v(10, 2), v(0, 2)}},
 			[][]geom.Vec{{v(0, 2), v(3, 2), v(3, 3), v(6, 3), v(6, 2), v(10, 2), v(10, 5),
 				v(0, 5)}},
-			[2]geom.Vec{v(10, 2), v(6, 2)}},
+			[2]geom.Vec{v(10, 2), v(6, 2)}, 4},
 		{"a point", [][]geom.Vec{{v(0, 0), v(1, 0), v(1, 1), v(0, 1)}},
-			[][]geom.Vec{{v(1, 1), v(2, 1), v(2, 2), v(1, 2)}}, [2]geom.Vec{v(1, 1), v(1, 1)}},
-		{"a hole all round", holed, island, [2]geom.Vec{v(4, 4), v(6, 6)}},
-		{"an island all round", island, holed, [2]geom.Vec{v(4, 4), v(6, 6)}},
+			[][]geom.Vec{{v(1, 1), v(2, 1), v(2, 2), v(1, 2)}}, [2]geom.Vec{v(1, 1), v(1, 1)}, 0},
+		{"the least of two points", box,
+			[][]geom.Vec{{v(0, 2), v(2, 3), v(4, 2), v(4, 5), v(0, 5)}},
+			[2]geom.Vec{v(0, 2), v(0, 2)}, 0},
+		{"a hole all round", holed, island, [2]geom.Vec{v(4, 4), v(6, 6)}, 8},
+		{"an island all round", island, holed, [2]geom.Vec{v(4, 4), v(6, 6)}, 8},
 		{"millimetres apart", box, [][]geom.Vec{{v(0, 2.003), v(2, 2.002), v(2, 3), v(0, 3)}},
-			[2]geom.Vec{v(2, 2.002), v(0, 2.003)}},
+			[2]geom.Vec{v(2, 2.002), v(0, 2)}, 2},
 		{"leaving within reach",
 			[][]geom.Vec{{v(0, 0), v(4, 0), v(4, 2), v(1, 2), v(0, 3)}},
 			[][]geom.Vec{{v(4, 2), v(4, 4), v(0.5, 4), leaving, v(1, 2)}},
-			[2]geom.Vec{v(4, 2), v(1, 2)}},
+			[2]geom.Vec{v(4, 2), v(1, 2)}, 3},
 	}
 	for _, c := range cases {
 		run := portalOf(c.rings, sidesOf(c.rings, nil), boxOf(slices.Concat(c.rings...)),
@@ -548,5 +582,70 @@ func TestAPortalIsTheLongestStretchBothOutlinesShare(t *testing.T) {
 		if run.ends != c.want && run.ends != [2]geom.Vec{c.want[1], c.want[0]} {
 			t.Errorf("%s: the portal runs %v, want %v", c.name, run.ends, c.want)
 		}
+		if math.Abs(run.length-c.length) > 0.02 {
+			t.Errorf("%s: the portal %g long, want %g", c.name, run.length, c.length)
+		}
+		if first, last := run.run[0], run.run[len(run.run)-1]; first != run.ends[0] ||
+			!run.round && last != run.ends[1] {
+			t.Errorf("%s: the portal's corners %v from %v to %v", c.name, run.run, run.ends[0],
+				run.ends[1])
+		}
+	}
+}
+
+// TestAPairOfNeighboursSharesThePortalTheLesserWorkedOut pairs two cells told a portal each,
+// a centimetre apart: the greater tells the lesser's, its ends the other way round, as wide,
+// its kerb the other way up and its feet along its own line.
+func TestAPairOfNeighboursSharesThePortalTheLesserWorkedOut(t *testing.T) {
+	v := geom.NewVec
+	a := &baked{cell: mapfile.Cell{ID: 0, Neighbours: []mapfile.Neighbour{{ID: 1,
+		Portal: [2]geom.Vec{v(10, 0), v(0, 0)}, Width: 10, Kerb: 0.1}}},
+		runs: [][]geom.Vec{{v(10, 0), v(5, 0), v(0, 0)}}}
+	b := &baked{cell: mapfile.Cell{ID: 1, Way: []geom.Vec{v(-5, -2), v(20, -2)},
+		Neighbours: []mapfile.Neighbour{{ID: 0, Portal: [2]geom.Vec{v(0, 0.01), v(10, 0)},
+			Width: 9.99, Kerb: -0.12}}},
+		runs: [][]geom.Vec{{v(0, 0.01), v(10, 0)}}}
+	pair([]*baked{b, a}, []*baked{a, b})
+	want := mapfile.Neighbour{ID: 0, Portal: [2]geom.Vec{v(0, 0), v(10, 0)}, Width: 10,
+		Kerb: -0.1, Feet: [2]float32{5, 15}}
+	if got := b.cell.Neighbours[0]; got != want {
+		t.Errorf("the greater tells %+v, want %+v", got, want)
+	}
+	if got := a.cell.Neighbours[0]; got.Portal != [2]geom.Vec{v(10, 0), v(0, 0)} ||
+		got.Feet != [2]float32{} {
+		t.Errorf("the lesser tells %+v", got)
+	}
+}
+
+// TestAStripsLineIsKeptWithinItsCell holds a line laid along a bent strip to its cell: its
+// places past the cell at either end left out, those lying straight thinned away, its middle
+// halfway along it.
+func TestAStripsLineIsKeptWithinItsCell(t *testing.T) {
+	v := geom.NewVec
+	// a strip 2 m wide, bent at a right angle round (10, 0)
+	rings := [][]geom.Vec{{v(0, -1), v(11, -1), v(11, 10), v(9, 10), v(9, 1), v(0, 1)}}
+	way := []geom.Vec{v(-1, 0), v(0.5, 0), v(3, 0), v(6, 0.05), v(10, 0), v(10, 4), v(10, 9.5),
+		v(10, 11)}
+	got := wayIn(way, rings, 0.25)
+	want := []geom.Vec{v(0.5, 0), v(10, 0), v(10, 9.5)}
+	if !slices.Equal(got, want) {
+		t.Errorf("the line kept %v, want %v", got, want)
+	}
+	if m := middleOf(got, rings, boxOf(rings[0]), v(0, -1)); m != v(10, 0) {
+		t.Errorf("the middle %v, want halfway along the line", m)
+	}
+	if wayIn([]geom.Vec{v(-2, 0), v(-1, 0), v(0.5, 0)}, rings, 0.25) != nil {
+		t.Error("a line of one place within its cell kept")
+	}
+}
+
+// TestACellsMiddleWithoutALineIsDeepWithinIt holds the middle of a cell of no line to the
+// deepest place of its outline: a triangle's, round its inscribed circle's middle.
+func TestACellsMiddleWithoutALineIsDeepWithinIt(t *testing.T) {
+	v := geom.NewVec
+	rings := [][]geom.Vec{{v(100, 100), v(106, 100), v(100, 108)}}
+	m := middleOf(nil, rings, boxOf(rings[0]), v(100, 100))
+	if d := depth(rings, m); d < 2-deepPrecision || dist64(m, v(102, 102)) > 0.2 {
+		t.Errorf("the middle %v lies %g m deep, want about (102, 102), 2 m deep", m, d)
 	}
 }

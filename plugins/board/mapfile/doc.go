@@ -24,7 +24,8 @@
 // # Ground
 //
 // What a board's ground is drawn and played by, baked once, is kept in its tiles beside the
-// board: a tile's [Cell]s of the game's, outlines, neighbours and portals ([KeepCells],
+// board: a tile's [Cell]s of the game's, middles, outlines, strips' lines, neighbours and the
+// stretches of edge they share, one portal a pair with its width and its feet ([KeepCells],
 // [File.CellsOf]), and its [Ground], meshes a sector and the levels each is drawn at in the
 // layout a GPU draws them in ([KeepGround], [File.GroundOf], [Ground.Read], [PackVertex]); the
 // manifest says the tolerances they were drawn at ([KeepGrounded], [File.GroundKept]).

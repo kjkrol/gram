@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"slices"
 	"testing"
 
 	"github.com/kjkrol/aabbworld/geom"
@@ -232,7 +233,8 @@ func TestABlockTakesWhatTheBlockHoldingACellsLeastPointMadeOfIt(t *testing.T) {
 }
 
 // sameBoards holds a board laid a block at a time to one laid whole: every point as it is, of
-// a cell of the same points and the same kind and place on the roads, every mask once
+// a cell of the same points, the same kind and place on the roads and the same line, every
+// mask once
 func sameBoards(t *testing.T, parted, whole *site.Board) {
 	t.Helper()
 	if len(parted.Cells) != len(whole.Cells) || len(parted.Points) != len(whole.Points) ||
@@ -268,6 +270,10 @@ func sameBoards(t *testing.T, parted, whole *site.Board) {
 			}
 			if wc != pc {
 				t.Fatalf("a cell laid a block at a time %+v, laid whole %+v", pc, wc)
+			}
+			if !slices.Equal(parted.Ways[g-1], whole.Ways[w-1]) {
+				t.Fatalf("the cell %+v laid a block at a time along %v, laid whole along %v", pc,
+					parted.Ways[g-1], whole.Ways[w-1])
 			}
 		}
 	}

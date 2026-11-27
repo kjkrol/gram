@@ -146,14 +146,15 @@
   `File.HeightStep`.
 - `board/grid`: a grid of the cells round points a map laid in a level's tiles
   (`DefaultGrids.Mosaic`, `Mapped`): each cell the level's own, numbered as the level numbers
-  it, its anchor its middle, found at a place through squares of 32 m that are an index alone;
+  it, its middle the level's, found at a place through squares of 32 m that are an index alone;
   read on every processor at once, a level of other rules refused.
 - `board`: a level laid over such a grid lays every cell as the kind its geography's `board`
   table names for the map's kind, and says which kind of cell each kind of the map's ground is
   drawn as (`surfaces`, `Read.Surface`); the ground, the kinds and the ways are the map's alone.
 - `topography`: over a mapped grid the relief is the level's meshes of its ground: the height at
   a place through the triangle of the finest mesh read there, the ground from afar where none
-  is, a cell's level the ground at its anchor, a step's rise from anchor to anchor; the ground
+  is, a cell's level the map's own height at its middle whatever mesh is read
+  (`grid.Mapped.HeightOf`), a step's rise from middle to middle; the ground
   drawn sector by sector as the level keeps it, read on workers of its own as a camera first
   sees it, the coarser drawn till it is and the ground from afar at L5 (its tiles one mesh,
   drawn in one call), in the frame's light, the clouds' shade a pixel at a time and the haze;
@@ -169,13 +170,31 @@
 - `board`: units over a map's cells: a level's row names a cell by a place in it, `[x, y]` in
   metres, as a lattice's by its column and row; a unit stands, walks and is driven on the
   cell under its middle, on the ground drawn, and falls where its domain may not stand.
+- `board/mapfile`: what a level's cells carry of the way through them: a cell's middle, where
+  one stands in it and aims at, its height the ground's there (`Cell.Middle`); the line
+  through the middle of a strip's cell from its start to its end (`Cell.Way`, a board's
+  `BoardCell.Way`); how long the stretch a cell shares with a neighbour is along the edge
+  (`Neighbour.Width`) and where along the cell's line it lies (`Neighbour.Feet`).
+- `mosaic/site`: every strip's cell's line as its rows were laid (`Board.Ways`): a lane, a
+  pavement, a verge, a separator, a pedestrian street, a footway, a green strip, a track's way
+  and steps, at each station the place amid the cell's rows, in order along the path.
+- `mosaic.Bake`: a strip's cell keeps its line as far as it lies within the cell, thinned to
+  the standard scale's tolerance; a cell's middle is halfway along its line, else the place of
+  its outline deepest within it.
+- `board/grid`: a mapped grid's line of a cell (`Mapped.Way`), the width of a passage to a
+  neighbour (`Mapped.Width`), where it lies along the line (`Mapped.Feet`) and the ground's
+  height at a cell's middle as the level keeps it (`Mapped.HeightOf`).
 
 **Fixed**
 - `mosaic.Bake`: a cell's portal is the longest stretch of edge its outline and its
-  neighbour's share, each end a corner of one lying on the other; a neighbour met at a point
-  alone has that point, one all round a ring the ring from its first corner to the one halfway
-  round. A stretch's last edge reached past where the two part, and a neighbour met at a point
-  had the cell's corner nearest its anchor, up to 260 m off on the island.
+  neighbour's share, each end a corner of one lying on the other, worked out once for the pair:
+  either tells the same two ends, in the order its own outline runs; a neighbour met at points
+  alone has the least of them, one all round a ring the ring from its least corner to the one
+  farthest from it, an end within a centimetre of several corners the least of them. A
+  stretch's last edge reached past where the two part, and a neighbour met at a point had the
+  cell's corner nearest its anchor, up to 260 m off on the island; the two of a pair told
+  different ends where a ring ran all round, the cells met at several points or an end lay
+  among corners a centimetre apart.
 - `mosaic.Bake` writes the same files on every run where a window's plane holds few points too,
   the mosaic library walking a plane's squares in order: the faces of the kerbs went to either
   cell beside them.
@@ -219,8 +238,13 @@
   leaves it over.
 
 **Changed**
-- `board/mapfile`: `cells.bin` of format 2, its portals on both cells' outlines: a level baked
-  before is refused, to be baked anew.
+- `board/mapfile`: `cells.bin` of format 3, a pair's one portal on both cells' outlines, the
+  cells' middles, lines and widths in it; `board.bin` of format 2, a cell's line in it: a level
+  baked or laid before is refused, to be laid and baked anew.
+- `board`: a mapped grid's middle of a cell (`CellCenter`) is the level's middle, no longer its
+  anchor: a step (`StepOf`), its cost and the distance run between middles, a cell's height
+  and a step's rise are read there. A game saved over a level of before is refused
+  (`Mapped.Geometry` counts the middles, lines, portals, widths and feet).
 - Breaking: `board/grid.Grid` is what every grid answers, its directions apart: a cell's
   neighbours one by one, `Degree(c)` of them (`Toward(c, i)` for `i` below it), which of its
   neighbour's own a cell is (`Back`), the step between their middles (`StepOf`) and the edge
@@ -237,7 +261,7 @@
   component and its field, goke's `FormatError` or `LayoutError` beneath them. The board no
   longer tells the width of the links in a save.
 - `board`: the grid of a level's own cells (`DefaultGrids.Mosaic`) answers every cell's
-  neighbours as the level lists them, the way back, the step between their anchors and the
+  neighbours as the level lists them, the way back, the step between their middles and the
   portal it keeps; a level of a cell with more neighbours than 32 is refused. The bridges',
   roads' and tunnels' planners refuse its cells, laying on a lattice alone.
 - `board`: `WithCollision` over a map's own cells, no lattice, gives collision no field: nothing

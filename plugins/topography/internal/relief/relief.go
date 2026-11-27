@@ -47,8 +47,10 @@ type Relief struct {
 	version   uint64
 	touched   func(c cell.ID)
 	low, high float32
-	// the ground at the diagram's points, over a grid no lattice: nil over one
+	// the ground at the diagram's points and each cell's level as the map keeps it, over a grid
+	// no lattice: nil over one
 	points Points
+	levels Levels
 }
 
 // Points is the ground's height anywhere over a grid of cells round points, as a map draws it:
@@ -58,10 +60,15 @@ type Points interface {
 	Span() (low, high float32)
 }
 
-// Over is the ground points tells over g, a grid no lattice, a cell's level the ground at its
-// middle: no corner of it is the relief's to set.
-func Over(g grid.Grid, points Points) *Relief {
-	r := &Relief{grid: g, points: points}
+// Levels is each cell's level over a grid of cells round points, as the map keeps it.
+type Levels interface {
+	HeightOf(c cell.ID) float32
+}
+
+// Over is the ground points tells over g, a grid no lattice, a cell's level the one levels
+// keeps, the ground at its middle: no corner of it is the relief's to set.
+func Over(g grid.Grid, points Points, levels Levels) *Relief {
+	r := &Relief{grid: g, points: points, levels: levels}
 	if b, ok := g.(*board.BoardRead); ok {
 		r.board = b
 	}
@@ -123,7 +130,7 @@ func (r *Relief) Lattice() (cols, rows int, cell float32, heights []float32, ok 
 func (r *Relief) CopyInto(dst *Relief) {
 	if dst.grid == nil {
 		*dst = Relief{grid: r.grid, lat: r.lat, sq: r.sq, square: r.square, cols: r.cols,
-			rows: r.rows, cornered: r.cornered, points: r.points}
+			rows: r.rows, cornered: r.cornered, points: r.points, levels: r.levels}
 	}
 	if dst.version == r.version && len(dst.values) == len(r.values) {
 		return
@@ -301,10 +308,11 @@ func (r *Relief) setValue(v vertex, h float32) bool {
 	return true
 }
 
-// Altitude is c's ground level, the mean of its corners.
+// Altitude is c's ground level, the mean of its corners; over a grid of cells round points the
+// map's own, whatever of the ground drawn is read.
 func (r *Relief) Altitude(c cell.ID) float32 {
-	if r.points != nil {
-		return r.points.HeightAt(r.grid.CellCenter(c))
+	if r.levels != nil {
+		return r.levels.HeightOf(c)
 	}
 	if !r.square {
 		return r.levelOf(c)

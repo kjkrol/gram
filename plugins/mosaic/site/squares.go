@@ -350,11 +350,15 @@ func (b *builder) laySquares() {
 			}
 			return b.numberOf(Verge, -1-sq.q, 0)
 		}
+		round := lineOf(append(slices.Clone(sq.poly), sq.poly[0]))
 		put := func(at xy, cell Cell, apart float64) {
 			p := b.point(at, cell.Kind, 0)
 			p.Height += b.ground(at)
 			c := cand{p: p, kind: cell.Kind, cell: cell, thing: sq.thing, apart: apart,
 				turn: turn, test: cell.Kind, square: of}
+			if !sq.park && cell == b.numberOf(Verge, -1-sq.q, 0) {
+				c.laid = b.outlined(round, at)
+			}
 			if sq.park {
 				c.park = sq.q + 1
 			}

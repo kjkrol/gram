@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"math"
 	"path"
+	"slices"
 	"sync"
 
 	"github.com/kjkrol/aabbworld/geom"
@@ -283,7 +284,7 @@ func (t *tiling) board(box geom.AABB, width, height float32) (*Board, error) {
 				case !ok:
 					cells[c.Group] = c
 					out.Cells = append(out.Cells, c)
-				case was != c:
+				case !sameCell(was, c):
 					return nil, fmt.Errorf("board: the group %d is a %+v in one tile, a %+v in "+
 						"another", c.Group, was, c)
 				}
@@ -291,4 +292,11 @@ func (t *tiling) board(box geom.AABB, width, height float32) (*Board, error) {
 		}
 	}
 	return out, nil
+}
+
+// sameCell reports whether two tiles tell a group alike
+func sameCell(a, b BoardCell) bool {
+	return a.Group == b.Group && a.Kind == b.Kind && a.Stretch == b.Stretch &&
+		a.Strip == b.Strip && a.Junction == b.Junction && a.Piece == b.Piece &&
+		slices.Equal(a.Way, b.Way)
 }

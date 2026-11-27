@@ -8,7 +8,7 @@ import (
 
 // Rise is how steep the step from one cell to its neighbour is: the ground's rise between their
 // middles over the run, negative downhill; 0 where the run is none. Over a grid of cells round
-// points the middles are their anchors.
+// points the middles are the level's.
 func (r *Relief) Rise(from, to cell.ID) float64 {
 	if r.square {
 		fx, fy, _ := r.lat.Coords(from)

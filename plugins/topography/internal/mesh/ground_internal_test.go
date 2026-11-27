@@ -1,6 +1,7 @@
 package mesh
 
 import (
+	"math"
 	"os"
 	"path/filepath"
 	"testing"
@@ -8,7 +9,9 @@ import (
 
 	"github.com/kjkrol/aabbworld/geom"
 	"github.com/kjkrol/gram/internal/f32"
+	"github.com/kjkrol/gram/plugins/board/grid"
 	"github.com/kjkrol/gram/plugins/board/mapfile"
+	"github.com/kjkrol/gram/plugins/topography/internal/relief"
 	"github.com/kjkrol/gram/render/gputest"
 )
 
@@ -51,6 +54,16 @@ func keepLevel(t *testing.T) *mapfile.File { return keepLevelOf(t, false) }
 // drawn from L2 to L4, where lean
 func keepLevelOf(t *testing.T, lean bool) *mapfile.File {
 	t.Helper()
+	level, err := mapfile.Load(os.DirFS(keptIn(t, lean)), "level.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return level
+}
+
+// keptIn is the folder the level is kept in
+func keptIn(t *testing.T, lean bool) string {
+	t.Helper()
 	dir := t.TempDir()
 	for col := range 2 {
 		origin := geom.NewVec(float32(256*col), 0)
@@ -78,11 +91,7 @@ func keepLevelOf(t *testing.T, lean bool) *mapfile.File {
 	if err := os.WriteFile(filepath.Join(dir, "level.yaml"), []byte(manifest), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	level, err := mapfile.Load(os.DirFS(dir), "level.yaml")
-	if err != nil {
-		t.Fatal(err)
-	}
-	return level
+	return dir
 }
 
 func near(a, b float32) bool { return f32.Abs(a-b) <= step/2+f32.Eps(a) }
@@ -213,4 +222,73 @@ func TestTheGroundFromAfarJoinedTellsEveryVertexWhereItsOwnMeshDoes(t *testing.T
 	if j, _, _ := joinWords([]*part{parts[0], far}, geom.Vec{}); j != nil {
 		t.Error("a vertex too far from the corner joined")
 	}
+}
+
+// TestACellsLevelIsTheMapsWhateverMeshIsRead holds a cell's level over the level's own cells,
+// and a step's rise, to the heights its cells keep at their middles, a metre and more off every
+// mesh's ground there: the same with the ground from afar alone, the strategic meshes read, the
+// finest read and all of them let go.
+func TestACellsLevelIsTheMapsWhateverMeshIsRead(t *testing.T) {
+	dir := keptIn(t, false)
+	box := func(x0, x1 float32) geom.AABB {
+		return geom.NewAABB(geom.NewVec(x0, 0), geom.NewVec(x1, 256))
+	}
+	ring := func(x0, x1 float32) [][]mapfile.Corner {
+		return [][]mapfile.Corner{{{At: geom.NewVec(x0, 0)}, {At: geom.NewVec(x1, 0)},
+			{At: geom.NewVec(x1, 256)}, {At: geom.NewVec(x0, 256)}}}
+	}
+	cells := [][]mapfile.Cell{
+		{{ID: 0, Kind: 17, Anchor: geom.NewVec(0, 0), Middle: geom.NewVec(128, 128),
+			Height: 30.5, Box: box(0, 256), Rings: ring(0, 256), Neighbours: []mapfile.Neighbour{
+				{ID: 1, Portal: [2]geom.Vec{geom.NewVec(256, 256), geom.NewVec(256, 0)},
+					Width: 256}}}},
+		{{ID: 1, Kind: 17, Anchor: geom.NewVec(256, 0), Middle: geom.NewVec(384, 128),
+			Height: 50.5, Box: box(256, 512), Rings: ring(256, 512),
+			Neighbours: []mapfile.Neighbour{{ID: 0, Width: 256,
+				Portal: [2]geom.Vec{geom.NewVec(256, 0), geom.NewVec(256, 256)}}}}},
+	}
+	for col, cs := range cells {
+		if err := mapfile.KeepCells(dir, col, 0, 7, cs); err != nil {
+			t.Fatal(err)
+		}
+	}
+	manifest := "size: [512, 256]\ntiles: {side: 256, tiers: [0, 3], board: {rules: 7}, " +
+		"ground: {format: 2, tolerances: {L2: 0.25, L4: 2, L5: 4}}}\n"
+	if err := os.WriteFile(filepath.Join(dir, "level.yaml"), []byte(manifest), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	level, err := mapfile.Load(os.DirFS(dir), "level.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	g, err := New(level)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cellsOf, err := grid.DefaultGrids{}.Mosaic(level, 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := relief.Over(cellsOf, g, cellsOf)
+	check := func(what string) {
+		t.Helper()
+		if a, b := r.Altitude(0), r.Altitude(1); a != 30.5 || b != 50.5 {
+			t.Errorf("%s: the cells' levels %v and %v, want the map's 30.5 and 50.5", what, a, b)
+		}
+		if rise := r.Rise(0, 1); math.Abs(rise-20.0/256) > 1e-6 {
+			t.Errorf("%s: the rise %v, want 20 m over 256", what, rise)
+		}
+	}
+	check("the ground from afar alone")
+	read(t, g, unit{0, 0, true})
+	read(t, g, unit{1, 0, true})
+	check("the strategic meshes read")
+	read(t, g, unit{0, 0, false})
+	read(t, g, unit{1, 0, false})
+	if h := g.HeightAt(geom.NewVec(128, 128)); !near(h, fine(128, 128)) {
+		t.Fatalf("the finest mesh not read: the ground %v at the first cell's middle", h)
+	}
+	check("the finest read")
+	g.forget(2)
+	check("its meshes let go")
 }

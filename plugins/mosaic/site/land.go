@@ -466,7 +466,7 @@ func (b *builder) stationsOf(l plane.Line) []station {
 		left := xyOf(pts[i+1].At).sub(at).mul(1 / frameRow)
 		p := pts[i]
 		p.At = at.add(o).placed()
-		out = append(out, station{at: at.add(o), left: left, p: p})
+		out = append(out, station{at: at.add(o), left: left, p: p, n: b.numbered()})
 	}
 	needs(out, l)
 	for i := range out {
@@ -578,6 +578,8 @@ type station struct {
 	p        plane.Point
 	// its number among the stations of the view's own the drawing may leave out, 0 none
 	id int32
+	// its number among every station laid, from 1
+	n int32
 }
 
 // squeezed reports whether a row folds back over its path at a station: on a bend tighter
@@ -626,7 +628,8 @@ func (b *builder) put(st station, r row, path *line, thing int, along, apart flo
 	p.Step = stepOf(r.kind)
 	c := cand{p: p, kind: r.kind, cell: r.cell, thing: thing, apart: apart, turn: r.turn,
 		test: r.kind, along: along, side: math.Copysign(1, float64(r.off)), square: r.square,
-		park: r.park, station: st.id}
+		park: r.park, station: st.id, laid: st.n, off: r.off}
+	b.frames[st.n-1] = frame{at: st.at, left: st.left, path: path, s: along}
 	if fi := b.footOf(thing); fi >= 0 {
 		c.foot = fi + 1
 	}

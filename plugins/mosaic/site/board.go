@@ -70,8 +70,11 @@ type Cell struct {
 type Point struct {
 	plane.Point
 	Kind Kind
-	// the station of the view's own it stands at while the board is laid, 0 none
+	// the station of the view's own it stands at while the board is laid, 0 none; the station
+	// it is laid at among every one, 0 none, and its row's offset there
 	station int32
+	laid    int32
+	off     float32
 }
 
 // Board is a network's roads laid as points of a plane, and what laying them did.
@@ -80,8 +83,11 @@ type Board struct {
 	// and the banks drawn alone. Plain are the roads told plainly for the coarse tolerances.
 	Points []Point
 	Plain  []Point
-	// Cells[g-1] is what the group g is; Masks are where the ground's own points give way.
+	// Cells[g-1] is what the group g is and Ways[g-1] the line through the middle of its strip
+	// as its rows were laid along a path, from its start to its end, none for a cell of no such
+	// strip; Masks are where the ground's own points give way.
 	Cells  []Cell
+	Ways   [][]geom.Vec
 	Masks  [][]geom.Vec
 	Report Report
 }
@@ -188,6 +194,7 @@ func Lay(n *roads.Network, cfg Config) *Board {
 	b.settle()
 	b.compact()
 	b.holdEdges()
+	b.ways()
 	return b.board
 }
 
@@ -270,6 +277,9 @@ func (b *Board) Kept() *mapfile.Board {
 		out.Cells[k] = mapfile.BoardCell{Group: uint32(k + 1), Kind: uint8(c.Kind),
 			Stretch: int32(c.Stretch), Strip: int32(c.Strip), Junction: int32(c.Junction),
 			Piece: int32(c.Piece)}
+		if k < len(b.Ways) {
+			out.Cells[k].Way = b.Ways[k]
+		}
 	}
 	return out
 }

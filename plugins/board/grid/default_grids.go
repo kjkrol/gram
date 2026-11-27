@@ -45,7 +45,19 @@ type Mapped interface {
 	// Rings calls fn with each ring of c's outline, round each of its pieces and each of its
 	// holes; fn keeps none of them.
 	Rings(c cell.ID, fn func(ring []geom.Vec))
-	// Geometry is a number of the cells, the same on every run for the same cells: a game
-	// saved over other cells is refused by it.
+	// Geometry is a number of the cells and of all the level tells of them, the same on every
+	// run for the same cells: a game saved over other cells is refused by it.
 	Geometry() uint64
+	// HeightOf is the ground's height at c's middle as the level keeps it, wherever the ground
+	// drawn is read: a cell's level.
+	HeightOf(c cell.ID) float32
+	// Way appends c's line, through the middle of the strip it is from its start to its end;
+	// none for a cell of no such strip.
+	Way(c cell.ID, dst []geom.Vec) []geom.Vec
+	// Width is how long the stretch of edge c shares with its i-th neighbour is, metres, 0
+	// where the two meet at a point.
+	Width(c cell.ID, i int) float32
+	// Feet are how far along c's Way from its start the stretch it shares with its i-th
+	// neighbour lies beside it, the least and the greatest; zeros where c has no Way.
+	Feet(c cell.ID, i int) (from, to float32)
 }

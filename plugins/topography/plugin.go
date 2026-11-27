@@ -300,7 +300,7 @@ func NewPlugin(worldPlugin *world.Plugin, boardPlugin *board.Plugin, lightPlugin
 		if ground, err = mesh.New(mapped.File()); err != nil {
 			panic(err)
 		}
-		p.relief = irelief.Over(brd, ground)
+		p.relief = irelief.Over(brd, ground, mapped)
 	} else {
 		p.relief = irelief.New(brd, boardPlugin.Write().Board().Touch)
 	}

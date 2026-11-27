@@ -22,8 +22,13 @@ type Mosaic struct {
 	width, height float32
 	level         *mapfile.File
 	anchors       []geom.Vec
+	middles       []geom.Vec
+	heights       []float32
 	boxes         []geom.AABB
 	kinds         []uint8
+	// by cell the first of its line's places in ways
+	way  []uint32
+	ways []geom.Vec
 	// by cell the first of its rings, by ring one past its last corner: a cell's rings run
 	// from rings[c] to rings[c+1]
 	rings   []uint32
@@ -35,6 +40,8 @@ type Mosaic struct {
 	nears   []uint32
 	back    []uint8
 	portals [][2]geom.Vec
+	widths  []float32
+	feet    [][2]float32
 	// the index: the squares row by row, the cells whose boxes meet each from squares[i] to
 	// squares[i+1] in inSquare
 	cols, rows int
@@ -192,9 +199,34 @@ func newMosaic(all []*mapfile.Cell, width, height float32) (*Mosaic, error) {
 		}
 		m.near[i+1] = uint32(len(m.nears))
 	}
+	m.passages(all)
 	m.backs()
 	m.index()
 	return m, nil
+}
+
+// passages keeps what the level tells of the way through each cell: its middle, its line, and
+// how wide each stretch it shares with a neighbour is and where along the line it lies
+func (m *Mosaic) passages(all []*mapfile.Cell) {
+	n, lines := len(all), 0
+	for _, c := range all {
+		lines += len(c.Way)
+	}
+	m.middles = make([]geom.Vec, n)
+	m.heights = make([]float32, n)
+	m.way = make([]uint32, n+1)
+	m.ways = make([]geom.Vec, 0, lines)
+	m.widths = make([]float32, 0, len(m.nears))
+	m.feet = make([][2]float32, 0, len(m.nears))
+	for i, c := range all {
+		m.middles[i], m.heights[i] = c.Middle, c.Height
+		m.ways = append(m.ways, c.Way...)
+		m.way[i+1] = uint32(len(m.ways))
+		for _, nb := range c.Neighbours {
+			m.widths = append(m.widths, nb.Width)
+			m.feet = append(m.feet, nb.Feet)
+		}
+	}
 }
 
 // backs finds, for every neighbour of every cell, which of the neighbour's own the cell is, on
@@ -327,13 +359,13 @@ func (m *Mosaic) Back(c cell.ID, i int) int {
 	return int(m.back[at])
 }
 
-// StepOf is the way from c's anchor to its i-th neighbour's.
+// StepOf is the way from c's middle to its i-th neighbour's.
 func (m *Mosaic) StepOf(c cell.ID, i int) geom.Vec {
 	at, ok := m.nearAt(c, i)
 	if !ok {
 		return geom.Vec{}
 	}
-	return m.CellCenter(cell.ID(m.nears[at])).Sub(m.anchors[c])
+	return m.CellCenter(cell.ID(m.nears[at])).Sub(m.middles[c])
 }
 
 // Portal is the ends of the longest stretch of edge c shares with its i-th neighbour, as the
@@ -348,12 +380,49 @@ func (m *Mosaic) Portal(c cell.ID, i int) (geom.Vec, geom.Vec) {
 
 func (m *Mosaic) Directions() int { return MosaicDirections }
 
-// CellCenter is c's anchor, the least of its points of the map's.
+// CellCenter is c's middle as the level keeps it, where one stands in it and what one aims at.
 func (m *Mosaic) CellCenter(c cell.ID) geom.Vec {
-	if c >= cell.ID(len(m.anchors)) {
+	if c >= cell.ID(len(m.middles)) {
 		return geom.Vec{}
 	}
-	return m.anchors[c]
+	return m.middles[c]
+}
+
+// HeightOf is the ground's height at c's middle as the level keeps it; 0 for no cell.
+func (m *Mosaic) HeightOf(c cell.ID) float32 {
+	if c >= cell.ID(len(m.heights)) {
+		return 0
+	}
+	return m.heights[c]
+}
+
+// Way appends c's line, through the middle of the strip it is from its start to its end; none
+// for a cell of no such strip.
+func (m *Mosaic) Way(c cell.ID, dst []geom.Vec) []geom.Vec {
+	if c >= cell.ID(len(m.middles)) {
+		return dst
+	}
+	return append(dst, m.ways[m.way[c]:m.way[c+1]]...)
+}
+
+// Width is how long the stretch of edge c shares with its i-th neighbour is, metres, 0 where
+// the two meet at a point.
+func (m *Mosaic) Width(c cell.ID, i int) float32 {
+	at, ok := m.nearAt(c, i)
+	if !ok {
+		return 0
+	}
+	return m.widths[at]
+}
+
+// Feet are how far along c's Way from its start the stretch it shares with its i-th neighbour
+// lies beside it, the least and the greatest; zeros where c has no Way.
+func (m *Mosaic) Feet(c cell.ID, i int) (from, to float32) {
+	at, ok := m.nearAt(c, i)
+	if !ok {
+		return 0, 0
+	}
+	return m.feet[at][0], m.feet[at][1]
 }
 
 // CellAt is the cell whose outline holds pos, one alone on an edge two share; where none does,
@@ -456,10 +525,10 @@ func (b *band) inside(k int, p geom.Vec) bool {
 	return in
 }
 
-// NeighborCost is how far apart the anchors of a and b lie.
+// NeighborCost is how far apart the middles of a and b lie.
 func (m *Mosaic) NeighborCost(a, b cell.ID) float64 { return m.Distance(a, b) }
 
-// Distance is how far apart the anchors of a and b lie.
+// Distance is how far apart the middles of a and b lie.
 func (m *Mosaic) Distance(a, b cell.ID) float64 {
 	d := m.CellCenter(a).Sub(m.CellCenter(b))
 	return math.Hypot(float64(d.X), float64(d.Y))
@@ -499,8 +568,9 @@ func (m *Mosaic) Rings(c cell.ID, fn func(ring []geom.Vec)) {
 	}
 }
 
-// Geometry is a number of the cells, of their kinds, anchors, boxes, outlines and neighbours,
-// the same on every run for the same cells.
+// Geometry is a number of the cells, of their kinds, anchors, middles and the heights there,
+// boxes, outlines, lines and neighbours with their portals, widths and feet, the same on every
+// run for the same cells.
 func (m *Mosaic) Geometry() uint64 {
 	m.geometryOnce.Do(func() {
 		n := len(m.kinds)
@@ -567,9 +637,27 @@ func (m *Mosaic) geometryOf(from, to int) uint64 {
 		for _, n := range m.nears[m.near[c]:m.near[c+1]] {
 			put(n)
 		}
+		m.passageOf(c, put, vec)
 	}
 	h.Write(buf)
 	return h.Sum64()
+}
+
+// passageOf puts what the level tells of the way through c into a number
+func (m *Mosaic) passageOf(c int, put func(uint32), vec func(geom.Vec)) {
+	vec(m.middles[c])
+	put(math.Float32bits(m.heights[c]))
+	put(m.way[c+1] - m.way[c])
+	for _, u := range m.ways[m.way[c]:m.way[c+1]] {
+		vec(u)
+	}
+	for at := m.near[c]; at < m.near[c+1]; at++ {
+		vec(m.portals[at][0])
+		vec(m.portals[at][1])
+		put(math.Float32bits(m.widths[at]))
+		put(math.Float32bits(m.feet[at][0]))
+		put(math.Float32bits(m.feet[at][1]))
+	}
 }
 
 // CellBoxes appends the box round c.

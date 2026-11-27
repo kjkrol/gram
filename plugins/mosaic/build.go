@@ -300,8 +300,13 @@ func (m *merging) group(i int, g plane.Group) plane.Group {
 			m.numbers[c.Kind]++
 		}
 		m.out.Cells = append(m.out.Cells, c)
+		m.out.Ways = append(m.out.Ways, nil)
 		to = plane.Group(len(m.out.Cells))
 		m.groups[least[g]] = to
+	}
+	// the line of the block holding the cell's least point, which laid it whole
+	if m.blockAt(least[g]) == i && int(g) <= len(bl.b.Ways) {
+		m.out.Ways[to-1] = bl.b.Ways[g-1]
 	}
 	bl.mapped[g] = to
 	return to

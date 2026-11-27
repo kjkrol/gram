@@ -26,7 +26,9 @@
 // the crossings cost and join, and how far the walkable cells hold together. [Bake] then lays
 // the whole ground once, a window at a time, and keeps in the level's tiles what a game draws
 // and plays it by: the cells of the game's, the ground's own among them ([GroundCell],
-// [SeaCell]), with their outlines and neighbours, and the meshes of the ground a sector and
+// [SeaCell]), with their middles, outlines and neighbours, a strip's cell with the line through
+// its middle as the rules laid it, a pair of neighbours with one portal, its width along the
+// edge and its feet along either line, and the meshes of the ground a sector and
 // level, the standard scale's only where the board lies, the overview's the ground told from
 // afar on the relief's points no nearer than about a pixel where the whole level is seen,
 // standing where its heights need them, the roads a game asks for over it ([Baking],

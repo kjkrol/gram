@@ -41,11 +41,14 @@ func linedLevel(t *testing.T) *mapfile.File {
 	}
 	west := []mapfile.Cell{
 		{ID: 0, Kind: 17, Anchor: geom.NewVec(30, 60), Box: box(0, 0, 64, 128),
-			Rings: ring(0, 0, 64, 0, 64, 128, 0, 128)},
+			Middle: geom.NewVec(30, 60),
+			Rings:  ring(0, 0, 64, 0, 64, 128, 0, 128)},
 		{ID: 1, Kind: 17, Anchor: geom.NewVec(100, 60), Box: box(64, 0, 512, 128),
-			Rings: ring(64, 0, 512, 0, 512, 128, 64, 128)},
+			Middle: geom.NewVec(100, 60),
+			Rings:  ring(64, 0, 512, 0, 512, 128, 64, 128)},
 		{ID: 2, Kind: 17, Anchor: geom.NewVec(100, 200), Box: box(0, 128, 512, 256),
-			Rings: ring(0, 128, 64, 128, 512, 128, 512, 256, 0, 256)},
+			Middle: geom.NewVec(100, 200),
+			Rings:  ring(0, 128, 64, 128, 512, 128, 512, 256, 0, 256)},
 	}
 	if err := mapfile.KeepCells(dir, 0, 0, 7, west); err != nil {
 		t.Fatal(err)

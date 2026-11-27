@@ -629,7 +629,7 @@ func (b *builder) stationAt(si int, at xy, have []float64) []float64 {
 	p, dir := r.path.frame(s)
 	pt := b.point(p, Lane, 0)
 	pt.Height += b.ground(p)
-	b.station(r, station{at: p, left: dir.left(), p: pt}, s, 0.3)
+	b.station(r, station{at: p, left: dir.left(), p: pt, n: b.numbered()}, s, 0.3)
 	return append(have, s)
 }
 
@@ -712,7 +712,7 @@ func (b *builder) footStations(f *foot, l plane.Line, from, to float64) []statio
 		pt := b.point(p, Footway, 0)
 		pt.Height = b.ground(p)
 		pt.Step = 0
-		sts = append(sts, station{at: p, left: dir.left(), p: pt})
+		sts = append(sts, station{at: p, left: dir.left(), p: pt, n: b.numbered()})
 		at = append(at, s)
 	}
 	return sts

@@ -51,13 +51,16 @@ type BoardCell struct {
 	Strip    int32
 	Junction int32
 	Piece    int32
+	// Way is the line through the middle of the strip the cell is, as the rules laid it along a
+	// path, from its start to its end; none for a cell of no such strip.
+	Way []geom.Vec
 }
 
 const (
 	// boardFile is a tile's board, in the finest tier's tiles alone
 	boardFile = "board.bin"
 	// boardFormat is the version of the file's layout, the README's
-	boardFormat = 1
+	boardFormat = 2
 	// the most of anything a board's file may count, so a damaged one asks for no memory
 	boardMost = 1 << 26
 )
@@ -95,7 +98,8 @@ func (t *tileBoard) encode() ([]byte, error) {
 		w.vecs(t.shapes[k])
 	}
 	for _, c := range t.cells {
-		w.put(c.Group, c.Kind, c.Stretch, c.Strip, c.Junction, c.Piece)
+		w.put(c.Group, c.Kind, c.Stretch, c.Strip, c.Junction, c.Piece, uint32(len(c.Way)))
+		w.vecs(c.Way)
 	}
 	if w.err != nil {
 		return nil, w.err
@@ -222,6 +226,13 @@ func decodeBoard(raw []byte) (*tileBoard, error) {
 		r.get(&c.Strip)
 		r.get(&c.Junction)
 		r.get(&c.Piece)
+		var way uint32
+		if r.get(&way); way > boardMost {
+			return nil, fmt.Errorf("a cell's way of %d places", way)
+		}
+		if way > 0 {
+			c.Way = r.vecs(int(way))
+		}
 	}
 	if r.err != nil {
 		return nil, r.err

@@ -70,7 +70,13 @@
 // float32 holds 65 km from the world's corner), the points near a junction's mirrors are met
 // in the board's order and a square is filled on a grid from its own corner.
 //
-// A [Board] is plain values: its [Point]s, its [Cell]s and its masks are written and read back
-// as they are, and kept in a level's tiles as board/mapfile keeps a board ([Board.Kept]) with
-// the version of the rules that laid it ([Rules]).
+// A strip's cell, a lane, a pavement, a verge, a separator, a pedestrian street, a footway, a
+// green strip, a track's way or steps, has a line through its middle as its rows were laid:
+// at every station of the path they stand at, the place amid its rows there, in order along
+// the path; of a cell laid along several, the one of the most stations and those going on
+// past either end of it.
+//
+// A [Board] is plain values: its [Point]s, its [Cell]s with their lines and its masks are
+// written and read back as they are, and kept in a level's tiles as board/mapfile keeps a
+// board ([Board.Kept]) with the version of the rules that laid it ([Rules]).
 package site

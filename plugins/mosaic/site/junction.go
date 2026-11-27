@@ -2,6 +2,7 @@ package site
 
 import (
 	"math"
+	"slices"
 
 	roads "github.com/kjkrol/gram/plugins/roads/site"
 	"github.com/kjkrol/mosaic/plane"
@@ -104,7 +105,7 @@ func (b *builder) endLine(j *junc, k int) {
 	stAt := at.sub(out.mul(h))
 	p := b.point(stAt, Lane, 0)
 	p.Height += b.ground(stAt)
-	st := station{at: stAt, left: left, p: p}
+	st := station{at: stAt, left: left, p: p, n: b.numbered()}
 	for side, sign := range []float64{-1, 1} {
 		if near[side] <= kerbFar {
 			continue
@@ -264,6 +265,7 @@ func (b *builder) corner(j *junc, ci int, c roads.Corner) {
 func (b *builder) closeRound(j *junc, mid func(xy, float64, int)) {
 	cell := b.numberOf(Verge, -1-len(b.net.Squares)-j.ji, 0)
 	n := len(j.outline)
+	round := lineOf(append(slices.Clone(j.outline), j.outline[0]))
 	for i := range j.outline {
 		a, c := j.outline[i], j.outline[(i+1)%n]
 		length := c.sub(a).len()
@@ -284,7 +286,7 @@ func (b *builder) closeRound(j *junc, mid func(xy, float64, int)) {
 			p := b.point(outer, Verge, j.kerb)
 			p.Height += b.ground(outer)
 			b.add(cand{p: p, kind: Verge, cell: cell, thing: -1 - j.ji, apart: 0.5,
-				turn: turnCornerVerge, test: Verge})
+				turn: turnCornerVerge, test: Verge, laid: b.outlined(round, outer)})
 		}
 	}
 }

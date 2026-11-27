@@ -15,8 +15,9 @@ import (
 const rules = 7
 
 // a map of 512 x 256 m in two tiles: a quad on the left, the right half cut across at y 128
-// into two, the lower one holding a square island, the ground at its anchors as they lie; the
-// island's portal is a corner of its ring, the whole ring bordering one cell
+// into two, the upper one a lane with a line along it, the lower one holding a square island,
+// the ground at its anchors as they lie; the island's portal is a corner of its ring, the
+// whole ring bordering one cell
 func cellsOfTheMap() []mapfile.Cell {
 	ring := func(pts ...float32) []mapfile.Corner {
 		var r []mapfile.Corner
@@ -34,30 +35,40 @@ func cellsOfTheMap() []mapfile.Cell {
 		{1, 2}: {geom.NewVec(250, 128), geom.NewVec(512, 128)},
 		{2, 3}: {geom.NewVec(420, 170), geom.NewVec(420, 170)},
 	}
+	widths := map[[2]uint32]float32{{0, 1}: 138, {0, 2}: 138, {1, 2}: 262}
+	// along the lane's line, from (280, 64) to (510, 64)
+	feet := map[[2]uint32][2]float32{{1, 0}: {0, 20}, {1, 2}: {0, 230}}
 	var of uint32
 	near := func(ids ...uint32) []mapfile.Neighbour {
 		var out []mapfile.Neighbour
 		for _, id := range ids {
 			pair := [2]uint32{min(of, id), max(of, id)}
-			out = append(out, mapfile.Neighbour{ID: id, Portal: portals[pair]})
+			out = append(out, mapfile.Neighbour{ID: id, Portal: portals[pair],
+				Width: widths[pair], Feet: feet[[2]uint32{of, id}]})
 		}
 		of++
 		return out
 	}
 	return []mapfile.Cell{
-		{ID: 0, Kind: 17, Anchor: geom.NewVec(50, 50), Box: box(0, 0, 300, 256),
+		{ID: 0, Kind: 17, Anchor: geom.NewVec(50, 50), Middle: geom.NewVec(100, 128),
+			Box:        box(0, 0, 300, 256),
 			Rings:      [][]mapfile.Corner{ring(0, 0, 300, 0, 200, 256, 0, 256)},
 			Neighbours: near(1, 2)},
-		{ID: 1, Kind: 0, Anchor: geom.NewVec(400, 50), Box: box(250, 0, 512, 128),
-			Rings:      [][]mapfile.Corner{ring(300, 0, 512, 0, 512, 128, 250, 128)},
+		{ID: 1, Kind: 0, Anchor: geom.NewVec(400, 50), Middle: geom.NewVec(395, 64),
+			Box:   box(250, 0, 512, 128),
+			Rings: [][]mapfile.Corner{ring(300, 0, 512, 0, 512, 128, 250, 128)},
+			Way: []geom.Vec{geom.NewVec(280, 64), geom.NewVec(400, 64),
+				geom.NewVec(510, 64)},
 			Neighbours: near(0, 2)},
-		{ID: 2, Kind: 18, Anchor: geom.NewVec(400, 200), Box: box(200, 128, 512, 256),
+		{ID: 2, Kind: 18, Anchor: geom.NewVec(400, 200), Middle: geom.NewVec(300, 200),
+			Box: box(200, 128, 512, 256),
 			Rings: [][]mapfile.Corner{
 				ring(250, 128, 512, 128, 512, 256, 200, 256),
 				ring(420, 170, 420, 210, 460, 210, 460, 170),
 			},
 			Neighbours: near(0, 1, 3)},
-		{ID: 3, Kind: 9, Anchor: geom.NewVec(430, 180), Box: box(420, 170, 460, 210),
+		{ID: 3, Kind: 9, Anchor: geom.NewVec(430, 180), Middle: geom.NewVec(440, 190),
+			Box:        box(420, 170, 460, 210),
 			Rings:      [][]mapfile.Corner{ring(420, 170, 460, 170, 460, 210, 420, 210)},
 			Neighbours: near(2)},
 	}
@@ -108,8 +119,11 @@ func TestAMosaicIsTheCellsItsLevelsTilesKeep(t *testing.T) {
 		if o, ok := m.Ordinal(id); !ok || o != int(c.ID) {
 			t.Errorf("cell %d's ordinal %d, %v", c.ID, o, ok)
 		}
-		if got := m.CellCenter(id); got != c.Anchor {
-			t.Errorf("cell %d's middle %v, want its anchor %v", c.ID, got, c.Anchor)
+		if got := m.CellCenter(id); got != c.Middle {
+			t.Errorf("cell %d's middle %v, want the level's %v", c.ID, got, c.Middle)
+		}
+		if got := m.Way(id, nil); !slices.Equal(got, c.Way) {
+			t.Errorf("cell %d's line %v, want the level's %v", c.ID, got, c.Way)
 		}
 		if k, ok := m.KindOf(id); !ok || k != c.Kind {
 			t.Errorf("cell %d's kind %d, %v, want %d", c.ID, k, ok, c.Kind)
@@ -154,8 +168,15 @@ func TestAMosaicsNeighboursAreTheLevelsInItsOrder(t *testing.T) {
 			if back, ok := m.Toward(n, m.Back(id, i)); !ok || back != id {
 				t.Errorf("cell %d's neighbour %d leads back to %d (%v)", c.ID, i, back, ok)
 			}
-			if s, want := m.StepOf(id, i), cells[nb.ID].Anchor.Sub(c.Anchor); s != want {
-				t.Errorf("cell %d's step to %d is %v, the anchors %v apart", c.ID, nb.ID, s, want)
+			if s, want := m.StepOf(id, i), cells[nb.ID].Middle.Sub(c.Middle); s != want {
+				t.Errorf("cell %d's step to %d is %v, the middles %v apart", c.ID, nb.ID, s, want)
+			}
+			if w := m.Width(id, i); w != nb.Width {
+				t.Errorf("cell %d's passage to %d is %g wide, want %g", c.ID, nb.ID, w, nb.Width)
+			}
+			if from, to := m.Feet(id, i); from != nb.Feet[0] || to != nb.Feet[1] {
+				t.Errorf("cell %d's passage to %d lies %g..%g along its line, want %v", c.ID,
+					nb.ID, from, to, nb.Feet)
 			}
 			if a, b := m.Portal(id, i); a != nb.Portal[0] || b != nb.Portal[1] {
 				t.Errorf("cell %d's portal to %d is %v, %v, want %v", c.ID, nb.ID, a, b,
@@ -375,6 +396,11 @@ func TestAMosaicsGeometryIsItsCellsAlone(t *testing.T) {
 		"a neighbour gone":    func(cs []mapfile.Cell) { cs[0].Neighbours = cs[0].Neighbours[:1] },
 		"a neighbour other":   func(cs []mapfile.Cell) { cs[3].Neighbours[0].ID = 1 },
 		"a corner's ring cut": func(cs []mapfile.Cell) { cs[0].Rings[0] = cs[0].Rings[0][:3] },
+		"a middle moved":      func(cs []mapfile.Cell) { cs[2].Middle.X = 301 },
+		"a line bent":         func(cs []mapfile.Cell) { cs[1].Way[1].Y = 65 },
+		"a portal moved":      func(cs []mapfile.Cell) { cs[1].Neighbours[1].Portal[1].X = 511 },
+		"a passage narrowed":  func(cs []mapfile.Cell) { cs[1].Neighbours[1].Width = 261 },
+		"a foot moved":        func(cs []mapfile.Cell) { cs[1].Neighbours[0].Feet[1] = 21 },
 	} {
 		cs := cellsOfTheMap()
 		change(cs)

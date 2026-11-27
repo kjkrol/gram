@@ -30,8 +30,9 @@
 // Over a board whose grid a map laid (grid.Mapped, a level's cells round points) the relief is
 // the level's own: its tiles' meshes of the ground drawn ahead (board/mapfile's ground.bin),
 // the height at a place read through the triangle of the finest mesh read there, the ground
-// from afar where none is, a cell's level the ground at its anchor, a step's rise from anchor to
-// anchor; nothing of it is worked out, seeded, shaped or saved.
+// from afar where none is, a cell's level the map's own height at its middle whatever mesh is
+// read, a step's rise from middle to middle; nothing of it is worked out, seeded, shaped or
+// saved.
 //
 // # Cage
 //

@@ -34,12 +34,15 @@ func mappedGrid(t *testing.T) grid.Mapped {
 	}
 	dir := t.TempDir()
 	left := []mapfile.Cell{{ID: 0, Kind: 17, Anchor: geom.NewVec(50, 50),
-		Box: box(0, 0, 300, 256), Rings: ring(0, 0, 300, 0, 200, 256, 0, 256)}}
+		Middle: geom.NewVec(50, 50),
+		Box:    box(0, 0, 300, 256), Rings: ring(0, 0, 300, 0, 200, 256, 0, 256)}}
 	right := []mapfile.Cell{
 		{ID: 1, Kind: 0, Anchor: geom.NewVec(400, 50), Box: box(250, 0, 512, 128),
-			Rings: ring(300, 0, 512, 0, 512, 128, 250, 128)},
+			Middle: geom.NewVec(400, 50),
+			Rings:  ring(300, 0, 512, 0, 512, 128, 250, 128)},
 		{ID: 2, Kind: 18, Anchor: geom.NewVec(400, 200), Box: box(200, 128, 512, 256),
-			Rings: ring(250, 128, 512, 128, 512, 256, 200, 256)},
+			Middle: geom.NewVec(400, 200),
+			Rings:  ring(250, 128, 512, 128, 512, 256, 200, 256)},
 	}
 	for col, cells := range [][]mapfile.Cell{left, right} {
 		if err := mapfile.KeepCells(dir, col, 0, 7, cells); err != nil {

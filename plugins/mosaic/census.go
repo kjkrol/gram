@@ -1016,6 +1016,7 @@ func boardRead(kept *mapfile.Board) (*site.Board, error) {
 		}
 		b.Cells = append(b.Cells, site.Cell{Kind: site.Kind(c.Kind), Stretch: int(c.Stretch),
 			Strip: int(c.Strip), Junction: int(c.Junction), Piece: int(c.Piece)})
+		b.Ways = append(b.Ways, c.Way)
 	}
 	return b, nil
 }

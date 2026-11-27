@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/kjkrol/aabbworld/geom"
@@ -159,19 +160,21 @@ func TestATilesCellsAreReadAsTheyWereKept(t *testing.T) {
 	l, dir := boarded(t)
 	cells := []mapfile.Cell{
 		{ID: 0, Kind: 0, Stretch: 4, Strip: 1, Junction: -1, Piece: 0,
-			Anchor: geom.NewVec(100, 50), Height: 3.25,
+			Anchor: geom.NewVec(100, 50), Middle: geom.NewVec(125.5, 50), Height: 3.25,
 			Box: geom.NewAABB(geom.NewVec(90, 40), geom.NewVec(160, 60)),
 			Rings: [][]mapfile.Corner{{
 				{At: geom.NewVec(90, 40), Height: 3}, {At: geom.NewVec(160, 40), Height: 3.5},
 				{At: geom.NewVec(160, 60), Height: 3.75}, {At: geom.NewVec(90, 60), Height: 3.2},
 			}},
+			Way: []geom.Vec{geom.NewVec(91, 50), geom.NewVec(125.5, 50), geom.NewVec(159, 50.25)},
 			Neighbours: []mapfile.Neighbour{
 				{ID: 7, Portal: [2]geom.Vec{geom.NewVec(90, 60), geom.NewVec(160, 60)},
-					Kerb: 0.12},
-				{ID: 9, Portal: [2]geom.Vec{geom.NewVec(160, 40), geom.NewVec(160, 60)}},
+					Kerb: 0.12, Width: 70, Feet: [2]float32{0, 68.01}},
+				{ID: 9, Portal: [2]geom.Vec{geom.NewVec(160, 40), geom.NewVec(160, 60)},
+					Width: 20, Feet: [2]float32{68.01, 68.01}},
 			}},
 		{ID: 7, Kind: 18, Stretch: -1, Strip: -1, Junction: -1, Piece: -1,
-			Anchor: geom.NewVec(95, 61), Height: 3.37,
+			Anchor: geom.NewVec(95, 61), Middle: geom.NewVec(110, 75), Height: 3.37,
 			Box: geom.NewAABB(geom.NewVec(90, 60), geom.NewVec(160, 120)),
 			Rings: [][]mapfile.Corner{
 				{{At: geom.NewVec(90, 60)}, {At: geom.NewVec(160, 60)},
@@ -179,7 +182,7 @@ func TestATilesCellsAreReadAsTheyWereKept(t *testing.T) {
 				{{At: geom.NewVec(120, 80)}, {At: geom.NewVec(110, 90)},
 					{At: geom.NewVec(130, 90)}},
 			},
-			Neighbours: []mapfile.Neighbour{{ID: 0, Kerb: -0.12,
+			Neighbours: []mapfile.Neighbour{{ID: 0, Kerb: -0.12, Width: 70,
 				Portal: [2]geom.Vec{geom.NewVec(160, 60), geom.NewVec(90, 60)}}}},
 	}
 	if err := mapfile.KeepCells(dir, 0, 0, rules, cells); err != nil {
@@ -210,13 +213,14 @@ func TestATilesCellsAreReadAsTheyWereKept(t *testing.T) {
 			t.Errorf("the byte %d changed, the cells read as kept", at)
 		}
 	}
-	// the format before kept a portal off the neighbour's outline
+	// the format before kept one portal a side, no width, middle or line
 	old := append([]byte(nil), raw...)
-	binary.LittleEndian.PutUint32(old[4:], 1)
+	binary.LittleEndian.PutUint32(old[4:], 2)
 	if err := os.WriteFile(file, old, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := l.CellsOf(0, 0, rules); err == nil {
-		t.Error("cells of the format 1 read")
+	if _, err := l.CellsOf(0, 0, rules); err == nil ||
+		!strings.Contains(err.Error(), "cells of format 2, where this reader reads 3") {
+		t.Errorf("cells of the format 2 read: %v", err)
 	}
 }

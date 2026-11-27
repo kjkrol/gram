@@ -286,14 +286,21 @@ then the points told plainly, each as columns of their count, then the masks, th
 A column of 32-bit values (a float by its bits) is written as differences: the first value as
 it is, each next as its difference from the one before, modulo 2³². A mask is its number in the
 level's board and its outline's count (`uint32` each), then its corners' x and its corners' y as
-two such columns. A cell is its group (`uint32`), its kind (`uint8`), and the stretch, strip,
+two such columns. A cell is its group (`uint32`), its kind (`uint8`), the stretch, strip,
 junction and piece of the level's roads it is of (`int32` each, -1 none), as the rules number
-them.
+them, and its line's count (`uint32`), then its places' x and y as two such columns: the line
+through the middle of the strip the cell is, from its start to its end, as the rules laid its
+rows along a path, none for a cell of no such strip. A reader refuses the format before, whose
+cells kept no line.
 
 The kinds of the mosaic's rules (`mosaic/site`, rules 7): `0` a lane, `1` a pavement, `2` a
 verge, `3` a junction's middle, `4` a roundabout's sector, `5` an island, `6` the bank beside a
 verge, drawn alone, `7` a separator, `8` an islet, `9` a square, `10` a pedestrian street, `11`
 a footway, `12` a green strip, `13` a track's way, `14` a crossing, `15` steps, `16` a car park.
+A lane, a pavement, a verge, a separator, a pedestrian street, a footway, a green strip, a
+track's way and steps have a line: at every station of the path their rows are laid along,
+the place amid the cell's rows there; of a cell laid along several paths, the one it has the
+most stations on, with those going on past either end of it.
 A cell of land no road's, a separator's, an islet's, a square's, a footway's, steps' or a
 footway's verge's, a green strip's, a car park's or the verge of a small block or of a square,
 is of no stretch, strip or junction: its piece is its number among its kind's. A crossing's is
@@ -322,28 +329,42 @@ out/
 - `KeepGround` and `KeepCells` write a tile's, `KeepGrounded` the manifest's part;
   `File.GroundKept`, `File.GroundOf` and `File.CellsOf` read them.
 
-`cells.bin`, little-endian: `GRCL`, the format's version `2` and the rules' version (`uint32`
-each), then a zlib stream of the body: four counts (`uint32`): cells, rings, corners, neighbours;
-then the cells, each a column of their count, the 32-bit ones as differences as `board.bin`'s:
+`cells.bin`, little-endian: `GRCL`, the format's version `3` and the rules' version (`uint32`
+each), then a zlib stream of the body: five counts (`uint32`): cells, rings, corners,
+neighbours, places along the cells' lines; then the cells, each a column of their count, the
+32-bit ones as differences as `board.bin`'s:
 
 | column | what |
 |---|---|
 | id | the cell's number in the level, `0` to the count of the level's cells less one: the board's by their groups' order, the ground's own after them tile by tile |
 | stretch, strip, junction, piece | of the level's roads, as `board.bin`'s cells (`int32`, -1 none); the ground's own all -1 |
-| anchor x, y, height | the least of its points of the game's, by x and then y, and the ground's height there (`float32`) |
+| anchor x, y | the least of its points of the game's, by x and then y (`float32`): the cell's identity, which tile keeps it and the order of the numbers |
+| middle x, y, height | where one stands in it and what one aims at, within its outline: halfway along its line, else the place of its outline deepest within it; and the ground's height there (`float32`) |
 | box | its outline's least x, least y, greatest x, greatest y (`float32`) |
-| rings, neighbours | how many of each it has (`uint32`) |
+| rings, neighbours, line | how many of each it has, the line's its places (`uint32`) |
 | kind | the rules' kind (`uint8`, a column of bytes); past the rules' own the ground's own and the sea's (the mosaic's: `17` and `18`) |
 
 then a column of each ring's corners' count; then the corners, x, y and the ground's height at
 the corner on the cell's side (`float32` columns), ring after ring, cell after cell: round each
 piece the way round that turns left, round each hole the other way; then the neighbours, cell
-after cell: the neighbour's id (`uint32`), the ends of the longest stretch of edge the two
-outlines share, each a corner of one lying on the other (x, y of one, x, y of the other,
-`float32`), and how much higher the ground lies on the neighbour's side of it (the kerb, metres,
-`float32`). A neighbour met at a point alone has its portal's ends both at that point, its kerb
-0, and one all round a ring of the cell's the ring from its first corner to the one halfway
-round. A reader refuses the format before, whose portals could end off the neighbour's outline.
+after cell, as columns: the neighbour's id (`uint32`); the ends of the longest stretch of edge the
+two outlines share, each a corner of one lying on the other (x, y of one, x, y of the other,
+`float32`), in the order the cell's outline runs; how much higher the ground lies on the
+neighbour's side of it (the kerb, metres, `float32`); how long the stretch is along the edge
+(the width, whole centimetres down, `uint32`); and how far along the cell's line from its start
+the stretch lies beside it, the least and the greatest of the places of the line nearest its
+corners (the feet, whole centimetres down, `uint32` each, 0 where the cell has no line); then
+the places along the cells' lines, x and y (`float32` columns), cell after cell.
+
+A pair of neighbours tells one portal, worked out once for the pair: each tells the same two
+ends, its own the other way round from the other's, the same width and its kerb the other way
+up. A neighbour met at points alone has its portal's ends both at the least of them, its kerb
+and its width 0; one all round a ring the ring from its least corner, by x and then y, to the
+corner farthest from it, the ring's whole length wide. A cell's line is its strip's line in the
+board (`board.bin`) as far as it lies within the cell, thinned to the standard scale's
+tolerance with no stretch of it crossing the outline; a cell of fewer than two places of it
+within has none. A reader refuses the format before, whose pairs could tell two portals and
+whose cells kept no middle, line or width.
 
 `ground.bin`, little-endian:
 

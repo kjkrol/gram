@@ -37,11 +37,14 @@ func mappedLevel(t *testing.T) *mapfile.File {
 		return geom.NewAABB(geom.NewVec(x0, y0), geom.NewVec(x1, y1))
 	}
 	left := []mapfile.Cell{{ID: 0, Kind: 17, Anchor: geom.NewVec(50, 50),
+		Middle: geom.NewVec(50, 50), Height: leaning(50, 50),
 		Box: box(0, 0, 300, 256), Rings: ring(0, 0, 300, 0, 200, 256, 0, 256)}}
 	right := []mapfile.Cell{
 		{ID: 1, Kind: 0, Anchor: geom.NewVec(400, 50), Box: box(250, 0, 512, 128),
+			Middle: geom.NewVec(400, 50), Height: leaning(400, 50),
 			Rings: ring(300, 0, 512, 0, 512, 128, 250, 128)},
 		{ID: 2, Kind: 18, Anchor: geom.NewVec(400, 200), Box: box(200, 128, 512, 256),
+			Middle: geom.NewVec(400, 200), Height: leaning(400, 200),
 			Rings: ring(250, 128, 512, 128, 512, 256, 200, 256)},
 	}
 	for col, cells := range [][]mapfile.Cell{left, right} {
@@ -104,7 +107,7 @@ func TestAReliefOfPointsIsTheGroundTheLevelsMeshesTell(t *testing.T) {
 		at := g.CellCenter(c)
 		want := leaning(at.X, at.Y)
 		if got := relief.Altitude(c); !near(got, want) {
-			t.Errorf("the cell %d's level %v, want the ground at its anchor %v", c, got, want)
+			t.Errorf("the cell %d's level %v, want the map's at its middle %v", c, got, want)
 		}
 		corners, level := topo.Top(c, 2)
 		if !near(level, want) || corners != [4]float32{level + 2, level + 2, level + 2, level + 2} {
@@ -112,7 +115,7 @@ func TestAReliefOfPointsIsTheGroundTheLevelsMeshesTell(t *testing.T) {
 				level, want)
 		}
 	}
-	// from anchor to anchor: east 350 m up 35, south 150 m up 7.5
+	// from middle to middle: east 350 m up 35, south 150 m up 7.5
 	for _, s := range []struct {
 		from, to cell.ID
 		want     float64

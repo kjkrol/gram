@@ -166,15 +166,17 @@ type baking struct {
 }
 
 // baked is a cell of the game's as a window finds it, the board's group it is, 0 none, and its
-// neighbours, the board's told by their groups and the ground's own by their anchors
+// neighbours, the board's told by their groups and the ground's own by their anchors, with the
+// stretch of edge it shares with each, its corners in the order its outline runs
 type baked struct {
 	cell  mapfile.Cell
 	group plane.Group
 	near  []told
+	runs  [][]geom.Vec
 }
 
 // told is a cell as another window may tell it: the board's group it is, 0 none, or else its
-// anchor
+// anchor; and its anchor all the same
 type told struct {
 	group  plane.Group
 	anchor geom.Vec
@@ -559,7 +561,6 @@ func (k *baking) cellsOf(p *plane.Plane, core geom.AABB,
 			c.Kind, c.Stretch, c.Strip = uint8(bc.Kind), int32(bc.Stretch), int32(bc.Strip)
 			c.Junction, c.Piece = int32(bc.Junction), int32(bc.Piece)
 		}
-		c.Height, _ = p.HeightAt(at)
 		rings = p.Rings(id, rings[:0])
 		sign := turning(rings)
 		lo, hi := at, at
@@ -581,8 +582,14 @@ func (k *baking) cellsOf(p *plane.Plane, core geom.AABB,
 			c.Kind = SeaCell
 		}
 		c.Box = geom.NewAABB(lo, hi)
+		if gr > 0 {
+			c.Way = wayIn(k.board.Ways[gr-1], rings, k.b.Tolerances[lod.L3])
+		}
+		c.Middle = middleOf(c.Way, rings, c.Box, at)
+		c.Height, _ = p.HeightAt(c.Middle)
 		near = p.Neighbours(id, near[:0])
 		var anchors []told
+		var runs [][]geom.Vec
 		sides = sidesOf(rings, sides[:0])
 		for _, nid := range near {
 			_, nat, no := p.Outline(nid)
@@ -594,7 +601,7 @@ func (k *baking) cellsOf(p *plane.Plane, core geom.AABB,
 			}
 			theirs = p.Rings(nid, theirs[:0])
 			run := portalOf(rings, sides, c.Box, theirs, sign)
-			nb := mapfile.Neighbour{Portal: run.ends}
+			nb := mapfile.Neighbour{Portal: run.ends, Width: float32(run.length)}
 			if run.ends[0] != run.ends[1] {
 				hIn, _ := p.HeightAt(run.in.from(run.mid, nudge))
 				hOut, _ := p.HeightAt(way{-run.in.x, -run.in.y}.from(run.mid, nudge))
@@ -602,8 +609,9 @@ func (k *baking) cellsOf(p *plane.Plane, core geom.AABB,
 			}
 			c.Neighbours = append(c.Neighbours, nb)
 			anchors = append(anchors, told{group: ng, anchor: nat})
+			runs = append(runs, run.run)
 		}
-		out = append(out, baked{cell: c, group: gr, near: anchors})
+		out = append(out, baked{cell: c, group: gr, near: anchors, runs: runs})
 	})
 	return out, err
 }
@@ -659,11 +667,14 @@ func inward(u, v geom.Vec, sign float64) way {
 // island's 48 km
 const shared = 0.01
 
-// portal is the longest stretch of edge a cell shares with a neighbour, its length, and the
-// place amid it with the way into the cell off it there
+// portal is the longest stretch of edge a cell shares with a neighbour, its length, its
+// corners of either outline from end to end, whether it runs all round a ring, and the place
+// amid it with the way into the cell off it there
 type portal struct {
 	ends   [2]geom.Vec
 	length float64
+	run    []geom.Vec
+	round  bool
 	mid    geom.Vec
 	in     way
 }
@@ -704,8 +715,8 @@ type piece struct {
 
 // portalOf is the longest stretch of a cell's outline, its rings and their sides, that a
 // neighbour's runs along, each end a corner of one lying on the other: of a ring the two share
-// all round, from its first corner to the one halfway round; where the two meet at a point
-// alone, that point.
+// all round, from its least corner to the one farthest from it; where the two meet at points
+// alone, the least of them.
 func portalOf(rings [][]geom.Vec, sides []side, box geom.AABB, theirs [][]geom.Vec,
 	sign float64) portal {
 	their := geom.NewAABB(theirs[0][0], theirs[0][0])
@@ -748,26 +759,31 @@ func portalOf(rings [][]geom.Vec, sides []side, box geom.AABB, theirs [][]geom.V
 	}
 	if best.length <= shared {
 		at := touching(rings, theirs, edges, their, near)
-		return portal{ends: [2]geom.Vec{at, at}}
+		return portal{ends: [2]geom.Vec{at, at}, run: []geom.Vec{at}}
 	}
-	best.ends = [2]geom.Vec{meeting(sides, edges, best.ends[0]), meeting(sides, edges,
-		best.ends[1])}
+	if !best.round {
+		best.ends = [2]geom.Vec{meeting(sides, edges, best.ends[0]), meeting(sides, edges,
+			best.ends[1])}
+		best.run[0], best.run[len(best.run)-1] = best.ends[0], best.ends[1]
+	}
+	d := best.ends[1].Sub(best.ends[0])
+	best.length = max(best.length, math.Hypot(float64(d.X), float64(d.Y)))
 	return best
 }
 
-// meeting is the corner of either outline, of a cell's sides or a neighbour's edges near it,
-// within shared of a corner where the two part that lies nearest both: an edge of one may leave
-// the other within shared of it
+// meeting is the least of the corners of either outline, of a cell's sides or a neighbour's
+// edges near it, within shared of a corner where the two part and of both outlines: an edge of
+// one may leave the other within shared of it, and either side tells the same corner
 func meeting(sides, edges []side, at geom.Vec) geom.Vec {
 	off := func(u geom.Vec) float32 { return max(offSides(sides, u), offSides(edges, u)) }
-	best, d := at, off(at)
+	best, found := at, off(at) < shared
 	for _, all := range [2][]side{sides, edges} {
 		for _, s := range all {
-			if e := s.u.Sub(at); e.X*e.X+e.Y*e.Y > shared*shared || s.u == best {
+			if e := s.u.Sub(at); e.X*e.X+e.Y*e.Y > shared*shared {
 				continue
 			}
-			if du := off(s.u); du < d {
-				best, d = s.u, du
+			if (!found || before(s.u, best)) && off(s.u) < shared {
+				best, found = s.u, true
 			}
 		}
 	}
@@ -848,13 +864,7 @@ func longestRound(ring []geom.Vec, sides []side, pieces []piece, sign float64) (
 	n := len(runs)
 	if round-pieces[runs[n-1].last].to+pieces[runs[0].first].at <= shared {
 		if n == 1 {
-			// all round: from the ring's first corner to its corner halfway round
-			half := 1
-			for half < len(sides)-1 && sides[half].start < round/2 {
-				half++
-			}
-			return amid(sides, portal{ends: [2]geom.Vec{ring[0], ring[half]}, length: round},
-				sides[half].start/2, sign), true
+			return allRound(ring, sides, round, sign), true
 		}
 		runs[0].first, runs[0].length = runs[n-1].first, runs[0].length+runs[n-1].length
 		runs = runs[:n-1]
@@ -867,7 +877,43 @@ func longestRound(ring []geom.Vec, sides []side, pieces []piece, sign float64) (
 	}
 	run := portal{ends: [2]geom.Vec{pieces[best.first].from, pieces[best.last].by},
 		length: best.length}
+	for k := best.first; ; k = (k + 1) % len(pieces) {
+		for _, u := range [2]geom.Vec{pieces[k].from, pieces[k].by} {
+			if len(run.run) == 0 || run.run[len(run.run)-1] != u {
+				run.run = append(run.run, u)
+			}
+		}
+		if k == best.last {
+			break
+		}
+	}
 	return amid(sides, run, math.Mod(pieces[best.first].at+best.length/2, round), sign), true
+}
+
+// allRound is the portal of a ring two cells share all round: from its least corner to the
+// corner farthest from it, the whole ring long, its place halfway between the two
+func allRound(ring []geom.Vec, sides []side, round, sign float64) portal {
+	lo := 0
+	for j, u := range ring {
+		if before(u, ring[lo]) {
+			lo = j
+		}
+	}
+	far, d := lo, float32(-1)
+	for j, u := range ring {
+		if e := u.Sub(ring[lo]); e.X*e.X+e.Y*e.Y > d {
+			far, d = j, e.X*e.X+e.Y*e.Y
+		}
+	}
+	run := portal{ends: [2]geom.Vec{ring[lo], ring[far]}, length: round, round: true}
+	for j := range ring {
+		run.run = append(run.run, ring[(lo+j)%len(ring)])
+	}
+	to := sides[far].start - sides[lo].start
+	if to < 0 {
+		to += round
+	}
+	return amid(sides, run, math.Mod(sides[lo].start+to/2, round), sign)
 }
 
 // amid is a portal with its place a distance round its ring and the way in there
@@ -889,28 +935,37 @@ func amid(sides []side, run portal, at float64, sign float64) portal {
 }
 
 // touching is where two outlines meet at a point alone, a corner of either lying on the other:
-// the one nearest the other, edges the other's sides near the first and box each one's
+// the least of those within shared of the other, else the one nearest it, edges the other's
+// sides near the first and box each one's
 func touching(rings, theirs [][]geom.Vec, edges []side, their, box geom.AABB) geom.Vec {
 	best, at := math.Inf(1), rings[0][0]
+	on := false
+	meet := func(u geom.Vec, d float64) {
+		switch {
+		case d <= shared:
+			if !on || before(u, at) {
+				best, at, on = d, u, true
+			}
+		case !on && d < best:
+			best, at = d, u
+		}
+	}
 	for _, r := range rings {
 		for _, u := range r {
 			if !holds(their, geom.NewAABB(u, u)) {
 				continue
 			}
+			d := math.Inf(1)
 			for _, e := range edges {
-				if d := float64(segDist(u, e.u, e.v)); d < best {
-					best, at = d, u
-				}
+				d = min(d, float64(segDist(u, e.u, e.v)))
 			}
+			meet(u, d)
 		}
 	}
 	for _, r := range theirs {
 		for _, u := range r {
-			if !holds(box, geom.NewAABB(u, u)) {
-				continue
-			}
-			if d := float64(dist(rings, u)); d < best {
-				best, at = d, u
+			if holds(box, geom.NewAABB(u, u)) {
+				meet(u, float64(dist(rings, u)))
 			}
 		}
 	}
@@ -927,7 +982,8 @@ func dist(rings [][]geom.Vec, at geom.Vec) float32 {
 }
 
 // keepCells numbers the cells found, the board's by their groups and the ground's own after
-// them tile by tile, each tile's by its anchors, and keeps each tile's in it
+// them tile by tile, each tile's by its anchors, has each pair of neighbours share one portal
+// (pair) and keeps each tile's in it
 func (k *baking) keepCells(dir string) error {
 	ids := map[geom.Vec]uint32{}
 	numbers := make([]uint32, len(k.has))
@@ -967,12 +1023,12 @@ func (k *baking) keepCells(dir string) error {
 		return fmt.Errorf("mosaic: %d of the board's %d cells of the game's found", found,
 			groups)
 	}
+	byID := make([]*baked, len(ids))
+	var all []*baked
 	for _, t := range tiles {
 		cs := k.cells[t]
-		out := make([]mapfile.Cell, len(cs))
-		for i, b := range cs {
-			out[i] = b.cell
-			out[i].Neighbours = slices.Clone(b.cell.Neighbours)
+		for i := range cs {
+			b := &cs[i]
 			for j, n := range b.near {
 				id, ok := ids[n.anchor]
 				if n.group > 0 {
@@ -982,8 +1038,18 @@ func (k *baking) keepCells(dir string) error {
 					return fmt.Errorf("mosaic: a neighbour of the cell at %v anchored at %v, "+
 						"which no window found", b.cell.Anchor, n.anchor)
 				}
-				out[i].Neighbours[j].ID = id
+				b.cell.Neighbours[j].ID = id
 			}
+			byID[b.cell.ID] = b
+			all = append(all, b)
+		}
+	}
+	pair(all, byID)
+	for _, t := range tiles {
+		cs := k.cells[t]
+		out := make([]mapfile.Cell, len(cs))
+		for i, b := range cs {
+			out[i] = b.cell
 		}
 		slices.SortFunc(out, func(a, b mapfile.Cell) int { return cmp.Compare(a.ID, b.ID) })
 		if err := mapfile.KeepCells(dir, t%k.pcols, t/k.pcols, site.Rules, out); err != nil {
