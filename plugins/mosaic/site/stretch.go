@@ -112,10 +112,8 @@ func (b *builder) layRoad(r *road) {
 	if r.ends[1] == atJunction {
 		plain.Tail = plainLead
 	}
-	plain.Offsets = []float32{-r.rows.half / 2, r.rows.half / 2}
-	b.plain(plain, Lane)
-	plain.Offsets = []float32{-1.5 * r.rows.half, 1.5 * r.rows.half}
-	b.plain(plain, Bank)
+	b.tellPlainly(r, plain, []float32{-r.rows.half / 2, r.rows.half / 2},
+		[]float32{-1.5 * r.rows.half, 1.5 * r.rows.half})
 }
 
 // station lays a road's rows across it at a station s along its path: its carriageway's, and

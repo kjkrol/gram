@@ -227,6 +227,9 @@
   separator; a road's end meeting nothing, a cap, a loose footway's end, a square's and a car
   park's closing row and a junction's closing verge are closed by a row of the bank, where the
   cell ran on in a wedge to the ground's own points.
+- `mosaic/site`: a road told plainly, as the strategic scale draws it, takes stations closer
+  wherever another road's plain points stand near enough its carriageway's edge to take it
+  between its stations (rules 8): beside another road a few metres off it broke into dashes.
 - `mosaic.Bake` welds a mesh's corners, its standard, strategic and far meshes alike: one
   vertex a place and height of the ground (`board/mapfile`'s `PlaceUnit` apart, places nearer
   than two one), its way up of every face meeting there by the ground each covers, a triangle's

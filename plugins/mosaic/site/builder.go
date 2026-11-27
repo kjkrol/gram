@@ -224,6 +224,8 @@ type builder struct {
 	refugeBreaks map[int][]float64
 	// the points laid by the squares of laidSide they stand in
 	laid map[[2]int][]laidPoint
+	// the roads told plainly
+	ribbons []ribbon
 }
 
 // the side of the squares the roads are found by place in

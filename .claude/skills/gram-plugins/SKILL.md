@@ -1723,6 +1723,11 @@ a level's board (`Map.Lay`), counts it (`CensusOf`) and bakes its ground into th
   its edge lower. A triangle's kind and shade are its first vertex's, as the shader's flat
   values are, so a corner is one vertex whatever kinds meet; a corner on another's straight
   edge (two sites at one place cut the diagram so) is put in that edge (`mended`).
+- **A road told plainly holds its lanes against its neighbours** (2026-11-27): its ribbon's
+  stations stand 24 m apart, the lanes' two rows and the banks' at each, so a lane's edge amid
+  two holds only against points farther than about 12 m; another road's banks a few metres off
+  cut it into dashes at L4. `holdRibbons` lays stations closer between two where another
+  ribbon's point stands nearer than the lane's own (junctions' plain points are not counted).
 - **The level is lean** (stage W1c, the user's word, 2026-11-26): the view's own stations of a
   line stand only as far as the drawing needs them (`mosaic/site`'s `needs`: the height and the
   rows' places, out to the line's reach, against the line through the game's stations either

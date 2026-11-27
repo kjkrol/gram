@@ -293,7 +293,7 @@ through the middle of the strip the cell is, from its start to its end, as the r
 rows along a path, none for a cell of no such strip. A reader refuses the format before, whose
 cells kept no line.
 
-The kinds of the mosaic's rules (`mosaic/site`, rules 7): `0` a lane, `1` a pavement, `2` a
+The kinds of the mosaic's rules (`mosaic/site`, rules 8): `0` a lane, `1` a pavement, `2` a
 verge, `3` a junction's middle, `4` a roundabout's sector, `5` an island, `6` the bank beside a
 verge, drawn alone, `7` a separator, `8` an islet, `9` a square, `10` a pedestrian street, `11`
 a footway, `12` a green strip, `13` a track's way, `14` a crossing, `15` steps, `16` a car park.

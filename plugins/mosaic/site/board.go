@@ -189,6 +189,7 @@ func Lay(n *roads.Network, cfg Config) *Board {
 		}
 	}
 	b.layPassages()
+	b.holdRibbons()
 	b.accept()
 	b.mirrors()
 	b.settle()
