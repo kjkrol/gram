@@ -15,6 +15,8 @@ struct Piece {
     @location(3) @interpolate(flat) taken: f32,
     // its detail's tile in GroundDetail from 1 (0 none), the tile's side, how much sways
     @location(4) @interpolate(flat) look: vec3<f32>,
+    // the world units a shown pixel spans there square to the line of sight: the camera's scale
+    @location(5) seen: f32,
 }
 
 // render.Shines: a surface that takes no shade at all
@@ -42,6 +44,7 @@ fn vs_main(@location(0) w: vec3<u32>) -> Piece {
     var s: Piece;
     let from = p.xy - U.MeshEye.xy;
     s.clip = U.MeshViewProj * vec4<f32>(p.xy, p.z - U.MeshBend * dot(from, from), 1.0);
+    s.seen = s.clip.w * U.MeshPixel;
     s.world = p;
     s.normal = normalize(n + vec3<f32>(0.0, 0.0, 1e-6));
     let kind = vec2<f32>(f32(w.x >> 24u), 0.0);
@@ -77,7 +80,7 @@ fn fs_main(s: Piece) -> @location(0) vec4<f32> {
     let light = lightOn(normalize(s.normal), sun, s.world, lit, takes(s.taken, takesLamps));
     var paint = s.paint;
     if s.look.x > 0.5 && U.DetailPx > 0.0 {
-        paint *= meshGrain(s.world.xy, s.look, pixel);
+        paint *= meshGrain(s.world.xy, s.look, s.seen, pixel);
     }
     var rgb = paint * light;
     // a pixel at a time: the triangles outnumber the pixels, so their corners would cost more
@@ -105,20 +108,23 @@ const meshSwaySheen: f32 = 0.3;
 const meshSwayBand: f32 = 0.15;
 
 // meshGrain is what the detail look tells (its tile, the tile's side, how much sways) makes of
-// the ground's colour at p, where a pixel spans pixel world units at its widest: the tile's
-// tone, doubled round a half, in two octaves each seen as the lattice's detail is by how many
-// pixels its tile spans (whole from detailNear·detailWhole, gone under detailFar·detailWhole),
-// the near one a meshNear of the far one's side laid over it; where what stands sways, the
-// grain leans with the wind and lightens under its gusts, in bands as the light is. 1 where
-// neither octave is seen.
-fn meshGrain(p: vec2<f32>, look: vec3<f32>, pixel: f32) -> vec3<f32> {
+// the ground's colour at p, where a shown pixel spans seen world units square to the line of
+// sight and a drawn one pixel over the ground at its widest: the tile's tone, doubled round a
+// half, in two octaves each seen as the lattice's detail is by how many shown pixels its tile
+// spans at the camera's scale (whole from detailNear·detailWhole, gone under
+// detailFar·detailWhole), so alike over every slope and every layer of the picture, and read as
+// finely as its span over the ground in drawn pixels lets it; the near one a meshNear of the
+// far one's side laid over it; where what stands sways, the grain leans with the wind and
+// lightens under its gusts, in bands as the light is. 1 where neither octave is seen.
+fn meshGrain(p: vec2<f32>, look: vec3<f32>, seen: f32, pixel: f32) -> vec3<f32> {
     let side = look.y;
-    let spans = side / max(pixel, 1e-6);
+    let spans = side / max(seen, 1e-6);
     let far = smoothstep(detailFar * detailWhole, detailNear * detailWhole, spans);
     if far <= 0.0 {
         return vec3<f32>(1.0);
     }
     let near = smoothstep(detailFar * detailWhole, detailNear * detailWhole, spans / meshNear);
+    let over = side / max(pixel, 1e-6);
     var lean = vec2<f32>(0.0);
     var sheen = 0.0;
     if look.z > 0.0 {
@@ -131,11 +137,11 @@ fn meshGrain(p: vec2<f32>, look: vec3<f32>, pixel: f32) -> vec3<f32> {
     }
     var tone = vec3<f32>(0.0);
     if near < 1.0 {
-        tone = meshOctave(look.x - 1.0, (p + lean * side) / side, spans);
+        tone = meshOctave(look.x - 1.0, (p + lean * side) / side, over);
     }
     if near > 0.0 {
         let small = side / meshNear;
-        tone = mix(tone, meshOctave(look.x - 1.0, (p + lean * small) / small, spans / meshNear),
+        tone = mix(tone, meshOctave(look.x - 1.0, (p + lean * small) / small, over / meshNear),
             near);
     }
     return mix(vec3<f32>(1.0), tone * 2.0 * (1.0 + sheen), far);

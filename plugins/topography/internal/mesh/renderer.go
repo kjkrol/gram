@@ -8,6 +8,7 @@ import (
 
 	"github.com/kjkrol/aabbworld/geom"
 	"github.com/kjkrol/gram/camera"
+	"github.com/kjkrol/gram/internal/f32"
 	"github.com/kjkrol/gram/lod"
 	"github.com/kjkrol/gram/plugins/atmosphere/air"
 	ipainter "github.com/kjkrol/gram/plugins/topography/internal/painter"
@@ -33,6 +34,7 @@ var groundShader = render.NewMeshShaderWith("topography mesh",
 		{Name: "Warmth", Size: 1},
 		{Name: "Bands", Size: 1},
 		{Name: "DetailPx", Size: 1},
+		{Name: "MeshPixel", Size: 1},
 	}).Vertexed(3)
 
 // SideStep is how many steps of a kind's column (Config.Kinds) a world unit of its detail's
@@ -89,6 +91,7 @@ type Renderer struct {
 	warmth  []float32
 	bands   []float32
 	detail  []float32
+	pixel   []float32
 	// the cells' lines of the sectors drawn at the exact standard scale, by sector, those asked
 	// to be made, and the lines' worker's queues, made as it is first asked for
 	lines    map[linesKey]*lines
@@ -317,6 +320,8 @@ func (r *Renderer) Draw(t render.Target, cam camera.Camera, u render.Uniforms) {
 		return
 	}
 	r.uniforms(cam, tr, u, copies != nil)
+	// in shown pixels: a layer or a frame drawn at a lower resolution moves no detail
+	r.pixel[0] = pixelOf(field, w, h) * camera.ResolutionOf(cam)
 	r.opts.Images = [4]*render.Image{kinds, nil, copies, nil}
 	hole, holed := camera.Inner(cam)
 	r.opts.Depth, r.opts.WriteDepth = t.Depth, true
@@ -403,6 +408,7 @@ func (r *Renderer) uniforms(cam camera.Camera, tr camera.Transform, u render.Uni
 		r.tile, r.word = make([]float32, 4), make([]float32, 4)
 		r.tint, r.warmth = make([]float32, 3), make([]float32, 1)
 		r.bands, r.detail = make([]float32, 1), make([]float32, 1)
+		r.pixel = make([]float32, 1)
 		r.own = map[string]any{
 			"MeshViewProj": r.proj,
 			"MeshEye":      r.eye,
@@ -416,6 +422,7 @@ func (r *Renderer) uniforms(cam camera.Camera, tr camera.Transform, u render.Uni
 			"Warmth":       r.warmth,
 			"Bands":        r.bands,
 			"DetailPx":     r.detail,
+			"MeshPixel":    r.pixel,
 		}
 		r.opts.Uniforms = map[string]any{}
 	}
@@ -442,4 +449,32 @@ func (r *Renderer) uniforms(cam camera.Camera, tr camera.Transform, u render.Uni
 	for name, v := range r.own {
 		r.opts.Uniforms[name] = v
 	}
+}
+
+// pixelOf is the world units a pixel of f, a viewport w by h, spans square to its lines of
+// sight where they are drawn at a clip w of 1: everywhere in a parallel camera, at a unit of
+// depth in a perspective, square to its middle line of sight.
+func pixelOf(f camera.RayField, w, h float32) float32 {
+	if f.DDX == ([3]float32{}) && f.DDY == ([3]float32{}) {
+		return max(across(f.DX, f.Dir), across(f.DY, f.Dir))
+	}
+	var ahead [3]float32
+	for i := range 3 {
+		ahead[i] = f.Dir[i] + w/2*f.DDX[i] + h/2*f.DDY[i]
+	}
+	return max(across(f.DDX, ahead), across(f.DDY, ahead))
+}
+
+// across is the length of a's part square to the way d
+func across(a, d [3]float32) float32 {
+	k := float32(0)
+	if dd := d[0]*d[0] + d[1]*d[1] + d[2]*d[2]; dd > 0 {
+		k = (a[0]*d[0] + a[1]*d[1] + a[2]*d[2]) / dd
+	}
+	var s float32
+	for i := range 3 {
+		v := a[i] - k*d[i]
+		s += v * v
+	}
+	return f32.Sqrt(s)
 }
