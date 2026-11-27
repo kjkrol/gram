@@ -737,6 +737,9 @@ func (l *leveler) route(from, to cell.ID) ([]cell.ID, bool) {
 }
 
 func (l *leveler) cell(n *yaml.Node) (cell.ID, error) {
+	if l.lattice == nil {
+		return l.placed(n)
+	}
 	var xy [2]int64
 	if n.Kind != yaml.SequenceNode || len(n.Content) != 2 || n.Decode(&xy) != nil {
 		return 0, l.errorf(n, "want a cell, [x, y]")
@@ -746,6 +749,20 @@ func (l *leveler) cell(n *yaml.Node) (cell.ID, error) {
 			xy[0], xy[1], l.shape.Cols, l.shape.Rows)
 	}
 	return l.lattice.At(uint32(xy[0]), uint32(xy[1])), nil
+}
+
+// placed is the cell under a place in metres, [x, y], on a board of a map's own cells, whose
+// world's unit is the metre
+func (l *leveler) placed(n *yaml.Node) (cell.ID, error) {
+	var xy [2]float32
+	if n.Kind != yaml.SequenceNode || len(n.Content) != 2 || n.Decode(&xy) != nil {
+		return 0, l.errorf(n, "want a place, [x, y] metres")
+	}
+	c, ok := l.p.board.read.CellAt(geom.NewVec(xy[0], xy[1]))
+	if !ok {
+		return 0, l.errorf(n, "[%g, %g] lies on no cell of the map", xy[0], xy[1])
+	}
+	return c, nil
 }
 
 func (l *leveler) relief(r *levelRelief, geo *geography) (func(p geom.Vec) float32, error) {

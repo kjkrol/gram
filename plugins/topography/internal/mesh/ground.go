@@ -6,6 +6,7 @@ import (
 	"math"
 	"runtime"
 	"sync"
+	"sync/atomic"
 
 	"github.com/kjkrol/aabbworld/geom"
 	"github.com/kjkrol/gram/internal/f32"
@@ -38,6 +39,26 @@ type Ground struct {
 	asked  map[unit]bool
 	broken map[unit]bool
 	jobs   chan unit
+	// the heights found lately, by a hash of the place, while the meshes read stay as they
+	// were (reading counts each change): a unit's place is asked for by several passes a
+	// tick, a cell's middle by every unit stepping by it
+	found   [foundSlots]found
+	reading uint32
+}
+
+// foundSlots is how many heights a Ground keeps found, by foundBits of a hash of the place
+const (
+	foundBits  = 13
+	foundSlots = 1 << foundBits
+)
+
+// found is a place, by its bits, the height found there and the meshes read it was found
+// through, by their count of changes
+type found struct {
+	x, y    uint32
+	reading uint32
+	height  float32
+	filled  bool
 }
 
 // unit is a tile's meshes drawn at a level of the standard scale, or at one of the strategic:
@@ -130,6 +151,25 @@ func (g *Ground) Span() (low, high float32) { return g.low, g.high }
 // HeightAt is the ground's height at p through the finest mesh read there: a tile's mesh of
 // the standard scale, of the strategic one, or the ground from afar; 0 where none lies.
 func (g *Ground) HeightAt(p geom.Vec) float32 {
+	bx, by := math.Float32bits(p.X), math.Float32bits(p.Y)
+	slot := &g.found[(bx*0x9e3779b1^by*0x85ebca77)>>(32-foundBits)]
+	g.mu.Lock()
+	if f := *slot; f.filled && f.x == bx && f.y == by && f.reading == g.reading {
+		g.mu.Unlock()
+		return f.height
+	}
+	reading := g.reading
+	g.mu.Unlock()
+	h := g.heightAt(p)
+	g.mu.Lock()
+	if g.reading == reading {
+		*slot = found{x: bx, y: by, reading: reading, height: h, filled: true}
+	}
+	g.mu.Unlock()
+	return h
+}
+
+func (g *Ground) heightAt(p geom.Vec) float32 {
 	col, row := int(p.X/g.side), int(p.Y/g.side)
 	g.mu.Lock()
 	var best *part
@@ -225,6 +265,7 @@ func (g *Ground) forget(frame uint64) {
 				p.release()
 			}
 			delete(g.read, u)
+			g.reading++
 		}
 	}
 }
@@ -251,6 +292,7 @@ func (g *Ground) work() {
 			log.Printf("topography: the ground from afar stands for a tile's: %v", err)
 		} else {
 			g.read[u] = &meshes{parts: parts}
+			g.reading++
 		}
 		g.mu.Unlock()
 	}
@@ -334,6 +376,9 @@ type buckets struct {
 	cols, rows int
 	first      []uint32
 	tris       []uint32
+	// by square, the places and heights of its triangles' corners, three a triangle in its
+	// order, made as a height in it is first read: read through the mesh, they lay apart
+	near []atomic.Pointer[[]float32]
 }
 
 // heightAt is the ground at p on the triangle of p's mesh holding it; false where none does
@@ -349,10 +394,16 @@ func (p *part) heightAt(at geom.Vec) (float32, bool) {
 		return 0, false
 	}
 	i := y*b.cols + x
-	for _, t := range b.tris[b.first[i]:b.first[i+1]] {
-		ax, ay, ah := p.at(p.indices[3*t])
-		bx, by, bh := p.at(p.indices[3*t+1])
-		cx, cy, ch := p.at(p.indices[3*t+2])
+	near := b.near[i].Load()
+	if near == nil {
+		near = p.nearIn(i)
+		b.near[i].Store(near)
+	}
+	v := *near
+	for k := 0; k+9 <= len(v); k += 9 {
+		ax, ay, ah := v[k], v[k+1], v[k+2]
+		bx, by, bh := v[k+3], v[k+4], v[k+5]
+		cx, cy, ch := v[k+6], v[k+7], v[k+8]
 		d := (by-cy)*(ax-cx) + (cx-bx)*(ay-cy)
 		if d == 0 {
 			continue
@@ -366,6 +417,20 @@ func (p *part) heightAt(at geom.Vec) (float32, bool) {
 		return u*ah + v*bh + (1-u-v)*ch, true
 	}
 	return 0, false
+}
+
+// nearIn is the corners of the triangles of square i of p's buckets, three a triangle
+func (p *part) nearIn(i int) *[]float32 {
+	b := &p.buckets
+	tris := b.tris[b.first[i]:b.first[i+1]]
+	v := make([]float32, 0, 9*len(tris))
+	for _, t := range tris {
+		for _, at := range p.indices[3*t : 3*t+3] {
+			x, y, h := p.at(at)
+			v = append(v, x, y, h)
+		}
+	}
+	return &v
 }
 
 // bucket lays p's triangles out by the squares of their boxes, some four a square
@@ -401,6 +466,7 @@ func (p *part) bucket() {
 		b.first[i] += b.first[i-1]
 	}
 	b.tris = make([]uint32, b.first[len(b.first)-1])
+	b.near = make([]atomic.Pointer[[]float32], b.cols*b.rows)
 	fill := append([]uint32(nil), b.first[:len(b.first)-1]...)
 	for t := range n {
 		each(t, func(i int) {

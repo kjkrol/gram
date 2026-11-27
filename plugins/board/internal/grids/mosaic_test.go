@@ -234,6 +234,54 @@ func TestAMosaicFindsTheCellWhoseOutlineHoldsAPlace(t *testing.T) {
 	}
 }
 
+// asked again, a place is told the cell asked first; both are the cell the whole of whose rings
+// a ray across from the place crosses an odd number of times, the squares of the index cut
+// through and their edges walked on
+func TestAMosaicTellsAPlaceItsCellAskedAgain(t *testing.T) {
+	m := readMosaic(t, cellsOfTheMap())
+	holds := func(c cell.ID, p geom.Vec) bool {
+		in := false
+		m.Rings(c, func(ring []geom.Vec) {
+			j := len(ring) - 1
+			for i := range ring {
+				a, b := ring[i], ring[j]
+				if (a.Y > p.Y) != (b.Y > p.Y) && p.X < (b.X-a.X)*(p.Y-a.Y)/(b.Y-a.Y)+a.X {
+					in = !in
+				}
+				j = i
+			}
+		})
+		return in
+	}
+	told := 0
+	for y := float32(0.25); y < 256; y += 2 {
+		for x := float32(0.25); x < 512; x += 2 {
+			for _, p := range []geom.Vec{geom.NewVec(x, y), geom.NewVec(x, 32*float32(int(y/32))),
+				geom.NewVec(32*float32(int(x/32)), y)} {
+				var want []cell.ID
+				for c := range cell.ID(4) {
+					if holds(c, p) {
+						want = append(want, c)
+					}
+				}
+				first, ok := m.CellAt(p)
+				again, okAgain := m.CellAt(p)
+				if first != again || ok != okAgain {
+					t.Fatalf("at %v the cell %d (%v), asked again %d (%v)", p, first, ok, again,
+						okAgain)
+				}
+				if len(want) == 1 && (!ok || first != want[0]) {
+					t.Fatalf("at %v the cell %d (%v), its rings hold %d", p, first, ok, want[0])
+				}
+				told++
+			}
+		}
+	}
+	if told == 0 {
+		t.Fatal("no place asked")
+	}
+}
+
 func TestAMosaicTellsEveryCellUnderABoxOnce(t *testing.T) {
 	m := readMosaic(t, cellsOfTheMap())
 	under := func(b geom.AABB) []cell.ID {

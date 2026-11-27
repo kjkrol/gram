@@ -473,9 +473,12 @@ func (p *Plugin) WithMotion(m *motion.Plugin, mobility cell.Mobility) *Plugin {
 	return p
 }
 
-// WithCollision makes the board's Solid cells the solid ground c pushes colliders out of; call
-// before Use.
+// WithCollision makes the board's Solid cells the solid ground c pushes colliders out of; a board
+// of a map's own cells, no lattice, gives c none: collision does not stand on them. Call before
+// Use.
 func (p *Plugin) WithCollision(c *collision.Plugin) *Plugin {
-	c.WithField(p.board.field)
+	if _, ok := grid.LatticeOf(p.board.Grid); ok {
+		c.WithField(p.board.field)
+	}
 	return p
 }

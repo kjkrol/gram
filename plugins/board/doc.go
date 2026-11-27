@@ -147,6 +147,9 @@
 //	  board: {0: lane, 1: pavement, 17: ground, 18: sea}
 //	  surfaces: {0: ground, 1: lane, 2: pavement}
 //
+// Such a level's rows name a cell by a place in it, [x, y] in metres, as a lattice's name one by
+// its column and row: a unit's start is the cell under it.
+//
 // What such a level lays besides its cells ([Laid]) is saved with the game, and so is the
 // number of the grid's cells (grid.Mapped.Geometry): a game saved over other cells, a level
 // written anew, is refused as it is read.
@@ -184,7 +187,8 @@
 // given with [Plugin.WithMotion] and read by the pace and the planner alike ([Read.Pace]), so
 // what the planner refuses the unit never walks. The board is the ground the other plugins
 // meet: [Read.Heights], [Read.Footing], [Read.Cover] for sight, and its Solid cells the
-// solid ground collision pushes colliders out of ([Plugin.WithCollision]). Its cell.Occupancy
+// solid ground collision pushes colliders out of ([Plugin.WithCollision]); a map's own cells,
+// no lattice, are none: collision does not stand on them. Its cell.Occupancy
 // tracks who holds each cell; the board has every unit hold the cell it stands on and lets go of
 // the holds of whoever left the world. A unit travelling the abstract graph (sector.Abstract)
 // holds none and keeps its whole pace, and an aggregate its parts stand for (world.Unfolded)

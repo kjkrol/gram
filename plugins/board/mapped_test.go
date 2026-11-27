@@ -13,6 +13,8 @@ import (
 	"github.com/kjkrol/gram/plugins/board/grid"
 	"github.com/kjkrol/gram/plugins/board/internal/boardtest"
 	"github.com/kjkrol/gram/plugins/board/mapfile"
+	"github.com/kjkrol/gram/plugins/board/unit"
+	"github.com/kjkrol/gram/plugins/motion/steering"
 	"github.com/kjkrol/gram/plugins/world"
 )
 
@@ -148,5 +150,108 @@ func TestLay_ABoardOfAMapsCellsStandsInAWorldOfAUnitAMetre(t *testing.T) {
 	}, prepare, nil)
 	if laid == nil {
 		t.Error("a board of a map's cells laid in a world of two metres a unit")
+	}
+}
+
+func TestLay_ABoardOfAMapsCellsStandsItsUnitsOnTheCellsUnderTheirPlaces(t *testing.T) {
+	g := mappedGrid(t)
+	var laid error
+	prepare := func(_ *world.Plugin, brd *board.Plugin) []act.Rule {
+		for _, name := range []string{"lane", "ground", "sea"} {
+			brd.Read(0).CellKinds().Define(name, cell.Kind{Pace: 1, Allows: cell.Land})
+		}
+		units := board.NewUnits(brd, board.Shape{Size: boardtest.UnitSize},
+			func(r unitRow) geom.Vec { return g.CellCenter(r.Start) })
+		units.Define("walker", unit.Mover{Domain: cell.Land}, steering.Steering{})
+		level := "geography:\n  board: {0: lane, 17: ground, 18: sea}\nunits:\n" +
+			"  - {kind: walker, start: [460.5, 220]}\n"
+		var l *board.Level
+		if l, laid = brd.Lay(fstest.MapFS{"board.yaml": {Data: []byte(level)}},
+			"board.yaml"); laid == nil {
+			laid = board.Spawn[unitRow](l, nil)
+		}
+		if laid == nil {
+			laid = brd.Populate()
+		}
+		return nil
+	}
+	bw := boardtest.NewWorldWith(t, g, 512, 256, prepare, nil)
+	if laid != nil {
+		t.Fatal(laid)
+	}
+	bw.Tick()
+	units := bw.Snapshot()
+	if len(units) != 1 {
+		t.Fatalf("%d units, want the walker", len(units))
+	}
+	// the sea's cell, 2, holds the place: the walker stands at its middle
+	if got, want := middleOf(units[0]), g.CellCenter(2); got != want {
+		t.Errorf("the walker stands at %v, want the middle of the cell under its place, %v",
+			got, want)
+	}
+}
+
+func TestLay_ABoardOfAMapsCellsRefusesAUnitsPlaceOnNoCell(t *testing.T) {
+	g := mappedGrid(t)
+	for _, place := range []string{"[600, 20]", "[-1, 20]", "[20]", "a"} {
+		var laid error
+		prepare := func(_ *world.Plugin, brd *board.Plugin) []act.Rule {
+			for _, name := range []string{"lane", "ground", "sea"} {
+				brd.Read(0).CellKinds().Define(name, cell.Kind{Pace: 1, Allows: cell.Land})
+			}
+			units := board.NewUnits(brd, board.Shape{Size: boardtest.UnitSize},
+				func(r unitRow) geom.Vec { return g.CellCenter(r.Start) })
+			units.Define("walker", unit.Mover{Domain: cell.Land}, steering.Steering{})
+			level := "geography:\n  board: {0: lane, 17: ground, 18: sea}\nunits:\n" +
+				"  - {kind: walker, start: " + place + "}\n"
+			var l *board.Level
+			if l, laid = brd.Lay(fstest.MapFS{"board.yaml": {Data: []byte(level)}},
+				"board.yaml"); laid == nil {
+				laid = board.Spawn[unitRow](l, nil)
+			}
+			return nil
+		}
+		boardtest.NewWorldWith(t, g, 512, 256, prepare, nil)
+		if laid == nil {
+			t.Errorf("a walker started at %s", place)
+		}
+	}
+}
+
+func TestWithCollision_ABoardOfAMapsCellsHoldsNothingSolid(t *testing.T) {
+	g := mappedGrid(t)
+	prepare := func(_ *world.Plugin, brd *board.Plugin) []act.Rule {
+		brd.Read(0).CellKinds().Define("lane", cell.Kind{Pace: 1, Allows: cell.Land})
+		brd.Read(0).CellKinds().Define("ground", cell.Kind{Pace: 1, Allows: cell.Land})
+		brd.Read(0).CellKinds().Define("sea", cell.Kind{Pace: 1, Allows: cell.Water,
+			Solid: true})
+		units := board.NewUnits(brd, board.Shape{Size: boardtest.UnitSize},
+			func(r unitRow) geom.Vec { return g.CellCenter(r.Start) })
+		units.Define("walker", unit.Mover{Domain: cell.Land}, steering.Steering{})
+		level := "geography:\n  board: {0: lane, 17: ground, 18: sea}\nunits:\n" +
+			"  - {kind: walker, start: [400, 200]}\n"
+		l, err := brd.Lay(fstest.MapFS{"board.yaml": {Data: []byte(level)}}, "board.yaml")
+		if err == nil {
+			err = board.Spawn[unitRow](l, nil)
+		}
+		if err == nil {
+			err = brd.Populate()
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		return nil
+	}
+	bw := boardtest.NewWorldWith(t, g, 512, 256, prepare, nil)
+	if solid := bw.Solid(world.Layers(cell.Land)); len(solid) == 0 {
+		t.Fatal("the board holds the sea solid to no one: the test tells nothing")
+	}
+	for range 30 {
+		bw.Tick()
+	}
+	// on a lattice collision would push the walker out of the solid sea
+	if got, want := middleOf(bw.Snapshot()[0]), g.CellCenter(2); got != want {
+		t.Errorf("the walker in the sea moved to %v from %v: collision stands on the map's "+
+			"cells", got, want)
 	}
 }

@@ -166,6 +166,9 @@
 - `board/grid`: every ring of a mapped cell's outline (`Mapped.Rings`).
 - `topography`: over a mapped grid the cells' edges are the board's grid, drawn at L2 and closer
   under its setting and in its line, on the ground the frame drew.
+- `board`: units over a map's cells: a level's row names a cell by a place in it, `[x, y]` in
+  metres, as a lattice's by its column and row; a unit stands, walks and is driven on the
+  cell under its middle, on the ground drawn, and falls where its domain may not stand.
 
 **Fixed**
 - `mosaic.Bake`: a cell's portal is the longest stretch of edge its outline and its
@@ -237,6 +240,8 @@
   neighbours as the level lists them, the way back, the step between their anchors and the
   portal it keeps; a level of a cell with more neighbours than 32 is refused. The bridges',
   roads' and tunnels' planners refuse its cells, laying on a lattice alone.
+- `board`: `WithCollision` over a map's own cells, no lattice, gives collision no field: nothing
+  of such a cell is solid ground, bodies kept apart by collision among themselves alone.
 - `mosaic/site.Rules` is 7: a board kept by older rules is laid anew. A group of the board with
   no point of the game's is none: the picture's own points of it are of no group.
 - `mosaic.Load` of a level in tiles reads the pavement lines, crossings, steps and car parks of
@@ -286,6 +291,14 @@
 - `board`: a level's areas are laid onto the cells a row at a time, each row's middles read
   against where the area's edges cross it: an island's coast over its millions of cells took
   minutes, it takes a second.
+- `board/grid`: a map's own cells (`DefaultGrids.Mosaic`) tell the cell at a place asked for
+  again from the places asked lately, and test a cell's outline by its edges across the index's
+  square alone, their corners kept together, the answers those of the whole rings: a thousand
+  walkers on the island, half of them walking, spent 5 ms of a tick finding their cells, 0.6 now.
+- `topography`: over a mapped grid the height at a place asked for again is told from the
+  heights found lately while the meshes read stay as they were, and a square of a mesh keeps its
+  triangles' corners together as a height in it is first read: the same walkers spent 6.5 ms a
+  tick on the ground's heights, 1.6 now; the tick of them all, 17.3 ms, is 8.1.
 - `world`: a camera's view of a world cut into sectors asks the camera of the sectors within its
   reach alone, along a row of a world that does not wrap of the first and the last it shows, the
   sectors seen and their levels the same: over the island demo's 40 200 sectors a refresh as it

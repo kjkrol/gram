@@ -7,6 +7,7 @@ import (
 	"math"
 	"runtime"
 	"sync"
+	"sync/atomic"
 
 	"github.com/kjkrol/aabbworld/geom"
 	"github.com/kjkrol/gram/internal/f32"
@@ -42,6 +43,36 @@ type Mosaic struct {
 	// the number of the cells, worked out as it is first asked for
 	geometry     uint64
 	geometryOnce sync.Once
+	// the places asked for lately and the cells found there: a unit's place is asked for by
+	// several passes a tick, and a unit standing asks for one place tick after tick
+	asked     [askedSlots]asked
+	askedLock sync.Mutex
+	// by square, its cells' edges a place in it is told by, made as one is first asked for
+	bands []atomic.Pointer[band]
+}
+
+// band is the edges of the rings of a square's cells, the cells as the index lists them, that
+// run across its rows: the only edges a ray towards +x from a place in it may cross. A cell's
+// edges run from first[k] to first[k+1], an edge from its first corner to its second, kept
+// together as the corners lie apart.
+type band struct {
+	first []uint32
+	edges [][2]geom.Vec
+}
+
+// askedSlots is how many places a Mosaic keeps the cells found at, by askedBits of a hash of
+// the place
+const (
+	askedBits  = 13
+	askedSlots = 1 << askedBits
+)
+
+// asked is a place, by its bits, and the cell found there, if one is
+type asked struct {
+	x, y   uint32
+	cell   uint32
+	ok     bool
+	filled bool
 }
 
 // MosaicDirections is the most neighbours a cell of a Mosaic has.
@@ -214,6 +245,7 @@ func (m *Mosaic) index() {
 	for i := 1; i < len(m.squares); i++ {
 		m.squares[i] += m.squares[i-1]
 	}
+	m.bands = make([]atomic.Pointer[band], m.cols*m.rows)
 	m.inSquare = make([]uint32, m.squares[len(m.squares)-1])
 	fill := append([]uint32(nil), m.squares[:len(m.squares)-1]...)
 	for c := range m.boxes {
@@ -331,14 +363,36 @@ func (m *Mosaic) CellAt(pos geom.Vec) (cell.ID, bool) {
 	if pos.X < 0 || pos.Y < 0 || pos.X >= m.width || pos.Y >= m.height {
 		return 0, false
 	}
+	bx, by := math.Float32bits(pos.X), math.Float32bits(pos.Y)
+	slot := &m.asked[(bx*0x9e3779b1^by*0x85ebca77)>>(32-askedBits)]
+	m.askedLock.Lock()
+	if a := *slot; a.filled && a.x == bx && a.y == by {
+		m.askedLock.Unlock()
+		return cell.ID(a.cell), a.ok
+	}
+	m.askedLock.Unlock()
+	c, ok := m.cellAt(pos)
+	m.askedLock.Lock()
+	*slot = asked{x: bx, y: by, cell: uint32(c), ok: ok, filled: true}
+	m.askedLock.Unlock()
+	return c, ok
+}
+
+func (m *Mosaic) cellAt(pos geom.Vec) (cell.ID, bool) {
 	x, y := int(pos.X/IndexSide), int(pos.Y/IndexSide)
-	i := min(y, m.rows-1)*m.cols + min(x, m.cols-1)
+	row := min(y, m.rows-1)
+	i := row*m.cols + min(x, m.cols-1)
+	b := m.bands[i].Load()
+	if b == nil {
+		b = m.banded(i, row)
+		m.bands[i].Store(b)
+	}
 	best, near := -1, float32(math.MaxFloat32)
-	for _, c := range m.inSquare[m.squares[i]:m.squares[i+1]] {
+	for k, c := range m.inSquare[m.squares[i]:m.squares[i+1]] {
 		if !holds(m.boxes[c], pos) {
 			continue
 		}
-		if m.inside(c, pos) {
+		if b.inside(k, pos) {
 			return cell.ID(c), true
 		}
 		if d := m.anchors[c].Sub(pos); d.X*d.X+d.Y*d.Y < near {
@@ -356,25 +410,48 @@ func holds(b geom.AABB, p geom.Vec) bool {
 		p.Y <= b.BottomRight.Y
 }
 
-// inside reports whether p lies within c's rings, each crossed by a ray towards +x
-func (m *Mosaic) inside(c uint32, p geom.Vec) bool {
-	in := false
-	first := uint32(0)
-	if r := m.rings[c]; r > 0 {
-		first = m.ends[r-1]
+// banded is the band of the square i in row, the edges across its rows and a metre each side,
+// the last row's down to the map's edge, but those wholly left of it, which no ray towards +x
+// from it crosses
+func (m *Mosaic) banded(i, row int) *band {
+	lo, hi := float32(row)*IndexSide-1, float32(row+1)*IndexSide+1
+	if row == m.rows-1 {
+		hi = f32.Inf(1)
 	}
-	for _, end := range m.ends[m.rings[c]:m.rings[c+1]] {
-		ring := m.corners[first:end]
-		j := len(ring) - 1
-		for i := range ring {
-			a, b := ring[i], ring[j]
-			if (a.Y > p.Y) != (b.Y > p.Y) &&
-				p.X < (b.X-a.X)*(p.Y-a.Y)/(b.Y-a.Y)+a.X {
-				in = !in
-			}
-			j = i
+	left := float32(i%m.cols)*IndexSide - 1
+	cells := m.inSquare[m.squares[i]:m.squares[i+1]]
+	b := &band{first: make([]uint32, len(cells)+1)}
+	for k, c := range cells {
+		first := uint32(0)
+		if r := m.rings[c]; r > 0 {
+			first = m.ends[r-1]
 		}
-		first = end
+		for _, end := range m.ends[m.rings[c]:m.rings[c+1]] {
+			j := end - 1
+			for at := first; at < end; at++ {
+				a, z := m.corners[at], m.corners[j]
+				if min(a.Y, z.Y) < hi && max(a.Y, z.Y) > lo && max(a.X, z.X) >= left {
+					b.edges = append(b.edges, [2]geom.Vec{a, z})
+				}
+				j = at
+			}
+			first = end
+		}
+		b.first[k+1] = uint32(len(b.edges))
+	}
+	return b
+}
+
+// inside reports whether p, in b's square, lies within the k-th cell's rings, each crossed by
+// a ray towards +x: only the edges across its rows can be
+func (b *band) inside(k int, p geom.Vec) bool {
+	in := false
+	for _, e := range b.edges[b.first[k]:b.first[k+1]] {
+		a, z := e[0], e[1]
+		if (a.Y > p.Y) != (z.Y > p.Y) &&
+			p.X < (z.X-a.X)*(p.Y-a.Y)/(z.Y-a.Y)+a.X {
+			in = !in
+		}
 	}
 	return in
 }

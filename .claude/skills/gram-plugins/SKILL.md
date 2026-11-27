@@ -438,6 +438,26 @@ Madeira at 100 m a cell, gram's own examples till v0.22.0.
   `GobDecode` refuses other cells: the refusal must come as the resources are decoded, before
   `ecs.Load` puts the saved cells' entities over a grid they are not of; the engine ends the
   game on any load it cannot carry out.
+- **Units over a map's cells** (stage W5, 2026-11-27): the square game's walker unchanged, its
+  level's rows naming a cell by a place `[x, y]` in metres (`leveler.placed`, the lattice's
+  `[column, row]` untouched), standing at its cell's anchor. Any number a cell
+  (`cell.MultipleOccupancy`, the user's word: cells of 4 m to 400 m), bodies kept apart by
+  collision among themselves: `WithCollision` hands collision no field without a lattice (the
+  user's rule: collision does not stand on Voronoi; the field's generic path would have tested
+  every cell under every box a tick). `CellSpan` read by the occupancy's keep and place, the
+  standing pass and the altitude pass is the index's 32 m there: past it a footprint is laid,
+  odd on a grid of no corners, so off nothing; no unit is that big. A unit stands on the ground
+  as drawn where it stands (the finest mesh read there, coarser away from every camera) and
+  steps or falls onto the finer one as a camera comes near. Trap: every pass asks the cell and
+  the ground under a unit's middle (gravity, the keep, the standing pass twice with a log, the
+  driving at its middle and ahead, the light, the billboards), each a polygon or a triangle
+  found through memory far apart: a thousand walkers spent 11 ms a tick so. `Mosaic.CellAt`
+  keeps the places asked lately by their bits and tests an outline by its edges across the
+  index's square alone, their corners copied together (`band`, made as a square is first
+  asked); the mesh's `Ground.HeightAt` likewise while the meshes read stand (`reading`), a
+  bucket's triangles' corners together (`near`). Both answer bit for bit what the whole rings
+  and the mesh did; a hint of the cell found last would make the answer in a sliver two rings
+  share within their centimetre hang on what was asked before, so none is kept.
 - **A hex board keeps to a rectangle** (the user's word, 2026-11-21: the parallelogram was a
   bug): every other row half a cell east. A cell's id stays axial and so does all geometry
   (`CellCenter`, `CellAt`, `Step`, `Offset`); only which cells exist and their numbering
