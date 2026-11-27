@@ -409,3 +409,33 @@ func TestAMosaicsGeometryIsItsCellsAlone(t *testing.T) {
 		}
 	}
 }
+
+// a grid warmed, cells asked of as it warms, tells every step what one asked cell by cell does
+func TestAMosaicWarmedTellsTheWalksAsAskedCellByCell(t *testing.T) {
+	for name, read := range map[string]func() *grids.Mosaic{
+		"the map":     func() *grids.Mosaic { return readMosaic(t, cellsOfTheMap()) },
+		"the hairpin": func() *grids.Mosaic { return hairpin(t) },
+	} {
+		warmed, asked := read(), read()
+		done := make(chan struct{})
+		go func() {
+			warmed.Warm(4)
+			close(done)
+		}()
+		steps := func(g *grids.Mosaic, fn func(c, n cell.ID, cost float64)) {
+			g.EachCell(func(c cell.ID) {
+				for i := range g.Degree(c) {
+					n, _ := g.Toward(c, i)
+					fn(c, n, g.NeighborCost(c, n))
+				}
+			})
+		}
+		steps(warmed, func(cell.ID, cell.ID, float64) {})
+		<-done
+		steps(warmed, func(c, n cell.ID, cost float64) {
+			if want := asked.NeighborCost(c, n); cost != want {
+				t.Errorf("%s: the step %d->%d warmed costs %v, asked %v", name, c, n, cost, want)
+			}
+		})
+	}
+}

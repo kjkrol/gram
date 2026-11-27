@@ -95,13 +95,13 @@ func newClimbWorld(t *testing.T, g grid.Mapped, h Hierarchy, c Cache) *climbWorl
 // the walker's hierarchy, its domain's
 var walkers = pathfind.Key{Domain: cell.Land}
 
-// built is the walker's hierarchy as the routing builds it, Sweep after Sweep, and how many
-// Sweeps it took
+// built is the walker's hierarchy as the routing builds it, Sweep after Sweep, the walks worked
+// out first, and how many Sweeps it took
 func (mw *climbWorld) built(t *testing.T) (*pathfind.Hierarchy, int) {
 	t.Helper()
 	hs := mw.coord.Hierarchies()
 	hs.Expect(walkers)
-	for sweeps := 0; sweeps < 10000; sweeps++ {
+	for sweeps, began := 0, time.Now(); time.Since(began) < time.Minute; sweeps++ {
 		if h := hs.Take(walkers); h != nil && !hs.Due() {
 			return h, sweeps
 		}
@@ -249,7 +249,11 @@ func TestNavigation_AMapsOwnCellsClimbAHierarchyOfTheSquaresOfTheirIndex(t *test
 	cache := Cache{Dir: t.TempDir(), Keep: true, Version: "funchal"}
 	mw := newClimbWorld(t, g, funchalHierarchy, cache)
 	walled := mw.walled(walledAt)
-	h, sweeps := mw.built(t)
+	// a first build waits for the walks, worked out off the tick far slower than Expect returns
+	if mw.coord.Hierarchies().Expect(walkers); !mw.coord.Hierarchies().Warming() {
+		t.Fatal("a first build over a map's own cells waits for no walks")
+	}
+	h, _ := mw.built(t)
 	side := float64(funchalHierarchy.Side) * float64(mw.grid.CellSpan())
 	if h.Side() != int(funchalHierarchy.Side) || h.Clusters() != 25 {
 		t.Fatalf("clusters %d squares a side, %d of them; want 4 and 5 by 5 over %d m",
@@ -270,9 +274,8 @@ func TestNavigation_AMapsOwnCellsClimbAHierarchyOfTheSquaresOfTheirIndex(t *test
 
 	t.Run("its climbs cost within hpastar's bound of a search", func(t *testing.T) {
 		_, mean, worst := mw.climbs(t, h, pairs)
-		t.Logf("%d cells, %d clusters of level 1 built in %d sweeps; %d climbs cost %.4f of "+
-			"the searches on average, %.4f at worst", mw.grid.CellCount(), h.Clusters(), sweeps,
-			len(pairs), mean, worst)
+		t.Logf("%d cells, %d clusters of level 1; %d climbs cost %.4f of the searches on "+
+			"average, %.4f at worst", mw.grid.CellCount(), h.Clusters(), len(pairs), mean, worst)
 	})
 
 	t.Run("its clusters hold every cell once, by its middle", func(t *testing.T) {
@@ -331,6 +334,9 @@ func TestNavigation_AMapsOwnCellsClimbAHierarchyOfTheSquaresOfTheirIndex(t *test
 		hs.Flush()
 		next := newClimbWorld(t, g, funchalHierarchy, cache)
 		next.walled(walledAt)
+		if next.coord.Hierarchies().Expect(walkers); next.coord.Hierarchies().Warming() {
+			t.Error("a hierarchy read from its file waits for the walks")
+		}
 		loaded, sweeps := next.built(t)
 		if got := next.coord.Hierarchies().Loaded(); got != 1 || sweeps != 0 {
 			t.Fatalf("%d hierarchies loaded, built %d sweeps further; want the one, built", got,

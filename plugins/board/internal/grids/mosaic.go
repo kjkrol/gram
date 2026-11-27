@@ -344,6 +344,31 @@ func (m *Mosaic) squareAt(p geom.Vec) (x, y int) {
 	return at(p.X, m.cols), at(p.Y, m.rows)
 }
 
+// Warm works out the walk from every cell to each of its neighbours on workers goroutines at
+// once, as a cell first asked works out its own, and returns once all are.
+func (m *Mosaic) Warm(workers int) {
+	// a worker takes the next stretch of cells as it is through with its own
+	const stretch = 256
+	var next atomic.Int64
+	n := int64(len(m.kinds))
+	var wg sync.WaitGroup
+	for range max(workers, 1) {
+		wg.Go(func() {
+			for {
+				from := next.Add(stretch) - stretch
+				if from >= n {
+					return
+				}
+				for c := from; c < min(from+stretch, n); c++ {
+					m.stretchesOf(cell.ID(c))
+					m.runsOf(cell.ID(c))
+				}
+			}
+		})
+	}
+	wg.Wait()
+}
+
 // Squares is how many columns and rows of squares of IndexSide the index has.
 func (m *Mosaic) Squares() (cols, rows int) { return m.cols, m.rows }
 

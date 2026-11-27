@@ -12,11 +12,13 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/kjkrol/gram/plugins/board/cell"
+	"github.com/kjkrol/gram/plugins/board/grid"
 	"github.com/kjkrol/gram/plugins/navigation/internal/bodies"
 	"github.com/kjkrol/gram/plugins/navigation/internal/pathfind"
 )
@@ -98,6 +100,9 @@ type Hierarchies struct {
 	writes chan func() error
 	done   sync.WaitGroup
 	failed atomic.Bool
+	// over a map's own cells, set once its walks are worked out off the tick for a first build;
+	// nil before that begins
+	warmed *atomic.Bool
 }
 
 // Bind has hs keep hierarchies of clusters side cells a side (pathfind.Finder.NewHierarchy),
@@ -158,8 +163,30 @@ func (hs *Hierarchies) Expect(key pathfind.Key) {
 	hs.entries = append(hs.entries, hierarchyEntry{key: key,
 		h: hs.finder.NewHierarchy(key, hs.side, classes), since: hs.board.Passage(),
 		used: hs.update})
-	hs.load(&hs.entries[len(hs.entries)-1])
+	e := &hs.entries[len(hs.entries)-1]
+	if hs.load(e); !e.ready {
+		hs.warm()
+	}
 }
+
+// warm has the walks of a map's own cells worked out once, off the tick, before a hierarchy is
+// first built over them: on goroutines of their own, half the processors, the rest the tick's
+func (hs *Hierarchies) warm() {
+	m, ok := grid.MappedOf(hs.finder.grid)
+	if !ok || hs.warmed != nil {
+		return
+	}
+	warmed := &atomic.Bool{}
+	hs.warmed = warmed
+	go func() {
+		m.Warm(max(runtime.GOMAXPROCS(0)/2, 1))
+		warmed.Store(true)
+	}()
+}
+
+// Warming reports whether the walks of a map's own cells are being worked out for a first
+// build, which waits for them.
+func (hs *Hierarchies) Warming() bool { return hs.warmed != nil && !hs.warmed.Load() }
 
 // Keep has hs keep its hierarchies in c's files from now on.
 func (hs *Hierarchies) Keep(c Cache) { hs.cache = c }
@@ -456,7 +483,8 @@ func (hs *Hierarchies) Due() bool {
 
 // Sweep readies the hierarchies for an Update's answers: each is marked stale where the board's
 // passage moved, as a climb asks, and the one not ready asked for most lately is built
-// buildBudget steps of hpastar's work further, the same work on any machine.
+// buildBudget steps of hpastar's work further, the same work on any machine, over a map's own
+// cells once their walks are worked out.
 func (hs *Hierarchies) Sweep() {
 	if hs.finder == nil {
 		return
@@ -468,7 +496,7 @@ func (hs *Hierarchies) Sweep() {
 			e.since, e.ready = v, e.h.Ready()
 		}
 	}
-	if k := hs.unbuilt(); k >= 0 {
+	if k := hs.unbuilt(); k >= 0 && !hs.Warming() {
 		e := &hs.entries[k]
 		hs.finder.Build(e.h, hs.budget)
 		e.ready = e.h.Ready()

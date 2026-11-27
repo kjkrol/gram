@@ -202,7 +202,12 @@
   file of another level is built anew.
 - `board`: a board's grid as a map laid it (`BoardRead.Mapped`); `board/grid`: a mapped grid's
   cells listed by the square of its index their middles lie in (`Mapped.Squares`, `SquareOf`,
-  `Centred`), counted once as the grid is read.
+  `Centred`), counted once as the grid is read; every walk of a mapped grid worked out on
+  workers at once (`Mapped.Warm`); a grid as a map laid it, or the one a board's read embeds
+  (`grid.MappedOf`).
+- `navigation`: over a map's own cells a hierarchy's first build waits for the grid's walks,
+  worked out off the tick on half the processors, the routes asked meanwhile searched as
+  before a hierarchy stands; one read from its file waits for nothing.
 
 **Fixed**
 - `mosaic.Bake`: a cell's portal is the longest stretch of edge its outline and its

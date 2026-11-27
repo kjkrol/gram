@@ -961,7 +961,10 @@ Madeira at 100 m a cell, gram's own examples till v0.22.0.
   `Layout` is the squares of the grid's index (`Mapped.Squares`, `SquareOf`, `Centred`: a cell
   in the square its middle lies in, counted once as the grid is read), `squareFold` of them a
   coordinate; `Side` and `From` are told in those squares (32 a side by default, 1024 m) and
-  `near` is in metres, the grid's `Distance`; the cache's head carries `Mapped.Geometry`. Trap:
+  `near` is in metres, the grid's `Distance`; the cache's head carries `Mapped.Geometry`. A
+  first build (no file, or regions stale) waits for `Mapped.Warm` on goroutines of their own
+  (`Hierarchies.Warming`): a walk worked out as its cell is first asked put tens of ms into a
+  sweep, which a budget of hpastar's steps does not bound. Trap:
   hpastar keeps one crossing per border state and cluster across, the cheapest; on a lattice
   the steps across are alike, on a map's cells a state has up to 32 of slopes apart, and the
   one kept may lead into a costly corner where A* takes a dearer first step, so a climb over

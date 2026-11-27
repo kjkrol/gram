@@ -134,23 +134,13 @@ func shapeOf(g grid.Grid) (grid.Shape, bool) {
 // of a map's own cells
 const squareFold = 1
 
-// mappedOf is g as a grid a map laid, or the one a board's read says it embeds; false for any
-// other
-func mappedOf(g grid.Grid) (grid.Mapped, bool) {
-	m, ok := g.(grid.Mapped)
-	if r, read := g.(interface{ Mapped() (grid.Mapped, bool) }); !ok && read {
-		m, ok = r.Mapped()
-	}
-	return m, ok
-}
-
 // LaysOut reports whether a hierarchy is laid over g: a grid of grid.DefaultGrids, a lattice in
 // its columns and rows or a map's own cells in the squares of its index.
 func LaysOut(g grid.Grid) bool {
 	if _, ok := shapeOf(g); ok {
 		return true
 	}
-	_, ok := mappedOf(g)
+	_, ok := grid.MappedOf(g)
 	return ok
 }
 
@@ -163,7 +153,7 @@ func (h *Hierarchy) layOut(g grid.Grid, side int) bool {
 		h.cols, h.rows = int(shape.Cols), int(shape.Rows)
 		return true
 	}
-	if h.mapped, ok = mappedOf(g); !ok {
+	if h.mapped, ok = grid.MappedOf(g); !ok {
 		return false
 	}
 	cols, rows := h.mapped.Squares()

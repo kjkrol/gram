@@ -68,4 +68,19 @@ type Mapped interface {
 	// Centred is the numbers of the cells whose middles lie in the square at column x and row
 	// y, least first, none off the index: the grid's own, never to be changed.
 	Centred(x, y int) []uint32
+	// Warm works out the walk from every cell to each of its neighbours on workers goroutines
+	// at once, as a cell first asked works out its own, and returns once all are.
+	Warm(workers int)
+}
+
+// MappedOf is g as a grid a map laid, or the one a grid wrapping it says it is (a board's read,
+// Mapped()); false for a lattice.
+func MappedOf(g Grid) (Mapped, bool) {
+	switch m := g.(type) {
+	case Mapped:
+		return m, true
+	case interface{ Mapped() (Mapped, bool) }:
+		return m.Mapped()
+	}
+	return nil, false
 }
