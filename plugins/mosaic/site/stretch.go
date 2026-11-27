@@ -133,10 +133,27 @@ func (b *builder) station(r *road, st station, s, apart float64) {
 		kerb := roads.Kerb{Stretch: r.si, Left: sd.sign > 0, Junction: -1, Corner: -1}
 		out := st.left.mul(sd.sign)
 		bs := b.beyondAt(kerb, s+r.from, st.at.add(out.mul(sd.kerb)), out)
+		sd.whole = !bs.narrow && b.goesOn(r, kerb, sd, s)
 		for _, rw := range b.rowsBeyond(sd, bs, st.at, st.left) {
 			b.put(st, rw, r.path, r.si, s, apart)
 		}
 	}
+}
+
+// goesOn reports whether a road's land beyond a kerb goes on unnarrowed for amidClear either
+// way along its path from s, short of neither of its ends
+func (b *builder) goesOn(r *road, kerb roads.Kerb, sd side, s float64) bool {
+	for _, ds := range [2]float64{-amidClear, amidClear} {
+		if s+ds < 0 || s+ds > r.path.total {
+			return false
+		}
+		at, dir := r.path.frame(s + ds)
+		out := dir.left().mul(sd.sign)
+		if b.beyondAt(kerb, s+ds+r.from, at.add(out.mul(sd.kerb)), out).narrow {
+			return false
+		}
+	}
+	return true
 }
 
 // row is a row of points laid along a path: its offset, what it is and when it is laid; a
@@ -156,8 +173,11 @@ type row struct {
 	park   int
 	// at is where the row's point stands instead of its offset across the station, where set
 	at *xy
-	// slope marks a bank's foot: of the picture's alone, yet folding over no bend
+	// slope marks a bank's foot: of the picture's alone, yet folding over no bend; amid marks
+	// the row amid a bank's slope, toe the offset of the foot it runs to
 	slope bool
+	amid  bool
+	toe   float32
 }
 
 // along notes the points of rows laid along one path at its stations, worked out once

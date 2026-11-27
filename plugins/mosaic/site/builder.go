@@ -162,8 +162,10 @@ type cand struct {
 	// the station it is laid at among every one, 0 none, and its row's offset there
 	laid int32
 	off  float32
-	// slope marks a bank's foot
+	// slope marks a bank's foot, amid the row amid its slope and toe the foot's offset
 	slope bool
+	amid  bool
+	toe   float32
 }
 
 // The turns things are laid in: what is laid first keeps its place where another's would
@@ -804,6 +806,15 @@ func (b *builder) gives(c cand, at xy) string {
 		if c.side != 0 {
 			k := roads.Kerb{Stretch: r.si, Left: c.side > 0, Junction: -1, Corner: -1}
 			across, narrow = b.facingAt(k, c.along+r.from)
+		}
+		if c.amid {
+			f := b.frames[c.laid-1]
+			toe := c
+			toe.amid, toe.off = false, c.toe
+			toe.p.At = f.at.add(f.left.mul(float64(c.toe))).placed()
+			if why := b.gives(toe, xyOf(toe.p.At)); why != "" {
+				return "bank: the foot of its slope gives way"
+			}
 		}
 		why := ""
 		b.others(at, r.si, 30, func(o *road, off, along float64) {

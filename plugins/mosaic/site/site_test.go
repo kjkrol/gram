@@ -476,3 +476,42 @@ func TestABanksFootStandsOffACarParkAndFoldsOverNoBend(t *testing.T) {
 		}
 	}
 }
+
+func TestABanksSlopeCarriesARowAmidItGivingWayAsItsFootDoes(t *testing.T) {
+	// a road along a hillside rising 0.7 across it: the bank's crest 4 m off the road, its
+	// foot 6.5 m past it at the most, the row amid them 7.25 m off
+	hill := func(at geom.Vec) float32 { return 0.7 * (at.Y - 100) }
+	amid := func(b *site.Board, y float32) (in, ends int) {
+		for _, p := range b.Points {
+			if p.Kind == site.Bank && math.Abs(float64(p.At.Y-y)) < 0.2 {
+				if p.At.X < 8 || p.At.X > 192 {
+					ends++
+				} else {
+					in++
+				}
+			}
+		}
+		return in, ends
+	}
+	n, err := roads.NewNetwork([]mapfile.Feature{line{"service", nil,
+		[]geom.Vec{vec(0, 100), vec(200, 100)}}.feature()}, table)
+	if err != nil {
+		t.Fatal(err)
+	}
+	in, ends := amid(site.Lay(n, site.Config{Ground: hill}), 107.25)
+	if in < 20 || ends > 0 {
+		t.Errorf("the slope carries %d points amid it, %d within 8 m of the road's ends", in,
+			ends)
+	}
+	// another road 20 m up the hill: either's foot stands nearer the other's bank than its own
+	// crest and gives way, and the row amid the slope with it
+	n, err = roads.NewNetwork([]mapfile.Feature{line{"service", nil,
+		[]geom.Vec{vec(0, 100), vec(200, 100)}}.feature(), line{"service", nil,
+		[]geom.Vec{vec(0, 120), vec(200, 120)}}.feature()}, table)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if in, _ := amid(site.Lay(n, site.Config{Ground: hill}), 107.25); in > 0 {
+		t.Errorf("%d points amid a slope whose foot gave way", in)
+	}
+}

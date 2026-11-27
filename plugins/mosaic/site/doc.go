@@ -76,7 +76,9 @@
 // ground beside a road lies higher or lower than the road, its bank has a foot on the ground
 // as far past it as the ground lies off, a slope of one in one, as far as the ground's own
 // points give way to the road; none folds over its road's bend, comes within a row's spacing
-// of a car park or stands nearer another road's bank than its own.
+// of a car park or stands nearer another road's bank than its own. A slope three metres wide or
+// more carries a row amid it, eight metres and more along from an end of its road's land, which
+// gives way where its foot does.
 //
 // A board is the same wherever its map lies in the world: a line's rows are laid in the frame
 // of its path's start, a place the board works out is kept on a grid of 1/256 m (what a

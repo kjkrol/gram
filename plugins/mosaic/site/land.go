@@ -15,6 +15,10 @@ const (
 	noseHalf = 0.6
 	// the least two rows holding a narrow land's two kerbs stand apart across it
 	rowsApart = 0.6
+	// a bank's slope at least amidLeast wide carries a row amid it, amidClear along its road
+	// from an end of the road's land
+	amidLeast = 3.0
+	amidClear = 8.0
 	// what stands beside a kerb changing nearer another change or a cut than this is no cut
 	// of its own: its rows go by the stations either side
 	changeLeast = 1.5
@@ -234,6 +238,9 @@ type side struct {
 	lift       float32
 	// edge is how far from the path its strips reach
 	edge float64
+	// whole is a road's side whose land goes on unnarrowed for amidClear either way along: its
+	// bank's slope may carry a row amid it
+	whole bool
 }
 
 // rowsBeyond are a kerb's rows at a station: its own strips where the land has room for
@@ -454,7 +461,15 @@ func (b *builder) slopeFoot(sd side, at, left xy, far float64) []row {
 	foot.slope = true
 	foot.off = float32(sd.sign * (from + d))
 	foot.lift = b.cfg.Ground(p.vec()) - b.ground(at)
-	return []row{crest, foot}
+	if d < amidLeast || !sd.whole {
+		return []row{crest, foot}
+	}
+	// a slope this wide carries a row amid it: two rows alone pleat it from station to station
+	mid := foot
+	mid.off = float32(sd.sign * (from + d/2))
+	mid.lift = foot.lift / 2
+	mid.amid, mid.toe = true, foot.off
+	return []row{crest, mid, foot}
 }
 
 // facingRow is the row of what lies across a narrow land's kerb that stands at a place: the
@@ -759,7 +774,9 @@ func (b *builder) leadIn(st station, r row, path *line, thing int, along float64
 // put notes a row's point at a station of a path, of a thing: none where the row folds back
 // over the path on a bend tighter than it stands off, but a junction's middle's
 func (b *builder) put(st station, r row, path *line, thing int, along, apart float64) {
-	if b.squeezed(st, r, path) {
+	toe := r
+	toe.off = r.toe
+	if b.squeezed(st, r, path) || r.amid && b.squeezed(st, toe, path) {
 		b.board.Report.Dropped[r.kind.String()+": squeezed on its bend"]++
 		return
 	}
@@ -778,7 +795,8 @@ func (b *builder) put(st station, r row, path *line, thing int, along, apart flo
 	p.Step = stepOf(r.kind)
 	c := cand{p: p, kind: r.kind, cell: r.cell, thing: thing, apart: apart, turn: r.turn,
 		test: r.kind, along: along, side: math.Copysign(1, float64(r.off)), square: r.square,
-		park: r.park, station: st.id, laid: st.n, off: r.off, slope: r.slope}
+		park: r.park, station: st.id, laid: st.n, off: r.off, slope: r.slope, amid: r.amid,
+		toe: r.toe}
 	b.frames[st.n-1] = frame{at: st.at, left: st.left, path: path, s: along, ends: st.ends,
 		lefts: st.lefts}
 	if fi := b.footOf(thing); fi >= 0 {
