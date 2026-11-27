@@ -735,8 +735,9 @@ type piece struct {
 
 // portalOf is the longest stretch of a cell's outline, its rings and their sides, that a
 // neighbour's runs along, each end a corner of one lying on the other: of a ring the two share
-// all round, or nearly, its ends meeting, from its least corner to the one farthest from it;
-// where the two meet at points alone, or along two centimetres at the most, the least of them.
+// all round, or of a stretch nearly so, its ends meeting, from its least corner to the one of
+// it farthest from that; where the two meet at points alone, or along two centimetres at the
+// most, the least of them.
 func portalOf(rings [][]geom.Vec, sides []side, box geom.AABB, theirs [][]geom.Vec,
 	sign float64) portal {
 	their := geom.NewAABB(theirs[0][0], theirs[0][0])
@@ -755,8 +756,6 @@ func portalOf(rings [][]geom.Vec, sides []side, box geom.AABB, theirs [][]geom.V
 		}
 	}
 	best := portal{length: -1}
-	var ring []geom.Vec
-	var ringSides []side
 	first := 0
 	var pieces []piece
 	for _, r := range rings {
@@ -776,7 +775,7 @@ func portalOf(rings [][]geom.Vec, sides []side, box geom.AABB, theirs [][]geom.V
 			slices.SortFunc(pieces[from:], func(a, b piece) int { return cmp.Compare(a.at, b.at) })
 		}
 		if run, ok := longestRound(r, own, pieces, sign); ok && run.length > best.length {
-			best, ring, ringSides = run, r, own
+			best = run
 		}
 	}
 	if best.length <= shared {
@@ -795,10 +794,7 @@ func portalOf(rings [][]geom.Vec, sides []side, box geom.AABB, theirs [][]geom.V
 			at := best.ends[0]
 			return portal{ends: [2]geom.Vec{at, at}, run: []geom.Vec{at}}
 		}
-		last := ringSides[len(ringSides)-1]
-		looped := allRound(ring, ringSides, last.start+last.length, sign)
-		looped.length = best.length
-		return looped
+		return cameRound(best, sign)
 	}
 	d := best.ends[1].Sub(best.ends[0])
 	best.length = max(best.length, math.Hypot(float64(d.X), float64(d.Y)))
@@ -948,6 +944,41 @@ func allRound(ring []geom.Vec, sides []side, round, sign float64) portal {
 		to += round
 	}
 	return amid(sides, run, math.Mod(sides[lo].start+to/2, round), sign)
+}
+
+// cameRound is the portal of a stretch come round to where it started: from its least corner
+// to the corner of it farthest from that, both on both outlines, its place halfway between the
+// two along it
+func cameRound(stretch portal, sign float64) portal {
+	loop := stretch.run[:len(stretch.run)-1]
+	lo := 0
+	for j, u := range loop {
+		if before(u, loop[lo]) {
+			lo = j
+		}
+	}
+	far, d := lo, float32(-1)
+	for j, u := range loop {
+		if e := u.Sub(loop[lo]); e.X*e.X+e.Y*e.Y > d {
+			far, d = j, e.X*e.X+e.Y*e.Y
+		}
+	}
+	run := portal{ends: [2]geom.Vec{loop[lo], loop[far]}, length: stretch.length, round: true,
+		mid: stretch.mid, in: stretch.in}
+	for j := range loop {
+		run.run = append(run.run, loop[(lo+j)%len(loop)])
+	}
+	to := run.run[:(far-lo+len(loop))%len(loop)+1]
+	half := lengthAlong(to) / 2
+	for k := 1; k < len(to); k++ {
+		l := dist64(to[k-1], to[k])
+		if l > 0 && (half <= l || k == len(to)-1) {
+			run.mid, run.in = placeAlong(to[k-1:k+1], half), inward(to[k-1], to[k], sign)
+			break
+		}
+		half -= l
+	}
+	return run
 }
 
 // amid is a portal with its place a distance round its ring and the way in there

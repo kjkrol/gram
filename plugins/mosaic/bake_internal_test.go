@@ -567,8 +567,9 @@ func TestABakedFlatGroundHoldsTheGridsContract(t *testing.T) {
 // between, and its length along them: a stretch ending where a third cell meets the side, the
 // longer of two, a point, the least of two points, a ring all round both ways, outlines
 // millimetres apart, an edge leaving the side within reach of it, a stretch round a corner
-// whose ends are both pulled to it, and a ring all round but for a gap at a corner its ends
-// are both pulled to.
+// whose ends are both pulled to it, a ring all round but for a gap at a corner its ends are
+// both pulled to, and a cell in a bay of another whose mouth its ends are both pulled to, from
+// either side; each end on both outlines as coreHolds holds a baked level's.
 func TestAPortalIsTheLongestStretchBothOutlinesShare(t *testing.T) {
 	v := geom.NewVec
 	box := [][]geom.Vec{{v(0, 0), v(4, 0), v(4, 2), v(0, 2)}}
@@ -585,6 +586,10 @@ func TestAPortalIsTheLongestStretchBothOutlinesShare(t *testing.T) {
 		{v(4, 4.0075), v(4, 8.25), v(8.25, 8.25), v(8.25, 4), v(4.0075, 4), v(4.0075, 3.5),
 			v(3.5, 3.5), v(3.5, 4.0075)},
 	}
+	// a cell in a bay of another, the bay's mouth 7.5 mm across on a third cell's side
+	bay := [][]geom.Vec{{v(0, 0), v(4, 0), v(2.5, 2.5), v(4, 4), v(5.5, 2.5), v(4.0075, 0),
+		v(10, 0), v(10, 10), v(0, 10)}}
+	inBay := [][]geom.Vec{{v(4, 0), v(4.0075, 0), v(5.5, 2.5), v(4, 4), v(2.5, 2.5)}}
 	cases := []struct {
 		name          string
 		rings, theirs [][]geom.Vec
@@ -616,6 +621,8 @@ func TestAPortalIsTheLongestStretchBothOutlinesShare(t *testing.T) {
 			[2]geom.Vec{v(0, 0), v(0, 0)}, 0},
 		{"nearly all round, its ends pulled to a corner", square, gapped,
 			[2]geom.Vec{v(4, 4), v(8.25, 8.25)}, 16.985},
+		{"round a cell in its bay", bay, inBay, [2]geom.Vec{v(2.5, 2.5), v(5.5, 2.5)}, 10.07},
+		{"in a bay all round", inBay, bay, [2]geom.Vec{v(2.5, 2.5), v(5.5, 2.5)}, 10.077},
 	}
 	for _, c := range cases {
 		run := portalOf(c.rings, sidesOf(c.rings, nil), boxOf(slices.Concat(c.rings...)),
@@ -630,6 +637,11 @@ func TestAPortalIsTheLongestStretchBothOutlinesShare(t *testing.T) {
 			!run.round && last != run.ends[1] {
 			t.Errorf("%s: the portal's corners %v from %v to %v", c.name, run.run, run.ends[0],
 				run.ends[1])
+		}
+		mine, theirs := endsOff(c.rings, c.theirs, run.ends[0], run.ends[1])
+		if max(mine, theirs) > DefaultTolerances[lod.L3] {
+			t.Errorf("%s: the portal's ends %.3g m off the cell's outline, %.3g m off the "+
+				"neighbour's", c.name, mine, theirs)
 		}
 	}
 }

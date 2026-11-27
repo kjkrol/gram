@@ -40,8 +40,7 @@ func coreHolds(t *testing.T, level *mapfile.File) {
 			if a == b {
 				points++
 			}
-			mine := max(offRings(g, c, a), offRings(g, c, b))
-			theirs := max(offRings(g, n, a), offRings(g, n, b))
+			mine, theirs := endsOff(ringsIn(g, c), ringsIn(g, n), a, b)
 			own = max(own, mine)
 			other = max(other, theirs)
 			if max(mine, theirs) > tolerance {
@@ -290,15 +289,28 @@ func wayOff(g grid.Mapped, c cell.ID, way []geom.Vec) float64 {
 	return worst
 }
 
-// offRings is how far p lies from the nearest edge of c's rings
-func offRings(g grid.Mapped, c cell.ID, p geom.Vec) float32 {
+// endsOff is how far the farther of a portal's ends lies off a cell's outline, its rings mine,
+// and off its neighbour's
+func endsOff(mine, theirs [][]geom.Vec, a, b geom.Vec) (float32, float32) {
+	return max(offRings(mine, a), offRings(mine, b)), max(offRings(theirs, a), offRings(theirs, b))
+}
+
+// ringsIn are the rings of c's outline as the grid reads them
+func ringsIn(g grid.Mapped, c cell.ID) [][]geom.Vec {
+	var rings [][]geom.Vec
+	g.Rings(c, func(ring []geom.Vec) { rings = append(rings, slices.Clone(ring)) })
+	return rings
+}
+
+// offRings is how far p lies from the nearest edge of rings
+func offRings(rings [][]geom.Vec, p geom.Vec) float32 {
 	best := f32.Inf(1)
-	g.Rings(c, func(ring []geom.Vec) {
+	for _, ring := range rings {
 		for k := range ring {
 			a, b := ring[k], ring[(k+1)%len(ring)]
 			best = min(best, offSegment(p, a, b))
 		}
-	})
+	}
 	return best
 }
 
