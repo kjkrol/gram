@@ -60,4 +60,12 @@ type Mapped interface {
 	// Feet are how far along c's Way from its start the stretch it shares with its i-th
 	// neighbour lies beside it, the least and the greatest; zeros where c has no Way.
 	Feet(c cell.ID, i int) (from, to float32)
+	// Squares is how many columns and rows the squares the grid is indexed by have, each
+	// CellSpan a side: a cell lies in the one its middle lies in.
+	Squares() (cols, rows int)
+	// SquareOf is the column and the row of the square c's middle lies in; false for no cell.
+	SquareOf(c cell.ID) (x, y int, ok bool)
+	// Centred is the numbers of the cells whose middles lie in the square at column x and row
+	// y, least first, none off the index: the grid's own, never to be changed.
+	Centred(x, y int) []uint32
 }

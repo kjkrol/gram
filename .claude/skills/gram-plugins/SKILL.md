@@ -958,7 +958,7 @@ Madeira at 100 m a cell, gram's own examples till v0.22.0.
   `StallAfter` more once it stops closing; no stall counts while paced or while the head waits;
   a step aside keeps the formation.
 - Over a map's own cells (`grid.Mapped`, reached through `BoardRead.Mapped`) the hierarchy's
-  `Layout` is the squares of the grid's index (`Mosaic.Squares`, `SquareOf`, `Centred`: a cell
+  `Layout` is the squares of the grid's index (`Mapped.Squares`, `SquareOf`, `Centred`: a cell
   in the square its middle lies in, counted once as the grid is read), `squareFold` of them a
   coordinate; `Side` and `From` are told in those squares (32 a side by default, 1024 m) and
   `near` is in metres, the grid's `Distance`; the cache's head carries `Mapped.Geometry`. Trap:

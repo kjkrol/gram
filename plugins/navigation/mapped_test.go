@@ -2,14 +2,10 @@ package navigation
 
 import (
 	"bytes"
-	"fmt"
 	"math"
 	"math/rand/v2"
-	"os"
 	"slices"
-	"strings"
 	"testing"
-	"testing/fstest"
 	"time"
 
 	"github.com/kjkrol/aabbworld/geom"
@@ -17,11 +13,8 @@ import (
 	"github.com/kjkrol/gram/plugins/board"
 	"github.com/kjkrol/gram/plugins/board/cell"
 	"github.com/kjkrol/gram/plugins/board/grid"
-	"github.com/kjkrol/gram/plugins/board/mapfile"
 	"github.com/kjkrol/gram/plugins/board/unit"
 	"github.com/kjkrol/gram/plugins/driving"
-	"github.com/kjkrol/gram/plugins/mosaic"
-	"github.com/kjkrol/gram/plugins/mosaic/site"
 	"github.com/kjkrol/gram/plugins/motion"
 	"github.com/kjkrol/gram/plugins/motion/steering"
 	"github.com/kjkrol/gram/plugins/navigation/internal/pathfind"
@@ -31,105 +24,26 @@ import (
 	"github.com/kjkrol/gram/plugins/world"
 )
 
-// the side of the stretch of Funchal baked, metres
-const funchalSide = 592
-
-// bakeFunchal is the stretch of Funchal in roads/site's testdata (© OpenStreetMap contributors,
-// under the ODbL) cut into tiles of 256 m, its board laid and its cells baked into dir
-func bakeFunchal(t *testing.T) *mapfile.File {
-	t.Helper()
-	dir := t.TempDir()
-	err := mosaic.Cut(os.DirFS("../roads/site/testdata/funchal"), "level.yaml", dir,
-		mosaic.Cutting{Tile: 256})
-	if err != nil {
-		t.Fatal(err)
-	}
-	m, err := mosaic.Load(os.DirFS(dir), "level.yaml")
-	if err != nil {
-		t.Fatal(err)
-	}
-	err = mapfile.CutBoard(dir, "level.yaml", m.Lay(funchalSide, funchalSide).Kept())
-	if err != nil {
-		t.Fatal(err)
-	}
-	baked, err := mosaic.Load(os.DirFS(dir), "level.yaml")
-	if err != nil {
-		t.Fatal(err)
-	}
-	err = mosaic.Bake(baked, m.Roads, funchalSide, funchalSide, dir, "level.yaml", mosaic.Baking{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	level, err := mapfile.Load(os.DirFS(dir), "level.yaml")
-	if err != nil {
-		t.Fatal(err)
-	}
-	return level
-}
-
-// the kinds of a map's cells as the mapped worlds lay them: its ways, of paces apart, its own
-// ground and the sea, which no walker enters
-var mappedKinds = []struct {
-	name string
-	kind cell.Kind
-}{
-	{"way", cell.Kind{Pace: 1, Allows: cell.Land}},
-	{"verge", cell.Kind{Pace: 0.6, Allows: cell.Land}},
-	{"steps", cell.Kind{Pace: 0.5, Allows: cell.Land}},
-	{"ground", cell.Kind{Pace: 0.4, Allows: cell.Land}},
-	{"sea", cell.Kind{Pace: 1, Allows: cell.Water}},
-}
-
-// mappedLevel lays every kind of a map's cells of mosaic/site's numbering as one of mappedKinds
-func mappedLevel() string {
-	var b strings.Builder
-	b.WriteString("geography:\n  board:\n")
-	for k := range 19 {
-		name := "way"
-		switch k {
-		case 2, 7, 12:
-			name = "verge"
-		case 15:
-			name = "steps"
-		case 17:
-			name = "ground"
-		case 18:
-			name = "sea"
-		}
-		fmt.Fprintf(&b, "    %d: %s\n", k, name)
-	}
-	return b.String()
-}
-
 // a world over the board of a map's own cells, its ground the map's relief, a walker's kind of
-// unit defined, navigated as h and c say
-type mappedWorld struct {
+// unit defined, navigated as h and c say: the climbs' world
+type climbWorld struct {
 	nav   *Plugin
 	brd   *board.Plugin
 	grid  grid.Mapped
 	coord interface{ Hierarchies() *spacing.Hierarchies }
 }
 
-func newMappedWorld(t *testing.T, level *mapfile.File, h Hierarchy, c Cache) *mappedWorld {
+func newClimbWorld(t *testing.T, g grid.Mapped, h Hierarchy, c Cache) *climbWorld {
 	t.Helper()
-	g, err := grid.DefaultGrids{}.Mosaic(level, site.Rules)
-	if err != nil {
-		t.Fatal(err)
-	}
 	w := world.NewPlugin(world.Config{
 		Space:    world.SpaceCfg{Width: funchalSide, Height: funchalSide},
 		Entities: world.EntitiesCfg{MaxCount: 16, MaxSize: 16},
 		Heights:  true,
 	})
 	m := motion.NewPlugin(w)
-	brd := board.NewPlugin(g, &cell.MultipleOccupancy{}, w).WithMotion(m, steep{cell.DefaultHiking})
-	for _, k := range mappedKinds {
-		brd.Read(0).CellKinds().Define(k.name, k.kind)
-	}
-	if _, err := brd.Lay(fstest.MapFS{"board.yaml": {Data: []byte(mappedLevel())}},
-		"board.yaml"); err != nil {
-		t.Fatal(err)
-	}
+	brd := board.NewPlugin(g, &cell.MultipleOccupancy{}, w).
+		WithMotion(m, steep{cell.DefaultHiking})
+	layMapped(t, brd)
 	topo := topography.NewPlugin(w, brd, nil, topography.Config{})
 	sel := selection.NewPlugin(w)
 	drive := driving.NewPlugin(w, m, sel).WithGround(brd)
@@ -175,7 +89,7 @@ func newMappedWorld(t *testing.T, level *mapfile.File, h Hierarchy, c Cache) *ma
 		nav.RunPlan(rc, d)
 		rc.Sync()
 	})
-	return &mappedWorld{nav: nav, brd: brd, grid: g, coord: nav.coordinator}
+	return &climbWorld{nav: nav, brd: brd, grid: g, coord: nav.coordinator}
 }
 
 // the walker's hierarchy, its domain's
@@ -183,7 +97,7 @@ var walkers = pathfind.Key{Domain: cell.Land}
 
 // built is the walker's hierarchy as the routing builds it, Sweep after Sweep, and how many
 // Sweeps it took
-func (mw *mappedWorld) built(t *testing.T) (*pathfind.Hierarchy, int) {
+func (mw *climbWorld) built(t *testing.T) (*pathfind.Hierarchy, int) {
 	t.Helper()
 	hs := mw.coord.Hierarchies()
 	hs.Expect(walkers)
@@ -199,7 +113,7 @@ func (mw *mappedWorld) built(t *testing.T) (*pathfind.Hierarchy, int) {
 
 // mappedPairs are count pairs of cells of a land kind at least apart by the grid's distance,
 // each with a route the finder finds
-func (mw *mappedWorld) mappedPairs(t *testing.T, body pathfind.Body, count int, apart float64,
+func (mw *climbWorld) mappedPairs(t *testing.T, body pathfind.Body, count int, apart float64,
 	seed uint64) [][2]cell.ID {
 	t.Helper()
 	f, brd := mw.nav.finder, mw.brd.Read(0).Board()
@@ -229,7 +143,7 @@ func (mw *mappedWorld) mappedPairs(t *testing.T, body pathfind.Body, count int, 
 
 // priced is what the route from from along steps costs the walker, step by step as the finder
 // prices them; false where a step is no neighbour's or is refused
-func (mw *mappedWorld) priced(body pathfind.Body, from cell.ID, steps []cell.ID) (float64,
+func (mw *climbWorld) priced(body pathfind.Body, from cell.ID, steps []cell.ID) (float64,
 	bool) {
 	f, total, prev := mw.nav.finder, 0.0, from
 	for _, s := range steps {
@@ -252,7 +166,7 @@ func (mw *mappedWorld) priced(body pathfind.Body, from cell.ID, steps []cell.ID)
 // climbs climbs each pair through h and searches it: a climb a route of the walker's steps to
 // its goal costing at most 1.15 times the search's and 1.04 times on average, hpastar's bound of
 // A*; it reports the climbs' routes and the mean and worst of their costs over the searches'
-func (mw *mappedWorld) climbs(t *testing.T, h *pathfind.Hierarchy,
+func (mw *climbWorld) climbs(t *testing.T, h *pathfind.Hierarchy,
 	pairs [][2]cell.ID) (routes [][]cell.ID, mean, worst float64) {
 	t.Helper()
 	f, body := mw.nav.finder, h.Classes()[0]
@@ -289,7 +203,7 @@ func (mw *mappedWorld) climbs(t *testing.T, h *pathfind.Hierarchy,
 }
 
 // land is the cell of a land kind whose middle lies nearest at
-func (mw *mappedWorld) land(at geom.Vec) cell.ID {
+func (mw *climbWorld) land(at geom.Vec) cell.ID {
 	brd := mw.brd.Read(0).Board()
 	var c cell.ID
 	near := math.Inf(1)
@@ -304,7 +218,7 @@ func (mw *mappedWorld) land(at geom.Vec) cell.ID {
 }
 
 // walled has the cell of a land kind nearest at walled in, its neighbours rock, and reports it
-func (mw *mappedWorld) walled(at geom.Vec) cell.ID {
+func (mw *climbWorld) walled(at geom.Vec) cell.ID {
 	brdW := mw.brd.Write().Board()
 	c := mw.land(at)
 	for i := range mw.grid.Degree(c) {
@@ -331,9 +245,9 @@ var funchalHierarchy = Hierarchy{Side: 4, From: 8}
 var walledAt = geom.NewVec(450, 120)
 
 func TestNavigation_AMapsOwnCellsClimbAHierarchyOfTheSquaresOfTheirIndex(t *testing.T) {
-	level := bakeFunchal(t)
+	g := funchal(t)
 	cache := Cache{Dir: t.TempDir(), Keep: true, Version: "funchal"}
-	mw := newMappedWorld(t, level, funchalHierarchy, cache)
+	mw := newClimbWorld(t, g, funchalHierarchy, cache)
 	walled := mw.walled(walledAt)
 	h, sweeps := mw.built(t)
 	side := float64(funchalHierarchy.Side) * float64(mw.grid.CellSpan())
@@ -415,7 +329,7 @@ func TestNavigation_AMapsOwnCellsClimbAHierarchyOfTheSquaresOfTheirIndex(t *test
 		hs := mw.coord.Hierarchies()
 		hs.Store()
 		hs.Flush()
-		next := newMappedWorld(t, level, funchalHierarchy, cache)
+		next := newClimbWorld(t, g, funchalHierarchy, cache)
 		next.walled(walledAt)
 		loaded, sweeps := next.built(t)
 		if got := next.coord.Hierarchies().Loaded(); got != 1 || sweeps != 0 {
@@ -429,7 +343,7 @@ func TestNavigation_AMapsOwnCellsClimbAHierarchyOfTheSquaresOfTheirIndex(t *test
 					pairs[i][0], pairs[i][1], again[i], routes[i])
 			}
 		}
-		other := newMappedWorld(t, level, funchalHierarchy, Cache{Dir: cache.Dir, Keep: true,
+		other := newClimbWorld(t, g, funchalHierarchy, Cache{Dir: cache.Dir, Keep: true,
 			Version: "another"})
 		other.built(t)
 		if got := other.coord.Hierarchies().Loaded(); got != 0 {
@@ -438,7 +352,7 @@ func TestNavigation_AMapsOwnCellsClimbAHierarchyOfTheSquaresOfTheirIndex(t *test
 	})
 
 	t.Run("a cell changed stales its clusters alone", func(t *testing.T) {
-		mw := newMappedWorld(t, level, funchalHierarchy, Cache{})
+		mw := newClimbWorld(t, g, funchalHierarchy, Cache{})
 		read := mw.brd.Read(0)
 		brd, brdW := read.Board(), mw.brd.Write().Board()
 		builder := func() *pathfind.Finder {

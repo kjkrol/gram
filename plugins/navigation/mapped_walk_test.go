@@ -85,6 +85,24 @@ var mappedKinds = []struct {
 	{"car park", 1}, {"ground", 0.4}, {"sea", 1},
 }
 
+// layMapped defines mappedKinds over brd and lays its map's cells as them
+func layMapped(t *testing.T, brd *board.Plugin) {
+	t.Helper()
+	level := "geography:\n  board: {"
+	for k, mk := range mappedKinds {
+		allows := cell.Land
+		if mk.name == "sea" {
+			allows = cell.Water
+		}
+		brd.Read(0).CellKinds().Define(mk.name, cell.Kind{Pace: mk.pace, Allows: allows})
+		level += fmt.Sprintf("%d: %s, ", k, mk.name)
+	}
+	if _, err := brd.Lay(fstest.MapFS{"board.yaml": {Data: []byte(level + "}\n")}},
+		"board.yaml"); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // the island's walker, 0.6 m wide, steered as a walker of the island at the speed it walks
 // there: half its body a tick, as motion lets it, of the 75 m/s it is told
 var (
@@ -120,19 +138,7 @@ func newMappedWorld(t *testing.T, g grid.Mapped, starts []geom.Vec) *mappedWorld
 	c := collision.NewPlugin(w, m)
 	brd := board.NewPlugin(g, &cell.MultipleOccupancy{}, w).
 		WithMotion(m, cell.DefaultHiking).WithCollision(c)
-	level := "geography:\n  board: {"
-	for k, mk := range mappedKinds {
-		allows := cell.Land
-		if mk.name == "sea" {
-			allows = cell.Water
-		}
-		brd.Read(0).CellKinds().Define(mk.name, cell.Kind{Pace: mk.pace, Allows: allows})
-		level += fmt.Sprintf("%d: %s, ", k, mk.name)
-	}
-	if _, err := brd.Lay(fstest.MapFS{"board.yaml": {Data: []byte(level + "}\n")}},
-		"board.yaml"); err != nil {
-		t.Fatal(err)
-	}
+	layMapped(t, brd)
 	if err := brd.Populate(); err != nil {
 		t.Fatal(err)
 	}

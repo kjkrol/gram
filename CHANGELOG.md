@@ -200,8 +200,9 @@
   its middle lies in; `Hierarchy.Side` and `From` are told in those squares there, a region 32
   of them a side unless set, and the file a hierarchy is kept in names the level's cells, so a
   file of another level is built anew.
-- `board`: a board's grid as a map laid it (`BoardRead.Mapped`); a map's own cells listed by
-  the square of its index their middles lie in, as the grid is read.
+- `board`: a board's grid as a map laid it (`BoardRead.Mapped`); `board/grid`: a mapped grid's
+  cells listed by the square of its index their middles lie in (`Mapped.Squares`, `SquareOf`,
+  `Centred`), counted once as the grid is read.
 
 **Fixed**
 - `mosaic.Bake`: a cell's portal is the longest stretch of edge its outline and its
@@ -341,6 +342,8 @@
   tiles. `DefaultTolerances` is `Baking`'s.
 
 **Improved**
+- `navigation`: a hierarchy of several classes reads a step through a passage wider than its
+  widest class's body once for all of them: over a map's own cells every passage has a width.
 - `roads/site`: a footway's end is led on to what it meets straight on among the footways near
   it alone, found by place: each probe read every footway of the map, and the island's network
   with its flights of steps took some 23 minutes (a window of 6 km: 3.7 minutes, 1.2 so).
