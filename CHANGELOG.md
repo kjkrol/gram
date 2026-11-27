@@ -227,8 +227,12 @@
   `BoardRead.Lattice`, `look.Board.Lattice`); `DefaultGrids.Square` and `Hex` return one.
   `grid.Nearest` takes the cell it starts from; `Direction`, `Exit`, `Rim`, `Straight` and
   `ground.RoadFits` take a lattice.
-- Breaking: `cell.Links` is 32 bits, bit i the way out to a cell's i-th neighbour; a game
-  saved before loads as it was.
+- Breaking: `cell.Links` is 32 bits, bit i the way out to a cell's i-th neighbour.
+- Breaking: a game saved before is refused. goke's saves carry each component's field layout
+  (its save format 2): a save of an older format, or one holding a component whose layout
+  differs from its type's, is refused as it is loaded in the game's words, naming the
+  component and its field, goke's `FormatError` or `LayoutError` beneath them. The board no
+  longer tells the width of the links in a save.
 - `board`: the grid of a level's own cells (`DefaultGrids.Mosaic`) answers every cell's
   neighbours as the level lists them, the way back, the step between their anchors and the
   portal it keeps; a level of a cell with more neighbours than 32 is refused. The bridges',

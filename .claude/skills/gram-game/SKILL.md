@@ -21,7 +21,9 @@ no world and a modal panel over the ticking world: `examples/start/scenes`.
 - The engine's commands (`game.Save`, `Load`, `Enter`, `Quit`) are carried after the input,
   before the ticks, so a rule's `act.Do` saves too. A save test: `Props.Saves` a temp dir,
   `eng.Save("")`, a second engine `Load("", "")`, `Init`. A plan whose shape changed: its saves do
-  not load. goke registers 512 component types at most, every fact one.
+  not load; a component whose fields changed (a width, a name, an order) neither, refused by
+  goke by its name and field and worded by the engine. goke registers 512 component types at
+  most, every fact one.
 - A Stage has no `HandleEvents`. `Runtime` reaches a Stage and every Scene alike; a plugin's
   capability reaches a Scene by its constructor, never through `Runtime`.
 - The `World(cfg).Plugins(f)` link (`game/stage/sections.go`) is the one place to attach a plugin

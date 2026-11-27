@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -109,5 +110,38 @@ func TestLoad_ASaveFromBeforeALaterValueWasKeptLeavesIt(t *testing.T) {
 	}
 	if a.N != 42 || b.S != "start" {
 		t.Errorf("loaded a %+v and b %+v, want a as saved and b as it started", a, b)
+	}
+}
+
+func TestWorded_TheRefusalsGokeGivesAndNothingElse(t *testing.T) {
+	cases := []struct {
+		err   error
+		words string
+	}{
+		{
+			&goke.FormatError{Version: 3, Supported: 2},
+			"gram: the game was saved in a newer format (3, 2 now): it is played by the version " +
+				"that saved it",
+		},
+		{
+			&goke.LayoutError{Component: "a.T", Field: "Z", Now: "Z float32"},
+			"gram: the game was saved when component a.T held nothing where it holds Z float32 " +
+				"now: a game saved before is played from its start",
+		},
+		{
+			&goke.LayoutError{Component: "a.T", Field: "Z", Saved: "Z float32"},
+			"gram: the game was saved when component a.T held Z float32 where it holds nothing " +
+				"now: a game saved before is played from its start",
+		},
+		{errors.New("goke: Load: a disk failed"), "goke: Load: a disk failed"},
+	}
+	for _, c := range cases {
+		got := worded(c.err)
+		if got.Error() != c.words {
+			t.Errorf("%v worded as\n%q, want\n%q", c.err, got, c.words)
+		}
+		if !errors.Is(got, c.err) {
+			t.Errorf("%v lost beneath its words", c.err)
+		}
 	}
 }

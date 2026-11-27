@@ -101,7 +101,49 @@ func load(
 		return nil, err
 	}
 
-	return encoded, ecs.Load(tmpPath, comps...)
+	if err := ecs.Load(tmpPath, comps...); err != nil {
+		return nil, worded(err)
+	}
+	return encoded, nil
+}
+
+// refusal is goke's refusal of a save in the player's words, the refusal beneath them.
+type refusal struct {
+	words string
+	err   error
+}
+
+func (r *refusal) Error() string { return r.words }
+func (r *refusal) Unwrap() error { return r.err }
+
+// worded words goke's refusal of a save of another format, or of one holding a component in
+// another layout than its type has now, for the player; any other error stays as it is.
+func worded(err error) error {
+	var format *goke.FormatError
+	if errors.As(err, &format) {
+		if format.Version > format.Supported {
+			return &refusal{fmt.Sprintf("gram: the game was saved in a newer format (%d, %d "+
+				"now): it is played by the version that saved it",
+				format.Version, format.Supported), err}
+		}
+		return &refusal{fmt.Sprintf("gram: the game was saved in an older format (%d, %d now) "+
+			"that cannot be checked against the game's components: a game saved before is "+
+			"played from its start", format.Version, format.Supported), err}
+	}
+	var layout *goke.LayoutError
+	if errors.As(err, &layout) {
+		return &refusal{fmt.Sprintf("gram: the game was saved when component %s held %s where "+
+			"it holds %s now: a game saved before is played from its start", layout.Component,
+			orNothing(layout.Saved), orNothing(layout.Now)), err}
+	}
+	return err
+}
+
+func orNothing(s string) string {
+	if s == "" {
+		return "nothing"
+	}
+	return s
 }
 
 func filePath(basePath, label string) string {
