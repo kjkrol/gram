@@ -36,7 +36,10 @@ type climbWorld struct {
 	nav   *Plugin
 	brd   *board.Plugin
 	grid  grid.Mapped
-	coord interface{ Hierarchies() *spacing.Hierarchies }
+	coord interface {
+		Hierarchies() *spacing.Hierarchies
+		Builds() uint64
+	}
 }
 
 func newClimbWorld(t *testing.T, g grid.Mapped, h Hierarchy, c Cache) *climbWorld {
@@ -364,13 +367,20 @@ func TestNavigation_AMapsOwnCellsClimbAHierarchyOfTheSquaresOfTheirIndex(t *test
 		// the hierarchy read too, or a group's field beside it worked them out in one tick
 		next := newClimbWorld(t, readFunchal(t, dir), funchalHierarchy, cache)
 		next.walled(walledAt)
-		if next.coord.Hierarchies().Expect(walkers); !next.coord.Hierarchies().Warming() {
+		if next.coord.Hierarchies().Expect(walkers); !next.coord.Hierarchies().Loading() {
+			t.Error("a hierarchy's file over a map's own cells is read on the tick")
+		}
+		loaded, _ := next.built(t)
+		if got, built := next.coord.Hierarchies().Loaded(), next.coord.Builds(); got != 1 ||
+			built != 0 {
+			t.Fatalf("%d hierarchies loaded, %d clusters built further; want the one, built", got,
+				built)
+		}
+		if !next.coord.Hierarchies().Walked() {
 			t.Error("a hierarchy read from its file leaves the walks to the tick")
 		}
-		loaded, sweeps := next.built(t)
-		if got := next.coord.Hierarchies().Loaded(); got != 1 || sweeps != 0 {
-			t.Fatalf("%d hierarchies loaded, built %d sweeps further; want the one, built", got,
-				sweeps)
+		if _, err := os.Stat(filepath.Join(cache.Dir, "walks.bin")); err != nil {
+			t.Errorf("the walks are not kept: %v", err)
 		}
 		again, _, _ := next.climbs(t, loaded, pairs)
 		for i := range routes {

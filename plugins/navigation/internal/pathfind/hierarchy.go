@@ -605,11 +605,27 @@ func (p *Finder) Load(h *Hierarchy, r io.Reader) error {
 	if h.h == nil {
 		return hpastar.ErrNotReady
 	}
+	p.Lay(h)
+	return h.Read(r)
+}
+
+// Lay readies h to be read from a file, by Read on any goroutine: which of its classes stand on
+// each node of its cells, read as Load reads them first.
+func (p *Finder) Lay(h *Hierarchy) {
+	if h.h == nil || h.laid {
+		return
+	}
 	expanded := p.expansions
 	defer p.keepExpansions(expanded)
 	p.building(h)
-	if !h.laid {
-		p.lay(h)
+	p.lay(h)
+}
+
+// Read reads h from what Save wrote, h laid first (Finder.Lay); on any goroutine, while nothing
+// else asks h of anything.
+func (h *Hierarchy) Read(r io.Reader) error {
+	if h.h == nil {
+		return hpastar.ErrNotReady
 	}
 	return h.h.Load(r)
 }

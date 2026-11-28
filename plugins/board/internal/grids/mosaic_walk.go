@@ -1,6 +1,10 @@
 package grids
 
 import (
+	"encoding/binary"
+	"errors"
+	"hash/fnv"
+	"io"
 	"math"
 
 	"github.com/kjkrol/aabbworld/geom"
@@ -167,6 +171,80 @@ func (m *Mosaic) runsOf(c cell.ID) {
 	m.ran[c].Store(true)
 }
 
+// walksMagic opens what WriteWalks writes, its last letter moving with how a walk is worked
+// out: walks a file keeps of another reckoning are refused
+var walksMagic = [4]byte{'G', 'W', 'K', '1'}
+
+// WriteWalks writes the walk from every cell to each of its neighbours, each worked out where it
+// is not yet, for ReadWalks to read in another run over the same cells.
+func (m *Mosaic) WriteWalks(w io.Writer) error {
+	n := len(m.nears)
+	for c := range len(m.kinds) {
+		m.runsOf(cell.ID(c))
+	}
+	b := make([]byte, 0, walksHead+16*n)
+	b = append(b, walksMagic[:]...)
+	b = binary.LittleEndian.AppendUint64(b, m.walksPrint())
+	b = binary.LittleEndian.AppendUint64(b, uint64(n))
+	for at := range n {
+		b = binary.LittleEndian.AppendUint32(b, m.runs[at].Load())
+	}
+	for at := range n {
+		b = binary.LittleEndian.AppendUint32(b, m.rises[at].Load())
+	}
+	for at := range n {
+		b = binary.LittleEndian.AppendUint64(b, m.stretches[at].Load())
+	}
+	_, err := w.Write(b)
+	return err
+}
+
+// ReadWalks reads the walks WriteWalks wrote over the same cells, each then worked out; walks of
+// other cells or heights, or worked out otherwise, are refused and none read.
+func (m *Mosaic) ReadWalks(r io.Reader) error {
+	b, err := io.ReadAll(r)
+	if err != nil {
+		return err
+	}
+	n := len(m.nears)
+	if len(b) != walksHead+16*n || [4]byte(b[:4]) != walksMagic ||
+		binary.LittleEndian.Uint64(b[4:]) != m.walksPrint() ||
+		binary.LittleEndian.Uint64(b[12:]) != uint64(n) {
+		return errors.New("board: the walks are of other cells or worked out otherwise")
+	}
+	runs, rises, stretches := b[walksHead:], b[walksHead+4*n:], b[walksHead+8*n:]
+	for at := range n {
+		m.runs[at].Store(binary.LittleEndian.Uint32(runs[4*at:]))
+		m.rises[at].Store(binary.LittleEndian.Uint32(rises[4*at:]))
+		m.stretches[at].Store(binary.LittleEndian.Uint64(stretches[8*at:]))
+	}
+	for c := range len(m.kinds) {
+		m.stretched[c].Store(true)
+		m.ran[c].Store(true)
+	}
+	return nil
+}
+
+// walksHead is how long the head of the walks WriteWalks writes is: the magic, the print of what
+// they are worked out from and the count of the neighbours
+const walksHead = 4 + 8 + 8
+
+// walksPrint is a number of what the walks are worked out from: the cells, the heights at their
+// corners among them
+func (m *Mosaic) walksPrint() uint64 {
+	h := fnv.New64a()
+	b := binary.LittleEndian.AppendUint64(make([]byte, 0, 1<<16), m.Geometry())
+	for _, v := range m.cornerHeights {
+		if len(b)+4 > cap(b) {
+			h.Write(b)
+			b = b[:0]
+		}
+		b = binary.LittleEndian.AppendUint32(b, math.Float32bits(v))
+	}
+	h.Write(b)
+	return h.Sum64()
+}
+
 // Rise is how steep the step from from to its neighbour to is where it is steepest: from
 // from's middle to the place it crosses the stretch the two share, or on from there to to's,
 // each the ground's rise over its walk, negative downhill; 0 for no step.
@@ -247,7 +325,7 @@ func (s stretch) meet(p, q geom.Vec) (geom.Vec, float32, bool) {
 	pq := q.Sub(p)
 	for k := range s.pieces() {
 		a, b := s.piece(k)
-		if offPiece(p, a, b) <= cornerSlack {
+		if !offBox(p, a, b, pieceSlack) && offPiece(p, a, b) <= cornerSlack {
 			return p, 0, true
 		}
 		ab, ap := b.Sub(a), a.Sub(p)
@@ -257,7 +335,7 @@ func (s stretch) meet(p, q geom.Vec) (geom.Vec, float32, bool) {
 				best, at, met = t, geom.NewVec(p.X+pq.X*t, p.Y+pq.Y*t), true
 			}
 		}
-		if !met && offPiece(q, a, b) <= cornerSlack {
+		if !met && !offBox(q, a, b, pieceSlack) && offPiece(q, a, b) <= cornerSlack {
 			best, at, met = 1, q, true
 		}
 	}
@@ -277,6 +355,10 @@ func (m *Mosaic) heightOn(c cell.ID, p geom.Vec) float32 {
 			j := k + 1
 			if j == end {
 				j = first
+			}
+			// an edge whose box lies further off p than the nearest yet is never nearer
+			if offBox(p, m.corners[k], m.corners[j], best+heightSlack) {
+				continue
 			}
 			a, ab := m.corners[k], m.corners[j].Sub(m.corners[k])
 			t := min(max(footOf(a, ab, p), 0), 1)
@@ -452,8 +534,12 @@ func (m *Mosaic) endsOf(c, n cell.ID, portal [2]geom.Vec, width float32) [2]uint
 		var on [2]int
 		off := [2]float32{f32.Inf(1), f32.Inf(1)}
 		for k := range ring {
+			a, b := ring[k], ring[(k+1)%len(ring)]
 			for e := range 2 {
-				if d := offPiece(portal[e], ring[k], ring[(k+1)%len(ring)]); d < off[e] {
+				if offBox(portal[e], a, b, pieceSlack) {
+					continue
+				}
+				if d := offPiece(portal[e], a, b); d < off[e] {
 					on[e], off[e] = k, d
 				}
 			}
@@ -493,13 +579,30 @@ func (m *Mosaic) lies(c cell.ID, p geom.Vec) bool {
 	on := false
 	m.Rings(c, func(ring []geom.Vec) {
 		for k := range ring {
-			if !on && offPiece(p, ring[k], ring[(k+1)%len(ring)]) <= cornerSlack {
+			a, b := ring[k], ring[(k+1)%len(ring)]
+			if !on && !offBox(p, a, b, pieceSlack) && offPiece(p, a, b) <= cornerSlack {
 				on = true
 			}
 		}
 	})
 	return on
 }
+
+// offBox reports whether p lies further than slack off the box of the piece from a to b, along
+// x or along y: then it lies further off the piece too
+func offBox(p, a, b geom.Vec, slack float32) bool {
+	return p.X+slack < a.X && p.X+slack < b.X || p.X-slack > a.X && p.X-slack > b.X ||
+		p.Y+slack < a.Y && p.Y+slack < b.Y || p.Y-slack > a.Y && p.Y-slack > b.Y
+}
+
+// pieceSlack is how far off a piece's box, world units, a place is still told how far it lies
+// off the piece, and heightSlack how much further off its box than the nearest edge yet an edge
+// is: past them a float32's rounding at a map's widest never brings the place within
+// cornerSlack or nearer, so the walks are what a place told of every piece makes them
+const (
+	pieceSlack  = 0.1
+	heightSlack = 0.1
+)
 
 func offPiece(p, a, b geom.Vec) float32 {
 	ab, ap := b.Sub(a), p.Sub(a)

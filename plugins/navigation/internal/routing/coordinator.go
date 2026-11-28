@@ -44,6 +44,9 @@ type Coordinator struct {
 
 	fields  spacing.Fields
 	fielded bool // some party asks this Update, its field expected
+	// the walks of a map's own cells are being worked out this Update, and a hierarchy read from
+	// its file does not stand yet: the far routes wait for both, the parties' fields for the walks
+	warming, loading bool
 
 	hierarchies spacing.Hierarchies
 	side        int     // of the hierarchies' clusters, in cells; 0, none kept
@@ -202,6 +205,7 @@ func (c *Coordinator) Init(si *goke.SysInit) {
 }
 
 func (c *Coordinator) Update(_ *goke.CmdBuf, d time.Duration) {
+	c.hierarchies.Warm()
 	c.asks, c.parties, c.far = c.asks[:0], c.parties[:0], c.far[:0]
 	c.waits = c.waits[:0]
 	partied, climbing := false, false
@@ -232,7 +236,8 @@ func (c *Coordinator) Update(_ *goke.CmdBuf, d time.Duration) {
 	if len(c.asks) == 0 || len(c.routers) == 0 {
 		return
 	}
-	c.fielded = partied && c.expect()
+	c.warming, c.loading = c.hierarchies.Warming(), c.hierarchies.Loading()
+	c.fielded = partied && !c.warming && c.expect()
 	if c.fielded && c.fields.Grows() {
 		r := &c.routers[0]
 		if c.read != nil {
@@ -343,6 +348,10 @@ func (c *Coordinator) route(w, i int) {
 			continue
 		}
 		m, o := c.member(q, id)
+		if (c.warming || c.loading) && c.far[k] || c.warming && c.parties[k] {
+			o.Ask = order.NoRoute // the walks or the hierarchy not there: the ask waits, uncounted
+			continue
+		}
 		if c.fielded && c.parties[k] {
 			m.Field = c.field(r, m, o)
 			if m.Field != nil && m.Field.Growing() && !m.Field.Settled(m.From) {

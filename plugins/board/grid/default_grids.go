@@ -1,6 +1,8 @@
 package grid
 
 import (
+	"io"
+
 	"github.com/kjkrol/aabbworld/geom"
 	"github.com/kjkrol/gram/plugins/board/cell"
 	"github.com/kjkrol/gram/plugins/board/internal/grids"
@@ -74,6 +76,12 @@ type Mapped interface {
 	// Warm works out the walk from every cell to each of its neighbours on workers goroutines
 	// at once, as a cell first asked works out its own, and returns once all are.
 	Warm(workers int)
+	// WriteWalks writes the walk from every cell to each of its neighbours, each worked out where
+	// it is not yet, for ReadWalks to read in another run over the same cells.
+	WriteWalks(w io.Writer) error
+	// ReadWalks reads the walks WriteWalks wrote over the same cells, each then worked out; walks
+	// of other cells or heights, or worked out otherwise, are refused and none read.
+	ReadWalks(r io.Reader) error
 }
 
 // MappedOf is g as a grid a map laid, or the one a grid wrapping it says it is (a board's read,

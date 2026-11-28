@@ -12,7 +12,6 @@ import (
 	"log"
 	"os"
 	"path/filepath"
-	"runtime"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -77,6 +76,19 @@ type hierarchyEntry struct {
 	printsAt int64
 	dirty    []bool
 	printed  uint64
+	// over a map's own cells, its file being read off the tick, nil once it is taken in; and
+	// whether one was and it has not stood since, its clusters over changed cells being built
+	reading *reading
+	read    bool
+}
+
+// reading is a hierarchy's file read off the tick: its bytes, its head and its error once done
+type reading struct {
+	done  atomic.Bool
+	data  []byte
+	head  []byte
+	err   error
+	began time.Time
 }
 
 // Hierarchies are the hierarchies whose far routes are climbed, one a domain serving the classes
@@ -163,30 +175,127 @@ func (hs *Hierarchies) Expect(key pathfind.Key) {
 	hs.entries = append(hs.entries, hierarchyEntry{key: key,
 		h: hs.finder.NewHierarchy(key, hs.side, classes), since: hs.board.Passage(),
 		used: hs.update})
-	hs.load(&hs.entries[len(hs.entries)-1])
-	hs.warm()
+	if e := &hs.entries[len(hs.entries)-1]; hs.mapped() {
+		hs.read(e)
+	} else {
+		hs.load(e)
+	}
+	hs.Warm()
 }
 
-// warm has the walks of a map's own cells worked out once, off the tick, as a hierarchy over them
-// is first wanted: a first build waits for them, and the fields and searches beside one read from
-// its file find them worked out; on goroutines of their own, half the processors, the rest the
-// tick's
-func (hs *Hierarchies) warm() {
+// mapped reports whether hs's hierarchies are over a map's own cells
+func (hs *Hierarchies) mapped() bool {
+	_, ok := grid.MappedOf(hs.finder.grid)
+	return ok
+}
+
+// Loading reports whether a hierarchy over a map's own cells is read from its file and not
+// standing yet, its file read off the tick or its clusters over changed cells built again: the
+// far routes wait for it, an exact search across such a map holding a tick.
+func (hs *Hierarchies) Loading() bool {
+	for i := range hs.entries {
+		if e := &hs.entries[i]; e.reading != nil || e.read && !e.ready {
+			return true
+		}
+	}
+	return false
+}
+
+// Warm has the walks of a map's own cells worked out once, off the tick, as the routes over them
+// are first asked for: read from the Cache's file where it keeps them, else worked out on a
+// goroutine of their own and, where the Cache keeps, written to it.
+func (hs *Hierarchies) Warm() {
+	if hs.finder == nil || hs.warmed != nil {
+		return
+	}
 	m, ok := grid.MappedOf(hs.finder.grid)
-	if !ok || hs.warmed != nil {
+	if !ok {
 		return
 	}
 	warmed := &atomic.Bool{}
 	hs.warmed = warmed
+	path, head := "", walksHead(hs.cache.Version)
+	if hs.cache.Dir != "" {
+		path = filepath.Join(hs.cache.Dir, "walks.bin")
+	}
+	keep := hs.cache.Keep && path != ""
+	hs.done.Add(1)
 	go func() {
-		m.Warm(max(runtime.GOMAXPROCS(0)/2, 1))
+		defer hs.done.Done()
+		if path != "" && readWalks(path, head, m) {
+			warmed.Store(true)
+			return
+		}
+		began := time.Now()
+		m.Warm(warmers)
 		warmed.Store(true)
+		log.Printf("navigation: the walks of the map's cells worked out in %v",
+			time.Since(began).Round(time.Millisecond))
+		if !keep {
+			return
+		}
+		began = time.Now()
+		var b bytes.Buffer
+		b.Write(head)
+		err := m.WriteWalks(&b)
+		if err == nil {
+			err = writeWhole(path, b.Bytes())
+		}
+		if err != nil {
+			log.Printf("navigation: the walks of the map's cells are not kept in %s: %v", path,
+				err)
+			return
+		}
+		log.Printf("navigation: the walks of the map's cells kept in %s (%d bytes) in %v", path,
+			b.Len(), time.Since(began).Round(time.Millisecond))
 	}()
 }
 
+// warmers is how many goroutines work the walks of a map's own cells out: one, the tick and the
+// frame keeping the others
+const warmers = 1
+
+// walksHead is what a file of the walks opens with: its magic and the Cache's Version
+func walksHead(version string) []byte {
+	var b bytes.Buffer
+	b.Write(walksMagic[:])
+	binary.Write(&b, binary.LittleEndian, uint32(len(version)))
+	b.WriteString(version)
+	return b.Bytes()
+}
+
+var walksMagic = [4]byte{'G', 'R', 'W', '1'}
+
+// readWalks has m read the walks the file at path keeps, true where it keeps them of head
+func readWalks(path string, head []byte, m grid.Mapped) bool {
+	data, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false
+	}
+	began := time.Now()
+	if err == nil {
+		if !bytes.HasPrefix(data, head) {
+			err = errors.New("of another version")
+		} else {
+			err = m.ReadWalks(bytes.NewReader(data[len(head):]))
+		}
+	}
+	if err != nil {
+		log.Printf("navigation: the walks of the map's cells kept in %s: %v; worked out anew",
+			path, err)
+		return false
+	}
+	log.Printf("navigation: the walks of the map's cells read from %s (%d bytes) in %v", path,
+		len(data), time.Since(began).Round(time.Millisecond))
+	return true
+}
+
 // Warming reports whether the walks of a map's own cells are being worked out, which a first
-// build waits for.
+// build, a far route and a party's field wait for.
 func (hs *Hierarchies) Warming() bool { return hs.warmed != nil && !hs.warmed.Load() }
+
+// Walked reports whether the walks of a map's own cells were worked out or read off the tick.
+func (hs *Hierarchies) Walked() bool { return hs.warmed != nil && hs.warmed.Load() }
 
 // Keep has hs keep its hierarchies in c's files from now on.
 func (hs *Hierarchies) Keep(c Cache) { hs.cache = c }
@@ -282,28 +391,70 @@ func (hs *Hierarchies) load(e *hierarchyEntry) {
 	if e.path == "" {
 		return
 	}
+	r := &reading{began: time.Now()}
+	hs.fetch(e, r)
+	if r.err == nil {
+		r.err = hs.finder.Load(e.h, bytes.NewReader(r.data[len(r.head)+8*e.h.Clusters():]))
+	}
+	hs.adopt(e, r)
+}
+
+// read has e's hierarchy read from its file off the tick, laid for it on the tick first; a
+// Sweep takes it in once it is
+func (hs *Hierarchies) read(e *hierarchyEntry) {
+	e.path = hs.file(e)
+	if e.path == "" {
+		return
+	}
+	hs.finder.Lay(e.h)
+	r := &reading{began: time.Now()}
+	e.reading = r
+	// e's place may move as entries are added: the goroutine holds what it reads into
+	fetched := *e
+	hs.done.Add(1)
+	go func() {
+		defer hs.done.Done()
+		defer r.done.Store(true)
+		hs.fetch(&fetched, r)
+		if r.err == nil {
+			r.err = fetched.h.Read(bytes.NewReader(r.data[len(r.head)+8*fetched.h.Clusters():]))
+		}
+	}()
+}
+
+// errMissing is a hierarchy's file not there: built anew, nothing said
+var errMissing = errors.New("no file")
+
+// fetch reads e's file and its head into r, an error where it holds no hierarchy of e's head
+func (hs *Hierarchies) fetch(e *hierarchyEntry, r *reading) {
 	data, err := os.ReadFile(e.path)
 	if errors.Is(err, fs.ErrNotExist) {
+		r.err = errMissing
 		return
 	}
 	if err != nil {
-		log.Printf("navigation: the hierarchy of domain %d kept in %s: %v; built anew",
-			e.key.Domain, e.path, err)
+		r.err = err
 		return
 	}
-	head, n := hs.head(e), e.h.Clusters()
-	from := len(head) + 8*n
-	if len(data) < from || !bytes.Equal(data[:len(head)], head) {
-		log.Printf("navigation: the hierarchy of domain %d kept in %s is of another version or "+
-			"shape; built anew", e.key.Domain, e.path)
+	r.head = hs.head(e)
+	if len(data) < len(r.head)+8*e.h.Clusters() || !bytes.Equal(data[:len(r.head)], r.head) {
+		r.err = errors.New("of another version or shape")
 		return
 	}
-	began := time.Now()
-	if err := hs.finder.Load(e.h, bytes.NewReader(data[from:])); err != nil {
-		log.Printf("navigation: the hierarchy of domain %d kept in %s: %v; built anew",
-			e.key.Domain, e.path, err)
+	r.data = data
+}
+
+// adopt takes in e's hierarchy as r read it from its file, e then ready but for the clusters
+// whose cells stand otherwise; where r failed, e is built anew
+func (hs *Hierarchies) adopt(e *hierarchyEntry, r *reading) {
+	if r.err != nil {
+		if r.err != errMissing {
+			log.Printf("navigation: the hierarchy of domain %d kept in %s: %v; built anew",
+				e.key.Domain, e.path, r.err)
+		}
 		return
 	}
+	data, head, n := r.data, r.head, e.h.Clusters()
 	// the clusters whose cells stand otherwise than the file's are built again, and the file
 	// told of them once they are
 	hs.prints(e, true)
@@ -317,19 +468,19 @@ func (hs *Hierarchies) load(e *hierarchyEntry) {
 		}
 	}
 	e.ready, e.saved, e.base, e.appended = e.h.Ready(), true, int64(len(data)), 0
+	// since stays the passage the hierarchy was laid against: a Sweep stales what moved since
 	e.printsAt, e.written = int64(len(head)), time.Now()
-	e.since = hs.board.Passage()
 	hs.loaded++
 	log.Printf("navigation: the hierarchy of domain %d loaded from %s (%d bytes, %d of %d "+
 		"clusters over changed cells) in %v", e.key.Domain, e.path, len(data), stale, n,
-		time.Since(began).Round(time.Millisecond))
+		time.Since(r.began).Round(time.Millisecond))
 }
 
 // keep has e's hierarchy written to its file as the Cache asks: whole once it is ready and not
 // saved, else what was built since the last write once dumpEvery has passed, whole again where
 // the dumps appended would outgrow the base
 func (hs *Hierarchies) keep(e *hierarchyEntry) {
-	if !hs.cache.Keep || e.path == "" || hs.failed.Load() {
+	if !hs.cache.Keep || e.path == "" || hs.failed.Load() || e.reading != nil {
 		return
 	}
 	switch {
@@ -491,7 +642,17 @@ func (hs *Hierarchies) Sweep() {
 	}
 	v := hs.board.Passage()
 	for i := range hs.entries {
-		if e := &hs.entries[i]; e.since != v {
+		e := &hs.entries[i]
+		if e.reading != nil {
+			if !e.reading.done.Load() {
+				continue
+			}
+			r := e.reading
+			e.reading = nil
+			hs.adopt(e, r)
+			e.read = r.err == nil
+		}
+		if e.since != v {
 			hs.finder.Stale(e.h, e.since)
 			e.since, e.ready = v, e.h.Ready()
 		}
@@ -500,6 +661,11 @@ func (hs *Hierarchies) Sweep() {
 		e := &hs.entries[k]
 		hs.finder.Build(e.h, hs.budget)
 		e.ready = e.h.Ready()
+	}
+	for i := range hs.entries {
+		if e := &hs.entries[i]; e.ready {
+			e.read = false
+		}
 	}
 	hs.update++
 }
@@ -521,7 +687,7 @@ func (hs *Hierarchies) unbuilt() int {
 	k := -1
 	for i := range hs.entries {
 		e := &hs.entries[i]
-		if !e.ready && (k < 0 || e.used > hs.entries[k].used) {
+		if !e.ready && e.reading == nil && (k < 0 || e.used > hs.entries[k].used) {
 			k = i
 		}
 	}

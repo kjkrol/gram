@@ -1,6 +1,7 @@
 package grids_test
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"slices"
@@ -440,5 +441,54 @@ func TestAMosaicWarmedTellsTheWalksAsAskedCellByCell(t *testing.T) {
 				t.Errorf("%s: the step %d->%d warmed rises %v, asked %v", name, c, n, rise, want)
 			}
 		})
+	}
+}
+
+// walks read from what another grid wrote are the walks worked out, every step's cost, rise and
+// walk in alike; walks of other cells or other heights are refused
+func TestAMosaicReadsTheWalksAnotherWroteAsItWorksThemOut(t *testing.T) {
+	for name, read := range map[string]func() *grids.Mosaic{
+		"the map":     func() *grids.Mosaic { return readMosaic(t, cellsOfTheMap()) },
+		"the hairpin": func() *grids.Mosaic { return hairpin(t) },
+	} {
+		var b bytes.Buffer
+		if err := read().WriteWalks(&b); err != nil {
+			t.Fatal(err)
+		}
+		kept, worked := read(), read()
+		if err := kept.ReadWalks(bytes.NewReader(b.Bytes())); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		var got, want []geom.Vec
+		kept.EachCell(func(c cell.ID) {
+			for i := range kept.Degree(c) {
+				n, _ := kept.Toward(c, i)
+				if g, w := kept.NeighborCost(c, n), worked.NeighborCost(c, n); g != w {
+					t.Errorf("%s: the step %d->%d read costs %v, worked out %v", name, c, n, g, w)
+				}
+				if g, w := kept.Rise(c, n), worked.Rise(c, n); g != w {
+					t.Errorf("%s: the step %d->%d read rises %v, worked out %v", name, c, n, g, w)
+				}
+				from := kept.CellCenter(c)
+				got, want = kept.Into(c, from, i, got[:0]), worked.Into(c, from, i, want[:0])
+				if !slices.Equal(got, want) {
+					t.Errorf("%s: the walk %d->%d read %v, worked out %v", name, c, n, got, want)
+				}
+			}
+		})
+	}
+	var b bytes.Buffer
+	if err := readMosaic(t, cellsOfTheMap()).WriteWalks(&b); err != nil {
+		t.Fatal(err)
+	}
+	for name, change := range map[string]func(cs []mapfile.Cell){
+		"a corner moved":          func(cs []mapfile.Cell) { cs[1].Rings[0][2].At.X = 511 },
+		"a corner's height other": func(cs []mapfile.Cell) { cs[1].Rings[0][2].Height = 7 },
+	} {
+		cs := cellsOfTheMap()
+		change(cs)
+		if err := readMosaic(t, cs).ReadWalks(bytes.NewReader(b.Bytes())); err == nil {
+			t.Errorf("%s: the walks of the cells before read", name)
+		}
 	}
 }

@@ -974,12 +974,18 @@ Madeira at 100 m a cell, gram's own examples till v0.22.0.
   `Layout` is the squares of the grid's index (`Mapped.Squares`, `SquareOf`, `Centred`: a cell
   in the square its middle lies in, counted once as the grid is read), `squareFold` of them a
   coordinate; `Side` and `From` are told in those squares (32 a side by default, 1024 m) and
-  `near` is in metres, the grid's `Distance`; the cache's head carries `Mapped.Geometry`. A
-  first build (no file, or regions stale) waits for `Mapped.Warm` on goroutines of their own
-  (`Hierarchies.Warming`): a walk worked out as its cell is first asked put tens of ms into a
-  sweep, which a budget of hpastar's steps does not bound. A hierarchy read from its file starts
-  the warm too, waiting for nothing: without it a group's first field on the island worked
-  every walk out in one tick (5.8 s, W6d). Trap:
+  `near` is in metres, the grid's `Distance`; the cache's head carries `Mapped.Geometry`. The
+  walks are worked out from the first Update on one goroutine (`Hierarchies.Warm`, `Warming`),
+  or read from the cache's `walks.bin` (`Mapped.ReadWalks`, refused for other cells or corner
+  heights; its magic moves with how a walk is reckoned) and written there once worked out; the
+  far routes, the parties' fields and a first build wait (`NoRoute`) meanwhile, near single
+  routes work theirs out lazily. Walks worked out on the tick held the island's first far route
+  and a group's first field for seconds. A hierarchy's file
+  over a map's own cells is read off the tick (`Finder.Lay` on the tick, `Hierarchy.Read` on a
+  goroutine, taken in by a `Sweep`; `Hierarchies.Loading`), the far routes waiting till it first
+  stands: a file saved while fields stood unfolded holds the regions round the camera otherwise
+  than a start, and an exact search across the island meanwhile held a tick for a second; a
+  lattice's is read on the tick as before. Trap:
   hpastar keeps one crossing per border state and cluster across, the cheapest; on a lattice
   the steps across are alike, on a map's cells a state has up to 32 of slopes apart, and the
   one kept may lead into a costly corner where A* takes a dearer first step, so a climb over

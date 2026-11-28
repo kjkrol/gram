@@ -214,10 +214,13 @@
   `Centred`), counted once as the grid is read; every walk of a mapped grid worked out on
   workers at once (`Mapped.Warm`); a grid as a map laid it, or the one a board's read embeds
   (`grid.MappedOf`).
-- `navigation`: over a map's own cells a hierarchy's first build waits for the grid's walks,
-  worked out off the tick on half the processors, the routes asked meanwhile searched as
-  before a hierarchy stands; one read from its file waits for nothing, the walks worked out so
-  beside it too.
+- `navigation`: over a map's own cells the grid's walks are worked out off the tick on one
+  goroutine from the first Update, kept in the `Cache`'s file beside the hierarchies and read
+  from it at the next start; the far routes, the parties' fields and a hierarchy's first build
+  wait for them, and a hierarchy's file is read off the tick, the far routes waiting till it
+  stands, so no tick works a walk out for a far route or a field.
+- `board/grid`: a mapped grid's walks written and read whole (`Mapped.WriteWalks`,
+  `ReadWalks`), refused where the cells or their corners' heights are other.
 - `topography`: over a mapped grid the ground looks as a lattice's: each kind of its surface
   grained by its `painter.Detail`, the tile laid every `Detail.Metres` in two octaves, the near
   one an eighth of the far one seen close, none where a pixel spans more than the far one's
@@ -397,6 +400,8 @@
   tiles. `DefaultTolerances` is `Baking`'s.
 
 **Improved**
+- `board`: a mapped grid's walk worked out twice as fast, to the same bits: the pieces of an
+  outline lying off a place's reach are passed by their boxes.
 - `navigation`: a hierarchy of several classes reads a step through a passage wider than its
   widest class's body once for all of them: over a map's own cells every passage has a width.
 - `roads/site`: a footway's end is led on to what it meets straight on among the footways near
