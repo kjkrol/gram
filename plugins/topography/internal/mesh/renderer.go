@@ -38,6 +38,9 @@ var groundShader = render.NewMeshShaderWith("topography mesh",
 		{Name: "MeshWater", Size: 1},
 		{Name: "MeshPerspective", Size: 1},
 		{Name: "MeshShoreReach", Size: 1},
+		{Name: "MeshShoal", Size: 1},
+		{Name: "MeshShallows", Size: 3},
+		{Name: "MeshSea", Size: 2},
 	}).Vertexed(3)
 
 // SideStep is how many steps of a kind's column (Config.Kinds) a world unit of its detail's
@@ -101,6 +104,12 @@ type Renderer struct {
 	water   []float32
 	persp   []float32
 	reach   []float32
+	shoal   []float32
+	shallow []float32
+	depths  []float32
+	// the level's sea's depths, made at the first draw; nil where it tells none
+	deep     *render.Image
+	deepMade bool
 	// the cells' lines of the sectors drawn at the exact standard scale, by sector, those asked
 	// to be made, and the lines' worker's queues, made as it is first asked for
 	lines    map[linesKey]*lines
@@ -345,7 +354,11 @@ func (r *Renderer) Draw(t render.Target, cam camera.Camera, u render.Uniforms) {
 	if field.DDX != ([3]float32{}) || field.DDY != ([3]float32{}) {
 		r.persp[0] = 1
 	}
-	r.opts.Images = [4]*render.Image{kinds, nil, copies, nil}
+	r.opts.Images = [4]*render.Image{kinds, nil, copies, r.depthsImage()}
+	r.depths[0], r.depths[1] = 0, 0
+	if sea := r.ground.level.Sea; sea != nil {
+		r.depths[0], r.depths[1] = sea.Pixel, sea.Step*255
+	}
 	hole, holed := camera.Inner(cam)
 	r.opts.Depth, r.opts.WriteDepth = t.Depth, true
 	r.word[3] = 0
@@ -428,7 +441,8 @@ func (r *Renderer) write(s *sight) {
 // SetShading styles the light on the ground as s says.
 func (r *Renderer) SetShading(s painter.Shading) { r.shading = s }
 
-// SetSea styles the sea as s says: how far off the shore its swell turns to it.
+// SetSea styles the sea as s says: how far off the shore its swell turns to it and the
+// shallows it turns to as deep as the level tells it lies.
 func (r *Renderer) SetSea(s painter.Sea) { r.sea = s }
 
 func (r *Renderer) uniforms(cam camera.Camera, tr camera.Transform, u render.Uniforms,
@@ -440,7 +454,8 @@ func (r *Renderer) uniforms(cam camera.Camera, tr camera.Transform, u render.Uni
 		r.tint, r.warmth = make([]float32, 3), make([]float32, 1)
 		r.bands, r.detail = make([]float32, 1), make([]float32, 1)
 		r.pixel, r.water, r.persp = make([]float32, 1), make([]float32, 1), make([]float32, 1)
-		r.reach = make([]float32, 1)
+		r.reach, r.shoal, r.shallow = make([]float32, 1), make([]float32, 1), make([]float32, 3)
+		r.depths = make([]float32, 2)
 		r.own = map[string]any{
 			"MeshViewProj":    r.proj,
 			"MeshEye":         r.eye,
@@ -458,6 +473,9 @@ func (r *Renderer) uniforms(cam camera.Camera, tr camera.Transform, u render.Uni
 			"MeshWater":       r.water,
 			"MeshPerspective": r.persp,
 			"MeshShoreReach":  r.reach,
+			"MeshShoal":       r.shoal,
+			"MeshShallows":    r.shallow,
+			"MeshSea":         r.depths,
 		}
 		r.opts.Uniforms = map[string]any{}
 	}
@@ -467,7 +485,9 @@ func (r *Renderer) uniforms(cam camera.Camera, tr camera.Transform, u render.Uni
 		r.detail[0] = painter.DetailPx
 	}
 	r.bands[0], r.warmth[0] = float32(r.shading.Bands), r.shading.Warmth
-	r.reach[0] = r.sea.Reach
+	r.reach[0], r.shoal[0] = r.sea.Reach, r.sea.Shoal
+	s := r.sea.Shallows
+	r.shallow[0], r.shallow[1], r.shallow[2] = float32(s.R)/255, float32(s.G)/255, float32(s.B)/255
 	r.tint[0], r.tint[1], r.tint[2] = 1, 1, 1
 	if c := r.shading.ShadowTint; c != (color.RGBA{}) {
 		r.tint[0], r.tint[1], r.tint[2] = float32(c.R)/255, float32(c.G)/255, float32(c.B)/255
@@ -513,4 +533,24 @@ func across(a, d [3]float32) float32 {
 		s += v * v
 	}
 	return f32.Sqrt(s)
+}
+
+// depthsImage is the level's sea's depths as an image, a value in red, made once; nil where
+// the level tells none
+func (r *Renderer) depthsImage() *render.Image {
+	if r.deepMade {
+		return r.deep
+	}
+	r.deepMade = true
+	sea := r.ground.level.Sea
+	if sea == nil {
+		return nil
+	}
+	pix := make([]byte, 4*len(sea.Values))
+	for i, v := range sea.Values {
+		pix[4*i], pix[4*i+3] = v, 255
+	}
+	r.deep = render.NewImage(sea.Columns, sea.Rows)
+	r.deep.SubImage(image.Rect(0, 0, sea.Columns, sea.Rows)).WritePixels(pix)
+	return r.deep
 }

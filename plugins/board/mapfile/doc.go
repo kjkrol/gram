@@ -7,7 +7,8 @@
 // [Load] reads a [File]: its [Heights], its [Feature]s with their places turned to the
 // world's, y down, each of a [Kind] by its tags, the parts of the manifest that are a reader's
 // own ([File.Part]) and its roads as [Road]s from [Meeting] to meeting ([File.Network]), with
-// the tags the board's rules read of them ([Keys]).
+// the tags the board's rules read of them ([Keys]), and how deep its sea lies, told to the
+// picture alone ([Sea]).
 //
 // # Tiles
 //

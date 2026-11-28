@@ -730,6 +730,14 @@ Madeira at 100 m a cell, gram's own examples till v0.22.0.
   still kind's shine in red, a running one's in green and its `Flow` over `water.FlowSpan` in
   blue. A GPU test of it sleeps between its frames: the frame's clock is the composer's own
   where no source keeps a game's.
+- **The sea's shallows over a mapped grid** (stage W9g, 2026-11-28): the depth is the
+  picture's alone, the sea's ground staying at 0 (a negative height would reach the mesh's
+  measure, the cage, `SetGround`, the far ground and the cells' corners). It is the level's
+  `sea` image (`mapfile.Sea`, 128 m a pixel from gramap), the mesh draw's image3 (the four
+  slots then all taken: kinds, sectors, copies, depths), read with the linear sampler a sea
+  pixel at a time (`meshDepthAt`), land pixels reading nothing. Tried and dropped: four depths
+  in two free bits of a vertex's shade byte, which banded where the sea shoals over a
+  kilometre (plateaus with jagged edges along the triangles).
 - A unit bigger than a cell stands on the highest ground under its box, its middle and four
   corners (the ground alone, never a deck): its figure is drawn flat at its altitude, so a slope
   under a corner higher than the middle showed through it. A body within a cell reads the ground

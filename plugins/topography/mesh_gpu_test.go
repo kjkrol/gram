@@ -1,9 +1,11 @@
 package topography_test
 
 import (
+	"bytes"
 	"fmt"
 	"image"
 	"image/color"
+	"image/png"
 	"math"
 	"os"
 	"path/filepath"
@@ -370,26 +372,59 @@ func TestAMappedSeaWavesShortOfL5AndLiesStillAtIt(t *testing.T) {
 // marked, at the standard scale and from afar
 func shoreLevel(t *testing.T, marked bool) *mapfile.File {
 	t.Helper()
-	dir := t.TempDir()
 	type corner struct {
 		x, y, h float32
 		kind    uint8
 		shore   bool
 	}
+	var vertices []mapfile.GroundVertex
+	// the sea's fan to its shore and the two triangles beside it, then the land's slope
+	for _, c := range []corner{
+		{128, 0, 0, 0, true}, {128, 256, 0, 0, true}, {0, 128, 0, 0, false},
+		{0, 0, 0, 0, false}, {128, 0, 0, 0, true}, {0, 128, 0, 0, false},
+		{0, 128, 0, 0, false}, {128, 256, 0, 0, true}, {0, 256, 0, 0, false},
+		{128, 0, 0, 1, true}, {256, 0, 10, 1, false}, {128, 256, 0, 1, true},
+		{256, 0, 10, 1, false}, {256, 256, 10, 1, false}, {128, 256, 0, 1, true},
+	} {
+		vertices = append(vertices, mapfile.GroundVertex{At: geom.NewVec(c.x, c.y),
+			Height: c.h, Up: [3]float32{0, 0, 1}, Kind: c.kind, Shore: c.shore && marked})
+	}
+	return trianglesLevel(t, vertices, nil)
+}
+
+// depthLevel is a level of 256 x 256 m in a tile, the sea at zero all over it, as deep as its
+// sea's depths tell where told: 100 m west of x 128, falling to none at x 192 and none east of
+// it, a depth every 64 m; at the standard scale and from afar
+func depthLevel(t *testing.T, told bool) *mapfile.File {
+	t.Helper()
+	var vertices []mapfile.GroundVertex
+	for _, c := range [6][2]float32{{0, 0}, {256, 0}, {0, 256}, {256, 0}, {256, 256}, {0, 256}} {
+		vertices = append(vertices, mapfile.GroundVertex{At: geom.NewVec(c[0], c[1]),
+			Up: [3]float32{0, 0, 1}})
+	}
+	if !told {
+		return trianglesLevel(t, vertices, nil)
+	}
+	sea := image.NewGray(image.Rect(0, 0, 5, 5))
+	for j := range 5 {
+		for i := range 3 {
+			sea.SetGray(i, j, color.Gray{Y: 200})
+		}
+	}
+	return trianglesLevel(t, vertices, sea)
+}
+
+// trianglesLevel is a level of 256 x 256 m in a tile, a cell over it, its ground the
+// triangles of vertices, three a triangle, at the standard scale and from afar, its sea's
+// depths a pixel every 64 m in steps of half a metre where sea is given
+func trianglesLevel(t *testing.T, vertices []mapfile.GroundVertex, sea *image.Gray) *mapfile.File {
+	t.Helper()
+	dir := t.TempDir()
 	mesh := func(finest, coarsest uint8) mapfile.GroundMesh {
 		m := mapfile.GroundMesh{Square: geom.NewAABB(geom.NewVec(0, 0), geom.NewVec(256, 256)),
 			Finest: finest, Coarsest: coarsest}
-		// the sea's fan to its shore and the two triangles beside it, then the land's slope
-		for _, c := range []corner{
-			{128, 0, 0, 0, true}, {128, 256, 0, 0, true}, {0, 128, 0, 0, false},
-			{0, 0, 0, 0, false}, {128, 0, 0, 0, true}, {0, 128, 0, 0, false},
-			{0, 128, 0, 0, false}, {128, 256, 0, 0, true}, {0, 256, 0, 0, false},
-			{128, 0, 0, 1, true}, {256, 0, 10, 1, false}, {128, 256, 0, 1, true},
-			{256, 0, 10, 1, false}, {256, 256, 10, 1, false}, {128, 256, 0, 1, true},
-		} {
-			w, ok := mapfile.PackVertex(mapfile.GroundVertex{At: geom.NewVec(c.x, c.y),
-				Height: c.h, Up: [3]float32{0, 0, 1}, Kind: c.kind, Shore: c.shore && marked},
-				geom.Vec{}, 0, heightStep)
+		for _, v := range vertices {
+			w, ok := mapfile.PackVertex(v, geom.Vec{}, 0, heightStep)
 			if !ok {
 				t.Fatal("a corner the mesh cannot tell")
 			}
@@ -416,6 +451,16 @@ func shoreLevel(t *testing.T, marked bool) *mapfile.File {
 	}
 	manifest := "size: [256, 256]\ntiles: {side: 256, tiers: [0, 3], board: {rules: 7}, " +
 		"ground: {format: 3, tolerances: {L2: 0.25, L4: 2, L5: 4}}}\n"
+	if sea != nil {
+		manifest += "sea: {file: sea.png, pixel: 64, step: 0.5}\n"
+		var b bytes.Buffer
+		if err := png.Encode(&b, sea); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "sea.png"), b.Bytes(), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if err := os.WriteFile(filepath.Join(dir, "level.yaml"), []byte(manifest), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -447,6 +492,50 @@ func TestAMappedSeaBreaksOnTheShoreItsCornersMark(t *testing.T) {
 		if foams := surf > open+15; foams != marked {
 			t.Errorf("marked %v: the sea's red at most %d by the shore and %d far off, "+
 				"foaming %v, want %v", marked, surf, open, foams, marked)
+		}
+	}
+}
+
+// TestAMappedSeaTurnsToItsShallowsWhereTheLevelTellsItShallow draws a level of the sea from
+// above, close and from afar: where its sea's depths tell none deep it is the shallows'
+// colour, as pale as they are, over the deep sea west of it all but the sea's own; with no
+// depths told the sea is the sea's own all over, as with no shallows at all.
+func TestAMappedSeaTurnsToItsShallowsWhereTheLevelTellsItShallow(t *testing.T) {
+	gputest.Need(t)
+	const side = 256
+	cam := near{cameratest.NewFromSpace(side, side, 0)}
+	// the mean green and blue along the row through the middle, from x0 to x1
+	mean := func(pix []byte, x0, x1 int) (g, b float64) {
+		for x := x0; x < x1; x++ {
+			g += float64(pix[4*(128*side+x)+1])
+			b += float64(pix[4*(128*side+x)+2])
+		}
+		return g / float64(x1-x0), b / float64(x1-x0)
+	}
+	shallows := painter.Sea{Shoal: 30, Shallows: color.RGBA{R: 64, G: 164, B: 176, A: 255}}
+	for _, c := range []struct {
+		name string
+		cam  interface {
+			camera.Camera
+			sector.Observers
+		}
+		tiles int
+	}{{"close", cam, 1}, {"from afar", afar{cam}, 0}} {
+		for _, told := range []bool{true, false} {
+			pix := seaPicture(t, depthLevel(t, told), side, side, c.cam, c.tiles, shallows)
+			plain := seaPicture(t, depthLevel(t, told), side, side, c.cam, c.tiles,
+				painter.Sea{})
+			deepG, _ := mean(pix, 8, 100)
+			shallowG, shallowB := mean(pix, 200, 248)
+			plainG, _ := mean(plain, 8, 100)
+			if math.Abs(deepG-plainG) > 6 {
+				t.Errorf("%s, told %v: the deep sea's green %.1f, %.1f with no shallows", c.name,
+					told, deepG, plainG)
+			}
+			if pale := shallowG > deepG+30 && shallowG > shallowB*0.8; pale != told {
+				t.Errorf("%s, told %v: the sea's green %.1f over the shallows (blue %.1f) and "+
+					"%.1f over the deep, pale %v", c.name, told, shallowG, shallowB, deepG, pale)
+			}
 		}
 	}
 }

@@ -36,6 +36,10 @@ heights:
   lowest: -60           # the height of the value 0
   step: 0.002           # metres a step of the value
 features: features.geojson
+sea:                    # how deep the sea lies under the level, told to the picture alone
+  file: sea.png
+  pixel: 128            # metres between two pixels
+  step: 0.5             # metres a step of the value
 corner: 8               # the radius the kerbs round a junction's corners at; 8 unset
 roads:                  # how a road of each highway lies across
   residential:
@@ -86,8 +90,9 @@ none where nothing walkable lies past a kerb or where it would cost more than tw
 says lie under it, in a building of storeys, on a roof, along a carriageway's lane
 (`parking=lane`) or beside it (`parking=street_side`) left out.
 
-`size` is required. `heights` and `features` are each optional: a level without the first is
-flat at zero, without the second bare.
+`size` is required. `heights`, `features` and `sea` are each optional: a level without the
+first is flat at zero, without the second bare, without the third telling its sea as deep as
+none says (the deep sea's colour).
 
 Any other key at the top is a **part** of a reader's own, read by that reader alone and
 skipped by the rest. The mosaic's:
@@ -109,6 +114,17 @@ exactly that on a pixel; between the pixels the ground is even (bilinear).
 
 Refused: an image of another depth or colour, `pixel` or `step` unset, an image not reaching
 `size`.
+
+## The sea's depths
+
+A PNG of 8-bit grey, its pixels corners as the heights' are: the pixel `(i, j)` is how deep the
+sea lies at `i × pixel` metres east and `j × pixel` metres south of the north-west corner,
+`value × step` metres, even between the pixels (bilinear), held at the image's edge. It is the
+picture's alone (`File.Sea`): the ground keeps its heights, the sea's at zero, and a drawer
+turns the sea to its shallows by it. A level cut into tiles keeps it whole beside its manifest.
+
+Refused: an image of another depth or colour, `pixel` or `step` unset, fewer than two pixels a
+side.
 
 ## Features
 

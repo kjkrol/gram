@@ -239,6 +239,14 @@
 - `topography`: over a mapped grid a kind whose style runs (`painter.Style.Flow`) is drawn as
   the lattice's rivers are, its ripples carried down its triangle's own slope at `Flow`·√fall,
   alive as the sea is to L4.
+- `topography`: over a mapped grid the sea turns to its shallows as the lattice's does
+  (`painter.Sea`'s `Shallows` and `Shoal`, the formula shared as water's `SeaShallows`), as deep
+  as the level's sea's depths tell a pixel at a time, near and from afar; a level telling none
+  draws its sea as before.
+- `board/mapfile`: a level's sea's depths, told to the picture alone (`sea: {file, pixel,
+  step}`, an 8-bit grey image of a depth a corner, `File.Sea`, `Sea.At`), its ground keeping
+  its heights, laid into a level already written by `KeepSea`; a cut level keeps the image
+  whole beside its manifest.
 
 **Fixed**
 - `mosaic/site`: a bank's foot keeps to its own ground (`Rules` 12): none folds over its road's

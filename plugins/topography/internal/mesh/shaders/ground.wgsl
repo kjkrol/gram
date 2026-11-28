@@ -7,7 +7,8 @@
 // U.MeshTile.z over the mesh's base U.MeshTile.w and the way up off the ground. Drawn through
 // U.MeshViewProj as the relief's mesh is (camera.Transform, sunk by U.MeshBend·d² off
 // U.MeshEye), in the frame's light and air; the ground from afar (U.MeshSectors.w) only where
-// no sector is drawn of its own (meshDrawn).
+// no sector is drawn of its own (meshDrawn). How deep the sea lies is the level's image3
+// (meshDepthAt), the vertices at zero.
 
 struct Piece {
     @builtin(position) clip: vec4<f32>,
@@ -71,13 +72,15 @@ fn vs_main(@location(0) w: vec3<u32>) -> Piece {
 }
 
 // fs_main is the ground's colour at its point, its kind's grained by its detail where seen
-// (meshGrain), in the sun's light as the frame's shade lets it reach and the lamps' where it
-// takes theirs (lightOn), the sea's glint and waves over a kind's still water and the ripples
-// of a kind's running water carried down its triangle's slope (meshFlowAt) while U.MeshWater
-// says the water is alive (water's SeaGlintAt and RunningWaterAt, the lattice's), darkened as
-// much as the clouds over it take of the sun where it takes their shadow (the atmosphere's,
-// cast while U.Cover is over 0), turned to the Fog as far off as the air hazes it
-// (U.Visibility, 0 clear). A step's face is drawn from either side, lit as its way up says.
+// (meshGrain), a kind's still water turned to the shallows as the sea there is shallow
+// (water's SeaShallows, U.MeshShallows all but 1/e gone U.MeshShoal deep) where the level tells
+// it, in the sun's light as the frame's shade lets it reach and the lamps' where it takes
+// theirs (lightOn), the sea's glint and waves over a kind's still water and the ripples of a
+// kind's running water carried down its triangle's slope (meshFlowAt) while U.MeshWater says
+// the water is alive (water's SeaGlintAt and RunningWaterAt, the lattice's), darkened as much
+// as the clouds over it take of the sun where it takes their shadow (the atmosphere's, cast
+// while U.Cover is over 0), turned to the Fog as far off as the air hazes it (U.Visibility, 0
+// clear). A step's face is drawn from either side, lit as its way up says.
 // Near the shore the sea's swell turns to it and breaks (meshShoreAt).
 @fragment
 fn fs_main(s: Piece) -> @location(0) vec4<f32> {
@@ -100,6 +103,9 @@ fn fs_main(s: Piece) -> @location(0) vec4<f32> {
     var paint = s.paint;
     if s.look.x > 0.5 && U.DetailPx > 0.0 {
         paint *= meshGrain(s.world.xy, s.look, s.seen, pixel);
+    }
+    if s.water.x > 0.0 && U.MeshSea.x > 0.0 {
+        paint = SeaShallows(paint, U.MeshShallows, meshDepthAt(s.world.xy), U.MeshShoal);
     }
     var rgb = paint * light;
     // a pixel at a time: the triangles outnumber the pixels, so their corners would cost more
@@ -161,6 +167,13 @@ fn meshShoreAt(mark: f32, dx: vec3<f32>, dy: vec3<f32>) -> vec4<f32> {
         near = clamp(1.0 - far / U.MeshShoreReach, 0.0, 1.0);
     }
     return vec4<f32>(g / l, far, near);
+}
+
+// meshDepthAt is how deep the sea lies at p, world units: the level's depths, image3's red a
+// corner every U.MeshSea.x and U.MeshSea.y deep at full, blended between its pixels by the
+// GPU's filter, held at its edge
+fn meshDepthAt(p: vec2<f32>) -> f32 {
+    return imageSrc3Linear(D.rect3.xy + p / U.MeshSea.x + 0.5).r * U.MeshSea.y;
 }
 
 // meshFlowAt is how fast water running at flow at a fall of 1 in 1 runs down a triangle whose

@@ -73,9 +73,10 @@
 // finer than a pixel or two left out, the surf an even pale line far off. The sea over ground
 // lower than its level, 0, is a surface of its own at that level, styled by a painter.Sea
 // ([Plugin.WithSea]): the deeper the ground lies under it, the less of it shows through, its
-// shallows of a colour of their own, its bed darker under the water. Over a mapped grid a
-// kind whose style runs (painter.Style.Flow) runs down the slope of the ground's own triangles,
-// level water lying still.
+// shallows of a colour of their own, its bed darker under the water. Over a mapped grid the sea
+// is the level's ground at 0 turned to its shallows as deep as the level's sea's depths tell
+// (board/mapfile's Sea), its bed unseen, and a kind whose style runs (painter.Style.Flow) runs
+// down the slope of the ground's own triangles, level water lying still.
 //
 // # Drawing and commands
 //

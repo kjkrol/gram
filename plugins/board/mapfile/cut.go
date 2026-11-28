@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"math"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 
@@ -86,6 +87,16 @@ func Cut(fsys fs.FS, name, out string, c Cutting) error {
 	text, err := tiledManifest(raw, t)
 	if err != nil {
 		return fmt.Errorf("board: %s: %w", name, err)
+	}
+	if l.seaFile != "" {
+		sea, err := fs.ReadFile(fsys, path.Join(path.Dir(name), l.seaFile))
+		if err != nil {
+			return err
+		}
+		if err := os.WriteFile(filepath.Join(out, filepath.FromSlash(l.seaFile)), sea,
+			0o644); err != nil {
+			return err
+		}
 	}
 	return os.WriteFile(filepath.Join(out, filepath.Base(name)), text, 0o644)
 }
@@ -419,6 +430,12 @@ func boardedManifest(raw []byte, rules uint32) ([]byte, error) {
 // tilesSaying is a manifest of a level in tiles whose tiles' part says value under key, in
 // place of what it said there
 func tilesSaying(raw []byte, key string, value any) ([]byte, error) {
+	return saying(raw, "tiles", key, value)
+}
+
+// saying is a manifest whose part under part, its top where that is "", says value under key,
+// in place of what it said there
+func saying(raw []byte, part, key string, value any) ([]byte, error) {
 	var doc yaml.Node
 	if err := yaml.Unmarshal(raw, &doc); err != nil {
 		return nil, err
@@ -426,15 +443,18 @@ func tilesSaying(raw []byte, key string, value any) ([]byte, error) {
 	if len(doc.Content) == 0 || doc.Content[0].Kind != yaml.MappingNode {
 		return nil, fmt.Errorf("no mapping")
 	}
-	var tiles *yaml.Node
-	top := doc.Content[0]
-	for i := 0; i+1 < len(top.Content); i += 2 {
-		if top.Content[i].Value == "tiles" {
-			tiles = top.Content[i+1]
+	m := doc.Content[0]
+	if part != "" {
+		var in *yaml.Node
+		for i := 0; i+1 < len(m.Content); i += 2 {
+			if m.Content[i].Value == part {
+				in = m.Content[i+1]
+			}
 		}
-	}
-	if tiles == nil || tiles.Kind != yaml.MappingNode {
-		return nil, fmt.Errorf("no tiles")
+		if in == nil || in.Kind != yaml.MappingNode {
+			return nil, fmt.Errorf("no %s", part)
+		}
+		m = in
 	}
 	var said yaml.Node
 	if err := said.Encode(value); err != nil {
@@ -450,13 +470,13 @@ func tilesSaying(raw []byte, key string, value any) ([]byte, error) {
 		}
 	}
 	flow(&said)
-	for i := 0; i+1 < len(tiles.Content); i += 2 {
-		if tiles.Content[i].Value == key {
-			tiles.Content = append(tiles.Content[:i], tiles.Content[i+2:]...)
+	for i := 0; i+1 < len(m.Content); i += 2 {
+		if m.Content[i].Value == key {
+			m.Content = append(m.Content[:i], m.Content[i+2:]...)
 			break
 		}
 	}
-	tiles.Content = append(tiles.Content, &yaml.Node{Kind: yaml.ScalarNode, Value: key}, &said)
+	m.Content = append(m.Content, &yaml.Node{Kind: yaml.ScalarNode, Value: key}, &said)
 	var b bytes.Buffer
 	enc := yaml.NewEncoder(&b)
 	enc.SetIndent(2)

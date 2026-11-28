@@ -25,8 +25,11 @@ type File struct {
 	// a junction's corners at.
 	Sections map[string]Section
 	Corner   float32
-	parts    map[string]yaml.Node
-	tiles    *tiling
+	// Sea is how deep the sea lies under the level, told to the picture alone; nil, none told.
+	Sea     *Sea
+	seaFile string
+	parts   map[string]yaml.Node
+	tiles   *tiling
 }
 
 // Section is a road across: its lanes, and a pavement and a verge either side.
@@ -53,7 +56,12 @@ type manifest struct {
 	} `yaml:"heights"`
 	Features string             `yaml:"features"`
 	Roads    map[string]Section `yaml:"roads"`
-	Tiles    *struct {
+	Sea      struct {
+		File  string  `yaml:"file"`
+		Pixel float32 `yaml:"pixel"`
+		Step  float32 `yaml:"step"`
+	} `yaml:"sea"`
+	Tiles *struct {
 		Side   float32 `yaml:"side"`
 		Margin float32 `yaml:"margin"`
 		Tiers  []int   `yaml:"tiers"`
@@ -100,6 +108,13 @@ func Load(fsys fs.FS, name string) (*File, error) {
 		l.Corner = DefaultCorner
 	}
 	dir := path.Dir(name)
+	if m.Sea.File != "" {
+		l.seaFile = m.Sea.File
+		if l.Sea, err = readSea(fsys, path.Join(dir, m.Sea.File), m.Sea.Pixel,
+			m.Sea.Step); err != nil {
+			return nil, err
+		}
+	}
 	if m.Tiles != nil {
 		l.tiles, err = newTiling(fsys, dir, name, &m)
 		return l, err
