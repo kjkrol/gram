@@ -7,12 +7,16 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kjkrol/aabbworld"
 	"github.com/kjkrol/aabbworld/geom"
+	"github.com/kjkrol/gram/camera"
 	"github.com/kjkrol/gram/internal/f32"
 	"github.com/kjkrol/gram/lod"
 	"github.com/kjkrol/gram/plugins/board/grid"
 	"github.com/kjkrol/gram/plugins/board/mapfile"
+	"github.com/kjkrol/gram/plugins/cameras/cameratest"
 	"github.com/kjkrol/gram/plugins/topography/internal/relief"
+	"github.com/kjkrol/gram/plugins/world/view"
 	"github.com/kjkrol/gram/render/gputest"
 )
 
@@ -292,6 +296,53 @@ func TestACellsLevelIsTheMapsWhateverMeshIsRead(t *testing.T) {
 	check("the finest read")
 	g.forget(2)
 	check("its meshes let go")
+}
+
+// the level's two tiles as a world's two sectors, each at the level the world sees it at
+type sectors [2]lod.Level
+
+func (sectors) Len() int  { return 2 }
+func (sectors) Cols() int { return 2 }
+
+func (sectors) Box(i int) geom.AABB {
+	return geom.NewAABB(geom.NewVec(float32(256*i), 0), geom.NewVec(float32(256*i+256), 256))
+}
+
+func (sectors) Of(x, _ float32) int                      { return min(max(int(x/256), 0), 1) }
+func (s sectors) Level(_ camera.Camera, i int) lod.Level { return s[i] }
+func (sectors) Ladder() lod.Ladder                       { return lod.Ladder{} }
+
+// TestASectorAtL5ByTheShiftAloneIsToldSoByTheViewsCopy draws the copy of a View the frame
+// budget shifts a level coarser, both tiles' strategic meshes read: the sector the world sees at
+// L4 in its own, the one it sees at L5 from afar.
+func TestASectorAtL5ByTheShiftAloneIsToldSoByTheViewsCopy(t *testing.T) {
+	g, err := New(keepLevel(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	read(t, g, unit{0, 0, true})
+	read(t, g, unit{1, 0, true})
+	space, err := aabbworld.NewSpace(aabbworld.Config{Width: 512, Height: 256, BucketSize: 64})
+	if err != nil {
+		t.Fatal(err)
+	}
+	space.Rebuild(nil)
+	cam := cameratest.NewFromSpace(512, 256, 0)
+	cam.(camera.Shifted).SetLevelShift(1)
+	views := []*view.View{view.NewSeen(cam, sectors{lod.L4, lod.L5})}
+	view.NewSystem(space, &views, 512, 256).Update(nil, 0)
+	var drawn view.View
+	views[0].CopyInto(&drawn)
+	r := NewRenderer(g, Config{})
+	r.frame++
+	s := &sight{word: make([]byte, 8), cols: 2, rows: 1, side: 256}
+	s.strategic, s.coarse = g.strategic()
+	r.see(s, &drawn, false)
+	if s.counts[lod.L5] != 2 || len(s.parts) != 1 || s.word[0] != 255 || s.word[4] != 0 ||
+		!s.afar {
+		t.Errorf("at L5 %d sectors, drawn of their own %v in %d meshes, from afar %v; want two, "+
+			"the first alone in its mesh", s.counts[lod.L5], s.word, len(s.parts), s.afar)
+	}
 }
 
 // TestASectorShiftedToL5IsDrawnInItsStrategicMeshOnceRead sees a sector at L5 by the frame

@@ -149,7 +149,7 @@ func eyed(cam camera.Camera) bool {
 // watch has the tops of the sectors round one whose photograph changed worked out anew, a corner's
 // top reaching into its neighbours' photographs, and those of every sector where the tops are
 // made anew for a lattice of another size
-func (p *photoMesh) watch(grid view.Sectors) {
+func (p *photoMesh) watch(grid view.Grid) {
 	n, cols := grid.Len(), grid.Cols()
 	rows := n / cols
 	if len(p.held) != n || p.cols != cols {

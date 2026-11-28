@@ -21,15 +21,16 @@ type View struct {
 	bounds func() geom.AABB
 	add    func(uid.UID64) // In.Add, bound once
 
-	// a camera seeing a world cut into sectors: each sector's level, how far it sees, the fog
-	// before it and from where
-	cam     camera.Camera
-	sectors Sectors
-	levels  []lod.Level
-	sight   float32
-	fog     float32
-	from    geom.Vec
-	sighted bool
+	// a camera seeing a world cut into sectors: each sector's level and the one before the frame
+	// budget's shift, how far it sees, the fog before it and from where
+	cam       camera.Camera
+	sectors   Sectors
+	levels    []lod.Level
+	unshifted []lod.Level
+	sight     float32
+	fog       float32
+	from      geom.Vec
+	sighted   bool
 }
 
 // New is a View over whatever bounds says.
@@ -52,6 +53,7 @@ func (v *View) CopyInto(dst *View) {
 	dst.sectors, dst.from, dst.sighted = v.sectors, v.from, v.sighted
 	dst.sight, dst.fog = v.sight, v.fog
 	dst.levels = append(dst.levels[:0], v.levels...)
+	dst.unshifted = append(dst.unshifted[:0], v.unshifted...)
 }
 
 func (v *View) refresh(space *aabbworld.Space, worldArea float32) {

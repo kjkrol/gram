@@ -105,7 +105,7 @@ type Ground struct {
 	pix    []byte
 	// the sectors the cells are laid by, nil for none, each one's run of them and the mean height
 	// of its cells' corners; the sheets a frame draws and how many sectors it drew at each level
-	sectors view.Sectors
+	sectors view.Grid
 	runs    []run
 	heights []float32
 	sheet   []float32

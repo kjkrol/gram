@@ -20,6 +20,7 @@ import (
 	"github.com/kjkrol/gram/lod"
 	"github.com/kjkrol/gram/plugins/cameras/cameratest"
 	"github.com/kjkrol/gram/plugins/world/sector"
+	"github.com/kjkrol/gram/plugins/world/view"
 	"github.com/kjkrol/uid"
 )
 
@@ -1302,4 +1303,67 @@ func TestSectors_TellTheLevelsACameraDrawsAtToManyAskingAtOnce(t *testing.T) {
 		})
 	}
 	wg.Wait()
+}
+
+func TestSectors_ADrawerReadsTheLevelsOfItsViewsCopyAsTheTickRefreshesTheView(t *testing.T) {
+	cam := cameratest.NewFromAbove(islandW, islandH)
+	cam.SetViewport(1280, 800)
+	cam.CenterOn(39_150, 30_560, 0)
+	cam.(camera.Shifted).SetLevelShift(1)
+	s := islandSectors(&watchers{cams: []camera.Camera{cam}})
+	space, err := aabbworld.NewSpace(aabbworld.Config{Width: islandW, Height: islandH,
+		BucketSize: islandSide})
+	if err != nil {
+		t.Fatal(err)
+	}
+	space.Rebuild(nil)
+	v := view.NewSeen(cam, seenSectors{s})
+	views := []*view.View{v}
+	refresh := view.NewSystem(space, &views, islandW, islandH)
+	s.observe()
+	refresh.Update(nil, 0)
+	var drawn view.View
+	want := make([]lod.Level, s.grid.Len())
+	shifted, moved := 0, 0
+	for step := range 24 {
+		// the publish, on the barrier between the ticks and the frame
+		v.CopyInto(&drawn)
+		for i := range want {
+			want[i] = lod.Omitted
+		}
+		v.Sectors(func(i int, _ geom.AABB, _ lod.Level) { want[i] = s.seenBy(cam, i) })
+		var wg sync.WaitGroup
+		by := float32(2)
+		if step%2 == 0 {
+			by = 0.5
+		}
+		wg.Go(func() {
+			x, y := cam.ToScreen(39_150, 30_560)
+			cam.ZoomIn(by, x, y)
+			s.observe()
+			refresh.Update(nil, 0)
+		})
+		wg.Go(func() {
+			for i, w := range want {
+				if got := drawn.Unshifted(i); got != w {
+					t.Errorf("step %d: the copy tells sector %d at L%d before the shift, want L%d",
+						step, i, got, w)
+					return
+				}
+			}
+		})
+		wg.Wait()
+		drawn.Sectors(func(i int, _ geom.AABB, level lod.Level) {
+			if level != drawn.Unshifted(i) {
+				shifted++
+			}
+			if v.Unshifted(i) != drawn.Unshifted(i) {
+				moved++
+			}
+		})
+	}
+	if shifted == 0 || moved == 0 {
+		t.Errorf("%d sectors drawn shifted and %d told anew by the tick, want some of each",
+			shifted, moved)
+	}
 }

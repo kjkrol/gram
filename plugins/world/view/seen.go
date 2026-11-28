@@ -8,23 +8,30 @@ import (
 	"github.com/kjkrol/gram/lod"
 )
 
-// Sectors is a world's grid of sectors as a View sees it: how many and how many in a row (the
-// sector i lies at column i % Cols, row i / Cols), each one's rectangle, the one a point lies in,
-// the level a camera sees one at (the level ticked for a camera that is no observer) and the
-// world's ladder. An observer sees a sector at the level it is ticked at or coarser, never finer.
-type Sectors interface {
+// Grid is a world's grid of sectors as a View hands it to what draws: how many and how many in a
+// row (the sector i lies at column i % Cols, row i / Cols), each one's rectangle, the one a point
+// lies in and the world's ladder.
+type Grid interface {
 	Len() int
 	Cols() int
 	Box(i int) geom.AABB
 	Of(x, y float32) int
-	Level(cam camera.Camera, i int) lod.Level
 	Ladder() lod.Ladder
+}
+
+// Sectors is a world's Grid and the level a camera sees each sector at, the level it is ticked at
+// or coarser (the level ticked for a camera that is no observer). The levels change as the world
+// ticks: a View asks them as it is refreshed, and what draws reads them from the View.
+type Sectors interface {
+	Grid
+	Level(cam camera.Camera, i int) lod.Level
 }
 
 // NewSeen is a View of what cam shows of a world cut into sectors: the sectors its picture
 // covers within its sight, each at its level, and the entities in them.
 func NewSeen(cam camera.Camera, sectors Sectors) *View {
-	v := &View{cam: cam, sectors: sectors, levels: make([]lod.Level, sectors.Len())}
+	v := &View{cam: cam, sectors: sectors, levels: make([]lod.Level, sectors.Len()),
+		unshifted: make([]lod.Level, sectors.Len())}
 	v.add = v.In.Add
 	return v
 }
@@ -50,8 +57,12 @@ func (v *View) Sectors(each func(i int, box geom.AABB, level lod.Level)) {
 	}
 }
 
+// Unshifted is the level the camera sees the sector i at before its LevelShift (camera.Shifted),
+// lod.Omitted where the View does not see it.
+func (v *View) Unshifted(i int) lod.Level { return v.unshifted[i] }
+
 // Grid is the world's sectors the View sees, nil in a world of none.
-func (v *View) Grid() Sectors { return v.sectors }
+func (v *View) Grid() Grid { return v.sectors }
 
 // Fog is how far into the fog before the camera's sight the world point (x, y) lies, 0 short of
 // it to 1 at the sight's end.
@@ -94,6 +105,7 @@ func (v *View) see(space *aabbworld.Space) {
 	v.In.Clear()
 	for i := range v.levels {
 		v.levels[i] = lod.Omitted
+		v.unshifted[i] = lod.Omitted
 	}
 	// the frame budget's shift is the picture's alone, the tick's marks unshifted; it hides
 	// nothing, hiding being the ladder's, and leaves what is seen at Standard or finer full
@@ -177,7 +189,8 @@ func spans(
 // has sector i seen at its level and who is in it and in the picture's bounds found, unless its
 // level hides it or, where asked, the camera does not show it
 func (v *View) take(space *aabbworld.Space, i int, shift lod.Level, ask bool) {
-	level := v.sectors.Level(v.cam, i)
+	seen := v.sectors.Level(v.cam, i)
+	level := seen
 	if level > lod.Standard && level < lod.Omitted {
 		level += min(shift, lod.Omitted-1-level)
 	}
@@ -189,6 +202,7 @@ func (v *View) take(space *aabbworld.Space, i int, shift lod.Level, ask bool) {
 		return
 	}
 	v.levels[i] = level
+	v.unshifted[i] = seen
 	// on a torus the bounds may run past the world's edge: their copies a world away meet the
 	// sectors across the seam
 	cfg := space.Config

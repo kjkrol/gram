@@ -167,11 +167,7 @@ func (r *Renderer) Compose(f *render.Frame, cam camera.Camera) {
 	_, _, lined := r.lined()
 	r.takeLines()
 	s.strategic, s.coarse = r.ground.strategic()
-	v.Sectors(func(i int, box geom.AABB, level lod.Level) {
-		// at L5 by the frame budget's shift alone: the world sees it finer
-		near := level == lod.L5 && r.strategic(s, box) && grid.Level(cam, i) < lod.L5
-		r.sector(s, i, box, level, near, lined)
-	})
+	r.see(s, v, lined)
 	r.neighbours(s)
 	r.counts = s.counts
 	if r.frame%60 == 0 && r.frame > forgetAfter {
@@ -183,6 +179,15 @@ func (r *Renderer) Compose(f *render.Frame, cam camera.Camera) {
 		f.ReadGround()
 		f.DrawAt(f.OnGround(lineLift))
 	}
+}
+
+// see has s draw every sector v sees at its level, each as sector says
+func (r *Renderer) see(s *sight, v *view.View, lined bool) {
+	v.Sectors(func(i int, box geom.AABB, level lod.Level) {
+		// at L5 by the frame budget's shift alone: the world sees it finer
+		near := level == lod.L5 && r.strategic(s, box) && v.Unshifted(i) < lod.L5
+		r.sector(s, i, box, level, near, lined)
+	})
 }
 
 // sector has s draw the sector i, box, seen at level: in its own mesh where that is read, the
