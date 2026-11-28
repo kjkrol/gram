@@ -3,6 +3,7 @@ package mosaic
 import (
 	"io/fs"
 	"maps"
+	"math"
 	"os"
 	"slices"
 	"testing"
@@ -11,6 +12,8 @@ import (
 	"github.com/kjkrol/gram/lod"
 	"github.com/kjkrol/gram/plugins/board/mapfile"
 	"github.com/kjkrol/gram/plugins/mosaic/site"
+	"github.com/kjkrol/mosaic/plane"
+	"github.com/kjkrol/uid"
 )
 
 // bakedFlat is testdata/flat cut into tiles of 512 m, its board laid and kept in them, and
@@ -96,31 +99,6 @@ func keptTriangles(t *testing.T, g *mapfile.Ground) [][]keptTriangle {
 	return out
 }
 
-// bankDrawn is the surface a bank's triangle is drawn as whose point lies in a cell: the land
-// it cuts, the cell's own cover, else the kind most of the land's cells beside it are
-func bankDrawn(c *mapfile.Cell, byID map[uint32]*mapfile.Cell) Kind {
-	land := func(kind uint8) bool { return kind == GroundCell || kind >= CoverCell }
-	if land(c.Kind) {
-		return surfaceOf(c.Kind)
-	}
-	if c.Kind == SeaCell {
-		return Roadside
-	}
-	count := map[uint8]int{}
-	for _, n := range c.Neighbours {
-		if o := byID[n.ID]; o != nil && land(o.Kind) {
-			count[o.Kind]++
-		}
-	}
-	k, most := Roadside, 0
-	for _, kind := range slices.Sorted(maps.Keys(count)) {
-		if count[kind] > most {
-			k, most = surfaceOf(kind), count[kind]
-		}
-	}
-	return k
-}
-
 // landDrawn is the surface the land of a cell of the sea's is drawn as: the kind most of the
 // ground's own cells beside it are, the ground's where none is
 func landDrawn(c *mapfile.Cell, byID map[uint32]*mapfile.Cell) Kind {
@@ -152,8 +130,13 @@ func cellUnder(cells []mapfile.Cell, at geom.Vec) *mapfile.Cell {
 // TestABakedGroundTakesTheCoversOfItsCells bakes testdata/flat without covers and with them,
 // none or a cover by a cell's middle and its height: the ground's own cells take theirs,
 // everything else kept as without; their triangles, those drawn from afar too, are drawn as the
-// sea at zero, else as the cover of the cell their own point lies in, a bank's as the land it
-// cuts, nothing of the mesh moved; and a sector keeps its standard mesh where it did.
+// sea at zero, else as the cover of the cell their own point lies in, the ground over a board's
+// cell and a bank's as land, a triangle kept in several tiles alike in each, nothing of the
+// mesh moved; a sector keeps its standard mesh where it did; and on planes laid by hand the
+// ground over a board's cell and a bank are drawn as the cover told their own outline, in a
+// block whose verges' cells meet amid it and in one of banks alone, and at the sea the ground at
+// zero as the sea, the bank beside it as the cover told, a bank reaching zero as the bank's own,
+// never the sea.
 func TestABakedGroundTakesTheCoversOfItsCells(t *testing.T) {
 	cover := func(c mapfile.Cell) uint8 {
 		if c.Height > 30 {
@@ -209,7 +192,15 @@ func TestABakedGroundTakesTheCoversOfItsCells(t *testing.T) {
 	for i := range cells {
 		byID[cells[i].ID] = &cells[i]
 	}
-	banks, seas, otherwise := 0, 0, 0
+	banks, seas, otherwise, overBoard := 0, 0, 0, 0
+	type placed struct {
+		at [3]geom.Vec
+		z  [3]float32
+		lv uint8
+	}
+	alike := map[placed]Kind{}
+	shared, split, seaSplit := 0, 0, 0
+	land := func(k Kind) bool { return k == Ground || k >= Kinds }
 	drawn := func(was, now *mapfile.Ground) (standard, covers, astray int) {
 		if len(was.Meshes) != len(now.Meshes) {
 			t.Fatalf("%d meshes with covers, %d without", len(now.Meshes), len(was.Meshes))
@@ -240,12 +231,30 @@ func TestABakedGroundTakesTheCoversOfItsCells(t *testing.T) {
 						want = tr.kind
 						otherwise++
 					}
+				case w.kind == Ground && c.Kind < GroundCell:
+					// the land its patch over the board reaches
+					if land(tr.kind) {
+						want = tr.kind
+						overBoard++
+					}
 				case w.kind == Ground:
 					want = surfaceOf(c.Kind)
 				case w.kind == Roadside:
-					want = bankDrawn(c, byID)
-					if want != Roadside {
+					if land(tr.kind) {
+						want = tr.kind
 						banks++
+					}
+				}
+				key := placed{at: tr.at, z: tr.z, lv: nm.Finest}
+				if k, ok := alike[key]; !ok {
+					alike[key] = tr.kind
+				} else if shared++; k != tr.kind {
+					// the land of a cell of the sea's is as the window saw it, as above
+					if c := cellUnder(cells, tr.point); w.kind == Ground && c != nil &&
+						c.Kind == SeaCell {
+						seaSplit++
+					} else {
+						split++
 					}
 				}
 				if want >= Kinds {
@@ -301,12 +310,115 @@ func TestABakedGroundTakesTheCoversOfItsCells(t *testing.T) {
 		t.Errorf("from afar %d triangles drawn as covers, %d not as the cell their point lies "+
 			"in", farCovers, farAstray)
 	}
-	if banks == 0 || nearSeas == 0 || seas == nearSeas {
-		t.Errorf("%d triangles of banks drawn as the land they cut, %d as the sea, %d from afar",
-			banks, nearSeas, seas-nearSeas)
+	if banks == 0 || overBoard == 0 || nearSeas == 0 || seas == nearSeas {
+		t.Errorf("%d triangles of banks drawn as land, %d of the ground over a board's cell, %d "+
+			"as the sea, %d from afar", banks, overBoard, nearSeas, seas-nearSeas)
+	}
+	if shared == 0 || split > 0 {
+		t.Errorf("%d triangles kept again in a tile, %d of them drawn otherwise", shared, split)
+	}
+	if seaSplit > otherwise {
+		t.Errorf("%d triangles of the land of a cell of the sea's drawn otherwise in another "+
+			"tile, more than the %d drawn as other land than most beside", seaSplit, otherwise)
 	}
 	t.Logf("%d cells, by kind %v; %d triangles drawn as covers, %d from afar; %d triangles of "+
-		"banks drawn as the land they cut; %d as the sea, %d from afar; %d of the land of a "+
-		"cell of the sea's drawn as other land than most of the cells beside it", len(cells),
-		kinds, covers, farCovers, banks, nearSeas, seas-nearSeas, otherwise)
+		"banks drawn as land, %d of the ground over a board's cell; %d as the sea, %d from afar; "+
+		"%d of the land of a cell of the sea's drawn as other land than most of the cells beside "+
+		"it; %d kept again in a tile, alike but %d of the land of a cell of the sea's", len(cells),
+		kinds, covers, farCovers, banks, overBoard, nearSeas, seas-nearSeas, otherwise, shared,
+		seaSplit)
+
+	lanes := func(y float32, g plane.Group) handRow {
+		return handRow{y: y, h: 10, kind: Carriageway, group: g}
+	}
+	verge := func(y float32, g plane.Group) handRow {
+		return handRow{y: y, h: 10, kind: Verge, group: g}
+	}
+	bank := func(y float32) handRow { return handRow{y: y, kind: Roadside, drawn: true, h: 10} }
+	picture := func(y float32) handRow { return handRow{y: y, kind: Ground, drawn: true, h: 10} }
+	shore := func(y float32) handRow { return handRow{y: y, kind: Ground, drawn: true} }
+	wetBank := func(y float32) handRow { return handRow{y: y, kind: Roadside, drawn: true} }
+	ground := func(y float32) handRow { return handRow{y: y, kind: Ground, h: 10} }
+	second := Kinds + 1
+	for _, c := range []struct {
+		name string
+		rows []handRow
+		want map[float32][]Kind
+	}{
+		{"a block between two roads, the verges' cells meeting amid it", []handRow{
+			lanes(2, 1), verge(6, 2), bank(8), bank(10), picture(14), picture(18), picture(22),
+			picture(26), bank(30), bank(32), verge(34, 3), lanes(38, 4),
+		}, map[float32][]Kind{
+			8: {second}, 10: {second}, 14: {second}, 26: {second}, 30: {second}, 32: {second},
+		}},
+		{"a block beside the ground's own cells", []handRow{
+			lanes(2, 1), verge(6, 2), bank(8), bank(10), picture(14), ground(30),
+		}, map[float32][]Kind{8: {second}, 10: {second}, 14: {second}, 30: {second}}},
+		{"a block of banks alone", []handRow{
+			lanes(2, 1), verge(6, 2), bank(8), bank(10), bank(12), verge(14, 3), lanes(18, 4),
+		}, map[float32][]Kind{8: {second}, 10: {second}, 12: {second}}},
+		{"a bank by the sea", []handRow{
+			lanes(2, 1), verge(6, 2), bank(8), bank(10), shore(14), shore(18), shore(22),
+		}, map[float32][]Kind{8: {second}, 10: {second}, 18: {Sea}}},
+		{"a bank reaching the sea", []handRow{
+			lanes(2, 1), verge(6, 2), bank(8), wetBank(10), shore(14), shore(18), shore(22),
+		}, map[float32][]Kind{10: {Roadside, Sea}, 18: {Sea}}},
+	} {
+		got := drawnByHand(t, c.rows)
+		for y, want := range c.want {
+			if slices.Sort(got[y]); !slices.Equal(got[y], want) {
+				t.Errorf("%s: the row at %g is drawn as %v, want %v", c.name, y, got[y], want)
+			}
+		}
+	}
+}
+
+// handRow is a row of points across a plane laid by hand, 2 m apart, h high: of a kind, the
+// board's group's where one is named, the picture's own where drawn
+type handRow struct {
+	y, h  float32
+	kind  Kind
+	group plane.Group
+	drawn bool
+}
+
+// drawnByHand is the kinds each row's triangles amid a plane laid by hand are drawn as, every
+// cell of the ground's own told the second cover
+func drawnByHand(t *testing.T, rows []handRow) map[float32][]Kind {
+	t.Helper()
+	world := geom.NewAABB(geom.NewVec(0, 0), geom.NewVec(100, 48))
+	p := plane.New(world, bucket, fullUpTo)
+	p.Show(world, DefaultTolerances[lod.L3])
+	for i, r := range rows {
+		o := originOf(uint64(i), r.kind)
+		if r.kind == Ground {
+			o = plane.TerrainPart(uint64(i+1) << kindBits)
+		}
+		var pts []plane.Point
+		for x := float32(1); x < 100; x += 2 {
+			pts = append(pts, plane.Point{At: geom.NewVec(x, r.y), Height: r.h,
+				Keep: float32(math.Inf(1)), Drawn: r.drawn, Group: r.group})
+		}
+		p.Put(o, pts...)
+	}
+	updated(p)
+	groups := map[uid.UID64]plane.Group{}
+	for _, r := range rows {
+		if id, ok := p.CellAt(geom.NewVec(51, r.y)); ok && r.group > 0 {
+			groups[id] = r.group
+		}
+	}
+	k := &baking{b: Baking{Cover: func(mapfile.Cell) uint8 { return 2 }}, step: 0.05}
+	s := p.Surface(world, nil)
+	kinds, err := k.covering(p, groups, nil).kinds(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := map[float32][]Kind{}
+	for i, at := range pointsOf(s) {
+		if at.X > 30 && at.X < 70 && !slices.Contains(out[at.Y], kinds[i]) {
+			out[at.Y] = append(out[at.Y], kinds[i])
+		}
+	}
+	return out
 }

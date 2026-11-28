@@ -37,6 +37,7 @@
 // alike across cells and no crack runs between them, a step sharp; a triangle's first vertex
 // says the [Kind] of the surface it draws, a junction's middle, a square, the land between
 // roads, a footway, a green strip, a track, a crossing, steps or a car park, the ground's own
-// as the cover of the cell its own point lies in, near and from afar; a game's level names the
-// kind of cell each is drawn as, whose look colours it.
+// as the cover of the cell its own point lies in, near and from afar, and near, over a board's
+// cell and on a road's bank, as the cover told its own outline; a game's level names the kind
+// of cell each is drawn as, whose look colours it.
 package mosaic

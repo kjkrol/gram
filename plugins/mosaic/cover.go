@@ -111,7 +111,6 @@ type covering struct {
 	groups map[uid.UID64]plane.Group
 	found  map[geom.Vec]uint8
 	of     map[uid.UID64]uint8
-	banks  map[uid.UID64]Kind
 	land   map[uid.UID64]uint8
 	rings  [][]geom.Vec
 	near   []uid.UID64
@@ -120,7 +119,7 @@ type covering struct {
 func (k *baking) covering(p *plane.Plane, groups map[uid.UID64]plane.Group,
 	cells []baked) *covering {
 	w := &covering{k: k, p: p, groups: groups, found: map[geom.Vec]uint8{},
-		of: map[uid.UID64]uint8{}, banks: map[uid.UID64]Kind{}, land: map[uid.UID64]uint8{}}
+		of: map[uid.UID64]uint8{}, land: map[uid.UID64]uint8{}}
 	for _, c := range cells {
 		w.found[c.cell.Anchor] = c.cell.Kind
 	}
@@ -128,12 +127,13 @@ func (k *baking) covering(p *plane.Plane, groups map[uid.UID64]plane.Group,
 }
 
 // kinds is the surface each triangle of s is drawn as: the ground's own and a road's bank as
-// the sea where they lie at zero, else as the cover of the game's cell its own cell's point
-// lies in, the land beside it in a cell of the sea's (landOf), a road's bank as the land it
-// cuts (bankOf), the rest as laid
+// the sea where they lie at zero, else the ground's own as the cover of the game's cell its own
+// cell's point lies in, the land beside it in a cell of the sea's (landOf), the ground over a
+// board's cell and a road's bank as the cover told their own cell (ownCover), the rest as laid
 func (w *covering) kinds(s lib.Mesh) ([]Kind, error) {
 	out := make([]Kind, s.Triangles())
 	at := pointsOf(s)
+	own := map[geom.Vec]Kind{}
 	for t := range out {
 		if out[t] = kindOf(s.Tags[t]); out[t] != Ground && out[t] != Roadside {
 			continue
@@ -142,15 +142,23 @@ func (w *covering) kinds(s lib.Mesh) ([]Kind, error) {
 			out[t] = Sea
 			continue
 		}
-		id, ok := w.p.CellAt(at[t])
-		if !ok {
-			continue
-		}
-		var err error
-		if out[t] == Roadside {
-			if out[t], err = w.bankOf(id); err != nil {
-				return nil, err
+		var id uid.UID64
+		if out[t] == Ground {
+			var ok bool
+			if id, ok = w.p.CellAt(at[t]); !ok {
+				continue
 			}
+		}
+		if out[t] == Roadside || w.groups[id] > 0 {
+			k, ok := own[at[t]]
+			if !ok {
+				var err error
+				if k, err = w.ownCover(s, at, t); err != nil {
+					return nil, err
+				}
+				own[at[t]] = k
+			}
+			out[t] = k
 			continue
 		}
 		kind, err := w.kindOf(id)
@@ -163,6 +171,46 @@ func (w *covering) kinds(s lib.Mesh) ([]Kind, error) {
 		out[t] = surfaceOf(kind)
 	}
 	return out, nil
+}
+
+// ownCover is the surface a cell of the view a triangle of s lies in is drawn as by the cover
+// the map maker tells its own outline, as a cell of the ground's own: the ground over a board's
+// cell and a road's bank are the land they lie on, whatever cells of the game's lie round them.
+// A bank reaching zero is the bank's own, the ground mostly at zero plain ground.
+func (w *covering) ownCover(s lib.Mesh, at []geom.Vec, t int) (Kind, error) {
+	for t > 0 && at[t-1] == at[t] {
+		t--
+	}
+	var ring []mapfile.Corner
+	lo, hi := at[t], at[t]
+	var all, sea float64
+	wet := false
+	for e := t; e < len(at) && at[e] == at[t]; e++ {
+		p := s.Positions[9*e : 9*e+9]
+		if stepFace(p) {
+			continue
+		}
+		u := geom.NewVec(p[3], p[4])
+		ring = append(ring, mapfile.Corner{At: u, Height: p[5]})
+		lo = geom.NewVec(min(lo.X, u.X), min(lo.Y, u.Y))
+		hi = geom.NewVec(max(hi.X, u.X), max(hi.Y, u.Y))
+		wet = wet || mapfile.StepOf(p[5], w.k.step) <= 0
+		a := math.Abs(float64((p[3]-p[0])*(p[7]-p[1]) - (p[6]-p[0])*(p[4]-p[1])))
+		all += a
+		if atSea(s, e, w.k.step) {
+			sea += a
+		}
+	}
+	switch {
+	case kindOf(s.Tags[t]) == Roadside && wet:
+		return Roadside, nil
+	case 2*sea > all:
+		return Ground, nil
+	}
+	kind, err := w.k.coverOf(mapfile.Cell{Stretch: -1, Strip: -1, Junction: -1, Piece: -1,
+		Anchor: at[t], Kind: GroundCell, Rings: [][]mapfile.Corner{ring},
+		Box: geom.NewAABB(lo, hi), Middle: at[t], Height: s.Positions[9*t+2]})
+	return surfaceOf(kind), err
 }
 
 // landBeside is landOf told by a level's cells, their neighbours by number
@@ -233,48 +281,6 @@ func (k *baking) banked(s lib.Mesh, kinds []Kind, core geom.AABB) map[geom.AABB]
 		}
 	}
 	return out
-}
-
-// bankOf is the surface a road's bank is drawn as where its point lies in a game's cell: the
-// land it cuts, the cover of that cell where it is the ground's own, else the kind most of the
-// ground's own cells beside it are; the bank's own where no land lies there
-func (w *covering) bankOf(id uid.UID64) (Kind, error) {
-	if k, ok := w.banks[id]; ok {
-		return k, nil
-	}
-	k := Roadside
-	if w.groups[id] == 0 {
-		kind, err := w.kindOf(id)
-		if err != nil {
-			return 0, err
-		}
-		if kind != SeaCell {
-			k = surfaceOf(kind)
-		}
-	} else {
-		count := map[uint8]int{}
-		w.near = w.p.Neighbours(id, w.near[:0])
-		for _, n := range slices.Clone(w.near) {
-			if w.groups[n] > 0 {
-				continue
-			}
-			kind, err := w.kindOf(n)
-			if err != nil {
-				return 0, err
-			}
-			if kind != SeaCell {
-				count[kind]++
-			}
-		}
-		most := 0
-		for _, kind := range slices.Sorted(maps.Keys(count)) {
-			if count[kind] > most {
-				k, most = surfaceOf(kind), count[kind]
-			}
-		}
-	}
-	w.banks[id] = k
-	return k, nil
 }
 
 // kindOf is a game's cell's kind as a level keeps it, but a board's: none of the ground's
