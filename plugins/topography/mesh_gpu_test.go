@@ -87,7 +87,7 @@ func tiledLevel(t *testing.T) *mapfile.File {
 		t.Fatal(err)
 	}
 	manifest := "size: [768, 256]\ntiles: {side: 256, tiers: [0, 3], board: {rules: 7}, " +
-		"ground: {format: 2, tolerances: {L2: 0.25, L4: 2, L5: 4}}}\n"
+		"ground: {format: 3, tolerances: {L2: 0.25, L4: 2, L5: 4}}}\n"
 	if err := os.WriteFile(filepath.Join(dir, "level.yaml"), []byte(manifest), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -231,6 +231,19 @@ func seaPicture(t *testing.T, level *mapfile.File, width, height int, cam interf
 	sector.Observers
 }, tiles int, sea painter.Sea) []byte {
 	t.Helper()
+	return meshPictures(t, level, width, height, cam, tiles, func(p *topography.Plugin) {
+		p.Style("sea", painter.Style{Under: true, Shine: 0.9}).WithSea(sea)
+	}, 1, 0)[0]
+}
+
+// meshPictures are level drawn width by height through cam once tiles of its tiles' meshes
+// are read, its surfaces' kinds sea, land and rock, all of the water's colour, styled so: as
+// many frames as asked, apart in the world's time and the composer's between them
+func meshPictures(t *testing.T, level *mapfile.File, width, height int, cam interface {
+	camera.Camera
+	sector.Observers
+}, tiles int, styled func(*topography.Plugin), frames int, apart time.Duration) [][]byte {
+	t.Helper()
 	g, err := grid.DefaultGrids{}.Mosaic(level, 7)
 	if err != nil {
 		t.Fatal(err)
@@ -250,7 +263,7 @@ func seaPicture(t *testing.T, level *mapfile.File, width, height int, cam interf
 		b.Res.Laid.Surfaces[uint8(k)] = name
 	}
 	p := topography.NewPlugin(w, b, nil, topography.Config{})
-	p.Style("sea", painter.Style{Under: true, Shine: 0.9}).WithSea(sea)
+	styled(p)
 	a := b.NewAtlas(8)
 	for _, name := range names {
 		a.Add(name, render.Solid(color.RGBA{R: 40, G: 90, B: 170, A: 255}))
@@ -297,10 +310,21 @@ func seaPicture(t *testing.T, level *mapfile.File, width, height int, cam interf
 	if n, reading := read(); n < tiles || reading != 0 {
 		t.Fatalf("%d tiles' meshes read and %d reading, want %d and none", n, reading, tiles)
 	}
-	composer.DrawWorld(screen, cam)
-	pix := make([]byte, 4*width*height)
-	screen.ReadPixels(pix)
-	return pix
+	var out [][]byte
+	for f := range frames {
+		if f > 0 {
+			// the frame's clock is the game's where a source keeps one, else the composer's own
+			for range int(apart / (time.Second / 60)) {
+				ecs.Tick(time.Second / 60)
+			}
+			time.Sleep(apart)
+		}
+		composer.DrawWorld(screen, cam)
+		pix := make([]byte, 4*width*height)
+		screen.ReadPixels(pix)
+		out = append(out, pix)
+	}
+	return out
 }
 
 // TestAMappedSeaWavesShortOfL5AndLiesStillAtIt draws three tiles of a mapped level from above,
@@ -391,7 +415,7 @@ func shoreLevel(t *testing.T, marked bool) *mapfile.File {
 		t.Fatal(err)
 	}
 	manifest := "size: [256, 256]\ntiles: {side: 256, tiers: [0, 3], board: {rules: 7}, " +
-		"ground: {format: 2, tolerances: {L2: 0.25, L4: 2, L5: 4}}}\n"
+		"ground: {format: 3, tolerances: {L2: 0.25, L4: 2, L5: 4}}}\n"
 	if err := os.WriteFile(filepath.Join(dir, "level.yaml"), []byte(manifest), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -424,5 +448,109 @@ func TestAMappedSeaBreaksOnTheShoreItsCornersMark(t *testing.T) {
 			t.Errorf("marked %v: the sea's red at most %d by the shore and %d far off, "+
 				"foaming %v, want %v", marked, surf, open, foams, marked)
 		}
+	}
+}
+
+// slopeLevel is a level of 512 x 256 m in two tiles of 256, a cell each, the ground of each a
+// square of the surface 0: the first falling 64 m to the east, the second level, at the
+// standard scale and the strategic one, and from afar
+func slopeLevel(t *testing.T) *mapfile.File {
+	t.Helper()
+	dir := t.TempDir()
+	square := func(b geom.AABB, origin geom.Vec, fall float32,
+		finest, coarsest uint8) mapfile.GroundMesh {
+		m := mapfile.GroundMesh{Square: b, Finest: finest, Coarsest: coarsest}
+		up := [3]float32{fall / 256, 0, 1}
+		for _, c := range [4]geom.Vec{b.TopLeft, geom.NewVec(b.BottomRight.X, b.TopLeft.Y),
+			geom.NewVec(b.TopLeft.X, b.BottomRight.Y), b.BottomRight} {
+			h := 10 + fall*(b.BottomRight.X-c.X)/256
+			w, ok := mapfile.PackVertex(mapfile.GroundVertex{At: c, Height: h, Up: up},
+				origin, 0, heightStep)
+			if !ok {
+				t.Fatal("a corner the mesh cannot tell")
+			}
+			m.Vertices = append(m.Vertices, w[:]...)
+		}
+		m.Indices = []uint32{0, 1, 2, 1, 3, 2}
+		return m
+	}
+	for col, fall := range []float32{64, 0} {
+		x := float32(256 * col)
+		origin := geom.NewVec(x, 0)
+		b := geom.NewAABB(origin, geom.NewVec(x+256, 256))
+		ring := []mapfile.Corner{{At: b.TopLeft}, {At: geom.NewVec(x+256, 0)},
+			{At: b.BottomRight}, {At: geom.NewVec(x, 256)}}
+		cells := []mapfile.Cell{{ID: uint32(col), Kind: 17, Anchor: geom.NewVec(x+1, 1),
+			Middle: geom.NewVec(x+128, 128), Height: 10, Box: b,
+			Rings: [][]mapfile.Corner{ring}}}
+		if err := mapfile.KeepCells(dir, col, 0, 7, cells); err != nil {
+			t.Fatal(err)
+		}
+		g := &mapfile.Ground{Origin: origin, Step: heightStep, Meshes: []mapfile.GroundMesh{
+			square(b, origin, fall, 2, 3), square(b, origin, fall, 4, 4)}}
+		if err := mapfile.KeepGround(dir, 0, col, 0, g); err != nil {
+			t.Fatal(err)
+		}
+	}
+	far := &mapfile.Ground{Step: heightStep, Meshes: []mapfile.GroundMesh{
+		square(geom.NewAABB(geom.Vec{}, geom.NewVec(512, 256)), geom.Vec{}, 0, 5, 5)}}
+	if err := mapfile.KeepGround(dir, 3, 0, 0, far); err != nil {
+		t.Fatal(err)
+	}
+	manifest := "size: [512, 256]\ntiles: {side: 256, tiers: [0, 3], board: {rules: 7}, " +
+		"ground: {format: 3, tolerances: {L2: 0.25, L4: 2, L5: 4}}}\n"
+	if err := os.WriteFile(filepath.Join(dir, "level.yaml"), []byte(manifest), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	level, err := mapfile.Load(os.DirFS(dir), "level.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return level
+}
+
+// TestAMappedStreamRunsDownItsSlopeAndLevelWaterRunsNowhere draws a level from above whose
+// two tiles are of a kind of running water, the first falling to the east and the second
+// level, twice two fifths of a second apart: the first's ripples are carried east, downhill,
+// the second lies still.
+func TestAMappedStreamRunsDownItsSlopeAndLevelWaterRunsNowhere(t *testing.T) {
+	gputest.Need(t)
+	const width, height = 512, 256
+	cam := near{cameratest.NewFromSpace(width, height, 0)}
+	pix := meshPictures(t, slopeLevel(t), width, height, cam, 2, func(p *topography.Plugin) {
+		p.Style("sea", painter.Style{Under: true, Shine: 0.9, Flow: 30})
+	}, 2, 2*time.Second/5)
+	// the shift east of the second frame's row against the first's that differs the least
+	shift := func(x0 int) int {
+		best, least := 0, math.Inf(1)
+		for s := -8; s <= 8; s++ {
+			sum := 0.0
+			for x := x0 + 16; x < x0+240; x++ {
+				for y := 64; y < 192; y += 8 {
+					d := float64(pix[1][4*(y*width+x)]) - float64(pix[0][4*(y*width+x-s)])
+					sum += d * d
+				}
+			}
+			if sum < least {
+				best, least = s, sum
+			}
+		}
+		return best
+	}
+	if s := shift(0); s < 2 {
+		t.Errorf("the falling water's ripples carried %d px east in two fifths of a second, "+
+			"want them downhill, 2 px or more", s)
+	}
+	most := 0
+	for y := 64; y < 192; y++ {
+		for x := 256 + 16; x < 496; x++ {
+			for c := range 3 {
+				d := int(pix[1][4*(y*width+x)+c]) - int(pix[0][4*(y*width+x)+c])
+				most = max(most, d, -d)
+			}
+		}
+	}
+	if most > 2 {
+		t.Errorf("the level water's colour changed by %d between the frames, want it still", most)
 	}
 }

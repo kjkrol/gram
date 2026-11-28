@@ -54,8 +54,9 @@ type Config struct {
 	// one: its colour over its detail's tile in Copies from 1 (0 none) in red, the tile's side
 	// in SideStep steps of a world unit in green and blue, low byte first, and how much what
 	// stands on it sways in alpha, over how much its still water shines in red (0: none, the
-	// sea's waves where it does). Copies is the kinds' details at their own size and smaller
-	// (the painter's DetailCopies), nil none.
+	// sea's waves where it does), its running water in green and how fast that runs at a fall
+	// of 1 in 1 in blue, a share of water.FlowSpan. Copies is the kinds' details at their own
+	// size and smaller (the painter's DetailCopies), nil none.
 	Kinds func() (kinds, copies *render.Image)
 	// Cells are the cells whose edges are drawn over the sectors seen at the standard scale's
 	// exact level or closer while Lines says so: in the line it gives, premultiplied, as many

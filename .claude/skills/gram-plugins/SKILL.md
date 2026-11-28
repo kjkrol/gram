@@ -723,6 +723,13 @@ Madeira at 100 m a cell, gram's own examples till v0.22.0.
   quad's widening for the ground's rise between the ends is bounded (`lineRiseMost`): in the
   perspective a piece beside the picture near the eye's plane was told a rise as wide as the
   screen, and the lines took 40 ms of the GPU's frame.
+- **Running water over a mapped grid** (stage W9e, 2026-11-28): a kind styled with `Flow` is
+  drawn by water's `RunningWaterAt`, the lattice's rivers' look, its current down its triangle's
+  own slope from the fragment's derivatives of the world's place (`meshFlowAt`), `Flow`·√fall:
+  no vertex carries a way, and level water lies still. The kinds image's third row holds a
+  still kind's shine in red, a running one's in green and its `Flow` over `water.FlowSpan` in
+  blue. A GPU test of it sleeps between its frames: the frame's clock is the composer's own
+  where no source keeps a game's.
 - A unit bigger than a cell stands on the highest ground under its box, its middle and four
   corners (the ground alone, never a deck): its figure is drawn flat at its altitude, so a slope
   under a corner higher than the middle showed through it. A body within a cell reads the ground
@@ -1803,6 +1810,24 @@ a level's board (`Map.Lay`), counts it (`CensusOf`) and bakes its ground into th
   triangle in the band whose cell another window anchors is told it as that window tells it, at
   the standard scale, after the surface is taken. The ground from afar finds the cover cell under
   its points among the cells the windows found.
+- **A stream's and a channel's water are rows of the picture's points** (stage W9e,
+  2026-11-28, the user's word: summer water, the bed cut 3 m at the most): the beds are worked
+  out once for the whole level (`newBeds`), a line going on from the one ending where it
+  begins, the longest first and a line giving way in another's corridor, so a window sees the
+  same bed as its neighbour; a window lays them after its parts stand and before its first
+  show, Drawn and standing at every tolerance, so the strategic mesh, which serves L2 to L4
+  wherever no board lies, carries them; a bank's kind is the game's cell's under it
+  (`bedKind`, one small function), a road's own strip ending the run, one nearer than a wall
+  holding the bed. A station is five rows (the water, its edges' mirrors, the walls' mirrors;
+  a channel three), all at the water's height but the walls' at the ground's, the bank rising
+  across a cleared corridor (12 m and more) to the ground's own points; stations stand no
+  farther apart than that corridor lets (`apartMost`): farther, a point past it takes the
+  water's line between two and the water breaks into dashes (Funchal's first bake, the road's
+  bank points). A game's point in the corridor cannot be moved: a station stands across from
+  it where it would reach the edge, and near the water four picture's points 5 cm off hold it
+  a thin post. A Step of their own for the water (walls as step faces) cost a fifth more
+  triangles and was dropped. The dry floor is laid under an origin of no surface (`dryBed`),
+  told as the map maker's stone once the surface is taken (`stoned`).
 
 ## roads, with site
 

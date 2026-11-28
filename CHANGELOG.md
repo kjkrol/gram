@@ -226,6 +226,19 @@
   one an eighth of the far one seen close, none where a pixel spans more than the far one's
   texel; the grain leaning with the wind and lightening under its gusts where the kind sways;
   lit as `WithShading` styles it and in the frame's baked shade where it has one.
+- `mosaic.Bake`: the map's open streams and channels drawn as their water (`Baking.Water`,
+  `DefaultWater`), the surfaces `Stream` and `Channel`, on rows of the picture's points along
+  their lines, no cell of the game's moved: a stream's summer water 1.5 m wide in the middle of
+  a bed as wide wall to wall as its map says, else 6 m, its floor the map maker's stone
+  (`Water.Stone`), the bed's bottom the lowest ground within 24 m either side, never rising
+  downstream and cut 5 m at the most into the ground, following the ground where it would be
+  cut deeper; a channel's water on the ground, 0.6 m wide; the bank rising across a corridor
+  the picture's own points give way in, the game's points there holding a station across from
+  them; a line breaking where a road's own strip lies over it, the land beside a road taken,
+  a road's strip nearer than a wall holding the bed itself.
+- `topography`: over a mapped grid a kind whose style runs (`painter.Style.Flow`) is drawn as
+  the lattice's rivers are, its ripples carried down its triangle's own slope at `Flow`·√fall,
+  alive as the sea is to L4.
 
 **Fixed**
 - `mosaic/site`: a bank's foot keeps to its own ground (`Rules` 12): none folds over its road's
@@ -327,6 +340,8 @@
   sheets nothing drew, the island demo's whole view standing 37 s at 6 frames a second.
 
 **Changed**
+- `mosaic`: the covers' surfaces begin at 17, after `Stream` and `Channel`; `board/mapfile`'s
+  `ground.bin` is of format 3, a level baked before refused: bake it anew.
 - `topography`: over a mapped grid a sector the frame budget's shift draws at L5 is drawn in its
   strategic mesh where that is read, so the shift keeps the roads under the camera; a sector the
   world sees at L5 is the ground from afar, as before.

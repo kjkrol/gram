@@ -65,7 +65,7 @@ const PlaceUnit = 1.0 / 128
 
 const (
 	groundFile   = "ground.bin"
-	groundFormat = 2
+	groundFormat = 3
 	placeMost    = 1<<23 - 1
 )
 

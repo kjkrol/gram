@@ -29,7 +29,7 @@ const (
 )
 
 // kindBits are the low bits of an origin the kind of what is laid takes
-const kindBits = 4
+const kindBits = 5
 
 // originOf is the plane's origin of the n-th thing laid, of a kind: the kind in its low bits
 func originOf(n uint64, k Kind) plane.Origin {
@@ -74,6 +74,7 @@ func shownAs(k site.Kind) Kind {
 type laying struct {
 	terrain []plane.Point
 	steps   []step
+	posts   []geom.Vec
 }
 
 // step is a mask over the terrain, or the points of a kind

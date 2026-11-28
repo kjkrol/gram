@@ -334,7 +334,7 @@ are, working none of it out.
 
 ```
 out/
-  level.yaml                      tiles: {..., board: {rules: 14}, ground: {format: 2, tolerances: {...}}}
+  level.yaml                      tiles: {..., board: {rules: 14}, ground: {format: 3, tolerances: {...}}}
   0/<column>_<row>/cells.bin      the cells of the game's anchored in the tile
   0/<column>_<row>/ground.bin     the tile's ground, a mesh a sector and level
   3/<column>_<row>/ground.bin     the ground told from afar
@@ -394,7 +394,7 @@ whose cells kept no middle, line or width.
 | bytes | what |
 |---|---|
 | 4 | `GRGD` |
-| 4 | the format's version, `2`; a reader refuses another |
+| 4 | the format's version, `3`; a reader refuses another |
 | 4 | the meshes' count |
 | 8 | the tile's origin, its north-west corner, x and y (`float32`, the level's metres) |
 | 4 | the metres a step of a height (`float32`) |
@@ -405,14 +405,14 @@ A mesh is the triangles of the ground drawn at its levels that touch its square 
 neighbouring squares overlap in that band, the depth deciding where they meet at levels apart.
 A tile of the finest tier keeps for each world sector of it the strategic scale's (L4) and,
 where its triangles draw some of the board (a surface of the board's kinds: neither the
-ground's own nor a cover of it), the standard scale's (L2 to L3); elsewhere the strategic one's
+ground's own, its sea, its water nor a cover of it), the standard scale's (L2 to L3); elsewhere the strategic one's
 serves every level from L2. One of the overview's keeps one, the whole tile from afar (L5).
 Read, a mesh is the GPU's: its vertices, three 32-bit words each, and its triangles, three
 vertex numbers each (`uint32`), to be uploaded as they are:
 
 | word | bits | what |
 |---|---|---|
-| 0 | 0–23, 24–31 | x from the origin in 1/128 m, signed; the surface's kind, a number of the map maker's (the mosaic's `Kind`: `0` to `13` its own, `14` the sea, a triangle of the ground's own all of whose corners stand at zero or below, then from `15` the ground's own under the covers in the order of the cells' kinds from `19`, a triangle of the ground's own drawn as the cover of the cell its own point lies in, a bank's as the land's beside it) |
+| 0 | 0–23, 24–31 | x from the origin in 1/128 m, signed; the surface's kind, a number of the map maker's (the mosaic's `Kind`: `0` to `13` its own, `14` the sea, a triangle of the ground's own all of whose corners stand at zero or below, `15` a stream's water and `16` a channel's, then from `17` the ground's own under the covers in the order of the cells' kinds from `19`, a triangle of the ground's own drawn as the cover of the cell its own point lies in, a bank's as the land's beside it) |
 | 1 | 0–23, 24–31 | y from the origin in 1/128 m, signed; the shade it takes (`render.Taking`, zero every one) |
 | 2 | 0–15, 16–23, 24–31 | the height in steps over the mesh's base; the way up off the ground, z no less than zero, on an octahedron unfolded over a square turned by an eighth, a byte a side: (x + y, x − y) for (x, y) over \|x\| + \|y\| + z, from −1 at 0 to 1 at 255 |
 

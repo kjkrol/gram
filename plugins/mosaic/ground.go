@@ -23,6 +23,9 @@ type ground struct {
 	parts         []part
 	serial        uint64
 	within        float32
+	// the beds of the level's streams and channels the picture's own points give way to, nil
+	// none
+	beds *beds
 }
 
 // part is a square of the ground: whether it stands on the plane, under which origins, and
@@ -34,6 +37,8 @@ type part struct {
 	points  []int
 	plain   []int
 	masks   []int
+	// the game's points and the board's within a bed, which stand as posts there
+	posts []geom.Vec
 }
 
 func newGround(m Map, width, height float32) *ground {
@@ -105,6 +110,54 @@ func (g *ground) make(i int) *laying {
 		l.terrain[k].Drawn = l.terrain[k].Keep < g.within
 	}
 	g.flatten(i, l.terrain, b)
+	if bd := g.beds; bd != nil {
+		kept := l.terrain[:0]
+		for _, p := range l.terrain {
+			if p.Drawn && bd.clears(p.At) {
+				continue
+			}
+			if !p.Drawn && bd.clears(p.At) {
+				l.posts = append(l.posts, p.At)
+			}
+			kept = append(kept, p)
+		}
+		l.terrain = kept
+		// the picture's own points of the land beside a road give way too, but those holding
+		// the edge of a road's strip
+		strips := map[[2]int32][]geom.Vec{}
+		for _, p := range b.points {
+			if !open(p.Kind) {
+				sq := [2]int32{int32(p.At.X / bedRoom), int32(p.At.Y / bedRoom)}
+				strips[sq] = append(strips[sq], p.At)
+			}
+		}
+		holds := func(at geom.Vec) bool {
+			x, y := int32(at.X/bedRoom), int32(at.Y/bedRoom)
+			for j := y - 1; j <= y+1; j++ {
+				for i := x - 1; i <= x+1; i++ {
+					for _, q := range strips[[2]int32{i, j}] {
+						if d := q.Sub(at); d.X*d.X+d.Y*d.Y < bedRoom*bedRoom {
+							return true
+						}
+					}
+				}
+			}
+			return false
+		}
+		for _, pts := range []*[]site.Point{&b.points, &b.plain} {
+			kept := (*pts)[:0]
+			for _, p := range *pts {
+				if bd.clears(p.At) {
+					if p.Drawn && open(p.Kind) && !holds(p.At) {
+						continue
+					}
+					l.posts = append(l.posts, p.At)
+				}
+				kept = append(kept, p)
+			}
+			*pts = kept
+		}
+	}
 	if c := g.m.coast; c != nil {
 		// the sea is a step of its own, no corner of it reading the land's heights; the
 		// picture's own points give way to the shore's pairs, whose cells alone meet on the line
@@ -150,6 +203,7 @@ func (g *ground) put(i int, l *laying) {
 			g.plane.Put(origins[s.kind], s.points...)
 		}
 	}
+	p.posts = l.posts
 	p.laid = true
 }
 
@@ -159,7 +213,7 @@ func (g *ground) clear(i int) {
 	for _, o := range p.origins {
 		g.plane.Remove(o)
 	}
-	p.origins, p.laid = p.origins[:0], false
+	p.origins, p.laid, p.posts = p.origins[:0], false, nil
 }
 
 // fresh has the ground laid anew on an empty plane, no part standing

@@ -26,6 +26,7 @@ import (
 	ipainter "github.com/kjkrol/gram/plugins/topography/internal/painter"
 	irelief "github.com/kjkrol/gram/plugins/topography/internal/relief"
 	"github.com/kjkrol/gram/plugins/topography/internal/terrain"
+	"github.com/kjkrol/gram/plugins/topography/internal/water"
 	"github.com/kjkrol/gram/plugins/topography/painter"
 	"github.com/kjkrol/gram/plugins/world"
 	"github.com/kjkrol/gram/render"
@@ -352,8 +353,8 @@ func NewPlugin(worldPlugin *world.Plugin, boardPlugin *board.Plugin, lightPlugin
 // surfaceKinds is how each kind of a mapped level's ground looks (mesh.Config.Kinds), its
 // kind of cell's: its look's middle pixel on the board's atlas, black for a kind of none, its
 // painter.Detail's tile and side and its kind's Sway, and its Style's Shine where its water is
-// still; and the painter's copies of the details at their own size and smaller. Nil till the
-// atlas is closed.
+// still, else its Shine and Flow; and the painter's copies of the details at their own size
+// and smaller. Nil till the atlas is closed.
 func (p *Plugin) surfaceKinds() (kinds, copies *render.Image) {
 	b := p.boardPlugin.Read(0)
 	atlas := b.Atlas()
@@ -396,8 +397,12 @@ func (p *Plugin) surfaceLooks(detailed bool) []byte {
 		}
 		kind := b.CellKinds().Named(name)
 		style := p.painter.StyleOf(name)
+		shine := byte(min(max(style.Shine, 0), 1)*255 + 0.5)
 		if style.Flow <= 0 {
-			rows[4*(256+k)] = byte(min(max(style.Shine, 0), 1)*255 + 0.5)
+			rows[4*(256+k)] = shine
+		} else {
+			rows[4*(256+k)+1] = shine
+			rows[4*(256+k)+2] = byte(min(style.Flow/water.FlowSpan, 1)*255 + 0.5)
 		}
 		o := 4 * k
 		rows[o+3] = byte(min(max(kind.Kind().Sway, 0), 1)*255 + 0.5)

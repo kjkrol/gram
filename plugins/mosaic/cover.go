@@ -43,9 +43,9 @@ func surfaceOf(kind uint8) Kind {
 	return Kinds + Kind(kind-CoverCell)
 }
 
-// taking is the shade a surface takes: a cover's and the sea's the ground's
+// taking is the shade a surface takes: a cover's and the water's the ground's
 func taking(takes [Kinds]render.Taking, k Kind) render.Taking {
-	if k >= Kinds || k == Sea {
+	if k >= Kinds || k == Sea || k == Stream || k == Channel {
 		k = Ground
 	}
 	return takes[k]

@@ -33,11 +33,15 @@
 // level, the standard scale's only where the board lies, the overview's the ground told from
 // afar on the relief's points no nearer than about a pixel where the whole level is seen,
 // standing where its heights need them, the roads a game asks for over it ([Baking],
-// [MainRoad]). A mesh's corners are welded, one a place and height, so the ground shades
-// alike across cells and no crack runs between them, a step sharp; a triangle's first vertex
-// says the [Kind] of the surface it draws, a junction's middle, a square, the land between
-// roads, a footway, a green strip, a track, a crossing, steps or a car park, the ground's own
-// as the cover of the cell its own point lies in, near and from afar, and near, over a board's
-// cell and on a road's bank, as the cover told its own outline; a game's level names the kind
-// of cell each is drawn as, whose look colours it.
+// [MainRoad]). The map's open streams and channels are drawn as their water ([Water]) on points
+// of the picture alone along their lines, no cell of the game's moved: a stream's in a bed of
+// stone never rising downstream and cut a few metres into the ground at the most, a channel's
+// on the ground, each breaking where a road's own strip lies over it. A mesh's corners are welded,
+// one a place and height, so the ground shades alike across cells and no crack runs between
+// them, a step sharp; a triangle's first vertex says the [Kind] of the surface it draws, a
+// junction's middle, a square, the land between roads, a footway, a green strip, a track, a
+// crossing, steps or a car park, a stream's water or a channel's, the ground's own as the cover
+// of the cell its own point lies in, near and from afar, and near, over a board's cell and on a
+// road's bank, as the cover told its own outline; a game's level names the kind of cell each is
+// drawn as, whose look colours it.
 package mosaic

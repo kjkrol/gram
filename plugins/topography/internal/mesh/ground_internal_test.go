@@ -92,7 +92,7 @@ func keptIn(t *testing.T, lean bool) string {
 		t.Fatal(err)
 	}
 	manifest := "size: [512, 256]\ntiles: {side: 256, tiers: [0, 3], " +
-		"ground: {format: 2, tolerances: {L2: 0.25, L4: 2, L5: 4}}}\n"
+		"ground: {format: 3, tolerances: {L2: 0.25, L4: 2, L5: 4}}}\n"
 	if err := os.WriteFile(filepath.Join(dir, "level.yaml"), []byte(manifest), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -258,7 +258,7 @@ func TestACellsLevelIsTheMapsWhateverMeshIsRead(t *testing.T) {
 		}
 	}
 	manifest := "size: [512, 256]\ntiles: {side: 256, tiers: [0, 3], board: {rules: 7}, " +
-		"ground: {format: 2, tolerances: {L2: 0.25, L4: 2, L5: 4}}}\n"
+		"ground: {format: 3, tolerances: {L2: 0.25, L4: 2, L5: 4}}}\n"
 	if err := os.WriteFile(filepath.Join(dir, "level.yaml"), []byte(manifest), 0o644); err != nil {
 		t.Fatal(err)
 	}

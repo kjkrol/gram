@@ -1,7 +1,8 @@
 // The ground of a level's meshes (board/mapfile's ground.bin), a vertex three words: its place
 // from the tile's corner U.MeshTile.xy in 1/128 m with its surface's kind, whose look is
 // image0's column of that kind (its colour, then its detail's tile, the tile's side and how much
-// what stands on it sways, then how much its still water shines: mesh.Config.Kinds), and the
+// what stands on it sways, then how much its still water shines, how much its running water
+// does and how fast it runs: mesh.Config.Kinds), and the
 // shade it takes with whether it stands on the shore (meshShore), its height in steps
 // U.MeshTile.z over the mesh's base U.MeshTile.w and the way up off the ground. Drawn through
 // U.MeshViewProj as the relief's mesh is (camera.Transform, sunk by U.MeshBend·d² off
@@ -18,8 +19,9 @@ struct Piece {
     @location(4) @interpolate(flat) look: vec3<f32>,
     // the world units a shown pixel spans there square to the line of sight: the camera's scale
     @location(5) seen: f32,
-    // how much its kind's still water shines, 0 none
-    @location(6) @interpolate(flat) shine: f32,
+    // how much its kind's still water shines, how much its running water does, 0 none, and
+    // how fast that runs at a fall of 1 in 1, world units a second
+    @location(6) @interpolate(flat) water: vec3<f32>,
     // 1 at a corner on the shore, 0 at one off it: in a triangle of the sea, the shore's mark
     @location(7) shore: f32,
 }
@@ -61,7 +63,8 @@ fn vs_main(@location(0) w: vec3<u32>) -> Piece {
     let look = round(textureLoad(image0, vec2<i32>(D.rect0.xy + kind + vec2<f32>(0.0, 1.0)), 0)
         * 255.0);
     s.look = vec3<f32>(look.r, (look.g + 256.0 * look.b) / meshSideStep, look.a / 255.0);
-    s.shine = textureLoad(image0, vec2<i32>(D.rect0.xy + kind + vec2<f32>(0.0, 2.0)), 0).r;
+    let water = textureLoad(image0, vec2<i32>(D.rect0.xy + kind + vec2<f32>(0.0, 2.0)), 0);
+    s.water = vec3<f32>(water.rg, water.b * meshFlowSpan);
     s.taken = f32(t);
     s.shore = f32(((w.y >> 24u) & meshShore) / meshShore);
     return s;
@@ -69,17 +72,18 @@ fn vs_main(@location(0) w: vec3<u32>) -> Piece {
 
 // fs_main is the ground's colour at its point, its kind's grained by its detail where seen
 // (meshGrain), in the sun's light as the frame's shade lets it reach and the lamps' where it
-// takes theirs (lightOn), the sea's glint and waves over a kind's still water while U.MeshWater
-// says the water is alive (water's SeaGlintAt, the lattice's), darkened as much as the clouds
-// over it take of the sun where it takes their shadow (the atmosphere's, cast while U.Cover is
-// over 0), turned to the Fog as far off as the air hazes it (U.Visibility, 0 clear). A step's
-// face is drawn from either side, lit as its way up says. Near the shore the sea's swell turns
-// to it and breaks (meshShoreAt).
+// takes theirs (lightOn), the sea's glint and waves over a kind's still water and the ripples
+// of a kind's running water carried down its triangle's slope (meshFlowAt) while U.MeshWater
+// says the water is alive (water's SeaGlintAt and RunningWaterAt, the lattice's), darkened as
+// much as the clouds over it take of the sun where it takes their shadow (the atmosphere's,
+// cast while U.Cover is over 0), turned to the Fog as far off as the air hazes it
+// (U.Visibility, 0 clear). A step's face is drawn from either side, lit as its way up says.
+// Near the shore the sea's swell turns to it and breaks (meshShoreAt).
 @fragment
 fn fs_main(s: Piece) -> @location(0) vec4<f32> {
     // asked before a fragment may be let go: what follows needs no derivative
-    let dx = dpdx(vec3<f32>(s.world.xy, s.shore));
-    let dy = dpdy(vec3<f32>(s.world.xy, s.shore));
+    let dx = dpdx(vec4<f32>(s.world, s.shore));
+    let dy = dpdy(vec4<f32>(s.world, s.shore));
     let pixel = max(length(dx.xy), length(dy.xy));
     if U.MeshSectors.w > 0.5 && !meshDrawn(s.world.xy) {
         discard;
@@ -105,18 +109,25 @@ fn fs_main(s: Piece) -> @location(0) vec4<f32> {
             cover = cloudsShadeAt(s.world, pixel);
         }
     }
-    if s.shine > 0.0 && U.MeshWater > 0.5 {
+    if (s.water.x > 0.0 || s.water.y > 0.0) && U.MeshWater > 0.5 {
         var toward = U.Toward;
         if U.MeshPerspective > 0.5 {
             toward = normalize(U.MeshEye - s.world);
         }
-        var shore = vec4<f32>(0.0);
-        if s.shore > 0.0 {
-            shore = meshShoreAt(s.shore, dx, dy);
+        var wet = vec4<f32>(0.0);
+        if s.water.x > 0.0 {
+            var shore = vec4<f32>(0.0);
+            if s.shore > 0.0 {
+                shore = meshShoreAt(s.shore, dx.xyw, dy.xyw);
+            }
+            wet = SeaGlintAt(s.world.xy, s.water.x, lit * (1.0 - cover), shore, pixel, toward,
+                gustAt(s.world.xy, pixel));
+        } else {
+            let v = meshFlowAt(s.water.z, dx.xyz, dy.xyz);
+            wet = RunningWaterAt(s.world.xy, s.water.y, lit * (1.0 - cover),
+                vec4<f32>(v, 0.0, 0.0), pixel, toward);
         }
-        let sea = SeaGlintAt(s.world.xy, s.shine, lit * (1.0 - cover), shore, pixel, toward,
-            gustAt(s.world.xy, pixel));
-        rgb = sea.rgb + rgb * (1.0 - sea.a);
+        rgb = wet.rgb + rgb * (1.0 - wet.a);
     }
     if cover > 0.0 {
         rgb *= 1.0 - cloudShade(cover);
@@ -151,6 +162,26 @@ fn meshShoreAt(mark: f32, dx: vec3<f32>, dy: vec3<f32>) -> vec4<f32> {
     }
     return vec4<f32>(g / l, far, near);
 }
+
+// meshFlowAt is how fast water running at flow at a fall of 1 in 1 runs down a triangle whose
+// place and height step dx and dy across a pixel, world units a second along x and y: flow·√fall
+// down its slope, as the lattice's ways run, none where it lies level.
+fn meshFlowAt(flow: f32, dx: vec3<f32>, dy: vec3<f32>) -> vec2<f32> {
+    let det = dx.x * dy.y - dx.y * dy.x;
+    if abs(det) < 1e-12 {
+        return vec2<f32>(0.0);
+    }
+    let g = vec2<f32>(dy.y * dx.z - dx.y * dy.z, dx.x * dy.z - dy.x * dx.z) / det;
+    let fall = length(g);
+    if fall < 1e-4 {
+        return vec2<f32>(0.0);
+    }
+    return -g / fall * flow * sqrt(fall);
+}
+
+// the fastest a kind's running water is told to run at a fall of 1 in 1 (water.FlowSpan), world
+// units a second
+const meshFlowSpan: f32 = 64.0;
 
 // the steps a tile's side is told in, a kind's column (mesh.SideStep): a tenth of a world unit
 const meshSideStep: f32 = 10.0;

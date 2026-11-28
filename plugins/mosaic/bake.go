@@ -56,6 +56,9 @@ type Baking struct {
 	// Islet is the cover the land of a cell of the sea's is drawn as where no cell of the
 	// ground's own lies beside it: an islet; 0, the ground's own.
 	Islet uint8
+	// Water is how the level's open streams and channels are drawn, their water the surfaces
+	// Stream and Channel, a stream's in a bed cut into the ground; zero, DefaultWater.
+	Water Water
 }
 
 // MainRoad reports whether a highway is a main road's: a motorway, a trunk road, a primary,
@@ -82,6 +85,7 @@ func (b Baking) filled(m Map) Baking {
 	if b.Far == 0 {
 		b.Far = m.Apart * float32(int(1)<<m.Rungs)
 	}
+	b.Water = b.Water.filled()
 	return b
 }
 
@@ -130,14 +134,17 @@ func Bake(m Map, n *roads.Network, width, height float32, dir, name string, b Ba
 	if err != nil {
 		return err
 	}
+	all, err := m.level.Within(geom.NewAABB(geom.NewVec(0, 0), geom.NewVec(width, height)), 0)
+	if err != nil {
+		return err
+	}
+	if k.beds = newBeds(m, all, b.Water); len(k.beds.lines) == 0 {
+		k.beds = nil
+	}
 	if err := k.windows(dir); err != nil {
 		return err
 	}
 	if err := k.keepCells(dir); err != nil {
-		return err
-	}
-	all, err := m.level.Within(geom.NewAABB(geom.NewVec(0, 0), geom.NewVec(width, height)), 0)
-	if err != nil {
 		return err
 	}
 	if _, err := k.waters(dir, all); err != nil {
@@ -179,6 +186,11 @@ type baking struct {
 	mu                      sync.Mutex
 	cells                   map[int][]baked
 	err                     error
+	// the beds of the level's streams and channels, nil none, and what the windows laid of them;
+	// the sectors some point of the board lies in, which keep their standard scale's mesh
+	beds     *beds
+	bedsLaid bedCount
+	boarded  map[[2]int32]bool
 }
 
 // baked is a cell of the game's as a window finds it, the board's group it is, 0 none, and its
@@ -245,6 +257,10 @@ func newBaking(m Map, n *roads.Network, width, height float32, b Baking) (*bakin
 		bx.TopLeft = geom.NewVec(min(bx.TopLeft.X, p.At.X), min(bx.TopLeft.Y, p.At.Y))
 		bx.BottomRight = geom.NewVec(max(bx.BottomRight.X, p.At.X), max(bx.BottomRight.Y, p.At.Y))
 	}
+	k.boarded = map[[2]int32]bool{}
+	for _, p := range board.Points {
+		k.boarded[[2]int32{int32(p.At.X / b.Sector), int32(p.At.Y / b.Sector)}] = true
+	}
 	k.in = map[int][]plane.Point{}
 	for h, at := range firstIn {
 		k.in[h.tile] = append(k.in[h.tile], plane.Point{At: at, Group: h.group})
@@ -288,6 +304,7 @@ func (k *baking) windows(dir string) error {
 	for range min(bakeWorkers, k.rows) {
 		all.Go(func() {
 			g := newGround(k.m, k.width, k.height)
+			g.beds = k.beds
 			for wy := range rows {
 				for wx := range k.cols {
 					if err := k.window(g, wx, wy, dir); err != nil {
@@ -328,6 +345,13 @@ func (k *baking) window(g *ground, wx, wy int, dir string) error {
 		geom.NewVec(float32(hi[0])*t, float32(hi[1])*t)),
 		geom.NewAABB(geom.NewVec(0, 0), geom.NewVec(k.width, k.height)))
 	view := clip(grown(core, viewMargin), laid)
+	if k.beds != nil {
+		count := k.lay(g, k.anchored(g.plane, lo, hi), laid, core)
+		updated(g.plane)
+		k.mu.Lock()
+		k.bedsLaid = k.bedsLaid.add(count)
+		k.mu.Unlock()
+	}
 	c0, r0 := int(core.TopLeft.X/t), int(core.TopLeft.Y/t)
 	c1 := int(math.Ceil(float64(core.BottomRight.X/t))) - 1
 	r1 := int(math.Ceil(float64(core.BottomRight.Y/t))) - 1
@@ -367,7 +391,7 @@ func (k *baking) window(g *ground, wx, wy int, dir string) error {
 		}
 	}
 	for i, lv := range bakedLevels {
-		meshes, err := k.meshes(shown[i], core, lv, kinds[i])
+		meshes, err := k.meshes(shown[i], core, lv, k.stoned(shown[i], kinds[i]))
 		if err != nil {
 			return err
 		}
@@ -419,10 +443,10 @@ func lean(g *mapfile.Ground, banked map[geom.AABB]bool) {
 }
 
 // drawsBoard reports whether a mesh draws any of the board: a surface of the board's kinds,
-// neither the ground's own nor its sea nor a cover of it
+// neither the ground's own nor its sea, its water or a cover of it
 func drawsBoard(g *mapfile.Ground, ms *mapfile.GroundMesh) bool {
 	for v := range len(ms.Vertices) / mapfile.VertexWords {
-		if k := Kind(g.Vertex(ms, v).Kind); k != Ground && k != Sea && k < Kinds {
+		if k := Kind(g.Vertex(ms, v).Kind); k != Ground && k < Sea {
 			return true
 		}
 	}
