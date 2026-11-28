@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"slices"
 	"time"
+	"unsafe"
 
 	"github.com/kjkrol/aabbworld/geom"
 	"github.com/kjkrol/aabbworld/plane"
@@ -78,6 +79,20 @@ type wholes struct {
 	unfoldedID goke.CompID
 	stretches  *goke.Query
 	stretch    goke.Comp[stretch]
+	// the fields, the blocks' marks of the levels nothing comes of a field at, where the world has
+	// sectors, and by block the fields of it covering a sector besides their own
+	fields    *goke.Query
+	fieldBase goke.Comp[Base]
+	fieldOf   goke.Comp[Field]
+	fieldLook goke.OptComp[render.Appearance]
+	atL4      goke.OptComp[sector.L4]
+	atL5      goke.OptComp[sector.L5]
+	atL6      goke.OptComp[sector.L6]
+	marked    bool
+	blocks    map[*uid.UID64]*fieldBlock
+	blockStep uint32
+	// how many fields the last step walked
+	walked int
 	// the aggregates carrying Unfolded
 	unfoldedAll *goke.Query
 	unfoldedOf  goke.Comp[Base]
@@ -175,6 +190,16 @@ type holding struct {
 	folded bool
 }
 
+// a block of fields as a step last found it, the places in it of those covering a sector besides
+// their own, and the step it was found at
+type fieldBlock struct {
+	n      int
+	arch   uint32
+	ver    uint32
+	spread []int32
+	step   uint32
+}
+
 // a point aggregate unfolded as a step finds it: its box, its centre, and the box round its
 // parts' boxes laid the shorter way round from that centre, lo past hi while none is found
 type follow struct {
@@ -224,7 +249,8 @@ var _ goke.System = (*wholes)(nil)
 
 func newWholes(w *module) *wholes {
 	s := &wholes{w: w, byPlace: map[place]int{}, byWhole: map[uid.UID64]int{},
-		byFollowed: map[uid.UID64]int{}, budget: w.config.LOD.Unfolds}
+		byFollowed: map[uid.UID64]int{}, budget: w.config.LOD.Unfolds,
+		blocks: map[*uid.UID64]*fieldBlock{}}
 	if s.budget == 0 {
 		s.budget = unfoldsPerStep
 	}
@@ -247,6 +273,12 @@ func (s *wholes) Init(si *goke.SysInit) {
 	s.unfolds.Bind(s.cols)
 	s.folds.Bind(s.cols)
 	s.all = qb.With(steady).Build()
+	fb := si.NewQueryBuilder(&s.fieldBase, &s.fieldOf).Include(goke.Include[Aggregate]()).
+		Optional(&s.fieldLook)
+	if s.marked = s.w.sectors.grid != nil; s.marked {
+		fb = fb.Optional(&s.atL4).Optional(&s.atL5).Optional(&s.atL6)
+	}
+	s.fields = fb.Build()
 	s.stretches = si.NewQueryBuilder(&s.stretch).Build()
 	s.unfoldedAll = si.NewQueryBuilder(&s.unfoldedOf).
 		Include(goke.Include[Aggregate](), goke.Include[Unfolded]()).Build()
@@ -302,33 +334,23 @@ func (s *wholes) unfold(cb *goke.CmdBuf, d time.Duration, t host.Tick) {
 		}
 	}
 	slices.SortFunc(s.holding, holdingByPlace)
-	// a point aggregate goes at its own sector's pace; a field is walked asleep too, as the others
-	// of its sectors may be awake
+	// a point aggregate goes at its own sector's pace
 	for s.all.Paced(d); s.all.Next(); {
 		if cur := s.all.Cursor(); !s.field.Present(cur) {
-			s.find(cur, nil)
+			s.find(cur)
 		}
 	}
-	for s.all.All(); s.all.Next(); {
-		if cur := s.all.Cursor(); s.field.Present(cur) {
-			s.find(cur, s.field.Slice(cur))
-		}
-	}
+	s.findFields()
 	s.wait(cb, d, t)
 	s.open(t)
 	s.mark(cb)
 }
 
-// finds the stretches of the aggregates of the block cur, a point aggregate's one in the sector of
-// its centre, a field's, of the sizes given, in each sector it covers: those standing are walked,
-// those come to L3 or finer with none standing but one folded the step before unfold, a field's
-// coarser with none standing are bare to the sheets
-func (s *wholes) find(cur *goke.Cursor, fields []Field) {
+// finds the stretch of each point aggregate of the block cur, in the sector of its centre: one
+// standing is walked, one come to L3 or finer with none standing but one folded the step before
+// unfolds
+func (s *wholes) find(cur *goke.Cursor) {
 	sectors := s.w.sectors
-	var looks []render.Appearance
-	if fields != nil && s.walk.sheets {
-		looks = s.look.Slice(cur)
-	}
 	for i, b := range s.base.Slice(cur) {
 		id := cur.IDs[i]
 		if _, gone := s.w.despawned[id]; gone {
@@ -336,36 +358,127 @@ func (s *wholes) find(cur *goke.Cursor, fields []Field) {
 		}
 		c := b.Pos.Center()
 		lo, hi := s.holdingOf(id)
-		if fields == nil {
-			at := sectors.of(c.X, c.Y)
-			box := geom.NewAABB(b.Pos.TopLeft, b.Pos.TopLeft.Add(b.Pos.Size))
-			fine := sectors.levelOf(at) < lod.Strategic
-			if lo < hi && !s.holding[lo].folded {
-				h := &s.holding[lo]
-				h.walked, h.fine, h.sector, h.box = true, fine, at, box
-			} else if fine {
-				s.unfolding = append(s.unfolding, piece{whole: id, sector: at, box: box})
+		at := sectors.of(c.X, c.Y)
+		box := geom.NewAABB(b.Pos.TopLeft, b.Pos.TopLeft.Add(b.Pos.Size))
+		fine := sectors.levelOf(at) < lod.Strategic
+		if lo < hi && !s.holding[lo].folded {
+			h := &s.holding[lo]
+			h.walked, h.fine, h.sector, h.box = true, fine, at, box
+		} else if fine {
+			s.unfolding = append(s.unfolding, piece{whole: id, sector: at, box: box})
+		}
+	}
+}
+
+// finds the stretches of the fields of each block something may come of: one marked finer than
+// Strategic or not yet, at L4 or L5 where the sheets are photographed, one some field of which
+// covers a sector besides its own whatever its mark; then of each field of a stretch standing
+// that no block walked. A field standing in one sector at the strategic scale or omitted costs
+// a block's look a step.
+func (s *wholes) findFields() {
+	s.walked = 0
+	s.blockStep++
+	for s.fields.All(); s.fields.Next(); {
+		cur := s.fields.Cursor()
+		bases, fields := s.fieldBase.Slice(cur), s.fieldOf.Slice(cur)
+		var looks []render.Appearance
+		if s.walk.sheets {
+			looks = s.fieldLook.Slice(cur)
+		}
+		if s.quiet(cur) {
+			for _, i := range s.spread(cur) {
+				kept := s.walk.sheets && s.keptBy(looks, int(i))
+				s.findField(cur.IDs[i], &bases[i], fields[i], kept)
 			}
 			continue
 		}
-		for k := lo; k < hi; k++ {
-			s.holding[k].walked, s.holding[k].field = true, true
-		}
-		half := geom.NewVec(fields[i].Size.X/2, fields[i].Size.Y/2)
-		s.cover = sectors.cover(geom.NewAABB(c.Sub(half), c.Add(half)), s.cover[:0])
-		kept := s.walk.sheets && s.keptBy(looks, i)
-		for _, p := range s.cover {
-			fine := sectors.levelOf(p.Sector) < lod.Strategic
-			switch k := s.holdingIn(lo, hi, p.Sector); {
-			case k >= 0 && !s.holding[k].folded:
-				s.holding[k].fine, s.holding[k].box = fine, p.Box
-			case fine:
-				s.unfolding = append(s.unfolding, piece{whole: id, sector: p.Sector, box: p.Box})
-			case k < 0 && kept:
-				s.bare(id, p)
-			}
+		for i, id := range cur.IDs {
+			s.findField(id, &bases[i], fields[i], s.walk.sheets && s.keptBy(looks, i))
 		}
 	}
+	for key, b := range s.blocks {
+		if b.step != s.blockStep {
+			delete(s.blocks, key)
+		}
+	}
+	for k := range s.holding {
+		if h := &s.holding[k]; !h.walked && s.fields.Seek(h.whole) {
+			cur := s.fields.Cursor()
+			s.findField(h.whole, s.fieldBase.At(cur), *s.fieldOf.At(cur),
+				s.walk.sheets && s.kept(s.fieldLook.At(cur)))
+		}
+	}
+}
+
+// the places in the block under cur of the fields covering a sector besides their own, found
+// anew where the block changed since the last step
+func (s *wholes) spread(cur *goke.Cursor) []int32 {
+	key, snap := unsafe.SliceData(cur.IDs), s.fields.ChunkSnapshot()
+	b := s.blocks[key]
+	if b == nil {
+		b = &fieldBlock{}
+		s.blocks[key] = b
+	}
+	b.step = s.blockStep
+	if b.n == len(cur.IDs) && b.arch == uint32(snap.ArchID) && b.ver == snap.TableVer {
+		return b.spread
+	}
+	b.n, b.arch, b.ver, b.spread = len(cur.IDs), uint32(snap.ArchID), snap.TableVer, b.spread[:0]
+	bases, fields := s.fieldBase.Slice(cur), s.fieldOf.Slice(cur)
+	for i := range bases {
+		s.cover = s.w.sectors.cover(fieldOver(&bases[i], fields[i]), s.cover[:0])
+		if len(s.cover) > 1 {
+			b.spread = append(b.spread, int32(i))
+		}
+	}
+	return b.spread
+}
+
+// whether nothing comes this step of the fields of the block under cur standing each in one
+// sector: marked omitted, or at the strategic scale where the sheets are not photographed
+func (s *wholes) quiet(cur *goke.Cursor) bool {
+	switch {
+	case !s.marked:
+		return false
+	case s.atL6.Present(cur):
+		return true
+	case s.atL4.Present(cur) || s.atL5.Present(cur):
+		return !s.walk.sheets
+	}
+	return false
+}
+
+// finds the stretches of the field id standing over b, of the size f gives, in each sector it
+// covers: those standing are walked, those come to L3 or finer with none standing but one folded
+// the step before unfold, those coarser with none standing are bare to the sheets where kept
+func (s *wholes) findField(id uid.UID64, b *Base, f Field, kept bool) {
+	if _, gone := s.w.despawned[id]; gone {
+		return
+	}
+	s.walked++
+	sectors := s.w.sectors
+	lo, hi := s.holdingOf(id)
+	for k := lo; k < hi; k++ {
+		s.holding[k].walked, s.holding[k].field = true, true
+	}
+	s.cover = sectors.cover(fieldOver(b, f), s.cover[:0])
+	for _, p := range s.cover {
+		fine := sectors.levelOf(p.Sector) < lod.Strategic
+		switch k := s.holdingIn(lo, hi, p.Sector); {
+		case k >= 0 && !s.holding[k].folded:
+			s.holding[k].fine, s.holding[k].box = fine, p.Box
+		case fine:
+			s.unfolding = append(s.unfolding, piece{whole: id, sector: p.Sector, box: p.Box})
+		case k < 0 && kept:
+			s.bare(id, p)
+		}
+	}
+}
+
+// the field f standing over b
+func fieldOver(b *Base, f Field) geom.AABB {
+	c, half := b.Pos.Center(), geom.NewVec(f.Size.X/2, f.Size.Y/2)
+	return geom.NewAABB(c.Sub(half), c.Add(half))
 }
 
 // where the stretches standing of whole lie among the step's

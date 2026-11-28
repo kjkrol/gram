@@ -13,6 +13,9 @@ func (p *Plugin) Hook(rules ...act.Rule) error {
 	return ceremony.Deliver([]host.Host{&p.module.moments.host}, rules...)
 }
 
+// FieldsWalked is how many fields the last step walked for their stretches.
+func (p *Plugin) FieldsWalked() int { return p.module.wholes.walked }
+
 // SheetTexels is how many texels a world unit the sheets span at L4, held or not.
 func (p *Plugin) SheetTexels() float32 { return p.renderer.sheet.perUnit }
 

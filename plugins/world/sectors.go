@@ -48,6 +48,14 @@ type sectors struct {
 	round []int
 	// the distances at which a level may change, as hold walks a row
 	dists []float32
+	// the ground's height under a world point (Write.SetGround), nil for none; by corner of the
+	// sectors, Cols()+1 a row, the ground there as last read, the scale at a sector's point worked
+	// out on it; the corner read again next, and the sectors round those whose ground moved this
+	// tick
+	ground     func(at geom.Vec) float32
+	floor      []float32
+	floorNext  int
+	regrounded []int
 	// the observer seenBy last found, looked at first: the views refresh one after another, and a
 	// drawer asks on the frame's goroutine meanwhile
 	last atomic.Int32
@@ -354,12 +362,16 @@ func (s *sectors) observe() {
 	if len(s.cams) > 0 {
 		s.finest = lod.Omitted
 	}
+	s.reground()
 	for j, cam := range s.cams {
 		s.take(j, cam)
 		key, keyed := keyOf(cam)
 		h := &s.held[j]
 		switch {
 		case keyed && h.keyed && h.shown == key:
+			if len(s.regrounded) > 0 && !h.parallel && s.refloor(j, cam) {
+				h.lifts, h.finest = s.grade(s.raw[j], s.graded[j])
+			}
 		case keyed && h.keyed && h.moved(cam, key):
 			if s.rehold(j, cam) {
 				h.lifts, h.finest = s.grade(s.raw[j], s.graded[j])
@@ -465,7 +477,11 @@ func (s *sectors) hold(j int, cam camera.Camera) {
 			nx, ny = (box.TopLeft.X+box.BottomRight.X)/2, (box.TopLeft.Y+box.BottomRight.Y)/2
 			dist = 0
 		}
-		s.raw[j][i] = s.at(&hd, j, i, from, camera.ScaleShown(cam, nx, ny, 0), dist)
+		z := float32(0)
+		if !h.parallel {
+			z = s.floorAt(i, nx, ny)
+		}
+		s.raw[j][i] = s.at(&hd, j, i, from, camera.ScaleShown(cam, nx, ny, z), dist)
 	}
 }
 
@@ -520,7 +536,7 @@ func (s *sectors) rehold(j int, cam camera.Camera) bool {
 		scale := h.scale
 		if !h.parallel {
 			if scales {
-				scale = scaler.ScaleAt(nx, ny, 0) / res
+				scale = scaler.ScaleAt(nx, ny, s.floorAt(i, nx, ny)) / res
 			} else {
 				scale = cam.Zoom() / res
 			}

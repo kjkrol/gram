@@ -318,6 +318,13 @@
   camera, so every start built again the regions round where the camera stood as the file was
   written. The regions' fingerprints are found a Sweep's worth of cells at a time as the file is
   read off the tick and as a first build goes, not all in one tick.
+- `world`: a camera whose lines of sight converge holds a sector at the scale it shows the
+  sector's point nearest its viewpoint at on the world's ground (`Write.SetGround`), read at the
+  sectors' corners, where it took that point at sea level: over high ground a perspective held
+  its picture a level or more too coarse and unfolded no field there.
+- `topography`, `board`: the world's sheets of what stands are opened by a ground that lays them
+  alone, the lattice's; over a level's meshes every field was previewed and photographed for
+  sheets nothing drew, the island demo's whole view standing 37 s at 6 frames a second.
 
 **Changed**
 - `topography`: over a mapped grid a sector the frame budget's shift draws at L5 is drawn in its
@@ -437,6 +444,11 @@
   sectors seen and their levels the same: over the island demo's 40 200 sectors a refresh as it
   opens took 3.1 ms and takes 0.05, framing the whole island 5.3 ms and 2.8. A perspective is
   asked of every sector as before.
+- `world`: the aggregates' step walks a field only where something may come of it: a block of
+  fields marked L6, or L4 and L5 where no sheets are photographed, is passed over but for its
+  fields covering a sector besides their own and those of a stretch standing, where every field
+  was walked every step; and a field's part a view sees at a level its look declares nothing at
+  is published no more.
 
 ## v0.27.0 — 2026-11-22
 

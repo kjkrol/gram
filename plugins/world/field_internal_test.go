@@ -245,6 +245,21 @@ func TestRenderer_Compose_DrawsEachSectorOfAFieldAtItsOwnLevel(t *testing.T) {
 	}
 }
 
+func TestRenderer_Publish_LeavesOutAPartOfAFieldSeenWhereItsLookDeclaresNothing(t *testing.T) {
+	k := newLeveledKinds()
+	cam := farther{Camera: cameratest.NewFromSpace(1024, 1000, 0)}
+	look := &counting{Look: ilook.NewFlat(1024, 1000, false, false)}
+	at := spread(t, cam, k, k.nothing, atL5, look, spot{box: acrossOwn, size: acrossSize})
+	if got := at.pieces(0); !slices.Equal(got, []plane.AABB{leftPart}) {
+		t.Fatalf("published over %v, want over its left part %v alone, nothing drawn at L5 "+
+			"over the right", got, leftPart)
+	}
+	if at := spread(t, cam, k, k.nothing, atL5, look, spot{box: rightPart,
+		size: geom.NewVec(200, 200)}); len(at.pieces(0)) != 0 {
+		t.Errorf("a field at L5 alone published over %v, want nothing", at.pieces(0))
+	}
+}
+
 func TestRenderer_Publish_LeavesASectorAFieldIsUnfoldedInToItsParts(t *testing.T) {
 	k := newLeveledKinds()
 	cam := farther{Camera: cameratest.NewFromSpace(1024, 1000, 0)}

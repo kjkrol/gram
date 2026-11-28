@@ -78,6 +78,12 @@ reguły, efekty, znaczniki) i planszę (grunt, wysokość, stanie).
   przy 25 pokazanych, 20–25 tys. drzew); od tego dnia sektor poza kadrem (plus pół sektora) nie
   schodzi poniżej L4 poza sektorem punktu widzenia i ośmioma wokół, więc tick L2 nad wyspą to
   lasy w kadrze i pierścień sektorów wokół nich (stopniowanie o jeden poziom).
+- **Pole kosztuje zero tam, gdzie nic z niego nie wyjdzie** (2026-11-28): pole (`Field`) stoi
+  `Fixed` jak wszystko, co stoi (inaczej warstwa ruchoma przestrzeni indeksuje każde pole co
+  tik; gra kładzie to w rodzaju pola), a `wholes.findFields` omija blok pól oznaczony L6 albo
+  L4–L5 bez arkuszy, poza polami sięgającymi poza swój sektor (trzymanymi po bloku: ids, archetyp,
+  `TableVer`) i polami z rozciągiem. Pułapka: pudło pola liczone od środka we float32 wystaje o
+  ulp za brzeg sektora, więc pola rozlane trzyma się po miejscu w bloku, nie po bloku.
 - Budżet rozwijania (`wholes.go`, `t/budget`, 2026-11-07): `open` rozwija najwyżej
   `Ladder.Unfolds` odcinków na krok (zero = 16), najbliższe punktom widzenia kamer
   (`sectors.cams`) pierwsze, krótszą drogą przez zawijaną oś; `nearest()` liczy się tylko, gdy

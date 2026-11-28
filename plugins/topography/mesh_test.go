@@ -9,6 +9,7 @@ import (
 
 	"github.com/kjkrol/aabbworld/geom"
 	"github.com/kjkrol/gram/internal/f32"
+	"github.com/kjkrol/gram/lod"
 	"github.com/kjkrol/gram/plugins/board"
 	"github.com/kjkrol/gram/plugins/board/cell"
 	"github.com/kjkrol/gram/plugins/board/grid"
@@ -176,5 +177,37 @@ func TestAMappedGroundsKindsTellTheirDetailsSidesAndSways(t *testing.T) {
 	row = topo.SurfaceLooks(false)
 	if got := [4]byte(row[0:4]); got != [4]byte{0, 0, 0, 153} {
 		t.Errorf("without the details, the ground's look %v, want its sway alone", got)
+	}
+}
+
+func TestALevelsMeshesHaveTheWorldPhotographNoSheetOfWhatStandsAsTheLatticeHasIt(t *testing.T) {
+	world0 := func() *world.Plugin {
+		return world.NewPlugin(world.Config{
+			Space:    world.SpaceCfg{Width: 512, Height: 256},
+			Entities: world.EntitiesCfg{MaxCount: 8, MinSize: 4, MaxSize: 4},
+			Heights:  true,
+			Sectors:  world.SectorsCfg{Buckets: 4},
+			LOD:      lod.Ladder{Scales: [lod.Levels - 1]float32{0, 0, 0.5, 0.2, 0.05, 0}},
+		})
+	}
+	mosaic, err := grid.DefaultGrids{}.Mosaic(mappedLevel(t), 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name   string
+		g      grid.Grid
+		sheets bool
+	}{
+		{"a level's meshes", mosaic, false},
+		{"a lattice", grid.DefaultGrids{}.Square(16, 8, 32), true},
+	} {
+		w := world0()
+		topography.NewPlugin(w, board.NewPlugin(c.g, &cell.MultipleOccupancy{}, w), nil,
+			topography.Config{})
+		if albedo, _, _, _, _ := w.Read(0).Sheet(); (albedo != nil) != c.sheets {
+			t.Errorf("over %s the sheets of what stands made %v, want %v", c.name,
+				albedo != nil, c.sheets)
+		}
 	}
 }

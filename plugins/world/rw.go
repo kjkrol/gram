@@ -416,8 +416,10 @@ func (w *Write) SetLook(look Look) { w.p.look = look }
 func (w *Write) GivesWay() { w.p.renderer.othersGive = true }
 
 // SetGround has the ground's height under a world point read off ground (Read.GroundAt), the
-// plugin's laying the ground in relief.
-func (w *Write) SetGround(ground func(at geom.Vec) float32) { w.p.module.ground = ground }
+// plugin's laying the ground in relief, and the sectors' levels worked out on it.
+func (w *Write) SetGround(ground func(at geom.Vec) float32) {
+	w.p.module.ground, w.p.module.sectors.ground = ground, ground
+}
 
 // SetLighting has the world's entities marked by l as they are published, the light plugin's.
 // Before Install.

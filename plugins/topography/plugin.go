@@ -310,7 +310,10 @@ func NewPlugin(worldPlugin *world.Plugin, boardPlugin *board.Plugin, lightPlugin
 	p.painter = ipainter.New(p.drawnBoard, p.drawnRelief, true, map[cell.Name]painter.Style{}).
 		WithKinds(boardPlugin.Read(0).CellKinds())
 	boardPlugin.WithMap(p)
-	worldPlugin.Sheets()
+	// the lattice's grounds lay the sheets of what stands from L4; a level's meshes lay none
+	if ground == nil {
+		worldPlugin.Sheets()
+	}
 	if ground != nil {
 		p.meshes = mesh.NewRenderer(ground, mesh.Config{
 			Seen:  worldPlugin.Read(0).ViewFor,

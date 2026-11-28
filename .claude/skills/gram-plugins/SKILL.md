@@ -73,7 +73,12 @@ Madeira at 100 m a cell, gram's own examples till v0.22.0.
   topography and motion/expanse have them): the supervisor runs once a tick after the clock,
   before the views. Per observer camera (`sector.Observers`, the cameras' but a `Whole` one's or
   a minimap's) it holds a level a sector from `lod.Ladder.At(camera.ScaleShown(nearest point),
-  distance from camera.Viewpoint)`, wrap-aware (`Grid.Nearest`), coarser than a level past its
+  distance from camera.Viewpoint)`, the nearest point on the world's ground (`Write.SetGround`)
+  for a camera whose lines of sight converge (`sectors_ground.go`, 2026-11-28: read at the
+  sectors' corners, all once and then 64 a tick in turn, the height leaning between them; at sea
+  level a perspective over high ground held its picture a level or more too coarse and unfolded
+  no tree; a still row holds again only the sectors round a corner whose ground moved, so a kept
+  row stays a whole hold's), wrap-aware (`Grid.Nearest`), coarser than a level past its
   `Ladder.Rings[level]` (`m/rings`, 2026-11-08; widened with the Sight by the camera's), finer
   at once and coarser only past `Ladder.Hold`'s hysteresis (a threshold by 10%, the Sight and
   the rings by half a sector), and no finer than Strategic where `cam.Visible` shows no part of
@@ -134,8 +139,10 @@ Madeira at 100 m a cell, gram's own examples till v0.22.0.
   off the picture or past the sight; the tick never sees the shift. Behind the eye `ScaleAt`
   gives the scale of a point as far before it (`camera.InFront` says which side).
 - The sheets of what stands (`sheet.go`, `sheet_gpu.go`, 2026-11-05; `Plugin.Sheets`, asked once
-  by a ground's renderer in its constructor: the topography's and the board's; a world none asks
-  photographs nothing and records L4–L5 figures as blobs): `world.Fixed`, a zero-size tag goke
+  by a ground's renderer that lays them in its constructor: the topography's on a lattice and the
+  board's tiles, laid on a lattice alone; a level's meshes ask none, 2026-11-28: opened for them,
+  every field was previewed for sheets nothing drew; a world none asks photographs nothing and
+  records L4–L5 figures as blobs): `world.Fixed`, a zero-size tag goke
   refuses as a `Comp` (read it `OptComp[Fixed].Present` or `Include`), marks a kind standing for
   good: the board's `StandingTemplate` gives it (so `NewEntities` kinds and bridge decks carry it),
   bridge piers get it in their `Define`, units and `SpawnPart` never. Over the whole world lie two
@@ -228,7 +235,12 @@ Madeira at 100 m a cell, gram's own examples till v0.22.0.
   bannered unit at its real place; only `Select` knows banners.
 - Aggregates (`wholes.go`, 2026-11-04): `Aggregate`, `Field{Size}`, `PartOf`; the `wholes` system
   (after the moments', `lod.Steady`) reads each aggregate's level at its centre (`levelAt`, not the
-  mark swaps: a spawn mid-tick has no mark yet), keeps a world-made `stretch` entity per unfolded
+  mark swaps: a spawn mid-tick has no mark yet), walks a field only where something may come of
+  it (`findFields`, 2026-11-28: a block of fields marked L6, or L4–L5 with no sheets, is passed
+  over but for its fields covering a sector besides their own, kept by the block's ids, archetype
+  and `TableVer`, and for a field of a stretch standing; trap: a box laid round a centre in
+  float32 spills an ulp into the next sector, so the spread ones are kept by place, not by
+  block), keeps a world-made `stretch` entity per unfolded
   (aggregate, sector) with the fold's due time (saved; `Unfold`'s subject, which is how
   `SpawnPart{At}` finds the sector's `Box`), tells `Folding` to the parts whose centre lies in the
   sector, moves a point aggregate to its parts' centroid before `Fold` (`gather`, the space's runs
@@ -243,7 +255,9 @@ Madeira at 100 m a cell, gram's own examples till v0.22.0.
   a time and weighs its rim alone. `Unfolded` (first Unfold → the step after the last Fold): a point
   aggregate publishes no record while it carries it, a field is published as one record per covered
   sector (`renderer.covers`), each at its own sector's level, none for an unfolded sector nor for
-  one whose stretch is `Folded` till its parts are gone (the stretch outlives the Fold one step).
+  one every view seeing it sees at a level its look declares `Nothing` at (2026-11-28: a field
+  drawing nothing far off cost a record a frame) nor for one whose stretch is `Folded` till its
+  parts are gone (the stretch outlives the Fold one step).
   `Keen`/`Calm` commands are carried in the despawn system. **goke's `Query.Seek` ignores a query's
   Exclude and tag filters**: what a Seek must leave out is read as an optional column (the minimap's
   marks, the keeping's release).

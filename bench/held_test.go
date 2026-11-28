@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kjkrol/aabbworld/geom"
 	"github.com/kjkrol/goke/v3"
 	"github.com/kjkrol/gram/camera"
 	"github.com/kjkrol/gram/lod"
@@ -34,21 +35,25 @@ var reliefLadder = lod.Ladder{
 
 // Benchmark_World_SectorsHeld is a tick of a world, empty, its sectors held round its camera,
 // still and moving: the island demo's 40 200 at 24 pixels a metre over Funchal, isometric, in
-// perspective panning a pixel a tick and riding a walker east at a walk, and the relief demo's
-// 800 isometric at a pixel a unit.
+// perspective panning a pixel a tick and riding a walker east at a walk, over sea level and over
+// a ground rising east and south, and the relief demo's 800 isometric at a pixel a unit.
 func Benchmark_World_SectorsHeld(b *testing.B) {
 	for _, sc := range []struct {
 		name          string
 		relief, persp bool
 		move          func(cam camera.Camera, tick int)
+		ground        bool
 	}{
-		{"iso/still", false, false, nil},
-		{"iso/panning", false, false, pan},
-		{"persp/still", false, true, nil},
-		{"persp/panning", false, true, pan},
-		{"persp/riding", false, true, ride},
-		{"relief/still", true, false, nil},
-		{"relief/panning", true, false, pan},
+		{"iso/still", false, false, nil, false},
+		{"iso/panning", false, false, pan, false},
+		{"persp/still", false, true, nil, false},
+		{"persp/panning", false, true, pan, false},
+		{"persp/riding", false, true, ride, false},
+		{"persp/still/ground", false, true, nil, true},
+		{"persp/panning/ground", false, true, pan, true},
+		{"persp/riding/ground", false, true, ride, true},
+		{"relief/still", true, false, nil, false},
+		{"relief/panning", true, false, pan, false},
 	} {
 		b.Run(sc.name, func(b *testing.B) {
 			ctx := newHeadless()
@@ -68,6 +73,9 @@ func Benchmark_World_SectorsHeld(b *testing.B) {
 				x, y, zoom, side = reliefW/2, reliefH/2, 1, reliefSector
 			}
 			w := ctx.UseWorld(cfg)
+			if sc.ground {
+				w.Write().SetGround(func(at geom.Vec) float32 { return 0.02*at.X + 0.01*at.Y })
+			}
 			cam := ctx.camera(cameras.Config{Turn: true, Tilt: true, Perspective: true,
 				Cell: 10, HeightUnit: 1, Cage: islandGround{}}, cameras.Isometrically, 1280, 800)
 			cam.CenterOn(x, y, 0)

@@ -145,7 +145,10 @@ func NewPlugin(g grid.Grid, occupancy cell.Occupancy, worldPlugin *world.Plugin)
 		WithSeen(worldPlugin.Read(0).ViewFor).
 		WithLights(worldPlugin.Read(0).Lights).
 		WithSheet(worldPlugin.Read(0).Sheet)
-	worldPlugin.Sheets()
+	// the tiles lay the sheets of what stands from L4, and tiles lie on a lattice alone
+	if _, lattice := grid.ShapeOf(g); lattice {
+		worldPlugin.Sheets()
+	}
 	p.holdsView = p.newHoldsView()
 	return p
 }

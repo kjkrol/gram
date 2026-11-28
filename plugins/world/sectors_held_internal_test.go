@@ -3,10 +3,13 @@ package world
 import (
 	"math"
 	"math/rand/v2"
+	"slices"
 	"testing"
 
 	"github.com/kjkrol/aabbworld"
+	"github.com/kjkrol/aabbworld/geom"
 	"github.com/kjkrol/gram/camera"
+	"github.com/kjkrol/gram/internal/f32"
 	"github.com/kjkrol/gram/lod"
 	"github.com/kjkrol/gram/plugins/cameras/cameratest"
 	"github.com/kjkrol/gram/plugins/world/sector"
@@ -276,5 +279,99 @@ func TestSectors_HoldAgainWhatAMoveMayChangeAsHoldingTheWholeRowWould(t *testing
 		if testing.Verbose() {
 			t.Logf("torus %v: %d rows held again where they moved, %d kept", torus, moved, kept0)
 		}
+	}
+}
+
+func TestSectors_HoldWhatAPerspectiveShowsOfAPlateauAsTheScaleOnItSays(t *testing.T) {
+	const plateau = 1200
+	for _, tilt := range []float32{0.3, 0.6} {
+		cam := cameratest.NewWithPerspective(islandW, islandH)
+		cameratest.Switch(cam)
+		cam.SetViewport(1280, 800)
+		cam.CenterOn(39_150, 30_560, plateau)
+		x, y := cam.ToScreen(39_150, 30_560)
+		cam.ZoomIn(6/cam.Zoom(), x, y)
+		cameratest.Tilt(cam, tilt)
+		s := islandSectors(&watchers{cams: []camera.Camera{cam}})
+		s.ground = func(geom.Vec) float32 { return plateau }
+		s.observe()
+		hd := s.holdOf(cam, nil)
+		fine := 0
+		for i := range s.grid.Len() {
+			round := slices.Contains(s.round, i)
+			if !round && !s.shown(cam, i, hd.margin) {
+				continue
+			}
+			nx, ny, dist := s.grid.Nearest(i, hd.x, hd.y)
+			want := islandLadder.At(camera.ScaleShown(cam, nx, ny, plateau), dist)
+			if s.raw[0][i] != want {
+				t.Errorf("tilted %v: sector %d held at L%d, want L%d as the scale on the "+
+					"plateau says", tilt, i, s.raw[0][i], want)
+			}
+			if want < lod.Strategic {
+				fine++
+			}
+		}
+		if fine < 9 {
+			t.Errorf("tilted %v: %d sectors the plateau shows finer than Strategic, want the "+
+				"viewpoint's and the eight round at least", tilt, fine)
+		}
+	}
+}
+
+func TestSectors_KeepARowOverAGroundRisingAndFallingAsHoldingItAgainWould(t *testing.T) {
+	const w, h = 8192, 4096
+	step := 0
+	// a hill a kilometre high rising and falling as the steps go, wandering east
+	ground := func(at geom.Vec) float32 {
+		d := f32.Hypot(at.X-float32(step%100)*80, at.Y-h/2)
+		return max(0, 1000-d/2) * float32(1+math.Sin(float64(step)/5)) / 2
+	}
+	var cams []camera.Camera
+	for k, tilt := range []float32{0.6, 0.2} {
+		cam := cameratest.NewWithPerspective(w, h)
+		cameratest.Switch(cam)
+		cam.SetViewport(1280, 800)
+		cam.CenterOn(float32(2000+k*3000), h/2, 0)
+		sx, sy := cam.ToScreen(float32(2000+k*3000), h/2)
+		cam.ZoomIn(2/cam.Zoom(), sx, sy)
+		cameratest.Tilt(cam, tilt)
+		cams = append(cams, cam)
+	}
+	obs := &watchers{cams: cams}
+	supervisor := func() *sectors {
+		s := &sectors{grid: sector.NewGrid(w, h, false, false, islandSide), ladder: islandLadder,
+			observers: []sector.Observers{obs}, unobserved: lod.L4, ground: ground}
+		s.gather = func(cam camera.Camera) { s.cams = append(s.cams, cam) }
+		return s
+	}
+	kept, held := supervisor(), supervisor()
+	changed := 0
+	var was []lod.Level
+	for step = 0; step < 300; step++ {
+		if step%3 == 0 {
+			// the second walks a little, the first stands still
+			cams[1].CenterOn(float32(5000+step), h/2, 0)
+		}
+		kept.observe()
+		clear(held.held)
+		held.observe()
+		for j := range kept.cams {
+			for i := range kept.raw[j] {
+				if kept.raw[j][i] != held.raw[j][i] || kept.graded[j][i] != held.graded[j][i] {
+					t.Fatalf("step %d: observer %d holds sector %d at L%d graded L%d; held "+
+						"again L%d graded L%d", step, j, i, kept.raw[j][i], kept.graded[j][i],
+						held.raw[j][i], held.graded[j][i])
+				}
+			}
+		}
+		if was != nil && !slices.Equal(was, kept.raw[0]) {
+			changed++
+		}
+		was = append(was[:0], kept.raw[0]...)
+	}
+	if changed < 10 {
+		t.Fatalf("the still camera's row changed %d times as the hill went, want ten and more",
+			changed)
 	}
 }
