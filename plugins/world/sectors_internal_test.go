@@ -1266,8 +1266,8 @@ func TestSectors_GoCoarserPastALevelsRingWhateverTheScale(t *testing.T) {
 }
 
 func TestSectors_TellTheLevelsACameraDrawsAtToManyAskingAtOnce(t *testing.T) {
-	above, persp := cameratest.NewFromAbove(islandW, islandH), cameratest.NewFromAbove(islandW,
-		islandH)
+	above, persp := cameratest.NewFromAbove(islandW, islandH),
+		cameratest.NewWithPerspective(islandW, islandH)
 	cameratest.Switch(persp)
 	for _, cam := range []camera.Camera{above, persp} {
 		cam.SetViewport(1280, 800)
