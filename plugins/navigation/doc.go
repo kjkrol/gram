@@ -95,7 +95,8 @@
 // distance are told in those squares, a region 32 of them a side unless set; the grid's walks
 // are worked out off the tick on one goroutine from the first Update, the far routes, the
 // parties' fields and a first build waiting for them, and a hierarchy's file is read off the tick
-// too, the far routes waiting till it stands. [Plugin.WithHierarchy] sets the regions' side and the
+// too, its regions' fingerprints found over the Updates meanwhile, the far routes waiting till it
+// stands. [Plugin.WithHierarchy] sets the regions' side and the
 // distance, or has every route searched; [Read.Hierarchy] says what was decided.
 // [Plugin.WithCache] keeps the hierarchies in files between runs ([Cache]): read as a domain's
 // is first asked for, written once built and appended to as regions are built again, so a run

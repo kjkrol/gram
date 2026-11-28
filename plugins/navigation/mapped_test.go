@@ -556,6 +556,40 @@ func TestNavigation_ARouteOverAMapsOwnCellsGoesRoundAnEmbankmentTooSteepToClimb(
 	}
 }
 
+// a hierarchy's file over a map's own cells is taken in whole however the ground is drawn round
+// the cameras as it is read, its cells' fingerprints found a cluster a Sweep while it is read
+func TestNavigation_AHierarchysFileOverAMapsOwnCellsHoldsHoweverTheGroundIsDrawn(t *testing.T) {
+	dir := bakeFunchal(t)
+	g := readFunchal(t, dir)
+	cache := Cache{Dir: t.TempDir(), Keep: true, Version: "funchal"}
+	first := newClimbWorldOver(t, g, funchalHierarchy, cache, levelRelief{g})
+	first.built(t)
+	first.coord.Hierarchies().Store()
+	first.coord.Hierarchies().Flush()
+	next := readFunchal(t, dir)
+	mw := newClimbWorldOver(t, next, funchalHierarchy, cache, nearRelief{levelRelief{next}})
+	hs := mw.coord.Hierarchies()
+	hs.Finds(1)
+	h, sweeps := mw.built(t)
+	if loaded, built := hs.Loaded(), mw.coord.Builds(); loaded != 1 || built != 0 {
+		t.Errorf("%d hierarchies loaded, %d clusters built again; want the one, none", loaded,
+			built)
+	}
+	if sweeps < h.Clusters() {
+		t.Errorf("taken in after %d Sweeps; want a cluster's fingerprints found a Sweep, %d",
+			sweeps, h.Clusters())
+	}
+}
+
+// nearRelief is a level's ground drawn finer than the level keeps it, as near a camera
+type nearRelief struct{ levelRelief }
+
+func (r nearRelief) Heights() ground.Heights { return r }
+
+func (r nearRelief) At(p geom.Vec) float32 {
+	return r.levelRelief.At(p) + 0.2*float32(math.Sin(float64(p.X+p.Y)))
+}
+
 // levelRelief is the ground of a level's cells as the topography lays it: a cell's height its
 // middle's, a step's rise theirs over the distance between them
 type levelRelief struct{ g grid.Mapped }

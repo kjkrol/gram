@@ -312,6 +312,12 @@
   the fewest runs that bring each under, none of its points moved, so a cut lane stays on its
   line; a junction's middle is cut through one of its places where a cut through their mean
   leaves it over.
+- `navigation`: a hierarchy's file kept over a map's own cells is taken in whole at the next
+  start on the same board: a cell's fingerprint (`board.BoardRead.CellFingerprint`) holds the
+  height under its middle as the level keeps it, not the ground drawn there, read finer round a
+  camera, so every start built again the regions round where the camera stood as the file was
+  written. The regions' fingerprints are found a Sweep's worth of cells at a time as the file is
+  read off the tick and as a first build goes, not all in one tick.
 
 **Changed**
 - `topography`: over a mapped grid a sector the frame budget's shift draws at L5 is drawn in its

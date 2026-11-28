@@ -274,8 +274,9 @@ func (r *BoardRead) Passage() uint64 { return r.cells.Passage() }
 func (r *BoardRead) CellPassage(c cell.ID) uint64 { return r.cells.CellPassage(c) }
 
 // CellFingerprint is a number of what a step over c reads of it, its passage and the height
-// under its middle, the same on every run for the same cell: a file kept of what was worked
-// out over the board, a hierarchy of its routes, is good where its cells match.
+// under its middle, the same on every run for the same cell whatever ground is drawn round the
+// cameras: a file kept of what was worked out over the board, a hierarchy of its routes, is
+// good where its cells match.
 func (r *BoardRead) CellFingerprint(c cell.ID) uint64 {
 	f := r.cells.CellFingerprint(c)
 	heights := r.Map().Heights()
@@ -284,10 +285,19 @@ func (r *BoardRead) CellFingerprint(c cell.ID) uint64 {
 	}
 	var buf [12]byte
 	binary.LittleEndian.PutUint64(buf[:], f)
-	binary.LittleEndian.PutUint32(buf[8:], math.Float32bits(heights.At(r.CellCenter(c))))
+	binary.LittleEndian.PutUint32(buf[8:], math.Float32bits(r.middleHeight(heights, c)))
 	h := fnv.New64a()
 	h.Write(buf[:])
 	return h.Sum64()
+}
+
+// middleHeight is the height under c's middle a step reads: over a map's own cells the level's
+// own, not the ground drawn there, which is read finer near a camera
+func (r *BoardRead) middleHeight(heights ground.Heights, c cell.ID) float32 {
+	if r.b.mapped != nil {
+		return r.b.mapped.HeightOf(c)
+	}
+	return heights.At(r.CellCenter(c))
 }
 
 // rise is how steep the step from from onto to's level is: the ground's, or where a floor

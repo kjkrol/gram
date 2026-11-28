@@ -982,10 +982,13 @@ Madeira at 100 m a cell, gram's own examples till v0.22.0.
   routes work theirs out lazily. Walks worked out on the tick held the island's first far route
   and a group's first field for seconds. A hierarchy's file
   over a map's own cells is read off the tick (`Finder.Lay` on the tick, `Hierarchy.Read` on a
-  goroutine, taken in by a `Sweep`; `Hierarchies.Loading`), the far routes waiting till it first
-  stands: a file saved while fields stood unfolded holds the regions round the camera otherwise
-  than a start, and an exact search across the island meanwhile held a tick for a second; a
-  lattice's is read on the tick as before. Trap:
+  goroutine, taken in by a `Sweep` once the regions' fingerprints are found, `printBudget`
+  cells a Sweep; `Hierarchies.Loading`), the far routes waiting till it first stands: an exact
+  search across the island meanwhile held a tick for a second; a lattice's is read on the tick
+  as before. A cell's fingerprint there takes the level's height under its middle
+  (`Mapped.HeightOf`), never the ground drawn (`Heights().At`, the finest mesh read round a
+  camera, metres off the level's away from it): reading what the camera had loaded, every warm
+  start built the regions round it again. Trap:
   hpastar keeps one crossing per border state and cluster across, the cheapest; on a lattice
   the steps across are alike, on a map's cells a state has up to 32 of slopes apart, and the
   one kept may lead into a costly corner where A* takes a dearer first step, so a climb over
