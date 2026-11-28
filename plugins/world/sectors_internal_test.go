@@ -4,6 +4,7 @@ import (
 	"maps"
 	"reflect"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -1262,4 +1263,43 @@ func TestSectors_GoCoarserPastALevelsRingWhateverTheScale(t *testing.T) {
 	if got := plain.at(lod.L2); !same(got, 100, 550) {
 		t.Errorf("without a ring at L2 %v, want both", got)
 	}
+}
+
+func TestSectors_TellTheLevelsACameraDrawsAtToManyAskingAtOnce(t *testing.T) {
+	above, persp := cameratest.NewFromAbove(islandW, islandH), cameratest.NewFromAbove(islandW,
+		islandH)
+	cameratest.Switch(persp)
+	for _, cam := range []camera.Camera{above, persp} {
+		cam.SetViewport(1280, 800)
+		cam.CenterOn(39_150, 30_560, 0)
+	}
+	s := islandSectors(&watchers{cams: []camera.Camera{above, persp}})
+	s.level = make([]lod.Level, s.grid.Len())
+	for i := range s.level {
+		s.level[i] = lod.Omitted
+	}
+	s.observe()
+	persp.(camera.Snapped).Snap()
+	drawn, none := persp.(camera.Snapped).Drawn(), cameratest.NewFromAbove(islandW, islandH)
+	// the views refreshing on the tick's goroutine as a drawer asks on the frame's: two
+	// observers, the copy of one drawn, and a camera that is none
+	asked := []camera.Camera{above, persp, drawn, none}
+	rows := []int{0, 1, 1, -1}
+	var wg sync.WaitGroup
+	for g := range 8 {
+		wg.Go(func() {
+			for n := range 4000 {
+				i, k := (g*4000+n)%s.grid.Len(), (g+n)%len(asked)
+				want := s.level[i]
+				if rows[k] >= 0 {
+					want = s.graded[rows[k]][i]
+				}
+				if got := s.seenBy(asked[k], i); got != want {
+					t.Errorf("camera %d asked of sector %d: L%d, want L%d", k, i, got, want)
+					return
+				}
+			}
+		})
+	}
+	wg.Wait()
 }

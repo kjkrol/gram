@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/kjkrol/aabbworld/geom"
@@ -37,8 +38,9 @@ type sectors struct {
 	lifts int
 	// the sector an observer's viewpoint lies in and the eight round it, as hold walks a row
 	round []int
-	// the observer seenBy last found, looked at first: the views refresh one after another
-	last int
+	// the observer seenBy last found, looked at first: the views refresh one after another, and a
+	// drawer asks on the frame's goroutine meanwhile
+	last atomic.Int32
 	// by sector: the fullest level a Keen entity in it or round it keeps it at, Omitted for none
 	keen     []lod.Level
 	keens    *goke.Query
@@ -490,16 +492,18 @@ func (s *sectors) cover(box geom.AABB, dst []sector.Part) []sector.Part {
 	return s.grid.Cover(box, dst)
 }
 
-// the level cam draws sector i at as an observer; the level ticked for a camera that is none
+// the level cam draws sector i at as an observer, a copy of one as it; the level ticked for a
+// camera that is none
 func (s *sectors) seenBy(cam camera.Camera, i int) lod.Level {
-	if s.last >= len(s.cams) || s.cams[s.last] != cam {
-		s.last = slices.Index(s.cams, cam)
-		if s.last < 0 {
-			s.last = 0
+	cam, cams := camera.OriginOf(cam), s.cams
+	k := int(s.last.Load())
+	if k >= len(cams) || cams[k] != cam {
+		if k = slices.Index(cams, cam); k < 0 {
 			return s.level[i]
 		}
+		s.last.Store(int32(k))
 	}
-	return s.graded[s.last][i]
+	return s.graded[k][i]
 }
 
 // lays every entity marked Omitted in the sector it sleeps in, as a game begins or after a load
