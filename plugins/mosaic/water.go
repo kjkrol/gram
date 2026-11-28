@@ -15,10 +15,23 @@ import (
 const waterStep = 1
 
 // waters lays the water of the features over the level's cells, a tile at a time
-// (mapfile.KeepWaters): every cell of the ground's own a stream's or a channel's line crosses in
-// the open, in the order the water runs, each on into the next; the water breaks where it
-// crosses the board's cells, a road's, and ends at the sea. What crosses a cell first keeps it.
+// (mapfile.KeepWaters), as flowsOf tells it.
 func (k *baking) waters(dir string, all []mapfile.Feature) (waterCount, error) {
+	byTile, count := k.flowsOf(all)
+	for t := range k.cells {
+		if err := mapfile.KeepWaters(dir, t%k.pcols, t/k.pcols, byTile[t]); err != nil {
+			return count, err
+		}
+	}
+	return count, nil
+}
+
+// flowsOf is the water of the features over the level's cells by tile, each tile's by cell:
+// every cell of the ground's own a stream's or a channel's line crosses in the open, in the
+// order the water runs, each on into the next; the water breaks where it crosses the board's
+// cells, a road's, and ends at the sea. What crosses a cell first keeps it, and no cell runs on
+// into one whose water runs down to it.
+func (k *baking) flowsOf(all []mapfile.Feature) (map[int][]mapfile.Water, waterCount) {
 	count := waterCount{cells: map[mapfile.Kind]int{}, roads: map[mapfile.Kind]int{},
 		apart: map[mapfile.Kind]int{}}
 	type place struct{ tile, i int }
@@ -48,6 +61,21 @@ func (k *baking) waters(dir string, all []mapfile.Feature) (waterCount, error) {
 		return nil
 	}
 	waters := map[uint32]*mapfile.Water{}
+	// a cell is told on into another unless it already runs on into one, or the other runs
+	// down to it
+	tell := func(id, down uint32) {
+		w := waters[id]
+		if w.Down != mapfile.NoCell {
+			return
+		}
+		for at, n := down, 0; at != mapfile.NoCell && n <= len(waters); n++ {
+			if at == id {
+				return
+			}
+			at = waters[at].Down
+		}
+		w.Down = down
+	}
 	for _, f := range all {
 		kind := f.Kind()
 		if kind != mapfile.Stream && kind != mapfile.Channel || underground(f.Tags) {
@@ -56,19 +84,28 @@ func (k *baking) waters(dir string, all []mapfile.Feature) (waterCount, error) {
 		width := widthOf(f.Tags["width"])
 		var run []uint32
 		var last *mapfile.Cell
+		// a cell runs on into the one the line crosses after it crosses it the last time: a
+		// line coming back into a cell has the cells of its detour run on into it
+		final := map[uint32]int{}
 		flush := func() {
 			for i, id := range run {
-				w := waters[id]
-				if w == nil {
-					w = &mapfile.Water{Cell: id, Kind: kind, Width: width, Down: mapfile.NoCell}
-					waters[id] = w
-					count.cells[kind]++
-				}
-				if i+1 < len(run) && w.Down == mapfile.NoCell {
-					w.Down = run[i+1]
+				final[id] = i
+			}
+			for i := 1; i < len(run); i++ {
+				if final[run[i-1]] == i-1 {
+					tell(run[i-1], run[i])
 				}
 			}
 			run, last = run[:0], nil
+			clear(final)
+		}
+		step := func(c *mapfile.Cell) {
+			if waters[c.ID] == nil {
+				waters[c.ID] = &mapfile.Water{Cell: c.ID, Kind: kind, Width: width,
+					Down: mapfile.NoCell}
+				count.cells[kind]++
+			}
+			run, last = append(run, c.ID), c
 		}
 		for i := 1; i < len(f.Path); i++ {
 			a, b := f.Path[i-1], f.Path[i]
@@ -90,9 +127,9 @@ func (k *baking) waters(dir string, all []mapfile.Feature) (waterCount, error) {
 					func(n mapfile.Neighbour) bool { return n.ID == c.ID }):
 					count.apart[kind]++
 					flush()
-					run, last = append(run, c.ID), c
+					step(c)
 				default:
-					run, last = append(run, c.ID), c
+					step(c)
 				}
 			}
 		}
@@ -103,14 +140,10 @@ func (k *baking) waters(dir string, all []mapfile.Feature) (waterCount, error) {
 		p := byID[id]
 		byTile[p.tile] = append(byTile[p.tile], *w)
 	}
-	for t := range k.cells {
-		ws := byTile[t]
+	for _, ws := range byTile {
 		slices.SortFunc(ws, func(a, b mapfile.Water) int { return int(a.Cell) - int(b.Cell) })
-		if err := mapfile.KeepWaters(dir, t%k.pcols, t/k.pcols, ws); err != nil {
-			return count, err
-		}
 	}
-	return count, nil
+	return byTile, count
 }
 
 // waterCount is what waters laid: the cells by the water's kind, the breaks at the board's
