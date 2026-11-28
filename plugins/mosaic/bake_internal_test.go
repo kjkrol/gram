@@ -821,7 +821,7 @@ func TestABakedMeshMarksTheCornersWhereTheGroundRisesOutOfTheSea(t *testing.T) {
 	const step = 0.05
 	box := geom.NewAABB(geom.NewVec(0, 0), geom.NewVec(16, 16))
 	ms, err := meshesOver(s, []geom.AABB{box}, func(geom.AABB) geom.Vec { return geom.Vec{} },
-		step, [Kinds]render.Taking{}, [2]lod.Level{lod.L2, lod.L3}, nil)
+		step, [Kinds]render.Taking{}, [2]lod.Level{lod.L2, lod.L3}, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

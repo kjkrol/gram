@@ -65,6 +65,12 @@ func TestABedNeverRisesDownstreamButWhereItWouldPassItsCut(t *testing.T) {
 // road and on beyond it
 func streamedFlat(t *testing.T) fs.FS {
 	t.Helper()
+	return flatStreamed(t, [][2]float64{{1400, 620}, {1390, 520}, {1385, 300}, {1370, 140}})
+}
+
+// flatStreamed is testdata/flat with a stream running along a line, the level's metres
+func flatStreamed(t *testing.T, line [][2]float64) fs.FS {
+	t.Helper()
 	dir := os.DirFS("testdata/flat")
 	raw, err := fs.ReadFile(dir, "features.geojson")
 	if err != nil {
@@ -76,7 +82,7 @@ func streamedFlat(t *testing.T) fs.FS {
 	}
 	// north is up in the file
 	var coords [][2]float64
-	for _, at := range [][2]float64{{1400, 620}, {1390, 520}, {1385, 300}, {1370, 140}} {
+	for _, at := range line {
 		coords = append(coords, [2]float64{at[0], 2048 - at[1]})
 	}
 	c["features"] = append(c["features"].([]any), map[string]any{
@@ -221,4 +227,69 @@ func heightIn(tris []keptTriangle, at geom.Vec) (float32, bool) {
 		}
 	}
 	return 0, false
+}
+
+// TestARunningWatersWayUpTellsTheWayItRuns bakes testdata/flat with a stream winding south over
+// its level ground: every corner of the stream's water within its bed, in every mesh, tells in
+// its way up the way the line runs nearest it, within 3 degrees once kept in a vertex's bytes;
+// one past its corridor, where its last cell reaches, keeps its own.
+func TestARunningWatersWayUpTellsTheWayItRuns(t *testing.T) {
+	var line [][2]float64
+	for y := 700.0; y <= 1700; y += 2 {
+		line = append(line, [2]float64{300 + 30*math.Sin((y-700)/300*2*math.Pi), y})
+	}
+	read := bakedFlatOf(t, flatStreamed(t, line), Baking{Water: Water{Stone: 2}})
+	// the way the line runs nearest a place, and how far off it the place lies
+	wayAt := func(at geom.Vec) (float64, float64, float64) {
+		best, bx, by := math.Inf(1), 0.0, 0.0
+		for k := 1; k < len(line); k++ {
+			a, b := line[k-1], line[k]
+			dx, dy := b[0]-a[0], b[1]-a[1]
+			l := dx*dx + dy*dy
+			f := min(max(((float64(at.X)-a[0])*dx+(float64(at.Y)-a[1])*dy)/l, 0), 1)
+			if d := math.Hypot(a[0]+f*dx-float64(at.X), a[1]+f*dy-float64(at.Y)); d < best {
+				best, bx, by = d, dx/math.Sqrt(l), dy/math.Sqrt(l)
+			}
+		}
+		return bx, by, best
+	}
+	corners, worst := 0, 0.0
+	for row := range 4 {
+		for col := range 4 {
+			g, err := read.GroundOf(0, col, row)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, ms := range keptTriangles(t, g) {
+				for _, tr := range ms {
+					if tr.kind != Stream {
+						continue
+					}
+					for v, up := range tr.up {
+						level := math.Hypot(float64(up[0]), float64(up[1]))
+						wx, wy, off := wayAt(tr.at[v])
+						if level < 0.2 && off > float64(DefaultWater.Bed+bedClear) {
+							continue
+						}
+						if level < 0.2 {
+							t.Fatalf("a corner of the stream at %v, %.1f m off its line, tells "+
+								"the way up %v, no way", tr.at[v], off, up)
+						}
+						turn := math.Acos(min((float64(up[0])*wx+float64(up[1])*wy)/level, 1))
+						worst = max(worst, turn*180/math.Pi)
+						corners++
+					}
+				}
+			}
+		}
+	}
+	if corners == 0 {
+		t.Fatal("no corner of the stream's water is kept")
+	}
+	t.Logf("%d corners of the stream's water, the worst %.2f degrees off its line's way", corners,
+		worst)
+	if worst > 3 {
+		t.Errorf("a corner of the stream's %d tells a way %.1f degrees off its line's", corners,
+			worst)
+	}
 }

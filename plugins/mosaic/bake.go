@@ -482,15 +482,17 @@ func (k *baking) meshes(s lib.Mesh, core geom.AABB, lv [2]lod.Level,
 	return meshesOver(s, squares, func(sq geom.AABB) geom.Vec {
 		t := k.m.Tile
 		return geom.NewVec(float32(int(sq.TopLeft.X/t))*t, float32(int(sq.TopLeft.Y/t))*t)
-	}, k.step, k.b.Takes, lv, kinds)
+	}, k.step, k.b.Takes, lv, kinds, k.beds)
 }
 
 // meshesOver lays a surface's triangles out a square at a time, each square's those touching
 // it grown by the band, told from its tile's origin in steps of step, its corners welded and
 // those covering nothing once welded left out, of the kinds given a triangle, nil those they
-// were laid as, the shore's marked: none where a vertex is too far off to tell
+// were laid as, the shore's marked, a running water's corners telling the way the beds' water
+// runs there, nil none: none where a vertex is too far off to tell
 func meshesOver(s lib.Mesh, squares []geom.AABB, origin func(geom.AABB) geom.Vec, step float32,
-	takes [Kinds]render.Taking, lv [2]lod.Level, kinds []Kind) ([]mapfile.GroundMesh, error) {
+	takes [Kinds]render.Taking, lv [2]lod.Level, kinds []Kind,
+	ways *beds) ([]mapfile.GroundMesh, error) {
 	corners := welded(s, step)
 	shore := shoreOf(corners, step)
 	grownSq := make([]geom.AABB, len(squares))
@@ -545,6 +547,7 @@ func meshesOver(s lib.Mesh, squares []geom.AABB, origin func(geom.AABB) geom.Vec
 		}
 		vs := vertices{ms: &ms}
 		for _, tr := range mended(tris) {
+			ways.lean(&tr, at, ms.Base, step)
 			vs.add(tr)
 		}
 		out = append(out, ms)
@@ -1249,7 +1252,7 @@ func (k *baking) afar(dir string) error {
 			surface := fp.Surface(clip(grown(sq, margin), world), nil)
 			ms, err := meshesOver(surface, []geom.AABB{sq},
 				func(geom.AABB) geom.Vec { return sq.TopLeft }, k.step, k.b.Takes,
-				[2]lod.Level{lod.L5, lod.L5}, under.kinds(surface, k.step))
+				[2]lod.Level{lod.L5, lod.L5}, under.kinds(surface, k.step), nil)
 			if err != nil {
 				return err
 			}

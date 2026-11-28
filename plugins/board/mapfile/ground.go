@@ -46,10 +46,14 @@ type GroundMesh struct {
 type GroundVertex struct {
 	At     geom.Vec
 	Height float32
-	Up     [3]float32
-	Kind   uint8
-	Takes  uint8
-	Shore  bool
+	// Up at a vertex of a running water's kind tells the way its water runs where the map maker
+	// knows it: normalize(w.x/2, w.y/2, 1), w the unit way downstream in the level's plane. A
+	// picture takes its level part, where longer than 0.2, as the water's way, and lights the
+	// water as level.
+	Up    [3]float32
+	Kind  uint8
+	Takes uint8
+	Shore bool
 }
 
 // shoreBit is the bit of a vertex's shade byte telling it stands on the shore, one a

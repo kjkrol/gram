@@ -431,6 +431,55 @@ func (b *beds) clears(at geom.Vec) bool {
 	return found
 }
 
+// wayAt is the way a line of a kind runs at a place, a unit downstream in the level's plane:
+// that of the nearest of its stretches reaching the place, false none
+func (b *beds) wayAt(at geom.Vec, kind mapfile.Kind) (geom.Vec, bool) {
+	var way geom.Vec
+	off := float32(math.Inf(1))
+	b.each(at, 0, func(st bedStretch) bool {
+		if b.lines[st.line].kind != kind {
+			return true
+		}
+		if s, o := b.along(st, at); o < off && o < s.clear() {
+			off, way = o, geom.NewVec(s.across.Y, -s.across.X)
+		}
+		return true
+	})
+	return way, off < float32(math.Inf(1))
+}
+
+// lean has the corners of a triangle of a running water's kind, in a mesh's words told from
+// origin and base in steps of step, tell in their way up the way the water runs at each
+// (mapfile.GroundVertex): a corner no line of its kind reaches keeps its own
+func (b *beds) lean(tr *packed, origin geom.Vec, base int32, step float32) {
+	if b == nil {
+		return
+	}
+	var kind mapfile.Kind
+	switch Kind(tr[0][0] >> 24) {
+	case Stream:
+		kind = mapfile.Stream
+	case Channel:
+		kind = mapfile.Channel
+	default:
+		return
+	}
+	for v := range tr {
+		x, y := int32(tr[v][0]<<8)>>8, int32(tr[v][1]<<8)>>8
+		at := geom.NewVec(origin.X+float32(float64(x)*mapfile.PlaceUnit),
+			origin.Y+float32(float64(y)*mapfile.PlaceUnit))
+		way, ok := b.wayAt(at, kind)
+		if !ok {
+			continue
+		}
+		// the way up's bits as PackVertex tells them, of a vertex at the origin and base
+		up, _ := mapfile.PackVertex(mapfile.GroundVertex{At: origin,
+			Height: float32(base) * step, Up: [3]float32{way.X / 2, way.Y / 2, 1}}, origin,
+			base, step)
+		tr[v][2] = tr[v][2]&0xffff | up[2]&0xffff0000
+	}
+}
+
 // dryBed is the kind of the origin a stream's dry floor is laid under, no surface: its
 // triangles are drawn as the cover Water.Stone names (stoned)
 const dryBed = Kinds
