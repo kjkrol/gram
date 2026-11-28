@@ -73,6 +73,32 @@ func TestNetwork_WaterFlowsDownAndLiesAlongIt(t *testing.T) {
 	}
 }
 
+func TestNetwork_AFlowNeverComesBackToACellItRanFrom(t *testing.T) {
+	river := network.New(g)
+	for x := range uint32(3) {
+		river.Set(at(x, 1), network.Node{Kind: "river", Width: 4})
+	}
+	river.Set(at(2, 2), network.Node{Kind: "river", Width: 4})
+	if !river.Flow(at(0, 1), at(1, 1)) || !river.Flow(at(1, 1), at(2, 1)) {
+		t.Fatal("neighbours not flowing on")
+	}
+	if river.Flow(at(1, 1), at(0, 1)) {
+		t.Error("a cell flows back into the one running into it")
+	}
+	if river.Flow(at(2, 1), at(1, 1)) {
+		t.Error("the flow's end flows back up it")
+	}
+	if !river.Flow(at(2, 1), at(2, 2)) {
+		t.Error("the flow's end not flowing on to a cell off it")
+	}
+	if d, _ := river.Down(at(1, 1)); d != at(2, 1) {
+		t.Errorf("the middle flows to %v, want on down", d)
+	}
+	if got := len(river.Ways()); got != 4 {
+		t.Errorf("%d ways laid, want the four cells'", got)
+	}
+}
+
 func TestNetwork_WaysLayItAcrossItsCells(t *testing.T) {
 	river := network.New(g)
 	river.Set(at(0, 0), network.Node{Kind: "brook", Width: 2})
