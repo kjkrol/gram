@@ -376,6 +376,11 @@ func TestNavigation_AMapsOwnCellsClimbAHierarchyOfTheSquaresOfTheirIndex(t *test
 			t.Fatalf("%d hierarchies loaded, %d clusters built further; want the one, built", got,
 				built)
 		}
+		// the walks are read on a goroutine of their own, which a quick loading may outrun
+		for began := time.Now(); !next.coord.Hierarchies().Walked() &&
+			time.Since(began) < 2*time.Second; {
+			time.Sleep(time.Millisecond)
+		}
 		if !next.coord.Hierarchies().Walked() {
 			t.Error("a hierarchy read from its file leaves the walks to the tick")
 		}
