@@ -305,3 +305,59 @@ func TestField_AFillAllocatesNothingTwice(t *testing.T) {
 		t.Errorf("a walk allocates %v times; want none", allocs)
 	}
 }
+
+// a fill grown a few nodes at a time, other searches run between, is the one filled at once to
+// the bit; a node it tells settled keeps its way to the end
+func TestField_GrownOverManyCallsIsTheFieldFilledAtOnce(t *testing.T) {
+	for name, tc := range map[string]struct {
+		g                grid.Lattice
+		along, slantwise int
+	}{
+		"square": {grid.DefaultGrids{}.Square(24, 24, 10), 3, 5},
+		"hex":    {grid.DefaultGrids{}.Hex(24, 24, 10), 0, 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			brd, brdW := scattered(tc.g, tc.along, tc.slantwise)
+			goal := tc.g.At(17, 15)
+			brdW.Set(goal, grass)
+			f := New(tc.g, brd, hillsOver(tc.g), &cell.MultipleOccupancy{}).
+				WithLevels(flat{brd})
+			seeds := []cell.ID{tc.g.At(2, 2), tc.g.At(3, 20), tc.g.At(22, 1)}
+			var once, grown Field
+			want := f.FillField(&once, goal, Either, cell.Land, Body{}, seeds, 1.5)
+			if !f.StartField(&grown, goal, Either, cell.Land, Body{}, seeds[:1], 1.5) {
+				t.Fatal("the fill did not start")
+			}
+			grown.Seed(seeds[1])
+			var dst [256]cell.ID
+			calls, settled := 0, map[cell.ID]float32{}
+			for grown.Growing() {
+				if n := f.GrowField(&grown, 7); n > 7 {
+					t.Fatalf("a call settled %d nodes past its budget of 7", n)
+				}
+				if calls++; calls == 3 {
+					grown.Seed(seeds[2])
+				}
+				// another search between two calls, its reads its own
+				f.Find(1, cell.Land, Body{}, tc.g.At(0, 0), tc.g.At(23, 23), Either, dst[:])
+				tc.g.EachCell(func(c cell.ID) {
+					if _, ok := settled[c]; !ok && grown.Settled(c) {
+						settled[c], _ = grown.Cost(c, Either)
+					}
+				})
+			}
+			if grown.reached != want || calls < 10 {
+				t.Fatalf("grown in %d calls reaching %d seeds; want many calls and %d", calls,
+					grown.reached, want)
+			}
+			if !slices.Equal(once.cost, grown.cost) || !slices.Equal(once.next, grown.next) {
+				t.Error("the field grown differs from the one filled at once")
+			}
+			for c, was := range settled {
+				if cost, _ := grown.Cost(c, Either); cost != was {
+					t.Errorf("%v told settled at %v ends at %v", c, was, cost)
+				}
+			}
+		})
+	}
+}

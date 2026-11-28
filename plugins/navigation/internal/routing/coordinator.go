@@ -214,10 +214,11 @@ func (c *Coordinator) Update(_ *goke.CmdBuf, d time.Duration) {
 			if a != order.AskRoute && a != order.AskNearest {
 				continue
 			}
-			// far off a unit walks alone, its route climbed where a hierarchy serves its class
+			// far off a unit of a party reads its field too, one alone climbs its route where a
+			// hierarchy serves its class
 			farOff := level >= lod.Strategic
 			waits := farOff && c.served(c.asking(cursor, i, level))
-			party := !farOff && a == order.AskRoute && byField(&orders[i])
+			party := a == order.AskRoute && byField(&orders[i])
 			// a party goes by its field, a walk that fails searched
 			far := waits || (farOff || !byField(&orders[i])) &&
 				(a == order.AskNearest && c.hierarchies.On() ||
@@ -232,6 +233,13 @@ func (c *Coordinator) Update(_ *goke.CmdBuf, d time.Duration) {
 		return
 	}
 	c.fielded = partied && c.expect()
+	if c.fielded && c.fields.Grows() {
+		r := &c.routers[0]
+		if c.read != nil {
+			r.finder.Read(c.read(0))
+		}
+		c.fields.Grow(r.finder)
+	}
 	c.d = d
 	c.next.Store(0)
 	c.lanes = min(len(c.routers), len(c.asks), c.pool.Size())
@@ -337,11 +345,15 @@ func (c *Coordinator) route(w, i int) {
 		m, o := c.member(q, id)
 		if c.fielded && c.parties[k] {
 			m.Field = c.field(r, m, o)
+			if m.Field != nil && m.Field.Growing() && !m.Field.Settled(m.From) {
+				o.Ask = order.NoRoute // its field not grown to it: the ask waits, uncounted
+				continue
+			}
 		}
 		if key, ok := c.hierarchies.Key(m); ok && c.far[k] {
 			m.Hierarchy = c.hierarchies.Take(key)
 		}
-		if c.waits[k] && m.Hierarchy == nil && o.Ask == order.AskRoute {
+		if c.waits[k] && m.Hierarchy == nil && m.Field == nil && o.Ask == order.AskRoute {
 			o.Ask = order.NoRoute // the hierarchy not ready: the ask waits, its wait uncounted
 			continue
 		}

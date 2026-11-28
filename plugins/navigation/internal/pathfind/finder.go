@@ -28,9 +28,6 @@ type Finder struct {
 	fills      uint64
 	walks      uint64
 	expansions uint64
-	frontier   frontier
-	seeded     []uint32 // by ordinal, seeding where a fill's seed has yet to be reached
-	seeding    uint32
 	ways       ways   // nil: no ways run
 	built      built  // nil: nothing stands
 	lanes      lanes  // nil: no band narrows a step

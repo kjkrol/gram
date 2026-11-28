@@ -36,13 +36,13 @@ import (
 
 // funchal is the grid of the stretch of Funchal in roads/site's testdata (© OpenStreetMap
 // contributors, under the ODbL), cut into tiles of 256 m, its board kept and baked
-func funchal(t *testing.T) grid.Mapped {
+func funchal(t testing.TB) grid.Mapped {
 	t.Helper()
 	return readFunchal(t, bakeFunchal(t))
 }
 
 // bakeFunchal bakes the stretch of Funchal into a level of its own, the folder it lies in
-func bakeFunchal(t *testing.T) string {
+func bakeFunchal(t testing.TB) string {
 	t.Helper()
 	dir := t.TempDir()
 	err := mosaic.Cut(os.DirFS("../roads/site/testdata/funchal"), "level.yaml", dir,
@@ -71,7 +71,7 @@ func bakeFunchal(t *testing.T) string {
 
 // readFunchal is the grid of the level bakeFunchal baked into dir, read anew: none of its walks
 // worked out yet
-func readFunchal(t *testing.T, dir string) grid.Mapped {
+func readFunchal(t testing.TB, dir string) grid.Mapped {
 	t.Helper()
 	level, err := mapfile.Load(os.DirFS(dir), "level.yaml")
 	if err != nil {
@@ -99,7 +99,7 @@ var mappedKinds = []struct {
 }
 
 // layMapped defines mappedKinds over brd and lays its map's cells as them
-func layMapped(t *testing.T, brd *board.Plugin) {
+func layMapped(t testing.TB, brd *board.Plugin) {
 	t.Helper()
 	level := "geography:\n  board: {"
 	for k, mk := range mappedKinds {
@@ -146,15 +146,30 @@ func newMappedWorld(t *testing.T, g grid.Mapped, starts []geom.Vec) *mappedWorld
 }
 
 // newMappedWorldOf is newMappedWorld with each walker the one's whom owner names
-func newMappedWorldOf(t *testing.T, g grid.Mapped, starts []geom.Vec,
+func newMappedWorldOf(t testing.TB, g grid.Mapped, starts []geom.Vec,
 	owner func(i int) command.Issuer) *mappedWorld {
 	t.Helper()
 	return newMappedWorldAt(t, g, starts, owner, islandWalk)
 }
 
 // newMappedWorldAt is newMappedWorldOf with its walkers steered as walk says
-func newMappedWorldAt(t *testing.T, g grid.Mapped, starts []geom.Vec,
+func newMappedWorldAt(t testing.TB, g grid.Mapped, starts []geom.Vec,
 	owner func(i int) command.Issuer, walk steering.Steering) *mappedWorld {
+	t.Helper()
+	return newMappedWorldAs(t, g, starts, owner, walk, Hierarchy{})
+}
+
+// newMappedWorldWith is newMappedWorldOf whose navigation keeps the hierarchy h
+func newMappedWorldWith(t testing.TB, g grid.Mapped, starts []geom.Vec,
+	owner func(i int) command.Issuer, h Hierarchy) *mappedWorld {
+	t.Helper()
+	return newMappedWorldAs(t, g, starts, owner, islandWalk, h)
+}
+
+// newMappedWorldAs is newMappedWorldOf with its walkers steered as walk says and its navigation
+// keeping the hierarchy h
+func newMappedWorldAs(t testing.TB, g grid.Mapped, starts []geom.Vec,
+	owner func(i int) command.Issuer, walk steering.Steering, h Hierarchy) *mappedWorld {
 	t.Helper()
 	mw := &mappedWorld{grid: g}
 	width, height := g.(interface{ Size() (float32, float32) }).Size()
@@ -175,7 +190,8 @@ func newMappedWorldAt(t *testing.T, g grid.Mapped, starts []geom.Vec,
 	sel := selection.NewPlugin(w)
 	drv := driving.NewPlugin(w, m, sel).WithGround(brd)
 	mw.brd = brd
-	mw.nav = NewPlugin(brd, w, m, sel, drv).WithCollision(c).WithSpacing(BodySpacing)
+	mw.nav = NewPlugin(brd, w, m, sel, drv).WithCollision(c).WithSpacing(BodySpacing).
+		WithHierarchy(h)
 	if err := w.Carry(mw.nav); err != nil {
 		t.Fatal(err)
 	}

@@ -266,11 +266,11 @@ func fillOverInto(f *Finder, goalCell cell.ID, body Body) ([]float32, []uint8) {
 	o, _ := f.grid.Ordinal(goalCell)
 	for _, l := range f.levelsOf(f.at(goalCell)) {
 		cost[slotOf(n, o, l)], next[slotOf(n, o, l)] = 0, fieldEnd
-		front.push(int32(slotOf(n, o, l)), 0)
+		front.push(int32(slotOf(n, o, l)), 0, goalCell)
 	}
 	var buf []graph.Transition[node]
 	for {
-		s, key, ok := front.pop()
+		s, key, _, ok := front.pop()
 		if !ok {
 			break
 		}
@@ -286,7 +286,7 @@ func fillOverInto(f *Finder, goalCell cell.ID, body Body) ([]float32, []uint8) {
 			if v := float32(float64(key) + step.Cost); v < cost[at] {
 				way, _ := grid.Way(f.grid, step.To.c, t.c)
 				cost[at], next[at] = v, uint8(way)<<levelBits|t.level
-				front.push(int32(at), v)
+				front.push(int32(at), v, step.To.c)
 			}
 		}
 	}
