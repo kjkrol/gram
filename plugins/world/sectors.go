@@ -2,6 +2,7 @@ package world
 
 import (
 	"fmt"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -11,6 +12,7 @@ import (
 	"github.com/kjkrol/aabbworld/geom"
 	"github.com/kjkrol/goke/v3"
 	"github.com/kjkrol/gram/camera"
+	"github.com/kjkrol/gram/internal/f32"
 	"github.com/kjkrol/gram/lod"
 	"github.com/kjkrol/gram/plugins/world/sector"
 	"github.com/kjkrol/gram/plugins/world/view"
@@ -34,10 +36,18 @@ type sectors struct {
 	graded [][]lod.Level
 	// by row, what its camera showed when the row was last held and what grading it gave then
 	held []heldRow
+	// by row and sector: the row's travel up to which the sector's level stands whatever its
+	// distance, and the band of scales over which it stands
+	until  [][]float64
+	lo, hi [][]float32
+	// the scales at which a level may change, the ladder's thresholds and each over Hysteresis
+	cuts []float32
 	// the sectors graded finer than their raw levels at the last pass, over every observer
 	lifts int
 	// the sector an observer's viewpoint lies in and the eight round it, as hold walks a row
 	round []int
+	// the distances at which a level may change, as hold walks a row
+	dists []float32
 	// the observer seenBy last found, looked at first: the views refresh one after another, and a
 	// drawer asks on the frame's goroutine meanwhile
 	last atomic.Int32
@@ -121,12 +131,19 @@ func (s *sectors) Init(si *goke.SysInit) {
 }
 
 // heldRow is what a row was last held for: its camera showing the same holds it as it is, its
-// levels a fixed point of lod.Ladder.Hold and the grading for the same inputs
+// levels a fixed point of lod.Ladder.Hold and the grading for the same inputs; one that only
+// moved holds again the sectors its move may change
 type heldRow struct {
 	shown  shownKey
 	keyed  bool
 	lifts  int
 	finest lod.Level
+	// how far the viewpoint went since the row was held whole, and its sector then
+	travel float64
+	home   int
+	// whether the lines of sight run parallel, the whole picture at one scale, and that scale
+	parallel bool
+	scale    float32
 }
 
 // shownKey is all a camera's row is held by: its lines of sight, the picture's bounds (the layer
@@ -328,6 +345,9 @@ func (s *sectors) observe() {
 		s.raw = append(s.raw, make([]lod.Level, s.grid.Len()))
 		s.graded = append(s.graded, make([]lod.Level, s.grid.Len()))
 		s.held = append(s.held, heldRow{})
+		s.until = append(s.until, make([]float64, s.grid.Len()))
+		s.lo = append(s.lo, make([]float32, s.grid.Len()))
+		s.hi = append(s.hi, make([]float32, s.grid.Len()))
 	}
 	s.lifts = 0
 	s.finest = s.unobserved
@@ -337,10 +357,17 @@ func (s *sectors) observe() {
 	for j, cam := range s.cams {
 		s.take(j, cam)
 		key, keyed := keyOf(cam)
-		if h := &s.held[j]; !keyed || !h.keyed || h.shown != key {
-			s.hold(cam, s.raw[j])
-			lifts, finest := s.grade(s.raw[j], s.graded[j])
-			*h = heldRow{shown: key, keyed: keyed, lifts: lifts, finest: finest}
+		h := &s.held[j]
+		switch {
+		case keyed && h.keyed && h.shown == key:
+		case keyed && h.keyed && h.moved(cam, key):
+			if s.rehold(j, cam) {
+				h.lifts, h.finest = s.grade(s.raw[j], s.graded[j])
+			}
+		default:
+			*h = heldRow{shown: key, keyed: keyed}
+			s.hold(j, cam)
+			h.lifts, h.finest = s.grade(s.raw[j], s.graded[j])
 		}
 		s.lifts += s.held[j].lifts
 		s.finest = min(s.finest, s.held[j].finest)
@@ -359,6 +386,9 @@ func (s *sectors) take(j int, cam camera.Camera) {
 		s.raw[j], s.raw[k] = s.raw[k], s.raw[j]
 		s.graded[j], s.graded[k] = s.graded[k], s.graded[j]
 		s.held[j], s.held[k] = s.held[k], s.held[j]
+		s.until[j], s.until[k] = s.until[k], s.until[j]
+		s.lo[j], s.lo[k] = s.lo[k], s.lo[j]
+		s.hi[j], s.hi[k] = s.hi[k], s.hi[j]
 		return
 	}
 	s.owners[j] = cam
@@ -368,33 +398,178 @@ func (s *sectors) take(j int, cam camera.Camera) {
 	}
 }
 
-// the level cam sees every sector at, from the scale shown at the sector's point nearest its
-// viewpoint and how far that lies, a coarser one than row had only half a sector past it; a
-// sector the picture does not show, grown by that margin, no finer than Strategic, but for the
-// viewpoint's sector and the eight round it, which go on whole whichever way the camera looks
-func (s *sectors) hold(cam camera.Camera, row []lod.Level) {
-	ladder := s.ladder.Widened(camera.SightOf(cam))
-	margin := s.grid.Side() / 2
-	x, y, ok := camera.Viewpoint(cam)
+// rowHold is how a row is held: by its camera, the ladder as far as it sees, the margin of the
+// hysteresis and of the picture, and its viewpoint
+type rowHold struct {
+	cam    camera.Camera
+	ladder lod.Ladder
+	margin float32
+	x, y   float32
+	ok     bool
+	// the distances from the viewpoint at which a level may change: the sight and the rings, and
+	// each a margin further
+	dists []float32
+}
+
+// holdOf is how cam's row is held, s.round the viewpoint's sector and the eight round it
+func (s *sectors) holdOf(cam camera.Camera, dists []float32) rowHold {
+	hd := rowHold{cam: cam, ladder: s.ladder.Widened(camera.SightOf(cam)),
+		margin: s.grid.Side() / 2}
+	hd.x, hd.y, hd.ok = camera.Viewpoint(cam)
 	s.round = s.round[:0]
-	if ok {
-		home := s.grid.Of(x, y)
+	if hd.ok {
+		home := s.grid.Of(hd.x, hd.y)
 		s.round = append(s.round, home)
 		s.grid.Neighbours(home, func(j int) { s.round = append(s.round, j) })
 	}
-	for i, from := range row {
-		nx, ny, dist := s.grid.Nearest(i, x, y)
-		if !ok {
+	dists = dists[:0]
+	for _, r := range hd.ladder.Rings {
+		if r > 0 {
+			dists = append(dists, r, r+hd.margin)
+		}
+	}
+	if r := hd.ladder.Sight; r > 0 {
+		dists = append(dists, r, r+hd.margin)
+	}
+	hd.dists = dists
+	if s.cuts == nil {
+		for _, c := range s.ladder.Scales {
+			if c > 0 {
+				s.cuts = append(s.cuts, c, c*lod.Hysteresis)
+			}
+		}
+		slices.Sort(s.cuts)
+	}
+	return hd
+}
+
+// the level cam sees every sector at, from the scale shown at the sector's point nearest its
+// viewpoint and how far that lies, a coarser one than row j had only half a sector past it; a
+// sector the picture does not show, grown by that margin, no finer than Strategic, but for the
+// viewpoint's sector and the eight round it, which go on whole whichever way the camera looks
+func (s *sectors) hold(j int, cam camera.Camera) {
+	h := &s.held[j]
+	hd := s.holdOf(cam, s.dists[:0])
+	s.dists = hd.dists
+	h.home = -1
+	if hd.ok {
+		h.home = s.round[0]
+	}
+	if h.parallel = h.keyed && oneWay(h.shown.rays); h.parallel {
+		h.scale = camera.ScaleShown(cam, hd.x, hd.y, 0)
+	}
+	for i, from := range s.raw[j] {
+		nx, ny, dist := s.grid.Nearest(i, hd.x, hd.y)
+		if !hd.ok {
 			box := s.grid.Box(i)
 			nx, ny = (box.TopLeft.X+box.BottomRight.X)/2, (box.TopLeft.Y+box.BottomRight.Y)/2
 			dist = 0
 		}
-		level := ladder.Hold(from, camera.ScaleShown(cam, nx, ny, 0), dist, margin)
-		if level < lod.Strategic && !slices.Contains(s.round, i) && !s.shown(cam, i, margin) {
+		s.raw[j][i] = s.at(&hd, j, i, from, camera.ScaleShown(cam, nx, ny, 0), dist)
+	}
+}
+
+// moved is whether a level of h's row cam, showing key now, may have changed only where rehold
+// looks: its sight the same and a viewpoint before and now, and lines of sight running parallel
+// still showing the picture at the scale they did; the viewpoint's way counted to h's travel
+func (h *heldRow) moved(cam camera.Camera, key shownKey) bool {
+	was := h.shown
+	if was.sight != key.sight || !was.viewpoint || !key.viewpoint ||
+		oneWay(key.rays) != h.parallel ||
+		h.parallel && camera.ScaleShown(cam, key.x, key.y, 0) != h.scale {
+		return false
+	}
+	h.travel += math.Hypot(float64(key.x-was.x), float64(key.y-was.y))
+	h.shown = key
+	return true
+}
+
+// oneWay is whether rays run all one way, which shows the whole picture at one scale
+func oneWay(rays camera.RayField) bool {
+	return rays.DDX == [3]float32{} && rays.DDY == [3]float32{}
+}
+
+// rehold holds again the sectors of row j its camera's move may have changed: those whose
+// distance the viewpoint's travel may have taken past a ring or the sight, those whose picture
+// decides them, those round the viewpoint it left or came to, and where the lines of sight do
+// not run parallel those whose scale left its band; true where a level changed
+func (s *sectors) rehold(j int, cam camera.Camera) bool {
+	h := &s.held[j]
+	hd := s.holdOf(cam, s.dists[:0])
+	s.dists = hd.dists
+	until, lo, hi := s.until[j], s.lo[j], s.hi[j]
+	if home := s.round[0]; home != h.home {
+		until[home] = math.Inf(-1)
+		s.grid.Neighbours(home, func(i int) { until[i] = math.Inf(-1) })
+		if h.home >= 0 {
+			until[h.home] = math.Inf(-1)
+			s.grid.Neighbours(h.home, func(i int) { until[i] = math.Inf(-1) })
+		}
+		h.home = home
+	}
+	// camera.ScaleShown, its camera's scaler and resolution looked up once
+	scaler, scales := cam.(camera.Scaler)
+	res := camera.ResolutionOf(cam)
+	changed := false
+	for i, from := range s.raw[j] {
+		used := h.travel >= until[i]
+		if !used && h.parallel {
+			continue
+		}
+		nx, ny, dist := s.grid.Nearest(i, hd.x, hd.y)
+		scale := h.scale
+		if !h.parallel {
+			if scales {
+				scale = scaler.ScaleAt(nx, ny, 0) / res
+			} else {
+				scale = cam.Zoom() / res
+			}
+			if !used && scale >= lo[i] && scale < hi[i] {
+				continue
+			}
+		}
+		if level := s.at(&hd, j, i, from, scale, dist); level != from {
+			s.raw[j][i] = level
+			changed = true
+		}
+	}
+	return changed
+}
+
+// at is sector i's level in row j held from from at scale, dist from the viewpoint, its bounds
+// noted: the travel up to which no distance it may lie at changes it, none where the picture
+// decides it, and the band of scales over which it stands
+func (s *sectors) at(hd *rowHold, j, i int, from lod.Level, scale, dist float32) lod.Level {
+	level := hd.ladder.Hold(from, scale, dist, hd.margin)
+	reach := float32(math.Inf(1))
+	for _, d := range hd.dists {
+		// a margin for the rounding of the distances worked out and compared
+		reach = min(reach, f32.Abs(dist-d)-1e-5*(dist+d))
+	}
+	if level < lod.Strategic && !slices.Contains(s.round, i) {
+		reach = 0
+		if !s.shown(hd.cam, i, hd.margin) {
 			level = lod.Strategic
 		}
-		row[i] = level
 	}
+	h := &s.held[j]
+	s.until[j][i] = h.travel + float64(reach)
+	if !h.parallel {
+		s.lo[j][i], s.hi[j][i] = s.band(scale)
+	}
+	return level
+}
+
+// band is the scales round scale no cut falls among, each end a hair within its cut
+func (s *sectors) band(scale float32) (lo, hi float32) {
+	lo, hi = f32.Inf(-1), f32.Inf(1)
+	for _, c := range s.cuts {
+		if c > scale {
+			return lo, c * (1 - 1e-5)
+		}
+		lo = c * (1 + 1e-5)
+	}
+	return lo, hi
 }
 
 // whether cam's picture shows the sector i grown by margin
