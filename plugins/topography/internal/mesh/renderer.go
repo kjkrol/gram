@@ -44,8 +44,11 @@ var groundShader = render.NewMeshShaderWith("topography mesh",
 	}).Vertexed(3)
 
 // SideStep is how many steps of a kind's column (Config.Kinds) a world unit of its detail's
-// tile's side is told in.
-const SideStep = 10
+// tile's side is told in, RippleStep a world unit of its running water's ripples' width.
+const (
+	SideStep   = 10
+	RippleStep = 100
+)
 
 // Config is what the meshes are drawn by: the sectors each camera sees and at which level, the
 // air hazing them and whether it does, and how each kind of surface looks.
@@ -58,8 +61,11 @@ type Config struct {
 	// in SideStep steps of a world unit in green and blue, low byte first, and how much what
 	// stands on it sways in alpha, over how much its still water shines in red (0: none, the
 	// sea's waves where it does), its running water in green and how fast that runs at a fall
-	// of 1 in 1 in blue, a share of water.FlowSpan. Copies is the kinds' details at their own
-	// size and smaller (the painter's DetailCopies), nil none.
+	// of 1 in 1 in blue, a share of water.FlowSpan, over how wide its running water's ripples
+	// are in RippleStep steps of a world unit in red and green (0: as the lattice's) and how
+	// fast it runs at the least in blue and alpha, a share of water.FlowSpan in 65535ths, low
+	// bytes first. Copies is the kinds' details at their own size and smaller (the painter's
+	// DetailCopies), nil none.
 	Kinds func() (kinds, copies *render.Image)
 	// Cells are the cells whose edges are drawn over the sectors seen at the standard scale's
 	// exact level or closer while Lines says so: in the line it gives, premultiplied, as many

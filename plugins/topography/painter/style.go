@@ -6,7 +6,7 @@ import (
 )
 
 // Style is how a kind of the board looks in relief beyond its sprite, set by the kind's name.
-// Shine (0 to 1) is how much of the sun it throws back, Flow how fast water runs down its slope
+// Shine (0 to 1) is how much of the sun it throws back, Flow how fast water runs as it falls
 // (world units a second at a fall of 1 in 1, 0 still), Spread (0 to a half) how softly it runs
 // into a spreading neighbour, Under whether it lies under the kinds round it, MixWith the kind
 // a way of it takes the look of towards its mouth, Detail the texture laid over its cells.
@@ -17,6 +17,13 @@ type Style struct {
 	Under   bool
 	MixWith string
 	Detail  Detail
+	// Ripple is how wide its running water's ripples are over a level's meshes, in world units;
+	// zero is a lattice's 7. They are as steep as a lattice's, and as rough, flecked and white at
+	// as many of their widths a second.
+	Ripple float32
+	// Least is how fast its running water runs at the least over a level's meshes telling the way
+	// it runs, in world units a second; zero lets it stand where it lies level.
+	Least float32
 }
 
 // DetailPx is the side a Detail's tile is baked at, in pixels; an Image of another size is

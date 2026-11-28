@@ -211,3 +211,44 @@ func TestALevelsMeshesHaveTheWorldPhotographNoSheetOfWhatStandsAsTheLatticeHasIt
 		}
 	}
 }
+
+// TestAMappedGroundsRunningWaterTellsHowWideItRipplesAndHowSlowItRunsAtTheLeast styles a kind
+// of a mapped level's ground as running water rippling 0.8 m wide and never slower than 0.32 m
+// a second, a second as running water styled no further and a third as still water: the first
+// kind's column under its water tells its ripples' width in hundredths of a metre and its least
+// speed in 65535ths of the fastest flow, the others none.
+func TestAMappedGroundsRunningWaterTellsHowWideItRipplesAndHowSlowItRunsAtTheLeast(t *testing.T) {
+	g, err := grid.DefaultGrids{}.Mosaic(mappedLevel(t), 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := world.NewPlugin(world.Config{
+		Space:    world.SpaceCfg{Width: 512, Height: 256},
+		Entities: world.EntitiesCfg{MaxCount: 8, MinSize: 1, MaxSize: 16},
+		Heights:  true,
+	})
+	brd := board.NewPlugin(g, &cell.MultipleOccupancy{}, w)
+	kinds := brd.Read(0).CellKinds()
+	for _, name := range []string{"stream", "levada", "sea"} {
+		kinds.Define(name, cell.Kind{Pace: 1, Allows: cell.Water})
+	}
+	brd.Res.Laid.Surfaces = map[uint8]string{2: "stream", 5: "levada", 9: "sea"}
+	topo := topography.NewPlugin(w, brd, nil, topography.Config{})
+	topo.Style("stream", painter.Style{Shine: 0.9, Flow: 10.75, Ripple: 0.8, Least: 0.32})
+	topo.Style("levada", painter.Style{Shine: 0.9, Flow: 0.25})
+	topo.Style("sea", painter.Style{Shine: 0.9, Ripple: 3, Least: 1})
+	// 0.32 m a second of 64: 327.68 65535ths
+	want := map[int][4]byte{2: {80, 0, 328 & 255, 328 >> 8}}
+	rows := topo.SurfaceLooks(false)
+	if len(rows) != 3*4*256 {
+		t.Fatalf("%d bytes of the kinds' looks under their colours, want three rows", len(rows))
+	}
+	for k := range 256 {
+		if got := [4]byte(rows[4*(512+k) : 4*(512+k)+4]); got != want[k] {
+			t.Errorf("the kind %d's running water %v, want %v", k, got, want[k])
+		}
+	}
+	if got := [4]byte(rows[4*(256+2) : 4*(256+2)+4]); got != [4]byte{0, 230, 43, 0} {
+		t.Errorf("the stream's water %v, want its shine and flow as ever", got)
+	}
+}

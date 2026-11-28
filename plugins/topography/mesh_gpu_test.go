@@ -22,6 +22,7 @@ import (
 	"github.com/kjkrol/gram/plugins/board/grid"
 	"github.com/kjkrol/gram/plugins/board/mapfile"
 	"github.com/kjkrol/gram/plugins/cameras/cameratest"
+	"github.com/kjkrol/gram/plugins/light"
 	"github.com/kjkrol/gram/plugins/topography"
 	"github.com/kjkrol/gram/plugins/topography/internal/topotest"
 	"github.com/kjkrol/gram/plugins/topography/painter"
@@ -240,18 +241,32 @@ func seaPicture(t *testing.T, level *mapfile.File, width, height int, cam interf
 
 // meshPictures are level drawn width by height through cam once tiles of its tiles' meshes
 // are read, its surfaces' kinds sea, land and rock, all of the water's colour, styled so: as
-// many frames as asked, apart in the world's time and the composer's between them
+// many frames as asked, apart in the world's time and the composer's between them, with what
+// the sources also put on the frame
 func meshPictures(t *testing.T, level *mapfile.File, width, height int, cam interface {
 	camera.Camera
 	sector.Observers
-}, tiles int, styled func(*topography.Plugin), frames int, apart time.Duration) [][]byte {
+}, tiles int, styled func(*topography.Plugin), frames int, apart time.Duration,
+	also ...render.Source) [][]byte {
+	t.Helper()
+	return meshPicturesOver(t, level, [2]int{width, height}, width, height, cam, tiles, styled,
+		frames, apart, also...)
+}
+
+// meshPicturesOver are meshPictures of a world space wide and high
+func meshPicturesOver(t *testing.T, level *mapfile.File, space [2]int, width, height int,
+	cam interface {
+		camera.Camera
+		sector.Observers
+	}, tiles int, styled func(*topography.Plugin), frames int, apart time.Duration,
+	also ...render.Source) [][]byte {
 	t.Helper()
 	g, err := grid.DefaultGrids{}.Mosaic(level, 7)
 	if err != nil {
 		t.Fatal(err)
 	}
 	w := world.NewPlugin(world.Config{
-		Space:    world.SpaceCfg{Width: uint32(width), Height: uint32(height)},
+		Space:    world.SpaceCfg{Width: uint32(space[0]), Height: uint32(space[1])},
 		Entities: world.EntitiesCfg{MaxCount: 8, MinSize: 4, MaxSize: 4},
 		Heights:  true,
 		Sectors:  world.SectorsCfg{Buckets: 4},
@@ -292,7 +307,7 @@ func meshPictures(t *testing.T, level *mapfile.File, width, height int, cam inte
 	w.Write().NewView(cam)
 	screen := render.NewImage(width, height)
 	defer screen.Deallocate()
-	composer := render.NewComposer(ctx.Sources()...)
+	composer := render.NewComposer(append(ctx.Sources(), also...)...)
 	read := func() (n, reading int) {
 		p.Read(0).Reporter().Report(func(label, value string) {
 			if label == "Meshes" {
@@ -641,5 +656,301 @@ func TestAMappedStreamRunsDownItsSlopeAndLevelWaterRunsNowhere(t *testing.T) {
 	}
 	if most > 2 {
 		t.Errorf("the level water's colour changed by %d between the frames, want it still", most)
+	}
+}
+
+// wayTile is a tile of wayLevel: the kind of its surface, how far it falls to the east over its
+// side and the way up its corners tell
+type wayTile struct {
+	kind uint8
+	fall float32
+	up   [3]float32
+}
+
+// the way up a corner of running water tells where its water runs east, or west
+var (
+	runsEast = [3]float32{0.5, 0, 1}
+	runsWest = [3]float32{-0.5, 0, 1}
+	upright  = [3]float32{0, 0, 1}
+)
+
+// wayLevel is a level of tiles of 256 x 256 m in a row, a cell each, the ground of each a
+// square as its wayTile says, at the standard scale and the strategic one, and from afar
+func wayLevel(t *testing.T, tiles []wayTile) *mapfile.File {
+	t.Helper()
+	return wayLevelFrom(t, 0, tiles)
+}
+
+// wayLevelFrom is wayLevel's tiles from the column from on, none west of them
+func wayLevelFrom(t *testing.T, from int, tiles []wayTile) *mapfile.File {
+	t.Helper()
+	dir := t.TempDir()
+	square := func(b geom.AABB, origin geom.Vec, tile wayTile,
+		finest, coarsest uint8) mapfile.GroundMesh {
+		m := mapfile.GroundMesh{Square: b, Finest: finest, Coarsest: coarsest}
+		for _, c := range [4]geom.Vec{b.TopLeft, geom.NewVec(b.BottomRight.X, b.TopLeft.Y),
+			geom.NewVec(b.TopLeft.X, b.BottomRight.Y), b.BottomRight} {
+			h := 10 + tile.fall*(b.BottomRight.X-c.X)/256
+			w, ok := mapfile.PackVertex(mapfile.GroundVertex{At: c, Height: h, Up: tile.up,
+				Kind: tile.kind}, origin, 0, heightStep)
+			if !ok {
+				t.Fatal("a corner the mesh cannot tell")
+			}
+			m.Vertices = append(m.Vertices, w[:]...)
+		}
+		m.Indices = []uint32{0, 1, 2, 1, 3, 2}
+		return m
+	}
+	for k, tile := range tiles {
+		col := from + k
+		x := float32(256 * col)
+		origin := geom.NewVec(x, 0)
+		b := geom.NewAABB(origin, geom.NewVec(x+256, 256))
+		ring := []mapfile.Corner{{At: b.TopLeft}, {At: geom.NewVec(x+256, 0)},
+			{At: b.BottomRight}, {At: geom.NewVec(x, 256)}}
+		cells := []mapfile.Cell{{ID: uint32(k), Kind: 17, Anchor: geom.NewVec(x+1, 1),
+			Middle: geom.NewVec(x+128, 128), Height: 10, Box: b,
+			Rings: [][]mapfile.Corner{ring}}}
+		if err := mapfile.KeepCells(dir, col, 0, 7, cells); err != nil {
+			t.Fatal(err)
+		}
+		g := &mapfile.Ground{Origin: origin, Step: heightStep, Meshes: []mapfile.GroundMesh{
+			square(b, origin, tile, 2, 3), square(b, origin, tile, 4, 4)}}
+		if err := mapfile.KeepGround(dir, 0, col, 0, g); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// from afar, a tile of tier 3 eight of tier 0 across
+	west, east := 256*from, 256*(from+len(tiles))
+	for col := west / 2048; col <= (east-1)/2048; col++ {
+		origin := geom.NewVec(float32(2048*col), 0)
+		box := geom.NewAABB(geom.NewVec(float32(max(2048*col, west)), 0),
+			geom.NewVec(float32(min(2048*col+2048, east)), 256))
+		far := &mapfile.Ground{Origin: origin, Step: heightStep, Meshes: []mapfile.GroundMesh{
+			square(box, origin, wayTile{up: upright}, 5, 5)}}
+		if err := mapfile.KeepGround(dir, 3, col, 0, far); err != nil {
+			t.Fatal(err)
+		}
+	}
+	manifest := fmt.Sprintf("size: [%d, 256]\ntiles: {side: 256, tiers: [0, 3], "+
+		"board: {rules: 7}, ground: {format: 3, tolerances: {L2: 0.25, L4: 2, L5: 4}}}\n",
+		256*(from+len(tiles)))
+	if err := os.WriteFile(filepath.Join(dir, "level.yaml"), []byte(manifest), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	level, err := mapfile.Load(os.DirFS(dir), "level.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return level
+}
+
+// shiftEast is how many pixels east the second of two pictures width wide shows the first's
+// tile beginning at x0 carried, the shift whose rows differ the least
+func shiftEast(pix [][]byte, width, x0 int) int {
+	best, least := 0, math.Inf(1)
+	for s := -8; s <= 8; s++ {
+		sum := 0.0
+		for x := x0 + 16; x < x0+240; x++ {
+			for y := 64; y < 192; y += 8 {
+				d := float64(pix[1][4*(y*width+x)]) - float64(pix[0][4*(y*width+x-s)])
+				sum += d * d
+			}
+		}
+		if sum < least {
+			best, least = s, sum
+		}
+	}
+	return best
+}
+
+// TestAMappedStreamRunsTheWayItsCornersTellNeverSlowerThanItsLeast draws, twice two fifths of a
+// second apart, three tiles of running water never slower than 10 m a second where its corners
+// tell its way: level and telling it runs east, its ripples carried east; level and telling
+// nothing, still; falling to the east and telling it runs west, carried west, up its slope.
+func TestAMappedStreamRunsTheWayItsCornersTellNeverSlowerThanItsLeast(t *testing.T) {
+	gputest.Need(t)
+	const width, height = 768, 256
+	cam := near{cameratest.NewFromSpace(width, height, 0)}
+	level := wayLevel(t, []wayTile{{up: runsEast}, {up: upright}, {fall: 64, up: runsWest}})
+	pix := meshPictures(t, level, width, height, cam, 3, func(p *topography.Plugin) {
+		p.Style("sea", painter.Style{Shine: 0.9, Flow: 30, Least: 10})
+	}, 2, 2*time.Second/5)
+	if s := shiftEast(pix, width, 0); s < 2 {
+		t.Errorf("the level water told to run east carried %d px east in two fifths of a "+
+			"second, want 2 px or more", s)
+	}
+	most := 0
+	for y := 64; y < 192; y++ {
+		for x := 256 + 16; x < 496; x++ {
+			for c := range 3 {
+				d := int(pix[1][4*(y*width+x)+c]) - int(pix[0][4*(y*width+x)+c])
+				most = max(most, d, -d)
+			}
+		}
+	}
+	if most > 2 {
+		t.Errorf("the level water told no way changed its colour by %d, want it still", most)
+	}
+	if s := shiftEast(pix, width, 512); s > -2 {
+		t.Errorf("the falling water told to run west carried %d px east in two fifths of a "+
+			"second, want 2 px or more west", s)
+	}
+}
+
+// TestAMappedRunningWaterIsLitLyingLevelWhateverItsWayUpTells draws, under a sun in the west, a
+// kind of running water that does not shine and one that is no water, each level and with
+// corners telling the way they run east and telling nothing: the water's two tiles are alike,
+// the other kind's are not.
+func TestAMappedRunningWaterIsLitLyingLevelWhateverItsWayUpTells(t *testing.T) {
+	gputest.Need(t)
+	const width, height = 1024, 256
+	cam := near{cameratest.NewFromSpace(width, height, 0)}
+	level := wayLevel(t, []wayTile{{kind: 1, up: runsEast}, {kind: 1, up: upright},
+		{kind: 2, up: runsEast}, {kind: 2, up: upright}})
+	pix := meshPictures(t, level, width, height, cam, 4, func(p *topography.Plugin) {
+		p.Style("land", painter.Style{Flow: 30})
+	}, 1, 0, framing{sun: light.Distant{Dir: [3]float32{-0.6, 0, 0.8}, Strength: 0.8,
+		Ambient: 0.2}})[0]
+	apart := func(a, b int) int {
+		most := 0
+		for y := 32; y < 224; y++ {
+			for x := 32; x < 224; x++ {
+				for c := range 3 {
+					d := int(pix[4*(y*width+a+x)+c]) - int(pix[4*(y*width+b+x)+c])
+					most = max(most, d, -d)
+				}
+			}
+		}
+		return most
+	}
+	if d := apart(0, 256); d > 1 {
+		t.Errorf("the running water told to run east lit %d apart from the one told nothing, "+
+			"want them alike", d)
+	}
+	if d := apart(512, 768); d < 4 {
+		t.Errorf("the ground whose way up leans east lit %d apart from the upright, want the "+
+			"light to tell them apart", d)
+	}
+}
+
+// TestAMappedStreamRipplesAsWideAsItsStyleSays draws three kinds of running water from above, a
+// pixel a metre, level and told to run east as many of their ripples' widths a second, those 8 m
+// wide, as the style leaves them and 32 m wide: the picture of each stays alike over a stretch
+// about as long as its ripples are wide, the lattice's 7 m where the style says none.
+func TestAMappedStreamRipplesAsWideAsItsStyleSays(t *testing.T) {
+	gputest.Need(t)
+	const width, height = 768, 256
+	cam := near{cameratest.NewFromSpace(width, height, 0)}
+	level := wayLevel(t, []wayTile{{kind: 0, up: runsEast}, {kind: 1, up: runsEast},
+		{kind: 2, up: runsEast}})
+	pix := meshPictures(t, level, width, height, cam, 3, func(p *topography.Plugin) {
+		p.Style("sea", painter.Style{Shine: 0.9, Flow: 30, Ripple: 8, Least: 10})
+		p.Style("land", painter.Style{Shine: 0.9, Flow: 30, Least: 8.75})
+		p.Style("rock", painter.Style{Shine: 0.9, Flow: 30, Ripple: 32, Least: 40})
+	}, 1, 0)[0]
+	// the shift east at which the tile's rows are alike less than half as much as unshifted
+	alike := func(x0 int) int {
+		var rows [][]float64
+		for y := 16; y < 240; y++ {
+			row := make([]float64, 0, 224)
+			mean := 0.0
+			for x := x0 + 16; x < x0+240; x++ {
+				o := 4 * (y*width + x)
+				v := float64(pix[o]) + float64(pix[o+1]) + float64(pix[o+2])
+				row = append(row, v)
+				mean += v
+			}
+			mean /= float64(len(row))
+			for i := range row {
+				row[i] -= mean
+			}
+			rows = append(rows, row)
+		}
+		at := func(lag int) float64 {
+			sum := 0.0
+			for _, row := range rows {
+				for i := 0; i+lag < len(row); i++ {
+					sum += row[i] * row[i+lag]
+				}
+			}
+			return sum / float64(len(rows[0])-lag)
+		}
+		whole := at(0)
+		for lag := 1; lag < 64; lag++ {
+			if at(lag) < whole/2 {
+				return lag
+			}
+		}
+		return 64
+	}
+	eight, none, wide := alike(0), alike(256), alike(512)
+	t.Logf("alike over %d, %d and %d px", eight, none, wide)
+	if r := float64(wide) / float64(eight); r < 2.5 || r > 6 {
+		t.Errorf("ripples 32 m wide alike over %d px and 8 m wide over %d, want about four "+
+			"times as far", wide, eight)
+	}
+	if r := float64(none) / float64(eight); r < 0.6 || r > 1.1 {
+		t.Errorf("ripples the style leaves alike over %d px and 8 m wide over %d, want the "+
+			"lattice's 7 m", none, eight)
+	}
+}
+
+// TestAMappedStreamRipplesAsFarFromTheWorldsCornerAsNearIt draws a tile of running water told to
+// run east by the world's corner and the same some 680 km east of it, where its ripples are as
+// many of their widths off the corner as the island's in metres: they show as they do near it,
+// over the tile's west stretch, which this world draws alive at both places.
+func TestAMappedStreamRipplesAsFarFromTheWorldsCornerAsNearIt(t *testing.T) {
+	gputest.Need(t)
+	const far = 2656
+	styled := func(p *topography.Plugin) {
+		p.Style("sea", painter.Style{Shine: 0.9, Flow: 30, Ripple: 8, Least: 20})
+	}
+	corner := near{cameratest.NewFromSpace(256, 256, 0)}
+	here := spread(24, 104, meshPictures(t, wayLevel(t, []wayTile{{up: runsEast}}), 256, 256,
+		corner, 1, styled, 1, 0)[0])
+	cam := near{cameratest.NewFromSpace(256*(far+1), 256, 0,
+		geom.NewAABBAt(geom.NewVec(256*far, 0), 256, 256))}
+	level := wayLevelFrom(t, far, []wayTile{{up: runsEast}})
+	there := spread(24, 104, meshPicturesOver(t, level, [2]int{256 * (far + 1), 256}, 256, 256,
+		cam, 1, styled, 1, 0)[0])
+	t.Logf("the water's tone spread %.1f by the corner, %.1f far off it", here, there)
+	if here < 3 {
+		t.Fatalf("the water by the corner spread %.1f, want its ripples seen", here)
+	}
+	if there < 0.6*here {
+		t.Errorf("the water far off the corner spread %.1f, %.1f by it: want its ripples seen "+
+			"as well", there, here)
+	}
+}
+
+// spread is how far the tone of a picture 256 px wide strays from its mean between the columns
+// from and to, the rows but the top and the bottom 16
+func spread(from, to int, pix []byte) float64 {
+	var sum, sq, n float64
+	for y := 16; y < 240; y++ {
+		for x := from; x < to; x++ {
+			o := 4 * (y*256 + x)
+			v := float64(pix[o]) + float64(pix[o+1]) + float64(pix[o+2])
+			sum += v
+			sq += v * v
+			n++
+		}
+	}
+	return math.Sqrt(sq/n - sum*sum/n/n)
+}
+
+// TestAMappedStreamIsFleckedWhereItsFinerRipplesAreNotDrawn draws a tile of running water quick
+// enough to fleck, from above, a pixel a metre, its ripples 4 m wide: their finer size, 2 m, is
+// not drawn, and the water is flecked all the same.
+func TestAMappedStreamIsFleckedWhereItsFinerRipplesAreNotDrawn(t *testing.T) {
+	gputest.Need(t)
+	cam := near{cameratest.NewFromSpace(256, 256, 0)}
+	pix := meshPictures(t, wayLevel(t, []wayTile{{up: runsEast}}), 256, 256, cam, 1,
+		func(p *topography.Plugin) {
+			p.Style("sea", painter.Style{Shine: 0.9, Flow: 30, Ripple: 4, Least: 20})
+		}, 1, 0)[0]
+	if d := spread(16, 240, pix); d < 10 {
+		t.Errorf("the water's tone spread %.1f, want it flecked", d)
 	}
 }

@@ -353,8 +353,8 @@ func NewPlugin(worldPlugin *world.Plugin, boardPlugin *board.Plugin, lightPlugin
 // surfaceKinds is how each kind of a mapped level's ground looks (mesh.Config.Kinds), its
 // kind of cell's: its look's middle pixel on the board's atlas, black for a kind of none, its
 // painter.Detail's tile and side and its kind's Sway, and its Style's Shine where its water is
-// still, else its Shine and Flow; and the painter's copies of the details at their own size
-// and smaller. Nil till the atlas is closed.
+// still, else its Shine, Flow, Ripple and Least; and the painter's copies of the details at
+// their own size and smaller. Nil till the atlas is closed.
 func (p *Plugin) surfaceKinds() (kinds, copies *render.Image) {
 	b := p.boardPlugin.Read(0)
 	atlas := b.Atlas()
@@ -362,7 +362,7 @@ func (p *Plugin) surfaceKinds() (kinds, copies *render.Image) {
 		return nil, nil
 	}
 	if p.kinds == nil {
-		p.kinds = render.NewImage(256, 3)
+		p.kinds = render.NewImage(256, 4)
 		for k := range 256 {
 			name, ok := b.Surface(uint8(k))
 			if !ok {
@@ -379,17 +379,17 @@ func (p *Plugin) surfaceKinds() (kinds, copies *render.Image) {
 	details, baked := p.painter.Details()
 	if p.kindsAt != baked+1 {
 		p.kindsAt = baked + 1
-		p.kinds.SubImage(image.Rect(0, 1, 256, 3)).WritePixels(p.surfaceLooks(details != nil))
+		p.kinds.SubImage(image.Rect(0, 1, 256, 4)).WritePixels(p.surfaceLooks(details != nil))
 	}
 	return p.kinds, p.painter.DetailCopies()
 }
 
-// surfaceLooks is the second and the third row of surfaceKinds, a kind's detail none where
-// detailed is false
+// surfaceLooks is the second, the third and the fourth row of surfaceKinds, a kind's detail
+// none where detailed is false
 func (p *Plugin) surfaceLooks(detailed bool) []byte {
 	b := p.boardPlugin.Read(0)
 	scale := p.worldPlugin.Read(0).Scale()
-	rows := make([]byte, 2*4*256)
+	rows := make([]byte, 3*4*256)
 	for k := range 256 {
 		name, ok := b.Surface(uint8(k))
 		if !ok {
@@ -403,6 +403,11 @@ func (p *Plugin) surfaceLooks(detailed bool) []byte {
 		} else {
 			rows[4*(256+k)+1] = shine
 			rows[4*(256+k)+2] = byte(min(style.Flow/water.FlowSpan, 1)*255 + 0.5)
+			width := uint16(min(max(style.Ripple, 0)*mesh.RippleStep+0.5, 65535))
+			least := uint16(min(max(style.Least, 0)/water.FlowSpan, 1)*65535 + 0.5)
+			o := 4 * (512 + k)
+			rows[o], rows[o+1] = byte(width), byte(width>>8)
+			rows[o+2], rows[o+3] = byte(least), byte(least>>8)
 		}
 		o := 4 * k
 		rows[o+3] = byte(min(max(kind.Kind().Sway, 0), 1)*255 + 0.5)

@@ -76,7 +76,9 @@
 // shallows of a colour of their own, its bed darker under the water. Over a mapped grid the sea
 // is the level's ground at 0 turned to its shallows as deep as the level's sea's depths tell
 // (board/mapfile's Sea), its bed unseen, and a kind whose style runs (painter.Style.Flow) runs
-// down the slope of the ground's own triangles, level water lying still.
+// lying level, its ripples as wide as its style says: the way its corners' ways up tell where
+// they lean off the upright, never slower than its style's least, else down the slope of the
+// ground's own triangles, level water lying still.
 //
 // # Drawing and commands
 //
