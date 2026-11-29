@@ -51,6 +51,22 @@ func taking(takes [Kinds]render.Taking, k Kind) render.Taking {
 	return takes[k]
 }
 
+// cliffLeast is how high a face down a step stands to be drawn as a cliff, metres: lower, the
+// shore's own step and a field's terrace are the ground they part
+const cliffLeast = 1.5
+
+// cliffOf is the surface a triangle of the ground's own is drawn as where it is a cliff's face
+// (Baking.Cliff), false where it is none or none is told
+func cliffOf(p []float32, cliff uint8) (Kind, bool) {
+	if cliff == 0 || !stepFace(p) {
+		return 0, false
+	}
+	if max(p[2], p[5], p[8])-min(p[2], p[5], p[8]) < cliffLeast {
+		return 0, false
+	}
+	return Kinds + Kind(cliff-1), true
+}
+
 // atSea reports whether a triangle of a surface lies at the heights' zero or under, each corner
 // as a level keeps it in steps of step: the sea's, whatever cell its point lies in
 func atSea(s lib.Mesh, t int, step float32) bool {
@@ -140,6 +156,10 @@ func (w *covering) kinds(s lib.Mesh) ([]Kind, error) {
 		}
 		if atSea(s, t, w.k.step) {
 			out[t] = Sea
+			continue
+		}
+		if k, ok := cliffOf(s.Positions[9*t:9*t+9], w.k.b.Cliff); ok {
+			out[t] = k
 			continue
 		}
 		var id uid.UID64
@@ -324,13 +344,14 @@ type coveredAfar struct {
 	cells []*mapfile.Cell
 	drawn []uint8
 	by    map[[2]int32][]int32
+	cliff uint8
 }
 
 func (k *baking) coveredAfar() *coveredAfar {
 	if k.b.Cover == nil {
 		return nil
 	}
-	a := &coveredAfar{by: map[[2]int32][]int32{}}
+	a := &coveredAfar{by: map[[2]int32][]int32{}, cliff: k.b.Cliff}
 	byID := map[uint32]*mapfile.Cell{}
 	for _, cs := range k.cells {
 		for i := range cs {
@@ -380,6 +401,10 @@ func (a *coveredAfar) kinds(s lib.Mesh, step float32) []Kind {
 		}
 		if atSea(s, t, step) {
 			out[t] = Sea
+			continue
+		}
+		if k, ok := cliffOf(s.Positions[9*t:9*t+9], a.cliff); ok {
+			out[t] = k
 			continue
 		}
 		for _, n := range a.by[squareOf(at[t])] {

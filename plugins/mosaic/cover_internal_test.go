@@ -422,3 +422,26 @@ func drawnByHand(t *testing.T, rows []handRow) map[float32][]Kind {
 	}
 	return out
 }
+
+func TestAFaceDownAStepAsHighAsAManIsACliffsWhereOneIsTold(t *testing.T) {
+	face := func(low, high float32) []float32 {
+		return []float32{0, 0, high, 0, 0, low, 4, 0, low}
+	}
+	fan := []float32{0, 0, 5, 4, 0, 0, 0, 4, 0}
+	for _, c := range []struct {
+		name  string
+		p     []float32
+		cliff uint8
+		want  Kind
+		ok    bool
+	}{
+		{"a face of two metres", face(0, 2), 3, Kinds + 2, true},
+		{"the shore's own step", face(0, 0.5), 3, 0, false},
+		{"a slope's own triangle", fan, 3, 0, false},
+		{"no cliff told", face(0, 2), 0, 0, false},
+	} {
+		if k, ok := cliffOf(c.p, c.cliff); k != c.want || ok != c.ok {
+			t.Errorf("%s: drawn as %d, %v; want %d, %v", c.name, k, ok, c.want, c.ok)
+		}
+	}
+}

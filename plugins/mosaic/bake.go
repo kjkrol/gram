@@ -56,6 +56,9 @@ type Baking struct {
 	// Islet is the cover the land of a cell of the sea's is drawn as where no cell of the
 	// ground's own lies beside it: an islet; 0, the ground's own.
 	Islet uint8
+	// Cliff is the cover a face down a step of the ground's own or of a road's bank is drawn
+	// as where it stands a man's height: a cliff, a cutting's wall; 0, the ground's own.
+	Cliff uint8
 	// Water is how the level's open streams and channels are drawn, their water the surfaces
 	// Stream and Channel, a stream's in a bed cut into the ground; zero, DefaultWater.
 	Water Water

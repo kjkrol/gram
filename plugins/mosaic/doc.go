@@ -42,8 +42,9 @@
 // junction's middle, a square, the land between roads, a footway, a green strip, a track, a
 // crossing, steps or a car park, a stream's water or a channel's, the ground's own as the cover
 // of the cell its own point lies in, near and from afar, and near, over a board's cell and on a
-// road's bank, as the cover told its own outline; a game's level names the kind of cell each is
-// drawn as, whose look colours it.
+// road's bank, as the cover told its own outline, a face down a step of theirs as high as a man
+// as the cover a map maker tells a cliff's ([Baking]); a game's level names the kind of cell
+// each is drawn as, whose look colours it.
 //
 // A level's coastlines end the ground on their line, the sea beyond lying at zero, no cell of
 // the game's moved, and tell the sea's surf how far off the shore it lies as far as 20 m out: a
