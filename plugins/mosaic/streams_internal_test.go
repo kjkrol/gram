@@ -13,6 +13,7 @@ import (
 	"github.com/kjkrol/gram/internal/f32"
 	"github.com/kjkrol/gram/plugins/board/mapfile"
 	"github.com/kjkrol/gram/plugins/mosaic/site"
+	"github.com/kjkrol/mosaic/plane"
 )
 
 // TestABedNeverRisesDownstreamButWhereItWouldPassItsCut lays a stream's bed along a line over a
@@ -586,5 +587,114 @@ func TestAStreamsBedGoesOnToTheSea(t *testing.T) {
 				"coastline", h-water, along(f), (shore-f)*long)
 			break
 		}
+	}
+}
+
+// TestAStreamsBedEndsAtTheCoastlineBesideAGamesPointAtSea bakes testdata/flat with its hill's
+// coastline drawn 0.6 m inside a game's point on its southern flank and a stream running down the
+// flank into the sea a metre and a half beside the point, within the bed's reach of its end: none
+// of its bed is drawn past the coastline round the mouth, and its water still meets the sea.
+func TestAStreamsBedEndsAtTheCoastlineBesideAGamesPointAtSea(t *testing.T) {
+	flat, err := Load(os.DirFS("testdata/flat"), "level.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	flat = flat.filled()
+	centre := geom.NewVec(1408, 640)
+	games := func(m Map) []geom.Vec {
+		var at []geom.Vec
+		g := newGround(m, 2048, 2048)
+		for i := range g.parts {
+			for _, p := range plane.Relief(g.parts[i].box, m.Apart, m.Seed, m.choosing(),
+				m.Rungs) {
+				if p.Keep >= within {
+					at = append(at, p.At)
+				}
+			}
+		}
+		return at
+	}
+	var post geom.Vec
+	for _, at := range games(flat) {
+		if d := at.Sub(centre); d.Y > 300 && f32.Hypot(d.X, d.Y) < 420 {
+			post = at
+			break
+		}
+	}
+	d := post.Sub(centre)
+	r, angle := f32.Hypot(d.X, d.Y), math.Atan2(float64(d.Y), float64(d.X))
+	var ring []geom.Vec
+	for k := range 96 {
+		a := angle + 2*math.Pi*float64(k)/96
+		ring = append(ring, geom.NewVec(centre.X+(r-0.6)*float32(math.Cos(a)),
+			centre.Y+(r-0.6)*float32(math.Sin(a))))
+	}
+	coasted := coastedFlatBy(t, ring)
+	m, err := Load(coasted, "level.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m = m.filled()
+	c := m.coast
+	if !slices.Contains(games(m), post) || c.land(post) || !c.near(post, 0.9) {
+		t.Fatalf("the game's point %v lies no longer just out at sea", post)
+	}
+	// the line straight down the flank a metre and a half beside the point, a metre past the
+	// coastline
+	turn := angle + 1.5/float64(r)
+	way := geom.NewVec(float32(math.Cos(turn)), float32(math.Sin(turn)))
+	along := func(d float32) geom.Vec { return geom.NewVec(centre.X+way.X*d, centre.Y+way.Y*d) }
+	shore := r - 10
+	for c.land(along(shore)) {
+		shore += 0.01
+	}
+	line := [][2]float64{{float64(along(shore - 80).X), float64(along(shore - 80).Y)},
+		{float64(along(shore + 1).X), float64(along(shore + 1).Y)}}
+	read := bakedFlatOf(t, streamedOver(t, coasted, line), Baking{Water: Water{Stone: 2}})
+	mouth := along(shore)
+	var near []keptTriangle
+	past := map[Kind]float32{}
+	for row := range 4 {
+		for col := range 4 {
+			g, err := read.GroundOf(0, col, row)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for i, ms := range keptTriangles(t, g) {
+				if g.Meshes[i].Finest > 3 {
+					continue
+				}
+				for _, tr := range ms {
+					if d := tr.at[0].Sub(mouth); d.X*d.X+d.Y*d.Y < 120*120 {
+						near = append(near, tr)
+					}
+					// the standard scale's mesh alone, each triangle in its own square
+					a, b, e := tr.at[0], tr.at[1], tr.at[2]
+					mid := geom.NewVec((a.X+b.X+e.X)/3, (a.Y+b.Y+e.Y)/3)
+					if g.Meshes[i].Finest > 2 || g.Meshes[i].Coarsest < 2 ||
+						!inSquare(mid, g.Meshes[i].Square) || c.land(mid) || c.near(mid, 1) {
+						continue
+					}
+					// the bed's water and its floor, the second cover
+					if d := mid.Sub(mouth); d.X*d.X+d.Y*d.Y < 40*40 &&
+						(tr.kind == Stream || tr.kind >= Kinds) {
+						past[tr.kind] += f32.Abs((b.X-a.X)*(e.Y-a.Y)-(e.X-a.X)*(b.Y-a.Y)) / 2
+					}
+				}
+			}
+		}
+	}
+	if len(past) > 0 {
+		t.Errorf("past the coastline round the mouth at %v, the game's point at %v, the bed is "+
+			"drawn over m² by kind %v", mouth, post, past)
+	}
+	last := float32(-1)
+	for d := shore - 20; d < shore; d += 0.25 {
+		if k, ok := kindIn(near, along(d)); ok && k == Stream {
+			last = d
+		}
+	}
+	if last < 0 || shore-last > 2.5 {
+		t.Errorf("the stream's water ends %.1f m short of the coastline", shore-last)
 	}
 }

@@ -206,12 +206,17 @@ func newBeds(m Map, all []mapfile.Feature, w Water) *beds {
 // the sea's there
 func (s *bedSample) ashore(c *coast) bool {
 	for _, o := range [...]float32{0, s.edge(), -s.edge(), s.reach(), -s.reach()} {
-		at := geom.NewVec(s.at.X+s.across.X*o, s.at.Y+s.across.Y*o)
-		if !c.land(at) || c.near(at, shoreApart) {
+		if !ashore(c, geom.NewVec(s.at.X+s.across.X*o, s.at.Y+s.across.Y*o)) {
 			return false
 		}
 	}
 	return true
+}
+
+// ashore reports whether a bed's point may stand at a place: on the land clear of a shore's
+// pairs, nil no coast; nearer the line its cell would reach out over the sea between them
+func ashore(c *coast, at geom.Vec) bool {
+	return c == nil || c.land(at) && !c.near(at, shoreApart)
 }
 
 // edge is how far across its line the rows holding the water's edges stand, the water's width
@@ -923,7 +928,7 @@ func (k *baking) lay(g *ground, groups map[uid.UID64]plane.Group, laid,
 			at := geom.NewVec(s.at.X+d.X/long, s.at.Y+d.Y/long)
 			for _, o := range [...]float32{0, 1, -1, 2, -2} {
 				p := geom.NewVec(at.X+s.across.X*o*s.edge(), at.Y+s.across.Y*o*s.edge())
-				if kind, ok := k.bedKind(g.plane, groups, p); ok {
+				if kind, ok := k.bedKind(g.plane, groups, p); ok && ashore(k.m.coast, p) {
 					put(kind, plane.Point{At: p, Height: max(k.m.Ground(p), s.bed)})
 				}
 			}
@@ -988,9 +993,9 @@ func (k *baking) lay(g *ground, groups map[uid.UID64]plane.Group, laid,
 	return count
 }
 
-// shield puts four of the picture's points round a game's point within a bed, a stream's
-// between its walls, at the water's height and in its step, so the point's cell there is a post
-// no wider than they lie apart
+// shield puts four of the picture's points round a game's point within a bed laid ashore, a
+// stream's between its walls, at the water's height and in its step, so the point's cell there is
+// a post no wider than they lie apart
 func (k *baking) shield(g *ground, groups map[uid.UID64]plane.Group, at geom.Vec,
 	put func(Kind, plane.Point)) {
 	var near bedSample
@@ -1002,7 +1007,10 @@ func (k *baking) shield(g *ground, groups map[uid.UID64]plane.Group, at geom.Vec
 		}
 		return true
 	})
-	if line == nil || off >= max(near.wall, near.edge()) {
+	// a point past the bed's end by the shore or out at sea stands as its own: four of a floor's
+	// round it there would reach out over the sea
+	if line == nil || off >= max(near.wall, near.edge()) || near.gone ||
+		!ashore(k.m.coast, at) {
 		return
 	}
 	// a road's strip near: the shield's own cells would reach into it
