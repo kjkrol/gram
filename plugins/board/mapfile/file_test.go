@@ -403,3 +403,34 @@ func TestKind_KeysAreTheTagsItsRulesReadAndAllAreAmongKeys(t *testing.T) {
 		}
 	}
 }
+
+func TestTheLandLiesWithinACoastlineAndTheSeaOutsideEveryOne(t *testing.T) {
+	l := load(t, feature(`"natural":"coastline"`, "Polygon",
+		`[[[20,20],[60,20],[60,50],[20,50],[20,20]],[[30,30],[40,30],[40,40],[30,40],[30,30]]]`))
+	land, err := l.Land()
+	if err != nil || land == nil {
+		t.Fatalf("the land of a level with a coastline: %v, %v", land, err)
+	}
+	shore, lake := l.Features[0].Path, l.Features[0].Holes[0]
+	// a tenth of the way from the outline's first corner to its third, the lake's middle, and
+	// as far past the first corner as half the way to the third
+	within := geom.NewVec(0.9*shore[0].X+0.1*shore[2].X, 0.9*shore[0].Y+0.1*shore[2].Y)
+	water := geom.NewVec((lake[0].X+lake[2].X)/2, (lake[0].Y+lake[2].Y)/2)
+	off := geom.NewVec(1.5*shore[0].X-0.5*shore[2].X, 1.5*shore[0].Y-0.5*shore[2].Y)
+	if !land.Holds(within) {
+		t.Fatalf("%v within the coastline is told the sea's", within)
+	}
+	if land.Holds(water) {
+		t.Fatalf("%v in the coastline's hole is told land", water)
+	}
+	if land.Holds(off) {
+		t.Fatalf("%v outside the coastline is told land", off)
+	}
+}
+
+func TestALevelTellingNoCoastlineHasNoLandOfItsOwn(t *testing.T) {
+	land, err := load(t, road(`[[0,0],[30,10]]`)).Land()
+	if err != nil || land != nil {
+		t.Fatalf("the land of a level with no coastline: %v, %v", land, err)
+	}
+}

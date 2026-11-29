@@ -397,3 +397,35 @@ func TestASectorShiftedToL5IsDrawnInItsStrategicMeshOnceRead(t *testing.T) {
 			s.word, len(s.parts))
 	}
 }
+
+// the coast runs down the level's middle, the land west of it; the ground from afar leans on
+// over the sea
+func TestTheGroundPastACoastlineIsTheSeasWhereOnlyTheGroundFromAfarTellsIt(t *testing.T) {
+	dir := keptIn(t, false)
+	coast := `{"type":"FeatureCollection","features":[{"type":"Feature","properties":` +
+		`{"natural":"coastline"},"geometry":{"type":"Polygon","coordinates":` +
+		`[[[-10,-10],[256,-10],[256,266],[-10,266],[-10,-10]]]}}]}`
+	if err := os.WriteFile(filepath.Join(dir, "3", "0_0", "features.geojson"), []byte(coast),
+		0o644); err != nil {
+		t.Fatal(err)
+	}
+	level, err := mapfile.Load(os.DirFS(dir), "level.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	g, err := New(level)
+	if err != nil {
+		t.Fatal(err)
+	}
+	land, sea := geom.NewVec(100, 100), geom.NewVec(400, 100)
+	if h := g.HeightAt(land); !near(h, afar(land.X, land.Y)) {
+		t.Fatalf("the land from afar %.2f m high, want %.2f", h, afar(land.X, land.Y))
+	}
+	if h := g.HeightAt(sea); h != 0 {
+		t.Fatalf("the ground past the coastline %.2f m high from afar, want the sea's 0", h)
+	}
+	read(t, g, unit{1, 0, false})
+	if h := g.HeightAt(sea); !near(h, fine(sea.X, sea.Y)) {
+		t.Fatalf("a mesh read tells %.2f m there, want its own %.2f", h, fine(sea.X, sea.Y))
+	}
+}

@@ -31,6 +31,9 @@ type Ground struct {
 	// vertices cannot be told from one corner and base
 	afar      *joined
 	low, high float32
+	// the land within the level's coastlines, nil where it tells none: the ground from afar
+	// stands on points too sparse to end at a coastline
+	land *mapfile.Land
 
 	mu sync.Mutex
 	// the tiles' meshes read, a tile's at the standard scale or the strategic one each, those
@@ -139,6 +142,10 @@ func New(level *mapfile.File) (*Ground, error) {
 		g.low, g.high = 0, 0
 	}
 	g.afar = join(g.far, geom.NewVec(f32.Round(level.Width/2), f32.Round(level.Height/2)))
+	var err error
+	if g.land, err = level.Land(); err != nil {
+		return nil, err
+	}
 	for range max(runtime.GOMAXPROCS(0)/2, 1) {
 		go g.work()
 	}
@@ -188,6 +195,10 @@ func (g *Ground) heightAt(p geom.Vec) float32 {
 		if h, ok := best.heightAt(p); ok {
 			return h
 		}
+	}
+	// the sea past a coastline lies at zero, where the ground from afar leans on out over it
+	if g.land != nil && !g.land.Holds(p) {
+		return 0
 	}
 	for _, q := range g.far {
 		if within(q.square, p) {
