@@ -542,10 +542,12 @@ func (b *beds) walls(p []float32) bool {
 }
 
 // open reports whether a stream's bed may lie over a cell of the board's of a kind: the land
-// beside a road, never its own strips
+// beside a road and a car park, which a town lays over a stream's stony bed, never a road's own
+// strips
 func open(k site.Kind) bool {
 	switch k {
-	case site.Verge, site.Island, site.Bank, site.Separator, site.Islet, site.Green:
+	case site.Verge, site.Island, site.Bank, site.Separator, site.Islet, site.Green,
+		site.CarPark:
 		return true
 	}
 	return false
