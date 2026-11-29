@@ -1,0 +1,197 @@
+package site_test
+
+import (
+	"testing"
+
+	"github.com/kjkrol/aabbworld/geom"
+	"github.com/kjkrol/gram/internal/f32"
+	"github.com/kjkrol/gram/plugins/board/mapfile"
+	"github.com/kjkrol/gram/plugins/mosaic/site"
+	roads "github.com/kjkrol/gram/plugins/roads/site"
+)
+
+// a ground rising north, a metre in twenty
+func rising(at geom.Vec) float32 { return 10 + at.Y/20 }
+
+// levels is a residential road west to east crossed by a tertiary on a bridge over it and by
+// another in a tunnel under it, and a third going from a tunnel straight on to a bridge over a
+// service road
+func levels(t *testing.T) *roads.Network {
+	t.Helper()
+	v := geom.NewVec
+	bridge := map[string]string{"bridge": "yes", "layer": "1"}
+	tunnel := map[string]string{"tunnel": "yes", "layer": "-1"}
+	ls := []line{
+		{"residential", nil, []geom.Vec{v(0, 300), v(1400, 300)}},
+		{"tertiary", nil, []geom.Vec{v(200, 0), v(200, 240)}},
+		{"tertiary", bridge, []geom.Vec{v(200, 240), v(200, 360)}},
+		{"tertiary", nil, []geom.Vec{v(200, 360), v(200, 600)}},
+		{"tertiary", nil, []geom.Vec{v(600, 0), v(600, 240)}},
+		{"tertiary", tunnel, []geom.Vec{v(600, 240), v(600, 360)}},
+		{"tertiary", nil, []geom.Vec{v(600, 360), v(600, 600)}},
+		{"service", nil, []geom.Vec{v(900, 500), v(1300, 500)}},
+		{"tertiary", nil, []geom.Vec{v(1100, 0), v(1100, 200)}},
+		{"tertiary", tunnel, []geom.Vec{v(1100, 200), v(1100, 420)}},
+		{"tertiary", bridge, []geom.Vec{v(1100, 420), v(1100, 560)}},
+		{"tertiary", nil, []geom.Vec{v(1100, 560), v(1100, 800)}},
+	}
+	var fs []mapfile.Feature
+	for _, l := range ls {
+		fs = append(fs, l.feature())
+	}
+	n, err := roads.NewNetwork(fs, table)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+// deckAt is the deck or the tube of the stretch off the ground whose path begins at a place
+func deckAt(t *testing.T, o *site.Off, at geom.Vec) *site.Deck {
+	t.Helper()
+	for i := range o.Decks {
+		d := &o.Decks[i]
+		for _, end := range []geom.Vec{d.Path[0], d.Path[len(d.Path)-1]} {
+			if end.Sub(at) == (geom.Vec{}) || f32.Hypot(end.X-at.X, end.Y-at.Y) < 0.01 {
+				return d
+			}
+		}
+	}
+	t.Fatalf("no deck at %v among %d", at, len(o.Decks))
+	return nil
+}
+
+// first is the deck's end nearer a place: 0 its path's start, 1 its end
+func first(d *site.Deck, at geom.Vec) int {
+	a, b := d.Path[0], d.Path[len(d.Path)-1]
+	if f32.Hypot(a.X-at.X, a.Y-at.Y) <= f32.Hypot(b.X-at.X, b.Y-at.Y) {
+		return 0
+	}
+	return 1
+}
+
+func TestADeckIsAStraightLineInHeightBetweenTheGroundAtItsEnds(t *testing.T) {
+	o := site.OffGround(levels(t), rising)
+	d := deckAt(t, o, geom.NewVec(200, 240))
+	if d.Tube || d.Mouths != [2]bool{} {
+		t.Fatalf("the bridge is a tube or has mouths: %+v", d)
+	}
+	south := first(d, geom.NewVec(200, 240))
+	// the graded ground over a plane is the plane
+	if want := rising(geom.NewVec(200, 240)); f32.Abs(d.Ends[south]-want) > 0.01 {
+		t.Errorf("the deck's southern end stands at %g, the ground at %g", d.Ends[south], want)
+	}
+	if want := rising(geom.NewVec(200, 360)); f32.Abs(d.Ends[1-south]-want) > 0.01 {
+		t.Errorf("the deck's northern end stands at %g, the ground at %g", d.Ends[1-south], want)
+	}
+	l := d.Length()
+	for _, s := range []float32{0, l / 4, l / 2, l} {
+		want := d.Ends[0] + (d.Ends[1]-d.Ends[0])*s/l
+		if got := d.Height(s, 3); f32.Abs(got-want) > 0.01 {
+			t.Errorf("%g along, the deck stands at %g, its line at %g", s, got, want)
+		}
+	}
+	kerbs := 0
+	for _, b := range d.Bands {
+		switch b.Kind {
+		case site.Pavement, site.Verge:
+			if b.Lift != 0.15 {
+				t.Errorf("a %v band stands %g over the carriageway, its kerb 0.15", b.Kind, b.Lift)
+			}
+			kerbs++
+		case site.Lane:
+			if b.Lift != 0 {
+				t.Errorf("a lane stands %g over the carriageway", b.Lift)
+			}
+		}
+	}
+	if kerbs != 4 || len(d.Bands) != 6 {
+		t.Errorf("the deck's bands are %+v", d.Bands)
+	}
+}
+
+func TestADecksEndMeetsTheRowOfTheGroundRoadGoingOnFromIt(t *testing.T) {
+	n := levels(t)
+	o := site.OffGround(n, rising)
+	b := site.Lay(n, site.Config{Ground: rising, Off: o})
+	d := deckAt(t, o, geom.NewVec(200, 240))
+	e := first(d, geom.NewVec(200, 240))
+	met := 0
+	for _, p := range b.Points {
+		if p.Drawn || p.At.Y > 240.01 || p.At.Y < 239 || f32.Abs(p.At.X-200) > 3 {
+			continue
+		}
+		s := float32(0)
+		if e == 1 {
+			s = d.Length()
+		}
+		if got, want := p.Height, d.Height(s, 200-p.At.X); f32.Abs(got-want) > 0.05 {
+			t.Errorf("the ground road's row at %v stands at %g, the deck's end at %g", p.At,
+				got, want)
+		}
+		met++
+	}
+	if met == 0 {
+		t.Fatal("no lane's point of the ground road at the deck's end")
+	}
+}
+
+func TestATunnelGoingStraightOnToABridgeOpensOntoItAndMeetsItsHeight(t *testing.T) {
+	o := site.OffGround(levels(t), rising)
+	at := geom.NewVec(1100, 420)
+	tube, deck := deckAt(t, o, geom.NewVec(1100, 200)), deckAt(t, o, geom.NewVec(1100, 560))
+	if !tube.Tube || deck.Tube {
+		t.Fatalf("the tunnel is a tube %v, the bridge %v", tube.Tube, deck.Tube)
+	}
+	te, de := first(tube, at), first(deck, at)
+	if !tube.Mouths[te] || !tube.Mouths[1-te] {
+		t.Errorf("the tube opens %v, onto the ground and onto the bridge", tube.Mouths)
+	}
+	if f32.Abs(tube.Ends[te]-deck.Ends[de]) > 0.001 {
+		t.Errorf("the tube ends at %g where the bridge begins at %g", tube.Ends[te], deck.Ends[de])
+	}
+}
+
+func TestTheGroundIsHeldUnderADeckAndOverATube(t *testing.T) {
+	o := site.OffGround(levels(t), rising)
+	d := deckAt(t, o, geom.NewVec(200, 240))
+	tube := deckAt(t, o, geom.NewVec(600, 240))
+	v := geom.NewVec
+	for _, c := range []struct {
+		at   geom.Vec
+		want float32
+	}{
+		// over the road under the deck, its clearance a road's; past the road a deck's
+		{v(200, 300), rising(v(200, 300)) - 5},
+		{v(204, 330), rising(v(204, 330)) - 2},
+		// the clearance grows from where the deck leaves the ground
+		{v(200, 241), rising(v(200, 241)) - 1},
+		// past the deck's cross-section and its metre, held nowhere
+		{v(200+d.Half+5, 330), rising(v(200+d.Half+5, 330))},
+		// over the tube its floor, its room and its cover
+		{v(600, 330), rising(v(600, 330)) + 7},
+		{v(600+tube.Half+5, 330), rising(v(600+tube.Half+5, 330))},
+		// past its portal the ground's own
+		{v(600, 239.9), rising(v(600, 239.9))},
+	} {
+		if got := o.Held(c.at, rising(c.at)); f32.Abs(got-c.want) > 0.02 {
+			t.Errorf("at %v the ground is held at %g, want %g", c.at, got, c.want)
+		}
+	}
+}
+
+func TestEveryStretchOffTheGroundIsToldWhatBecameOfIt(t *testing.T) {
+	n := levels(t)
+	o := site.OffGround(n, rising)
+	if o.Told[site.ToldDeck] != 2 || o.Told[site.ToldTube] != 2 || len(o.Told) != 2 {
+		t.Errorf("told %v, two decks and two tubes", o.Told)
+	}
+	b := site.Lay(n, site.Config{Ground: rising, Off: o})
+	if b.Report.Off != 4 || b.Report.Told[site.ToldDeck] != 2 || b.Report.Told[site.ToldTube] != 2 {
+		t.Errorf("the board tells %d off the ground: %v", b.Report.Off, b.Report.Told)
+	}
+	b = site.Lay(n, site.Config{Ground: rising})
+	if b.Report.Told[site.ToldUntold] != 4 {
+		t.Errorf("a board laid with no roads off the ground told tells %v", b.Report.Told)
+	}
+}

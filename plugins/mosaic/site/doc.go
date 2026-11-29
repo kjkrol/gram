@@ -92,6 +92,17 @@
 // past either end of it; of a cell at one station alone, the stretch of path its rows are laid
 // along, through the station.
 //
+// A network's roads off the ground's level are no board's ([OffGround]): a bridge's stretch is
+// a [Deck] and a tunnel's a tube, a straight line in height between its places, those where it
+// ends or goes on to another level at the graded ground's height there, a road of the ground
+// going on from it laid at it, those within a structure as far between as the stretches run;
+// its strips across are [Band]s, and a tube opens where it meets the ground, a bridge or a dead
+// end. The ground under a deck stands its clearance under it, 5 m over a road of the ground
+// passing under, the clearance growing from where the deck leaves the ground, and over a tube
+// its room and cover, within its cross-section and a metre ([Off.Held]); a board laid with them
+// ([Config.Off]) grades its roads by the ground and holds them so, and tells what became of
+// every stretch and junction off the ground ([Report]'s Told).
+//
 // A [Board] is plain values: its [Point]s, its [Cell]s with their lines and its masks are
 // written and read back as they are, and kept in a level's tiles as board/mapfile keeps a
 // board ([Board.Kept]) with the version of the rules that laid it ([Rules]).

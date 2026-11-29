@@ -45,6 +45,14 @@
 // road's bank, as the cover told its own outline; a game's level names the kind of cell each is
 // drawn as, whose look colours it.
 //
+// The roads off the ground's level are more of the ground's meshes, no cell of the game's
+// moved (mosaic/site's [site.OffGround]): a bridge's stretch a deck, its strips across of the
+// kinds they are drawn as on the ground, a face up each kerb and down either edge, its
+// carriageway alone at the strategic scale; a tunnel's its mouths, a headwall across its road
+// where it opens, the mouth on it a surface of its own ([Mouth]). The map's heights are held
+// under the decks and over the tubes for everything that asks them, the ground's own points
+// chosen by the heights as they were.
+//
 // A level's coastlines end the ground on their line, the sea beyond lying at zero, no cell of
 // the game's moved, and tell the sea's surf how far off the shore it lies as far as 20 m out: a
 // scene asking a longer reach has it stop there.

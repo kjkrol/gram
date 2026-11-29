@@ -1,0 +1,217 @@
+package mosaic
+
+import (
+	"os"
+	"reflect"
+	"testing"
+
+	"github.com/kjkrol/aabbworld/geom"
+	"github.com/kjkrol/gram/internal/f32"
+	"github.com/kjkrol/gram/lod"
+	"github.com/kjkrol/gram/plugins/board/mapfile"
+	"github.com/kjkrol/gram/plugins/mosaic/site"
+	roads "github.com/kjkrol/gram/plugins/roads/site"
+)
+
+const decksSide = 592
+
+// bakedDecks is the level of testdata/decks cut into tiles of 256 m, its board laid and kept in
+// them and baked a window of one part at a time, a part round it, its roads off the ground
+// holding its heights where held
+func bakedDecks(t *testing.T, held bool) (Map, string) {
+	t.Helper()
+	if !held {
+		of := offOf
+		offOf = func(*roads.Network, func(geom.Vec) float32) *site.Off { return nil }
+		defer func() { offOf = of }()
+	}
+	dir := t.TempDir()
+	if err := Cut(os.DirFS("testdata/decks"), "level.yaml", dir, Cutting{Tile: 256}); err != nil {
+		t.Fatal(err)
+	}
+	worked, err := Load(os.DirFS(dir), "level.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := mapfile.CutBoard(dir, "level.yaml",
+		worked.Lay(decksSide, decksSide).Kept()); err != nil {
+		t.Fatal(err)
+	}
+	m, err := Load(os.DirFS(dir), "level.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	side, reach := bakeSide, bakeReach
+	bakeSide, bakeReach = 256, 256
+	defer func() { bakeSide, bakeReach = side, reach }()
+	if err := Bake(m, worked.Roads, decksSide, decksSide, dir, "level.yaml",
+		Baking{}); err != nil {
+		t.Fatal(err)
+	}
+	return worked, dir
+}
+
+// bakedTriangles are the triangles of the meshes a level's tiles keep for a level of detail
+func bakedTriangles(t *testing.T, dir string, at lod.Level) []zdTri {
+	t.Helper()
+	read, err := mapfile.Load(os.DirFS(dir), "level.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []zdTri
+	for row := range 3 {
+		for col := range 3 {
+			g, err := read.GroundOf(0, col, row)
+			if err != nil || g == nil {
+				t.Fatalf("tile %d,%d: %v", col, row, err)
+			}
+			for i := range g.Meshes {
+				ms := &g.Meshes[i]
+				if lod.Level(ms.Finest) > at || lod.Level(ms.Coarsest) < at {
+					continue
+				}
+				if err := g.Read(i); err != nil {
+					t.Fatal(err)
+				}
+				for k := 0; k+3 <= len(ms.Indices); k += 3 {
+					var tr zdTri
+					for v := range 3 {
+						gv := g.Vertex(ms, int(ms.Indices[k+v]))
+						tr.at[v], tr.z[v] = gv.At, gv.Height
+						if v == 0 {
+							tr.kind = Kind(gv.Kind)
+						}
+					}
+					out = append(out, tr)
+				}
+			}
+		}
+	}
+	return out
+}
+
+type zdTri struct {
+	at   [3]geom.Vec
+	z    [3]float32
+	kind Kind
+}
+
+func (tr zdTri) mid() geom.Vec {
+	return geom.NewVec((tr.at[0].X+tr.at[1].X+tr.at[2].X)/3, (tr.at[0].Y+tr.at[1].Y+tr.at[2].Y)/3)
+}
+
+func TestABakedLevelDrawsItsDeckAtItsHeightsAndItsTunnelsMouths(t *testing.T) {
+	m, dir := bakedDecks(t, true)
+	deck, tube := -1, -1
+	for i, d := range m.off.Decks {
+		if d.Tube {
+			tube = i
+		} else {
+			deck = i
+		}
+	}
+	if deck < 0 || tube < 0 || len(m.off.Decks) != 2 {
+		t.Fatalf("the roads off the ground are %d", len(m.off.Decks))
+	}
+	d := &m.off.Decks[deck]
+	south := d.Path[0].Y < d.Path[len(d.Path)-1].Y
+	along := func(at geom.Vec) float32 {
+		if south {
+			return at.Y - d.Path[0].Y
+		}
+		return d.Path[0].Y - at.Y
+	}
+	for _, at := range []lod.Level{lod.L2, lod.L4} {
+		half := d.Half
+		if at == lod.L2 {
+			half += d.Bands[len(d.Bands)-1].To - d.Half
+		}
+		laid, ground := 0, 0
+		for _, tr := range bakedTriangles(t, dir, at) {
+			mid := tr.mid()
+			if f32.Abs(mid.X-200) > half-0.2 || mid.Y < 241 || mid.Y > 351 {
+				continue
+			}
+			on := true
+			for v := range 3 {
+				want := d.Height(along(tr.at[v]), 200-tr.at[v].X)
+				if tr.kind == Pavement || tr.kind == Verge {
+					want += 0.12
+				}
+				on = on && f32.Abs(tr.z[v]-want) <= 0.05
+			}
+			switch {
+			case on && tr.kind == Carriageway:
+				laid++
+			case tr.kind == Ground:
+				ground++
+				for v := range 3 {
+					if limit := d.Height(along(tr.at[v]), 0) - 1.9; tr.z[v] > limit &&
+						f32.Abs(tr.at[v].X-200) < half && along(tr.at[v]) > 2 &&
+						along(tr.at[v]) < d.Length()-2 {
+						t.Errorf("L%d: the ground at %v stands at %g under the deck at %g", at,
+							tr.at[v], tr.z[v], limit+1.9)
+					}
+				}
+			}
+		}
+		if laid < 10 {
+			t.Errorf("L%d: %d triangles of the deck's carriageway at its heights", at, laid)
+		}
+	}
+	tb := &m.off.Decks[tube]
+	for e, want := range []geom.Vec{tb.Path[0], tb.Path[len(tb.Path)-1]} {
+		mouths := 0
+		for _, tr := range bakedTriangles(t, dir, lod.L2) {
+			if mid := tr.mid(); tr.kind == Mouth && f32.Abs(mid.X-want.X) < tb.Half &&
+				f32.Abs(mid.Y-want.Y) < 0.01 {
+				mouths++
+			}
+		}
+		if mouths != 2 {
+			t.Errorf("the tube's mouth at its end %d, %v: %d triangles", e, want, mouths)
+		}
+	}
+}
+
+func TestTheRoadsOffTheGroundMoveNoCellButItsHeights(t *testing.T) {
+	_, with := bakedDecks(t, true)
+	_, without := bakedDecks(t, false)
+	cells := func(dir string) []mapfile.Cell {
+		read, err := mapfile.Load(os.DirFS(dir), "level.yaml")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []mapfile.Cell
+		for row := range 3 {
+			for col := range 3 {
+				cs, err := read.CellsOf(col, row, site.Rules)
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, c := range cs {
+					c.Height = 0
+					for k := range c.Neighbours {
+						c.Neighbours[k].Kerb = 0
+					}
+					for _, r := range c.Rings {
+						for k := range r {
+							r[k].Height = 0
+						}
+					}
+					out = append(out, c)
+				}
+			}
+		}
+		return out
+	}
+	a, b := cells(with), cells(without)
+	if len(a) == 0 || len(a) != len(b) {
+		t.Fatalf("held, %d cells; as the ground lies, %d", len(a), len(b))
+	}
+	for i := range a {
+		if !reflect.DeepEqual(a[i], b[i]) {
+			t.Errorf("held, the cell %+v; as the ground lies, %+v", a[i], b[i])
+		}
+	}
+}
