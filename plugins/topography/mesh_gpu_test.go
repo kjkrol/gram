@@ -906,14 +906,18 @@ func TestAMappedStreamRipplesAsFarFromTheWorldsCornerAsNearIt(t *testing.T) {
 	styled := func(p *topography.Plugin) {
 		p.Style("sea", painter.Style{Shine: 0.9, Flow: 30, Ripple: 8, Least: 20})
 	}
+	// the tone's spread swings by half with the moment drawn, as the flow's two patterns
+	// crossfade (stream), and not alike at both places: its mean over the flow's period, 1.2 s
+	// for ripples drawn as wide as they are, a frame every 0.1 s
+	const frames, apart = 12, 100 * time.Millisecond
 	corner := near{cameratest.NewFromSpace(256, 256, 0)}
-	here := spread(24, 104, meshPictures(t, wayLevel(t, []wayTile{{up: runsEast}}), 256, 256,
-		corner, 1, styled, 1, 0)[0])
+	here := meanSpread(meshPictures(t, wayLevel(t, []wayTile{{up: runsEast}}), 256, 256,
+		corner, 1, styled, frames, apart))
 	cam := near{cameratest.NewFromSpace(256*(far+1), 256, 0,
 		geom.NewAABBAt(geom.NewVec(256*far, 0), 256, 256))}
 	level := wayLevelFrom(t, far, []wayTile{{up: runsEast}})
-	there := spread(24, 104, meshPicturesOver(t, level, [2]int{256 * (far + 1), 256}, 256, 256,
-		cam, 1, styled, 1, 0)[0])
+	there := meanSpread(meshPicturesOver(t, level, [2]int{256 * (far + 1), 256}, 256, 256,
+		cam, 1, styled, frames, apart))
 	t.Logf("the water's tone spread %.1f by the corner, %.1f far off it", here, there)
 	if here < 3 {
 		t.Fatalf("the water by the corner spread %.1f, want its ripples seen", here)
@@ -922,6 +926,15 @@ func TestAMappedStreamRipplesAsFarFromTheWorldsCornerAsNearIt(t *testing.T) {
 		t.Errorf("the water far off the corner spread %.1f, %.1f by it: want its ripples seen "+
 			"as well", there, here)
 	}
+}
+
+// meanSpread is the mean of the pictures' spreads between the columns 24 and 104
+func meanSpread(pictures [][]byte) float64 {
+	var sum float64
+	for _, pix := range pictures {
+		sum += spread(24, 104, pix)
+	}
+	return sum / float64(len(pictures))
 }
 
 // spread is how far the tone of a picture 256 px wide strays from its mean between the columns
