@@ -192,13 +192,26 @@ func newBeds(m Map, all []mapfile.Feature, w Water) *beds {
 		ends := int(bedJoin / bedApart)
 		for k := range l.samples {
 			s := &l.samples[k]
-			s.gone = m.coast != nil && m.coast.near(s.at, s.clear()) ||
+			s.gone = m.coast != nil && !s.ashore(m.coast) ||
 				(k < ends || k >= len(l.samples)-ends) && b.near(s, one)
 		}
 		l.stations = stationsOf(l.samples)
 		b.file(int32(i))
 	}
 	return b
+}
+
+// ashore reports whether a sample's rows, its water's, its edges' and a stream's walls', all
+// stand on the land clear of a shore's pairs: a bed goes on to the coastline, its cells meeting
+// the sea's there
+func (s *bedSample) ashore(c *coast) bool {
+	for _, o := range [...]float32{0, s.edge(), -s.edge(), s.reach(), -s.reach()} {
+		at := geom.NewVec(s.at.X+s.across.X*o, s.at.Y+s.across.Y*o)
+		if !c.land(at) || c.near(at, shoreApart) {
+			return false
+		}
+	}
+	return true
 }
 
 // edge is how far across its line the rows holding the water's edges stand, the water's width
@@ -665,6 +678,13 @@ func (k *baking) bedKind(p *plane.Plane, groups map[uid.UID64]plane.Group,
 	return shownAs(kind), open(kind)
 }
 
+// inland reports whether a place lies on the land clear of a shore, where the land's own
+// points stand: nearer the coastline its cells would reach out over the sea between its pairs
+func (k *baking) inland(at geom.Vec) bool {
+	c := k.m.coast
+	return c == nil || c.land(at) && !c.near(at, shoreMost/2)
+}
+
 // bedCount is what windows laid of the beds within their cores: the stations and points, the
 // breaks where a road's strip lies over a line, and the game's points in a bed standing as posts
 type bedCount struct {
@@ -784,7 +804,7 @@ func (k *baking) lay(g *ground, groups map[uid.UID64]plane.Group, laid,
 			}
 			at := off(side * d)
 			kind, ok := k.bedKind(g.plane, groups, at)
-			if !ok {
+			if !ok || !k.inland(at) {
 				continue
 			}
 			h := max(k.m.Ground(at), s.bed)
@@ -796,7 +816,7 @@ func (k *baking) lay(g *ground, groups map[uid.UID64]plane.Group, laid,
 			kinds = append(kinds, kind)
 			// the land at the corridor's edge, which the bank rises to from the crown
 			at = off(side * s.clear())
-			if kind, ok := k.bedKind(g.plane, groups, at); ok {
+			if kind, ok := k.bedKind(g.plane, groups, at); ok && k.inland(at) {
 				pts = append(pts, plane.Point{At: at, Height: k.m.Ground(at)})
 				kinds = append(kinds, kind)
 			}

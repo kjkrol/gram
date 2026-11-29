@@ -73,7 +73,13 @@ func streamedFlat(t *testing.T) fs.FS {
 // flatStreamed is testdata/flat with a stream running along a line, the level's metres
 func flatStreamed(t *testing.T, line [][2]float64) fs.FS {
 	t.Helper()
-	dir := os.DirFS("testdata/flat")
+	return streamedOver(t, os.DirFS("testdata/flat"), line)
+}
+
+// streamedOver is a level like testdata/flat with a stream running along a line, the level's
+// metres
+func streamedOver(t *testing.T, dir fs.FS, line [][2]float64) fs.FS {
+	t.Helper()
 	raw, err := fs.ReadFile(dir, "features.geojson")
 	if err != nil {
 		t.Fatal(err)
@@ -525,5 +531,60 @@ func TestAStreamsWallsAreBanksWhereNoRoadHoldsThem(t *testing.T) {
 	}
 	if pit > 1 {
 		t.Errorf("the land past the crown lies %.2f m under it at %v", pit, pitAt)
+	}
+}
+
+// TestAStreamsBedGoesOnToTheSea bakes testdata/flat with a coastline round its hill and a stream
+// running north across its road into the sea: past the road its water reaches the coastline, no
+// land standing across it there.
+func TestAStreamsBedGoesOnToTheSea(t *testing.T) {
+	line := [][2]float64{{1400, 620}, {1390, 520}, {1385, 300}, {1370, 140}}
+	read := bakedFlatOf(t, streamedOver(t, coastedFlat(t), line), Baking{Water: Water{Stone: 2}})
+	var near []keptTriangle
+	for row := range 4 {
+		for col := range 4 {
+			g, err := read.GroundOf(0, col, row)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for i, ms := range keptTriangles(t, g) {
+				if g.Meshes[i].Finest > 3 {
+					continue
+				}
+				for _, tr := range ms {
+					if c := tr.at[0]; c.X > 1340 && c.X < 1420 && c.Y > 120 && c.Y < 340 {
+						near = append(near, tr)
+					}
+				}
+			}
+		}
+	}
+	// the stream's last leg, from the road's north to where it meets the circle's coastline
+	a, b := geom.NewVec(1385, 300), geom.NewVec(1370, 140)
+	along := func(f float32) geom.Vec { return geom.NewVec(a.X+(b.X-a.X)*f, a.Y+(b.Y-a.Y)*f) }
+	shore := float32(0)
+	for f := float32(0); f <= 1; f += 0.0005 {
+		if d := along(f).Sub(geom.NewVec(1408, 640)); d.X*d.X+d.Y*d.Y > 480*480 {
+			shore = f
+			break
+		}
+	}
+	long := f32.Hypot(b.X-a.X, b.Y-a.Y)
+	last, water := float32(-1), float32(0)
+	for f := float32(0); f < shore; f += 0.25 / long {
+		if k, ok := kindIn(near, along(f)); ok && k == Stream {
+			last = f
+			water, _ = heightIn(near, along(f))
+		}
+	}
+	if last < 0 || (shore-last)*long > 2.5 {
+		t.Fatalf("the stream's water ends %.1f m short of the coastline", (shore-last)*long)
+	}
+	for f := last; f < shore; f += 0.1 / long {
+		if h, ok := heightIn(near, along(f)); ok && h > water+0.3 {
+			t.Errorf("land %.2f m over the water stands across it at %v, %.1f m short of the "+
+				"coastline", h-water, along(f), (shore-f)*long)
+			break
+		}
 	}
 }
