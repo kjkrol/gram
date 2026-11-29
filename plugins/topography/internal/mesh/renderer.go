@@ -125,6 +125,11 @@ type Renderer struct {
 	lineMade chan lining
 	lineOwn  map[string]any
 	lineOpts render.DrawMeshOptions
+	// how the lines over the ground from afar look, and how they are drawn
+	afarLook  painter.Lines
+	afarOwn   map[string]any
+	afarOpts  render.DrawMeshOptions
+	afarSpans []render.InstanceRange
 }
 
 // sight is what a camera's Compose found: the meshes to draw and whether the water in each is
@@ -149,7 +154,7 @@ var _ render.Direct = (*Renderer)(nil)
 // NewRenderer draws g as cfg says.
 func NewRenderer(g *Ground, cfg Config) *Renderer {
 	return &Renderer{ground: g, cfg: cfg, seen: map[camera.Camera]*sight{},
-		lines: map[linesKey]*lines{}, asked: map[linesKey]bool{}}
+		lines: map[linesKey]*lines{}, asked: map[linesKey]bool{}, afarLook: painter.DefaultLines}
 }
 
 // Levels is how many sectors the last frame drew at each level.
@@ -161,7 +166,8 @@ func (r *Renderer) Counts() (read, asked int) { return r.ground.count() }
 // Compose asks for the opaque pass and for the meshes of every sector cam sees at the level
 // it sees it, each drawn where it is read and the coarser in its place till then, one the frame
 // budget's shift draws at L5 in its strategic mesh where that is read, and for the cells' lines
-// over those it sees at the standard scale's exact level or closer.
+// over those it sees at the standard scale's exact level or closer, and for the lines over the
+// ground from afar where it draws some.
 func (r *Renderer) Compose(f *render.Frame, cam camera.Camera) {
 	if r.cfg.Seen == nil {
 		return
@@ -202,7 +208,7 @@ func (r *Renderer) Compose(f *render.Frame, cam camera.Camera) {
 		r.forgetLines(r.frame - forgetAfter)
 	}
 	f.DrawOpaque()
-	if len(s.lines) > 0 {
+	if len(s.lines) > 0 || s.afar && r.ground.lined != nil {
 		f.ReadGround()
 		f.DrawAt(f.OnGround(lineLift))
 	}
@@ -326,10 +332,12 @@ func (r *Renderer) neighbours(s *sight) {
 
 // Draw draws the meshes cam's Compose took into the target, their water alive where they were
 // taken so, and the ground from afar, its water still, where any sector seen is left to it,
-// under the frame's uniforms u; among what is seen through, the cells' lines over them.
+// under the frame's uniforms u; among what is seen through, the cells' lines over them and the
+// lines of the roads and the open water over the ground from afar.
 func (r *Renderer) Draw(t render.Target, cam camera.Camera, u render.Uniforms) {
 	if t.Pass == render.SeeThrough {
 		r.drawLines(t, cam)
+		r.drawAfar(t, cam, u)
 		return
 	}
 	s := r.seen[camera.OriginOf(cam)]

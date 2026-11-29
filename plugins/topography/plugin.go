@@ -529,6 +529,15 @@ func (p *Plugin) WithSea(s painter.Sea) *Plugin {
 	return p
 }
 
+// WithLines styles the lines of the roads and the open water a level's meshes keep, drawn over
+// its ground told from afar, as l says; unstyled, painter.DefaultLines. Nothing elsewhere.
+func (p *Plugin) WithLines(l painter.Lines) *Plugin {
+	if p.meshes != nil {
+		p.meshes.SetLines(l)
+	}
+	return p
+}
+
 type reporter struct{ p *Plugin }
 
 func (r reporter) Report(line func(label, value string)) {

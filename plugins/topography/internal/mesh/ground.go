@@ -31,6 +31,8 @@ type Ground struct {
 	// vertices cannot be told from one corner and base
 	afar      *joined
 	low, high float32
+	// the lines of the roads and the open water over the ground from afar; nil none
+	lined *afarLines
 
 	mu sync.Mutex
 	// the tiles' meshes read, a tile's at the standard scale or the strategic one each, those
@@ -139,6 +141,10 @@ func New(level *mapfile.File) (*Ground, error) {
 		g.low, g.high = 0, 0
 	}
 	g.afar = join(g.far, geom.NewVec(f32.Round(level.Width/2), f32.Round(level.Height/2)))
+	var err error
+	if g.lined, err = linesOf(level, fc, fr); err != nil {
+		return nil, err
+	}
 	for range max(runtime.GOMAXPROCS(0)/2, 1) {
 		go g.work()
 	}

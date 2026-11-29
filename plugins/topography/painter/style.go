@@ -66,3 +66,25 @@ type Sea struct {
 	Shallows color.RGBA
 	Reach    float32
 }
+
+// Lines is how the lines of the roads and the open water a level keeps (board/mapfile's
+// LinePiece) are drawn over a level's ground told from afar: in Road's colour and Water's, a
+// clear one the colour of the surface each is drawn as, and never thinner than its rank says.
+type Lines struct {
+	Road, Water color.RGBA
+	Ranks       [4]LineRank
+}
+
+// LineRank is how thin a line of a rank is drawn at the least: Floor pixels, and from Held
+// pixels a world unit down the line thins, floor and all, to none at Gone; Gone zero, never.
+// Over its floor a line is as wide as life.
+type LineRank struct {
+	Floor      float32
+	Held, Gone float32
+}
+
+// DefaultLines draws a line of the rank 3 never under 1.5 pixels, of the rank 2 never under 1
+// down to 0.05 pixels a world unit and none past 0.02, and of the rank 1 as wide as life down
+// to 0.3 pixels a world unit and none past 0.15.
+var DefaultLines = Lines{Ranks: [4]LineRank{1: {Held: 0.3, Gone: 0.15},
+	2: {Floor: 1, Held: 0.05, Gone: 0.02}, 3: {Floor: 1.5}}}
