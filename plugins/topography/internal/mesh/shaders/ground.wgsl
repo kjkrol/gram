@@ -102,12 +102,32 @@ fn vs_main(@location(0) w: vec3<u32>) -> Piece {
 // Near the shore the sea's swell turns to it and breaks (meshShoreAt).
 @fragment
 fn fs_main(s: Piece) -> @location(0) vec4<f32> {
-    // asked before a fragment may be let go: what follows needs no derivative
-    let dx = dpdx(vec4<f32>(s.world, s.shore));
-    let dy = dpdy(vec4<f32>(s.world, s.shore));
+    // asked before a fragment may be let go: what follows needs no derivative. Besides the
+    // world's x and y, of the shore's mark over the sea and of the height elsewhere
+    let sea = s.water.x > 0.0;
+    let dx = dpdx(vec3<f32>(s.world.xy, select(s.world.z, s.shore, sea)));
+    let dy = dpdy(vec3<f32>(s.world.xy, select(s.world.z, s.shore, sea)));
     let pixel = max(length(dx.xy), length(dy.xy));
     if U.MeshSectors.w > 0.5 && !meshDrawn(s.world.xy) {
         discard;
+    }
+    // what the water's shading takes (custom: the shore from the sea, how fast running water
+    // runs) worked out here, so the derivatives are not held through the light on the land
+    let wets = (s.water.x > 0.0 || s.water.y > 0.0) && U.MeshWater > 0.5;
+    var custom = vec4<f32>(0.0);
+    if wets {
+        let rise = meshRiseOf(dx, dy);
+        if sea {
+            if s.shore > 0.0 {
+                custom = meshShoreAt(s.shore, rise);
+            }
+        } else {
+            var way = vec2<f32>(0.0);
+            if s.way.z > 0.0 {
+                way = s.way.xy / s.way.z;
+            }
+            custom = vec4<f32>(meshRunAt(s.water.z, way, s.ripple.y, rise), 0.0, 0.0);
+        }
     }
     let sun = lightWay();
     var lit = 0.0;
@@ -137,27 +157,18 @@ fn fs_main(s: Piece) -> @location(0) vec4<f32> {
             cover = cloudsShadeAt(s.world, pixel);
         }
     }
-    if (s.water.x > 0.0 || s.water.y > 0.0) && U.MeshWater > 0.5 {
+    if wets {
         var toward = U.Toward;
         if U.MeshPerspective > 0.5 {
             toward = normalize(U.MeshEye - s.world);
         }
         var wet = vec4<f32>(0.0);
-        if s.water.x > 0.0 {
-            var shore = vec4<f32>(0.0);
-            if s.shore > 0.0 {
-                shore = meshShoreAt(s.shore, dx.xyw, dy.xyw);
-            }
-            wet = SeaGlintAt(s.world.xy, s.water.x, lit * (1.0 - cover), shore, pixel, toward,
+        if sea {
+            wet = SeaGlintAt(s.world.xy, s.water.x, lit * (1.0 - cover), custom, pixel, toward,
                 gustAt(s.world.xy, pixel));
         } else {
-            var way = vec2<f32>(0.0);
-            if s.way.z > 0.0 {
-                way = s.way.xy / s.way.z;
-            }
-            let v = meshRunAt(s.water.z, way, s.ripple.y, dx.xyz, dy.xyz);
-            wet = RunningWaterOf(s.world.xy, s.water.y, lit * (1.0 - cover),
-                vec4<f32>(v, 0.0, 0.0), pixel, toward, s.ripple.x);
+            wet = RunningWaterOf(s.world.xy, s.water.y, lit * (1.0 - cover), custom, pixel,
+                toward, s.ripple.x);
         }
         rgb = wet.rgb + rgb * (1.0 - wet.a);
     }
@@ -170,20 +181,14 @@ fn fs_main(s: Piece) -> @location(0) vec4<f32> {
     return vec4<f32>(rgb, 1.0);
 }
 
-// meshShoreAt is the shore from a point of the sea where the shore's mark stands at mark, its
-// steps across a pixel dx and dy (the world's x and y, then the mark), as water's Shore tells
-// it: the way to it, how far it lies, world units, and how near, 1 on it down to 0
-// U.MeshShoreReach off (none where that is 0). The mark is linear over a triangle, so the shore
-// is where it is 1: the line through a triangle's two corners on it, exactly; none where the
-// mark is even over the triangle, three corners on the shore or none.
-fn meshShoreAt(mark: f32, dx: vec3<f32>, dy: vec3<f32>) -> vec4<f32> {
-    let det = dx.x * dy.y - dx.y * dy.x;
-    if abs(det) < 1e-12 {
-        return vec4<f32>(0.0);
-    }
-    // the mark's slope over the world, from its steps across the pixel and the world's
-    let g = vec2<f32>(dy.y * dx.z - dx.y * dy.z, dx.x * dy.z - dy.x * dx.z) / det;
-    let l = length(g);
+// meshShoreAt is the shore from a point of the sea where the shore's mark stands at mark and
+// rises along the world's x and y as rise says, as water's Shore tells it: the way to it, how far
+// it lies, world units, and how near, 1 on it down to 0 U.MeshShoreReach off (none where that is
+// 0). The mark is linear over a triangle, so the shore is where it is 1: the line through a
+// triangle's two corners on it, exactly; none where the mark is even over the triangle, three
+// corners on the shore or none.
+fn meshShoreAt(mark: f32, rise: vec2<f32>) -> vec4<f32> {
+    let l = length(rise);
     if l < 1e-6 {
         return vec4<f32>(0.0);
     }
@@ -192,7 +197,7 @@ fn meshShoreAt(mark: f32, dx: vec3<f32>, dy: vec3<f32>) -> vec4<f32> {
     if U.MeshShoreReach > 0.0 {
         near = clamp(1.0 - far / U.MeshShoreReach, 0.0, 1.0);
     }
-    return vec4<f32>(g / l, far, near);
+    return vec4<f32>(rise / l, far, near);
 }
 
 // meshDepthAt is how deep the sea lies at p, world units: the level's depths, image3's red a
@@ -202,34 +207,33 @@ fn meshDepthAt(p: vec2<f32>) -> f32 {
     return imageSrc3Linear(D.rect3.xy + p / U.MeshSea.x + 0.5).r * U.MeshSea.y;
 }
 
-// meshRunAt is how fast water running at flow at a fall of 1 in 1 runs over a triangle whose
-// place and height step dx and dy across a pixel, world units a second along x and y: the way
-// its corners tell where it is longer than meshToldWay, flow·√fall as the triangle falls along
-// it and never slower than least, else down its slope (meshFlowAt).
-fn meshRunAt(flow: f32, way: vec2<f32>, least: f32, dx: vec3<f32>, dy: vec3<f32>) -> vec2<f32> {
+// meshRunAt is how fast water running at flow at a fall of 1 in 1 runs over a triangle rising
+// along x and y as rise says, world units a second along x and y: the way its corners tell where
+// it is longer than meshToldWay, flow·√fall as the triangle falls along it and never slower than
+// least, else down its slope (meshFlowAt).
+fn meshRunAt(flow: f32, way: vec2<f32>, least: f32, rise: vec2<f32>) -> vec2<f32> {
     let told = length(way);
     if told <= meshToldWay {
-        return meshFlowAt(flow, dx, dy);
+        return meshFlowAt(flow, rise);
     }
     let along = way / told;
-    let fall = max(-dot(meshRiseOf(dx, dy), along), 0.0);
+    let fall = max(-dot(rise, along), 0.0);
     return along * max(flow * sqrt(fall), least);
 }
 
-// meshFlowAt is how fast water running at flow at a fall of 1 in 1 runs down a triangle whose
-// place and height step dx and dy across a pixel, world units a second along x and y: flow·√fall
-// down its slope, as the lattice's ways run, none where it lies level.
-fn meshFlowAt(flow: f32, dx: vec3<f32>, dy: vec3<f32>) -> vec2<f32> {
-    let g = meshRiseOf(dx, dy);
-    let fall = length(g);
+// meshFlowAt is how fast water running at flow at a fall of 1 in 1 runs down a triangle rising
+// along x and y as rise says, world units a second along x and y: flow·√fall down its slope, as
+// the lattice's ways run, none where it lies level.
+fn meshFlowAt(flow: f32, rise: vec2<f32>) -> vec2<f32> {
+    let fall = length(rise);
     if fall < 1e-4 {
         return vec2<f32>(0.0);
     }
-    return -g / fall * flow * sqrt(fall);
+    return -rise / fall * flow * sqrt(fall);
 }
 
-// meshRiseOf is how a triangle whose place and height step dx and dy across a pixel rises along
-// x and y, none where the pixel spans none of it
+// meshRiseOf is how what steps dx and dy across a pixel, the world's x and y and then itself,
+// rises along x and y, none where the pixel spans none of the world
 fn meshRiseOf(dx: vec3<f32>, dy: vec3<f32>) -> vec2<f32> {
     let det = dx.x * dy.y - dx.y * dy.x;
     if abs(det) < 1e-12 {
