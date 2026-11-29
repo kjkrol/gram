@@ -201,21 +201,17 @@ fn fs_main(s: Piece) -> @location(0) vec4<f32> {
 
 // meshShoreAt is the shore from a point of the sea where the shore's mark stands at mark and
 // rises along the world's x and y as rise says, as water's Shore tells it: the way to it, how far
-// it lies, world units, and how near, 1 on it down to 0 U.MeshShoreReach off (none where that is
-// 0). The mark is linear over a triangle, so the shore is where it is 1: the line through a
-// triangle's two corners on it, exactly; none where the mark is even over the triangle, three
-// corners on the shore or none.
+// it lies, world units, and how near, 1 on it down to 0 U.MeshShoreReach off; no shore at all
+// where that is 0, the sea open water to the coast. The mark is linear over a triangle, so the
+// shore is where it is 1: the line through a triangle's two corners on it, exactly; none where
+// the mark is even over the triangle, three corners on the shore or none.
 fn meshShoreAt(mark: f32, rise: vec2<f32>) -> vec4<f32> {
     let l = length(rise);
-    if l < 1e-6 {
+    if l < 1e-6 || U.MeshShoreReach <= 0.0 {
         return vec4<f32>(0.0);
     }
     let far = (1.0 - mark) / l;
-    var near = 0.0;
-    if U.MeshShoreReach > 0.0 {
-        near = clamp(1.0 - far / U.MeshShoreReach, 0.0, 1.0);
-    }
-    return vec4<f32>(rise / l, far, near);
+    return vec4<f32>(rise / l, far, clamp(1.0 - far / U.MeshShoreReach, 0.0, 1.0));
 }
 
 // meshDepthAt is how deep the sea lies at p, world units: the level's depths, image3's red a
