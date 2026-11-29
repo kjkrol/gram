@@ -162,7 +162,9 @@ func TestAStreamIsDrawnInItsBedBrokenWhereARoadCrossesIt(t *testing.T) {
 					continue
 				}
 				for _, tr := range ms {
-					if tr.kind != Stream && tr.kind != stone {
+					// a wall's face, upright, covers nothing
+					if tr.kind != Stream && tr.kind != stone || tr.at[0] == tr.at[1] ||
+						tr.at[1] == tr.at[2] || tr.at[0] == tr.at[2] {
 						continue
 					}
 					mid := geom.NewVec((tr.at[0].X+tr.at[1].X+tr.at[2].X)/3,
@@ -291,5 +293,101 @@ func TestARunningWatersWayUpTellsTheWayItRuns(t *testing.T) {
 	if worst > 3 {
 		t.Errorf("a corner of the stream's %d tells a way %.1f degrees off its line's", corners,
 			worst)
+	}
+}
+
+// TestAStreamsBedIsAStepOfItsOwn bakes testdata/flat with a stream running across its hill's
+// flank, its bed cut into the slope: the crown of its walls lies at the ground's height between
+// its stations as at them, its walls' faces are stone and its water lies level across its way.
+func TestAStreamsBedIsAStepOfItsOwn(t *testing.T) {
+	line := [][2]float64{{1250, 690}, {1400, 700}, {1560, 690}}
+	fsys := flatStreamed(t, line)
+	read := bakedFlatOf(t, fsys, Baking{Water: Water{Stone: 2}})
+	m, err := Load(fsys, "level.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m = m.filled()
+	var all []keptTriangle
+	for row := range 4 {
+		for col := range 4 {
+			g, err := read.GroundOf(0, col, row)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for i, ms := range keptTriangles(t, g) {
+				if g.Meshes[i].Finest <= 3 {
+					all = append(all, ms...)
+				}
+			}
+		}
+	}
+	var path []geom.Vec
+	for _, p := range line {
+		path = append(path, geom.NewVec(float32(p[0]), float32(p[1])))
+	}
+	l := bedOf(m, stream("way/1", path...), DefaultWater, float32(math.Inf(1)))
+	cut, worst := float32(0), float32(0)
+	var at geom.Vec
+	for k, s := range l.samples {
+		cut = max(cut, s.ground-s.bed)
+		if k < 5 || k >= len(l.samples)-5 {
+			continue
+		}
+		for _, side := range [...]float32{1, -1} {
+			p := geom.NewVec(s.at.X+s.across.X*side*s.reach(), s.at.Y+s.across.Y*side*s.reach())
+			if h, ok := heightIn(all, p); ok && max(m.Ground(p), s.bed)-h > worst {
+				worst, at = max(m.Ground(p), s.bed)-h, p
+			}
+		}
+	}
+	if cut < 3 {
+		t.Fatalf("the bed is cut %.1f m into the slope at the most, want a deep one", cut)
+	}
+	if worst > 0.5 {
+		t.Errorf("the walls' crown lies %.2f m under the ground at %v", worst, at)
+	}
+	stone := surfaceOf(CoverCell + 2 - 1)
+	faces, green := 0, 0
+	for _, tr := range all {
+		if tr.at[0] != tr.at[1] && tr.at[1] != tr.at[2] && tr.at[0] != tr.at[2] {
+			continue
+		}
+		c := geom.NewVec((tr.at[0].X+tr.at[1].X+tr.at[2].X)/3,
+			(tr.at[0].Y+tr.at[1].Y+tr.at[2].Y)/3)
+		if apart(c, path[0], path[1]) < 5 || apart(c, path[1], path[2]) < 5 {
+			faces++
+			if tr.kind != stone {
+				green++
+			}
+		}
+	}
+	if faces == 0 || green > 0 {
+		t.Errorf("%d of the bed's %d faces are not stone", green, faces)
+	}
+	var area, across float64
+	for _, tr := range all {
+		if tr.kind != Stream || tr.at[0] == tr.at[1] || tr.at[1] == tr.at[2] ||
+			tr.at[0] == tr.at[2] {
+			continue
+		}
+		ax, ay := float64(tr.at[1].X-tr.at[0].X), float64(tr.at[1].Y-tr.at[0].Y)
+		az := float64(tr.z[1] - tr.z[0])
+		bx, by := float64(tr.at[2].X-tr.at[0].X), float64(tr.at[2].Y-tr.at[0].Y)
+		bz := float64(tr.z[2] - tr.z[0])
+		ny, nz := az*bx-ax*bz, ax*by-ay*bx
+		if nz == 0 {
+			continue
+		}
+		// the way across the stream there is the line's, which runs about along x
+		a := math.Abs(nz) / 2
+		area += a
+		if math.Abs(ny/nz) > 0.05 {
+			across += a
+		}
+	}
+	if area == 0 || across > 0.05*area {
+		t.Errorf("%.0f of the water's %.0f m² falls across its way by more than 5 in 100",
+			across, area)
 	}
 }

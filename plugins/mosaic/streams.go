@@ -64,6 +64,11 @@ const (
 	// line runs into another's bed, metres
 	bedWidest float32 = 15
 	bedJoin   float32 = 20
+	// how far up and down its line from a station a stream's water and floor stand, and how
+	// far over the bed its samples tell, past bedRise, a face of its walls begins at the most,
+	// metres
+	bedColumn float32 = 0.25
+	bedLow    float32 = 0.1
 	// how far either side of a game's point in a bed the picture's points round it stand,
 	// metres: the post it stands as is no wider
 	bedShield float32 = 0.05
@@ -484,8 +489,13 @@ func (b *beds) lean(tr *packed, origin geom.Vec, base int32, step float32) {
 // triangles are drawn as the cover Water.Stone names (stoned)
 const dryBed = Kinds
 
+// bedStep is the Step of a stream's bed's own points, its water's and its floor's: the corners
+// round them are the bed's alone and its walls the faces up to the land's, which reads none of
+// its heights; one neither the board's (0, 1) nor the sea's
+const bedStep = 3
+
 // stoned is the surfaces a surface's triangles are drawn as, kinds nil those they were laid
-// as, a stream's dry floor's the cover Water.Stone names
+// as, a stream's dry floor's and its walls' faces the cover Water.Stone names
 func (k *baking) stoned(s lib.Mesh, kinds []Kind) []Kind {
 	if k.beds == nil || k.b.Water.Stone == 0 {
 		return kinds
@@ -497,11 +507,38 @@ func (k *baking) stoned(s lib.Mesh, kinds []Kind) []Kind {
 		}
 	}
 	for t, kind := range kinds {
-		if kind == dryBed {
+		p := s.Positions[9*t : 9*t+9]
+		if kind == dryBed || bare(kind) && stepFace(p) && k.beds.walls(p) {
 			kinds[t] = surfaceOf(CoverCell + k.b.Water.Stone - 1)
 		}
 	}
 	return kinds
+}
+
+// bare reports whether a surface is the land's or a stream's, which its walls' faces are
+// drawn over in stone, not a road's strip's or the sea's, whose own faces keep theirs
+func bare(k Kind) bool {
+	switch k {
+	case Ground, Verge, Roadside, Separator, Green, Stream:
+		return true
+	}
+	return k >= Kinds
+}
+
+// walls reports whether a step's face stands in a stream's bed, between its walls' rows and
+// down to its floor, which lies within bedRise of the bed its samples tell
+func (b *beds) walls(p []float32) bool {
+	at := geom.NewVec((p[0]+p[3]+p[6])/3, (p[1]+p[4]+p[7])/3)
+	low := min(p[2], p[5], p[8])
+	found := false
+	b.each(at, 0, func(st bedStretch) bool {
+		if b.lines[st.line].kind == mapfile.Stream {
+			s, o := b.along(st, at)
+			found = s.wall > 0 && o <= s.reach()+bedGuard && low <= s.bed+bedRise+bedLow
+		}
+		return !found
+	})
+	return found
 }
 
 // open reports whether a stream's bed may lie over a cell of the board's of a kind: the land
@@ -544,10 +581,11 @@ func (c bedCount) add(o bedCount) bedCount {
 
 // lay puts the rows of the beds lying within laid on a window's plane, the points of the
 // picture alone, and counts what of them lies in its core: the water on the line and a row
-// either side holding its edges, all at the water's height, the bank rising past them to the
-// ground's own points; a line breaks where its rows would lie in a road's strip, ending as
-// near it as its samples let; a game's point in a corridor has a station across from it, and
-// near the water stands as a post shielded by four
+// either side holding its edges, all at the water's height, a stream's a step of their own
+// (bedStep) its walls stand round, the bank rising past them to the ground's own points; a line
+// breaks where its rows would lie in a road's strip, ending as near it as its samples let; a
+// game's point in a corridor has a station across from it, and in a bed stands as a post
+// shielded by four with stations either side
 func (k *baking) lay(g *ground, groups map[uid.UID64]plane.Group, laid,
 	core geom.AABB) bedCount {
 	var count bedCount
@@ -575,13 +613,11 @@ func (k *baking) lay(g *ground, groups map[uid.UID64]plane.Group, laid,
 			count.points++
 		}
 	}
-	rows := func(l *bedLine, s bedSample) ([]plane.Point, []Kind, bool) {
+	rows := func(l *bedLine, s bedSample, lo, hi float32) ([]plane.Point, []Kind, bool) {
 		water := Stream
 		if l.kind == mapfile.Channel {
 			water = Channel
 		}
-		pts := []plane.Point{{At: s.at, Height: s.bed}}
-		kinds := []Kind{water}
 		off := func(o float32) geom.Vec {
 			return geom.NewVec(s.at.X+s.across.X*o, s.at.Y+s.across.Y*o)
 		}
@@ -593,9 +629,9 @@ func (k *baking) lay(g *ground, groups map[uid.UID64]plane.Group, laid,
 				return nil, nil, false
 			}
 		}
-		for _, side := range [...]float32{1, -1} {
-			at := off(side * s.edge())
-			kind, ok := k.bedKind(g.plane, groups, at)
+		edges := [2]Kind{}
+		for i, side := range [...]float32{1, -1} {
+			kind, ok := k.bedKind(g.plane, groups, off(side*s.edge()))
 			if _, clear := k.bedKind(g.plane, groups, off(side*(s.edge()+bedGuard))); !ok ||
 				!clear {
 				return nil, nil, false
@@ -603,7 +639,34 @@ func (k *baking) lay(g *ground, groups map[uid.UID64]plane.Group, laid,
 			if s.wall > 0 && k.b.Water.Stone > 0 {
 				kind = dryBed
 			}
-			pts, kinds = append(pts, plane.Point{At: at, Height: s.bed}), append(kinds, kind)
+			edges[i] = kind
+		}
+		// a stream's water and floor a step of its own, in two columns bedColumn either side
+		// of the station at the bed's heights there, so its water lies level across it
+		type column struct {
+			at     geom.Vec
+			height float32
+		}
+		cols := []column{{s.at, s.bed}}
+		step := uint32(0)
+		if s.wall > 0 {
+			step = bedStep
+			cols = []column{
+				{geom.NewVec(s.at.X-ahead.X*bedColumn, s.at.Y-ahead.Y*bedColumn), lo},
+				{geom.NewVec(s.at.X+ahead.X*bedColumn, s.at.Y+ahead.Y*bedColumn), hi},
+			}
+		}
+		var pts []plane.Point
+		var kinds []Kind
+		for _, c := range cols {
+			pts, kinds = append(pts, plane.Point{At: c.at, Height: c.height, Step: step}),
+				append(kinds, water)
+			for i, side := range [...]float32{1, -1} {
+				at := geom.NewVec(c.at.X+s.across.X*side*s.edge(),
+					c.at.Y+s.across.Y*side*s.edge())
+				pts = append(pts, plane.Point{At: at, Height: c.height, Step: step})
+				kinds = append(kinds, edges[i])
+			}
 		}
 		// a stream's walls, as far as the land beside a road lets them, bedRoom short of a
 		// road's strip, whose own edge holds the bed where it lies nearer
@@ -662,6 +725,12 @@ func (k *baking) lay(g *ground, groups map[uid.UID64]plane.Group, laid,
 					continue
 				}
 				extra[line] = append(extra[line], n)
+				// a post shielded in a stream's bed, with the samples either side of it too:
+				// a shield's cells reach as far up and down the bed as its rows lie apart
+				if last := int32(len(k.beds.lines[line].samples)) - 1; sm.wall > 0 &&
+					off < max(sm.wall, sm.edge()) {
+					extra[line] = append(extra[line], max(n-1, 0), min(n+1, last))
+				}
 			}
 		}
 	}
@@ -672,16 +741,39 @@ func (k *baking) lay(g *ground, groups map[uid.UID64]plane.Group, laid,
 			stations = slices.Compact(slices.Sorted(slices.Values(append(slices.Clone(stations),
 				more...))))
 		}
+		// the bed's heights bedColumn up and down the line from a station, on the way to the
+		// stations either side of it
+		beside := func(n int32) (float32, float32) {
+			s := l.samples[n]
+			toward := func(m int32) float32 {
+				d := l.samples[m].at.Sub(s.at)
+				long := float32(math.Hypot(float64(d.X), float64(d.Y)))
+				return s.bed + (l.samples[m].bed-s.bed)*min(bedColumn/max(long, bedColumn), 1)
+			}
+			lo, hi := s.bed, s.bed
+			i, found := slices.BinarySearch(stations, n)
+			if i > 0 {
+				lo = toward(stations[i-1])
+			}
+			if found {
+				i++
+			}
+			if i < len(stations) {
+				hi = toward(stations[i])
+			}
+			return lo, hi
+		}
 		clear := func(n int32) bool {
 			s := l.samples[n]
 			if s.gone || !inSquare(s.at, laid) {
 				return false
 			}
-			_, _, ok := rows(l, s)
+			_, _, ok := rows(l, s, s.bed, s.bed)
 			return ok
 		}
 		station := func(n int32) {
-			pts, kinds, _ := rows(l, l.samples[n])
+			lo, hi := beside(n)
+			pts, kinds, _ := rows(l, l.samples[n], lo, hi)
 			for j, pt := range pts {
 				put(kinds[j], pt)
 			}
@@ -765,9 +857,9 @@ func (k *baking) lay(g *ground, groups map[uid.UID64]plane.Group, laid,
 	return count
 }
 
-// shield puts four of the picture's points round a game's point in the inner half of a bed's
-// corridor, at the water's height, so the point's cell there is a post no wider than they lie
-// apart
+// shield puts four of the picture's points round a game's point within a bed, a stream's
+// between its walls, at the water's height and in its step, so the point's cell there is a post
+// no wider than they lie apart
 func (k *baking) shield(g *ground, groups map[uid.UID64]plane.Group, at geom.Vec,
 	put func(Kind, plane.Point)) {
 	var near bedSample
@@ -779,7 +871,7 @@ func (k *baking) shield(g *ground, groups map[uid.UID64]plane.Group, at geom.Vec
 		}
 		return true
 	})
-	if line == nil || off >= (near.reach()+near.clear())/2 {
+	if line == nil || off >= max(near.wall, near.edge()) {
 		return
 	}
 	// a road's strip near: the shield's own cells would reach into it
@@ -793,6 +885,9 @@ func (k *baking) shield(g *ground, groups map[uid.UID64]plane.Group, at geom.Vec
 		{Y: -bedShield}} {
 		// the land's kind: a post's own cell reaches past the rows, where water must not
 		pt := plane.Point{At: at.Add(d), Height: near.bed}
+		if near.wall > 0 {
+			pt.Step = bedStep
+		}
 		kind, ok := k.bedKind(g.plane, groups, pt.At)
 		if !ok {
 			continue
