@@ -1,6 +1,7 @@
 package mosaic
 
 import (
+	"math"
 	"os"
 	"reflect"
 	"testing"
@@ -212,6 +213,59 @@ func TestTheRoadsOffTheGroundMoveNoCellButItsHeights(t *testing.T) {
 	for i := range a {
 		if !reflect.DeepEqual(a[i], b[i]) {
 			t.Errorf("held, the cell %+v; as the ground lies, %+v", a[i], b[i])
+		}
+	}
+}
+
+func TestAHubIsDrawnAtItsHeightsItsIslandOverItByItsKerb(t *testing.T) {
+	v := geom.NewVec
+	h := &site.Hub{
+		Outline: []geom.Vec{v(0, 0), v(20, 0), v(20, 20), v(0, 20)},
+		Islands: [][]geom.Vec{{v(7, 7), v(7, 13), v(13, 13), v(13, 7)}},
+		Kerb:    0.15,
+		Lines:   [][2]geom.Vec{{v(0, 20), v(0, 0)}, {v(20, 0), v(20, 20)}},
+		Heights: []float32{10, 12},
+		Middle: [][3]geom.Vec{{v(0, 0), v(20, 0), v(13, 7)}, {v(0, 0), v(13, 7), v(7, 7)},
+			{v(20, 0), v(20, 20), v(13, 13)}, {v(20, 0), v(13, 13), v(13, 7)},
+			{v(20, 20), v(0, 20), v(7, 13)}, {v(20, 20), v(7, 13), v(13, 13)},
+			{v(0, 20), v(0, 0), v(7, 7)}, {v(0, 20), v(7, 7), v(7, 13)}},
+		Isles: [][3]geom.Vec{{v(7, 7), v(13, 7), v(13, 13)}, {v(7, 7), v(13, 13), v(7, 13)}},
+	}
+	var m offMesh
+	m.hub(h, true)
+	area := map[Kind]float64{}
+	faces := 0
+	for i := range m.kinds {
+		p := m.pos[9*i : 9*i+9]
+		a := math.Abs(float64((p[3]-p[0])*(p[7]-p[1])-(p[6]-p[0])*(p[4]-p[1]))) / 2
+		if a == 0 {
+			faces++
+			continue
+		}
+		area[m.kinds[i]] += a
+		for c := range 3 {
+			at := v(p[3*c], p[3*c+1])
+			want := h.Height(at)
+			if m.kinds[i] == Verge {
+				want += h.Kerb
+			}
+			if f32.Abs(p[3*c+2]-want) > 1e-4 {
+				t.Errorf("a %v corner at %v stands at %g, want %g", m.kinds[i], at, p[3*c+2],
+					want)
+			}
+		}
+	}
+	if math.Abs(area[Middle]-364) > 1e-3 || math.Abs(area[Verge]-36) > 1e-3 {
+		t.Errorf("the middle covers %g m², the island %g", area[Middle], area[Verge])
+	}
+	// a face down either kerb of the outline the arms leave alone, one up each of the
+	// island's four, two triangles each
+	if faces != 2*(2+4) {
+		t.Errorf("%d faces' triangles", faces)
+	}
+	for k, l := range h.Lines {
+		if got := h.Height(v((l[0].X+l[1].X)/2, 10)); got != h.Heights[k] {
+			t.Errorf("on its arm %d's end line the hub stands at %g", k, got)
 		}
 	}
 }

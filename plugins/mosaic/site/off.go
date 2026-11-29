@@ -1,6 +1,7 @@
 package site
 
 import (
+	"cmp"
 	"math"
 	"slices"
 
@@ -34,6 +35,7 @@ const (
 	ToldNothing  = "a stretch with nothing left of it"
 	ToldJunction = "a junction drawn within its outline"
 	ToldShapes   = "a junction with no shape"
+	ToldUncut    = "a junction whose outline cuts into no triangles"
 	ToldUntold   = "not told: no roads off the ground given"
 )
 
@@ -42,6 +44,7 @@ const (
 // its places, and the ground they hold under and over them.
 type Off struct {
 	Decks []Deck
+	Hubs  []Hub
 	// Told counts the stretches and junctions off the ground by what became of them.
 	Told map[string]int
 	// what became of each stretch and junction off the ground
@@ -49,6 +52,7 @@ type Off struct {
 	junctions map[int]string
 	// the decks' and the ground's roads' pieces of line by the squares of offCell they reach
 	decks map[[2]int][]piece
+	hubs  map[[2]int][]int
 	under map[[2]int][]piece
 	roads map[int]corridorOf
 }
@@ -78,6 +82,42 @@ type Deck struct {
 	shared []int
 	line   *line
 	reach  float64
+}
+
+// Hub is a junction off the ground's level as it is drawn: its outline and its islands, the
+// junction on their left, how high its islands stand over it, and each arm's end line across
+// it with the height the arm's deck stands at there.
+type Hub struct {
+	Junction int
+	Tube     bool
+	Outline  []geom.Vec
+	Islands  [][]geom.Vec
+	Kerb     float32
+	Lines    [][2]geom.Vec
+	Heights  []float32
+	// Middle is its middle cut into triangles, its islands left out, and Isles its islands
+	Middle [][3]geom.Vec
+	Isles  [][3]geom.Vec
+	// the ground's roads meeting it at its places, and the box round its outline grown by
+	// holdBeyond
+	shared []int
+	lo, hi xy
+}
+
+// Height is the hub's height at a place: its arms' heights, each the more the nearer its end
+// line, an end line's own on it.
+func (h *Hub) Height(at geom.Vec) float32 {
+	p := xyOf(at)
+	var sum, w float64
+	for k, l := range h.Lines {
+		d := segDist(p, xyOf(l[0]), xyOf(l[1]))
+		if d < 1e-3 {
+			return h.Heights[k]
+		}
+		sum += float64(h.Heights[k]) / (d * d)
+		w += 1 / (d * d)
+	}
+	return float32(sum / w)
 }
 
 // Band is a strip of a deck as it is drawn: what it is, from where to where across the deck,
@@ -113,15 +153,17 @@ func (d *Deck) Height(s, off float32) float32 {
 // stretches along them run.
 func OffGround(n *roads.Network, ground func(geom.Vec) float32) *Off {
 	o := &Off{Told: map[string]int{}, stretches: map[int]string{}, junctions: map[int]string{},
-		decks: map[[2]int][]piece{}, under: map[[2]int][]piece{}, roads: map[int]corridorOf{}}
+		decks: map[[2]int][]piece{}, hubs: map[[2]int][]int{}, under: map[[2]int][]piece{},
+		roads: map[int]corridorOf{}}
 	g := graded(ground)
 	height, fixed := placeHeights(n, g)
 	for ji, j := range n.Junctions {
 		if j.Level == 0 {
 			continue
 		}
-		o.junctions[ji] = ToldShapes
-		o.Told[ToldShapes]++
+		told := o.hub(n, ji, height)
+		o.junctions[ji] = told
+		o.Told[told]++
 	}
 	for si := range n.Stretches {
 		s := &n.Stretches[si]
@@ -257,6 +299,51 @@ func (o *Off) deck(n *roads.Network, si int, g func(xy) float32, height map[int]
 	return ToldDeck
 }
 
+// hub makes a junction off the ground a hub, telling what became of it
+func (o *Off) hub(n *roads.Network, ji int, height map[int]float32) string {
+	j := &n.Junctions[ji]
+	if j.Refused != "" || len(j.Outline) < 3 || len(j.Arms) == 0 {
+		return ToldShapes
+	}
+	h := Hub{Junction: ji, Tube: j.Level < 0, Outline: j.Outline, Islands: j.Islands}
+	if h.Middle = cutOf(j.Outline, j.Islands); len(h.Middle) == 0 {
+		return ToldUncut
+	}
+	for _, is := range j.Islands {
+		h.Isles = append(h.Isles, cutOf(is, nil)...)
+	}
+	for _, a := range j.Arms {
+		s := n.Stretches[a.End.Stretch]
+		h.Kerb = max(h.Kerb, s.Across.Kerb)
+		total := max(s.Length, 1e-3)
+		along := s.Set[0]
+		if !a.End.First {
+			along = total - s.Set[1]
+		}
+		h0, h1 := height[s.Places[0]], height[s.Places[1]]
+		h.Lines = append(h.Lines, a.Line)
+		h.Heights = append(h.Heights, h0+(h1-h0)*along/total)
+	}
+	for _, pi := range j.Places {
+		for _, q := range n.Places[pi].Onward {
+			if op := n.Places[q]; op.Level == 0 {
+				for _, oe := range op.Ends {
+					h.shared = append(h.shared, oe.Stretch)
+				}
+			}
+		}
+	}
+	h.lo, h.hi = box(xys(j.Outline), holdBeyond)
+	cell := func(v float64) int { return int(math.Floor(v / offCell)) }
+	for gx := cell(h.lo.x); gx <= cell(h.hi.x); gx++ {
+		for gy := cell(h.lo.y); gy <= cell(h.hi.y); gy++ {
+			o.hubs[[2]int{gx, gy}] = append(o.hubs[[2]int{gx, gy}], len(o.Hubs))
+		}
+	}
+	o.Hubs = append(o.Hubs, h)
+	return ToldJunction
+}
+
 // tiltAt is how much the graded ground rises across a metre to a line's left at one of its
 // ends, read half either side of it
 func tiltAt(l *line, e int, half float64, g func(xy) float32) float32 {
@@ -326,8 +413,9 @@ func (o *Off) Held(at geom.Vec, h float32) float32 {
 		return h
 	}
 	p := xyOf(at)
-	pieces := o.decks[[2]int{int(math.Floor(p.x / offCell)), int(math.Floor(p.y / offCell))}]
-	if len(pieces) == 0 {
+	key := [2]int{int(math.Floor(p.x / offCell)), int(math.Floor(p.y / offCell))}
+	pieces, hubs := o.decks[key], o.hubs[key]
+	if len(pieces) == 0 && len(hubs) == 0 {
 		return h
 	}
 	type near struct{ s, off, dist float64 }
@@ -362,7 +450,7 @@ func (o *Off) Held(at geom.Vec, h float32) float32 {
 			continue
 		}
 		clear := floorClear
-		if o.overRoad(d, p) {
+		if o.overRoad(d.shared, p) {
 			clear = roadClear
 		}
 		if d.leaves[0] {
@@ -373,15 +461,34 @@ func (o *Off) Held(at geom.Vec, h float32) float32 {
 		}
 		lowest = min(lowest, d.Height(float32(b.s), float32(b.off))-float32(clear))
 	}
+	for _, hi := range hubs {
+		hb := &o.Hubs[hi]
+		if p.x < hb.lo.x || p.x > hb.hi.x || p.y < hb.lo.y || p.y > hb.hi.y {
+			continue
+		}
+		outline := xys(hb.Outline)
+		if !inside(outline, p) && edgeDist(outline, p) > holdBeyond {
+			continue
+		}
+		if hb.Tube {
+			highest = max(highest, hb.Height(at)+tubeHeld)
+			continue
+		}
+		clear := float32(floorClear)
+		if o.overRoad(hb.shared, p) {
+			clear = roadClear
+		}
+		lowest = min(lowest, hb.Height(at)-clear)
+	}
 	return min(max(h, highest), lowest)
 }
 
 // overRoad reports whether a place under a deck lies within a road of the ground's corridor,
-// one the deck does not meet at its places
-func (o *Off) overRoad(d *Deck, p xy) bool {
+// one of those it meets at its places aside
+func (o *Off) overRoad(shared []int, p xy) bool {
 	for _, pc := range o.under[[2]int{int(math.Floor(p.x / offCell)),
 		int(math.Floor(p.y / offCell))}] {
-		if slices.Contains(d.shared, pc.of) {
+		if slices.Contains(shared, pc.of) {
 			continue
 		}
 		r := o.roads[pc.of]
@@ -414,4 +521,174 @@ func (b *builder) tellOff(stretch, junction int) {
 		}
 	}
 	b.board.Report.Told[told]++
+}
+
+// cutOf is a ring with holes as triangles: the holes joined to the ring by a cut each from
+// its rightmost corner, then ears cut off the one ring left, nil where none can be
+func cutOf(ring []geom.Vec, holes [][]geom.Vec) [][3]geom.Vec {
+	poly := ccw(ring, true)
+	hs := make([][]geom.Vec, 0, len(holes))
+	for _, h := range holes {
+		if len(h) >= 3 {
+			hs = append(hs, ccw(h, false))
+		}
+	}
+	slices.SortFunc(hs, func(a, b []geom.Vec) int {
+		return cmp.Compare(rightmost(b).X, rightmost(a).X)
+	})
+	for _, h := range hs {
+		poly = joined(poly, h)
+	}
+	return ears(poly)
+}
+
+// ccw is a ring turning left where left, else right
+func ccw(p []geom.Vec, left bool) []geom.Vec {
+	p = slices.Clone(p)
+	if n := len(p); n > 1 && p[0] == p[n-1] {
+		p = p[:n-1]
+	}
+	if (ringArea(p) > 0) != left {
+		slices.Reverse(p)
+	}
+	return p
+}
+
+func ringArea(p []geom.Vec) float64 {
+	var a float64
+	for i := range p {
+		q := p[(i+1)%len(p)]
+		a += float64(p[i].X)*float64(q.Y) - float64(q.X)*float64(p[i].Y)
+	}
+	return a
+}
+
+// TurnedLeft is a ring turning left, the way a junction's outline runs, its last corner the
+// first's left out.
+func TurnedLeft(p []geom.Vec) []geom.Vec { return ccw(p, true) }
+
+func rightmost(p []geom.Vec) geom.Vec {
+	best := p[0]
+	for _, v := range p {
+		if v.X > best.X {
+			best = v
+		}
+	}
+	return best
+}
+
+// joined is a ring with a hole joined to it by a cut from the hole's rightmost corner to the
+// nearest corner of the ring it sees
+func joined(ring, hole []geom.Vec) []geom.Vec {
+	hi := 0
+	for i, v := range hole {
+		if v.X > hole[hi].X {
+			hi = i
+		}
+	}
+	m := hole[hi]
+	best, bd := -1, math.Inf(1)
+	for i, v := range ring {
+		d := float64(v.Sub(m).X)*float64(v.Sub(m).X) + float64(v.Sub(m).Y)*float64(v.Sub(m).Y)
+		if d < bd && sees(ring, hole, m, v) {
+			best, bd = i, d
+		}
+	}
+	if best < 0 {
+		return ring
+	}
+	out := make([]geom.Vec, 0, len(ring)+len(hole)+2)
+	out = append(out, ring[:best+1]...)
+	for k := range len(hole) + 1 {
+		out = append(out, hole[(hi+k)%len(hole)])
+	}
+	out = append(out, ring[best])
+	return append(out, ring[best+1:]...)
+}
+
+// sees reports whether a cut from a to b crosses no edge of a ring or a hole, passes by none
+// of their corners and runs outside the hole
+func sees(ring, hole []geom.Vec, a, b geom.Vec) bool {
+	if inside(xys(hole), xyOf(a).add(xyOf(b)).mul(0.5)) {
+		return false
+	}
+	for _, p := range [][]geom.Vec{ring, hole} {
+		for _, c := range p {
+			if c != a && c != b && segDist(xyOf(c), xyOf(a), xyOf(b)) < 1e-6 {
+				return false
+			}
+		}
+		for i := range p {
+			c, d := p[i], p[(i+1)%len(p)]
+			if c == a || c == b || d == a || d == b {
+				continue
+			}
+			if cutsAcross(a, b, c, d) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func orient(a, b, c geom.Vec) float64 {
+	return float64(b.X-a.X)*float64(c.Y-a.Y) - float64(b.Y-a.Y)*float64(c.X-a.X)
+}
+
+func cutsAcross(a, b, c, d geom.Vec) bool {
+	return orient(a, b, c)*orient(a, b, d) < 0 && orient(c, d, a)*orient(c, d, b) < 0
+}
+
+// ears cuts a ring turning left into triangles, an ear at a time
+func ears(p []geom.Vec) [][3]geom.Vec {
+	idx := make([]int, len(p))
+	for i := range idx {
+		idx[i] = i
+	}
+	var out [][3]geom.Vec
+	for guard := 0; len(idx) > 3 && guard < 4*len(p)*len(p); guard++ {
+		cut := false
+		for k := range idx {
+			i0, i1, i2 := idx[(k+len(idx)-1)%len(idx)], idx[k], idx[(k+1)%len(idx)]
+			a, b, c := p[i0], p[i1], p[i2]
+			if orient(a, b, c) <= 0 {
+				continue
+			}
+			inside := false
+			for _, j := range idx {
+				if j == i0 || j == i1 || j == i2 || p[j] == a || p[j] == b || p[j] == c {
+					continue
+				}
+				if orient(a, b, p[j]) >= 0 && orient(b, c, p[j]) >= 0 && orient(c, a, p[j]) >= 0 {
+					inside = true
+					break
+				}
+			}
+			if inside {
+				continue
+			}
+			out = append(out, [3]geom.Vec{a, b, c})
+			idx = append(idx[:k], idx[k+1:]...)
+			cut = true
+			break
+		}
+		if !cut {
+			// what is left turns on itself: a sliver of none, dropped
+			for k := range idx {
+				i0, i1, i2 := idx[(k+len(idx)-1)%len(idx)], idx[k], idx[(k+1)%len(idx)]
+				if orient(p[i0], p[i1], p[i2]) == 0 {
+					idx = append(idx[:k], idx[k+1:]...)
+					cut = true
+					break
+				}
+			}
+		}
+		if !cut {
+			return nil
+		}
+	}
+	if len(idx) == 3 && orient(p[idx[0]], p[idx[1]], p[idx[2]]) > 0 {
+		out = append(out, [3]geom.Vec{p[idx[0]], p[idx[1]], p[idx[2]]})
+	}
+	return out
 }

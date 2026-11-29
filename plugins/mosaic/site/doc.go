@@ -97,9 +97,11 @@
 // ends or goes on to another level at the graded ground's height there, a road of the ground
 // going on from it laid at it, those within a structure as far between as the stretches run;
 // its strips across are [Band]s, and a tube opens where it meets the ground, a bridge or a dead
-// end. The ground under a deck stands its clearance under it, 5 m over a road of the ground
-// passing under, the clearance growing from where the deck leaves the ground, and over a tube
-// its room and cover, within its cross-section and a metre ([Off.Held]); a board laid with them
+// end. A junction off the ground is a [Hub], its middle and its islands cut into triangles, its
+// height its arms' at their end lines, between them the more the nearer. The ground under a
+// deck stands its clearance under it, 5 m over a road of the ground passing under, the
+// clearance growing from where the deck leaves the ground, and over a tube its room and cover,
+// within its cross-section or its outline and a metre ([Off.Held]); a board laid with them
 // ([Config.Off]) grades its roads by the ground and holds them so, and tells what became of
 // every stretch and junction off the ground ([Report]'s Told).
 //

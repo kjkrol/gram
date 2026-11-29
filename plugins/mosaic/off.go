@@ -91,6 +91,11 @@ func (k *baking) offGround(s lib.Mesh, kinds []Kind, core geom.AABB,
 			}
 		}
 	}
+	for i := range o.Hubs {
+		if h := &o.Hubs[i]; !h.Tube && boxReaches(h.Outline, box) {
+			add.hub(h, lv[0] < lod.L4)
+		}
+	}
 	if len(add.kinds) == 0 {
 		return s, kinds
 	}
@@ -287,4 +292,70 @@ func (m *offMesh) mouth(d *site.Deck, e int) {
 	wall(d.Half, far, -deckFace, wallHigh, Pavement)
 	wall(-d.Half, d.Half, mouthHigh, wallHigh, Pavement)
 	wall(-d.Half, d.Half, 0, mouthHigh, Mouth)
+}
+
+// hub adds a junction off the ground: its middle within its outline, its islands over it by
+// their kerb, a face up each island's kerb and down its outline but where its arms go on;
+// told plainly, the same but its faces
+func (m *offMesh) hub(h *site.Hub, full bool) {
+	at := func(v geom.Vec, lift float32) corner3 { return cornerAt(v, h.Height(v)+lift) }
+	for _, tr := range h.Middle {
+		m.tri(Middle, nil, at(tr[0], 0), at(tr[1], 0), at(tr[2], 0))
+	}
+	for _, tr := range h.Isles {
+		m.tri(Verge, nil, at(tr[0], h.Kerb), at(tr[1], h.Kerb), at(tr[2], h.Kerb))
+	}
+	if !full {
+		return
+	}
+	// the ring's own way round: a face's way up is to the right of its edge, off the middle
+	face := func(ring []geom.Vec, lift, drop float32, kind Kind, skip func(a, b geom.Vec) bool) {
+		ring = site.TurnedLeft(ring)
+		for i := range ring {
+			a, b := ring[i], ring[(i+1)%len(ring)]
+			if a == b || skip(a, b) {
+				continue
+			}
+			d := b.Sub(a)
+			l := f32.Hypot(d.X, d.Y)
+			up := [3]float32{d.Y / l, -d.X / l, 0}
+			m.quad(kind, &up, at(a, lift), at(b, lift), at(b, lift-drop), at(a, lift-drop))
+		}
+	}
+	onLine := func(a, b geom.Vec) bool {
+		for _, l := range h.Lines {
+			if lineDist(a, l) < 0.05 && lineDist(b, l) < 0.05 {
+				return true
+			}
+		}
+		return false
+	}
+	face(h.Outline, 0, deckFace, Middle, onLine)
+	for _, is := range h.Islands {
+		// an island's kerb faces off it, into the middle: its ring turned the other way round
+		rev := site.TurnedLeft(is)
+		slices.Reverse(rev)
+		for i := range rev {
+			a, b := rev[i], rev[(i+1)%len(rev)]
+			if a == b {
+				continue
+			}
+			d := b.Sub(a)
+			l := f32.Hypot(d.X, d.Y)
+			up := [3]float32{d.Y / l, -d.X / l, 0}
+			m.quad(Verge, &up, at(a, 0), at(b, 0), at(b, h.Kerb), at(a, h.Kerb))
+		}
+	}
+}
+
+// lineDist is how far a place lies from a line across, its two ends
+func lineDist(p geom.Vec, l [2]geom.Vec) float32 {
+	d := l[1].Sub(l[0])
+	n := d.X*d.X + d.Y*d.Y
+	t := float32(0)
+	if n > 0 {
+		t = min(max(((p.X-l[0].X)*d.X+(p.Y-l[0].Y)*d.Y)/n, 0), 1)
+	}
+	q := l[0].Add(mul(d, t))
+	return f32.Hypot(p.X-q.X, p.Y-q.Y)
 }

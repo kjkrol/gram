@@ -195,3 +195,74 @@ func TestEveryStretchOffTheGroundIsToldWhatBecameOfIt(t *testing.T) {
 		t.Errorf("a board laid with no roads off the ground told tells %v", b.Report.Told)
 	}
 }
+
+func TestAJunctionOnABridgeIsAHubItsArmsMeetAndItsPlaceStandsBetween(t *testing.T) {
+	v := geom.NewVec
+	bridge := map[string]string{"bridge": "yes", "layer": "1"}
+	var fs []mapfile.Feature
+	for _, l := range []line{
+		{"residential", nil, []geom.Vec{v(0, 330), v(1400, 330)}},
+		{"tertiary", nil, []geom.Vec{v(200, 0), v(200, 240)}},
+		{"tertiary", bridge, []geom.Vec{v(200, 240), v(200, 300)}},
+		{"tertiary", bridge, []geom.Vec{v(200, 300), v(200, 400)}},
+		{"tertiary", bridge, []geom.Vec{v(200, 300), v(300, 300)}},
+		{"tertiary", nil, []geom.Vec{v(200, 400), v(200, 600)}},
+		{"tertiary", nil, []geom.Vec{v(300, 300), v(500, 300)}},
+	} {
+		fs = append(fs, l.feature())
+	}
+	n, err := roads.NewNetwork(fs, table)
+	if err != nil {
+		t.Fatal(err)
+	}
+	o := site.OffGround(n, rising)
+	if len(o.Hubs) != 1 || o.Told[site.ToldJunction] != 1 {
+		t.Fatalf("hubs %d, told %v", len(o.Hubs), o.Told)
+	}
+	h := &o.Hubs[0]
+	if h.Tube || len(h.Lines) != 3 || len(h.Outline) < 3 {
+		t.Fatalf("the hub is %+v", h)
+	}
+	for k, l := range h.Lines {
+		mid := v((l[0].X+l[1].X)/2, (l[0].Y+l[1].Y)/2)
+		if got := h.Height(mid); f32.Abs(got-h.Heights[k]) > 0.001 {
+			t.Errorf("on its arm %d's end line the hub stands at %g, the arm at %g", k, got,
+				h.Heights[k])
+		}
+		met := false
+		for _, d := range o.Decks {
+			for _, end := range []int{0, 1} {
+				p := d.Path[0]
+				if end == 1 {
+					p = d.Path[len(d.Path)-1]
+				}
+				if lineNear(p, l) && f32.Abs(d.Ends[end]-h.Heights[k]) < 0.001 {
+					met = true
+				}
+			}
+		}
+		if !met {
+			t.Errorf("no deck meets the hub's arm %d at its height %g", k, h.Heights[k])
+		}
+	}
+	// the place within, by its ends along the stretches: 240 m south 60 m off, 400 m north
+	// and 300 m east 100 m off each, the nearer weighing more
+	south, north, east := rising(v(200, 240)), rising(v(200, 400)), rising(v(300, 300))
+	want := (south/60 + north/100 + east/100) / (1.0/60 + 2.0/100)
+	mid := h.Height(v(200, 300))
+	lo, hi := min(south, north, east, want), max(south, north, east, want)
+	if mid < lo-0.01 || mid > hi+0.01 {
+		t.Errorf("amid the hub stands at %g, its ends at %g, %g and %g", mid, south, north, east)
+	}
+	if got := o.Held(v(200, 300), rising(v(200, 300))); got > mid-1.99 {
+		t.Errorf("the ground under the hub is held at %g, the hub at %g", got, mid)
+	}
+}
+
+// lineNear reports whether a place lies on a line across, within a centimetre
+func lineNear(p geom.Vec, l [2]geom.Vec) bool {
+	d := l[1].Sub(l[0])
+	n := d.X*d.X + d.Y*d.Y
+	tt := min(max(((p.X-l[0].X)*d.X+(p.Y-l[0].Y)*d.Y)/n, 0), 1)
+	return f32.Hypot(p.X-l[0].X-d.X*tt, p.Y-l[0].Y-d.Y*tt) < 0.01
+}

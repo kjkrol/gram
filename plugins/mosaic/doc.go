@@ -48,8 +48,9 @@
 // The roads off the ground's level are more of the ground's meshes, no cell of the game's
 // moved (mosaic/site's [site.OffGround]): a bridge's stretch a deck, its strips across of the
 // kinds they are drawn as on the ground, a face up each kerb and down either edge, its
-// carriageway alone at the strategic scale; a tunnel's its mouths, a headwall across its road
-// where it opens, the mouth on it a surface of its own ([Mouth]). The map's heights are held
+// carriageway alone at the strategic scale; a junction's its middle within its outline and its
+// islands over it by their kerb; a tunnel's its mouths, a headwall across its road where it
+// opens, the mouth on it a surface of its own ([Mouth]). The map's heights are held
 // under the decks and over the tubes for everything that asks them, the ground's own points
 // chosen by the heights as they were.
 //
