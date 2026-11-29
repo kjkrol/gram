@@ -819,11 +819,18 @@ func (k *baking) lay(g *ground, groups map[uid.UID64]plane.Group, laid,
 			}
 			pts = append(pts, plane.Point{At: at, Height: min(h, s.bed+k.beds.bank)})
 			kinds = append(kinds, kind)
-			// the land at the corridor's edge, which the bank rises to from the crown
-			at = off(side * s.clear())
-			if kind, ok := k.bedKind(g.plane, groups, at); ok && k.inland(at) {
-				pts = append(pts, plane.Point{At: at, Height: k.m.Ground(at)})
-				kinds = append(kinds, kind)
+			// the land at the corridor's edge, which the bank rises to from the crown, or the
+			// ground's own nearest it short of a board's cell there, whose own points hold the
+			// land: a point of the bank's drawn as the board's would reach out over the ground
+			for e := s.clear(); e > d+bedGuard; e -= bedGuard / 2 {
+				at = off(side * e)
+				if kind, ok := k.bedKind(g.plane, groups, at); ok && kind == Ground {
+					if k.inland(at) {
+						pts = append(pts, plane.Point{At: at, Height: k.m.Ground(at)})
+						kinds = append(kinds, kind)
+					}
+					break
+				}
 			}
 		}
 		return pts, kinds, true

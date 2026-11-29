@@ -698,3 +698,68 @@ func TestAStreamsBedEndsAtTheCoastlineBesideAGamesPointAtSea(t *testing.T) {
 		t.Errorf("the stream's water ends %.1f m short of the coastline", shore-last)
 	}
 }
+
+// TestAStreamsBankIsDrawnAsItsGroundBesideARoadsVerge bakes testdata/flat with a stream running
+// 44 m beside its road, its corridor reaching into the road's verge but not to its strips: no
+// cell of a point past the stream's walls draws the board's kind over the ground's own in its
+// corridor.
+func TestAStreamsBankIsDrawnAsItsGroundBesideARoadsVerge(t *testing.T) {
+	road := func(x float64) float64 { return 438 - (x-1000)*90/1008 }
+	line := [][2]float64{{1250, road(1250) + 44}, {1560, road(1560) + 44}}
+	read := bakedFlatOf(t, flatStreamed(t, line), Baking{Water: Water{Stone: 2}})
+	a := geom.NewVec(float32(line[0][0]), float32(line[0][1]))
+	b := geom.NewVec(float32(line[1][0]), float32(line[1][1]))
+	s := bedSample{water: DefaultWater.Stream / 2, wall: DefaultWater.Bed / 2}
+	var own [][]geom.Vec
+	for row := range 4 {
+		for col := range 4 {
+			cs, err := read.CellsOf(col, row, site.Rules)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, c := range cs {
+				if c.Kind != GroundCell && c.Kind < CoverCell {
+					continue
+				}
+				for _, r := range c.Rings {
+					var ring []geom.Vec
+					for _, corner := range r {
+						ring = append(ring, corner.At)
+					}
+					own = append(own, ring)
+				}
+			}
+		}
+	}
+	wrong := float32(0)
+	for row := range 4 {
+		for col := range 4 {
+			g, err := read.GroundOf(0, col, row)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for i, ms := range keptTriangles(t, g) {
+				mesh := &g.Meshes[i]
+				if mesh.Finest > 2 || mesh.Coarsest < 2 {
+					continue
+				}
+				for _, tr := range ms {
+					u, v, w := tr.at[0], tr.at[1], tr.at[2]
+					mid := geom.NewVec((u.X+v.X+w.X)/3, (u.Y+v.Y+w.Y)/3)
+					off := apart(mid, a, b)
+					if tr.kind == Ground || tr.kind >= Sea || !inSquare(mid, mesh.Square) ||
+						mid.X < a.X+20 || mid.X > b.X-20 || off < s.reach()+0.5 ||
+						off > s.clear() || apart(tr.point, a, b) < s.reach()+0.5 ||
+						!inRings(own, mid) {
+						continue
+					}
+					wrong += f32.Abs((v.X-u.X)*(w.Y-u.Y)-(w.X-u.X)*(v.Y-u.Y)) / 2
+				}
+			}
+		}
+	}
+	if wrong > 1 {
+		t.Errorf("%.1f m² of the ground's own in the stream's corridor is drawn as the board's",
+			wrong)
+	}
+}
