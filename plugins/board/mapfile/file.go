@@ -69,6 +69,7 @@ type manifest struct {
 			Rules uint32 `yaml:"rules"`
 		} `yaml:"board"`
 		Ground *groundPart `yaml:"ground"`
+		Lines  *linesPart  `yaml:"lines"`
 	} `yaml:"tiles"`
 	Parts map[string]yaml.Node `yaml:",inline"`
 }
@@ -77,6 +78,11 @@ type manifest struct {
 type groundPart struct {
 	Format     uint32             `yaml:"format"`
 	Tolerances map[string]float32 `yaml:"tolerances"`
+}
+
+// linesPart is what a manifest says of the lines its overview's tiles keep
+type linesPart struct {
+	Format uint32 `yaml:"format"`
 }
 
 // DefaultCorner is the radius of a junction's corners where the manifest sets none.

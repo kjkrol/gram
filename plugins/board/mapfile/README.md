@@ -354,6 +354,7 @@ out/
   0/<column>_<row>/cells.bin      the cells of the game's anchored in the tile
   0/<column>_<row>/ground.bin     the tile's ground, a mesh a sector and level
   3/<column>_<row>/ground.bin     the ground told from afar
+  3/<column>_<row>/lines.bin      the lines of the roads and the open water drawn from afar
 ```
 
 - `ground.tolerances` says, by a level's name (`L2`…`L5`), how far the meshes drawn at it may lie
@@ -363,6 +364,9 @@ out/
   alone, no heights and no features, and is still the sea.
 - `KeepGround` and `KeepCells` write a tile's, `KeepGrounded` the manifest's part;
   `File.GroundKept`, `File.GroundOf` and `File.CellsOf` read them.
+- A tile of the overview keeping a piece of a line has `lines.bin`, and the manifest says
+  `tiles: {..., lines: {format: 1}}`; `KeepLines` and `KeepLined` write them, `File.LinesKept`
+  and `File.LinesOf` read them. A level without has no `lines:`.
 
 `cells.bin`, little-endian: `GRCL`, the format's version `3` and the rules' version (`uint32`
 each), then a zlib stream of the body: five counts (`uint32`): cells, rings, corners,
@@ -440,3 +444,18 @@ shade it takes are its first vertex's: a vertex several triangles share may tell
 A mesh's stream is zlib of its words as columns: each of a vertex's three words a column, then
 the indices one, each value as its difference from the one before, zigzagged (a difference d as
 `d << 1 ^ d >> 31`), a column's lowest bytes first and its highest last.
+
+`lines.bin`, little-endian: `GRLN`, the format's version `1` and the pieces' count (`uint32`
+each), then a zlib stream of the pieces as columns, each value a 32-bit word as a mesh's
+stream keeps its words (differences, zigzagged, a column's lowest bytes first):
+
+| column | what |
+|---|---|
+| from x, from y, to x, to y | the piece's ends, the level's metres in 1/128 m (`int32`) |
+| from height, to height | the ground's heights at them as the tile's ground told from afar tells them, in 1/128 m (`int32`) |
+| half | half the line's width, in 1/128 m |
+| look | its rank in bits 0–1 (1 to 3, the higher the more it matters), 1 in bit 2 where it is water, and in bits 8–15 the kind of surface whose colour it is drawn in (as a mesh's vertex tells its surface's) |
+
+A piece is a stretch of a road's or an open stream's line as far as it lies in the tile, its
+line thinned to 2 m and cut no longer than 128 m and where the ground told from afar between its
+ends strays more than a metre from the straight line between their heights.

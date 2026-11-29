@@ -43,7 +43,10 @@
 // crossing, steps or a car park, a stream's water or a channel's, the ground's own as the cover
 // of the cell its own point lies in, near and from afar, and near, over a board's cell and on a
 // road's bank, as the cover told its own outline; a game's level names the kind of cell each is
-// drawn as, whose look colours it.
+// drawn as, whose look colours it. The overview keeps the lines of the roads out of tunnels
+// and of the open water, to be drawn from afar as a map draws them, each piece at the ground's
+// heights there with its half width and its rank ([LineRank], [Baking]): the bake's last step,
+// and alone over a level baked before ([KeepLines]).
 //
 // A level's coastlines end the ground on their line, the sea beyond lying at zero, no cell of
 // the game's moved, and tell the sea's surf how far off the shore it lies as far as 20 m out: a
