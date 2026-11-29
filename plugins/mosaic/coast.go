@@ -33,9 +33,8 @@ type coastTile struct {
 	filed      []int32
 	a, b       []geom.Vec
 	cut        []bool
-	// each edge's neighbours along its outline, and whether the outline is an islet's
+	// each edge's neighbours along its outline
 	prev, next []int32
-	small      []bool
 }
 
 // coastOf is the coasts a level holds, nil where it holds none
@@ -98,7 +97,7 @@ func newCoastTile(box, clipped geom.AABB, rings [][]geom.Vec) *coastTile {
 	t.rows = max(int(math.Ceil(float64((box.BottomRight.Y-box.TopLeft.Y)/coastBucket))), 1)
 	on := func(v float32, side float32) bool { return math.Abs(float64(v-side)) < 1e-3 }
 	for _, r := range rings {
-		first, length := len(t.a), 0.0
+		first := len(t.a)
 		for j, u := range r {
 			v := r[(j+1)%len(r)]
 			if u == v {
@@ -109,8 +108,6 @@ func newCoastTile(box, clipped geom.AABB, rings [][]geom.Vec) *coastTile {
 				on(u.Y, clipped.TopLeft.Y) && on(v.Y, clipped.TopLeft.Y) ||
 				on(u.Y, clipped.BottomRight.Y) && on(v.Y, clipped.BottomRight.Y)
 			t.a, t.b, t.cut = append(t.a, u), append(t.b, v), append(t.cut, cut)
-			d := v.Sub(u)
-			length += math.Hypot(float64(d.X), float64(d.Y))
 		}
 		last := len(t.a)
 		for e := first; e < last; e++ {
@@ -122,7 +119,6 @@ func newCoastTile(box, clipped geom.AABB, rings [][]geom.Vec) *coastTile {
 				next = first
 			}
 			t.prev, t.next = append(t.prev, int32(prev)), append(t.next, int32(next))
-			t.small = append(t.small, length < shoreIslet)
 		}
 	}
 	// each square's edges, by the box round them
@@ -259,18 +255,21 @@ func (c *coast) ground(heights func(geom.Vec) float32) func(geom.Vec) float32 {
 	}
 }
 
-// shore is the picture's shore over an area: along every coastline, at its corners and between
-// them no farther apart than shoreMost, a pair of points across it, as a cut's mirrored rows
-// hold an edge, the land's at the heights there and the sea's at zero a step apart, standing
-// at every tolerance: their cells meet on the line. A pair stands whole within the world and
-// either side of the line or not at all.
-func (c *coast) shore(area, world geom.AABB, height func(geom.Vec) float32) []plane.Point {
-	var out []plane.Point
+// shore is the picture's shore over an area: along every coastline, at its corners, either side
+// of a sharp one, and between them no farther apart than shoreMost, shoreCrowded where crowded
+// says a point of the land's not a pair's stands near, a pair of points across it, as a cut's
+// mirrored rows hold an edge, the land's at the heights there and the sea's (wet) at zero a
+// step apart, standing at every tolerance: their cells meet on the line. A pair stands whole
+// within the world and either side of the line or not at all; behind those shoreMost apart the
+// row's point of the sea stands shoreRow out where no coastline lies nearer it, so the sea's
+// cells on the line reach a band out.
+func (c *coast) shore(area, world geom.AABB, height func(geom.Vec) float32,
+	crowded func(geom.Vec) bool) (land, wet, row []plane.Point) {
 	c0, r0 := int(area.TopLeft.X/c.side), int(area.TopLeft.Y/c.side)
 	c1, r1 := int(area.BottomRight.X/c.side), int(area.BottomRight.Y/c.side)
-	for row := max(r0, 0); row <= min(r1, c.rows-1); row++ {
-		for col := max(c0, 0); col <= min(c1, c.cols-1); col++ {
-			t := c.tiles[row*c.cols+col]
+	for tr := max(r0, 0); tr <= min(r1, c.rows-1); tr++ {
+		for tc := max(c0, 0); tc <= min(c1, c.cols-1); tc++ {
+			t := c.tiles[tr*c.cols+tc]
 			if t == nil {
 				continue
 			}
@@ -285,57 +284,114 @@ func (c *coast) shore(area, world geom.AABB, height func(geom.Vec) float32) []pl
 				}
 				d := v.Sub(u)
 				length := math.Hypot(float64(d.X), float64(d.Y))
-				n := max(int(math.Ceil(length/shoreMost)), 1)
-				for k := range n {
-					f := float32(k) / float32(n)
+				// by a sharp corner a pair across either edge stands off it: one on it, across
+				// one edge, would hold the other's line no more, and a cell of the land's beside
+				// it reach out along that line
+				from, to := 0.0, length
+				if p := t.prev[e]; !t.cut[p] && t.turns(int(p), e) {
+					from = shoreApart
+				}
+				end := !t.cut[t.next[e]] && t.turns(e, int(t.next[e]))
+				if end {
+					to = length - shoreApart
+				}
+				if to < from {
+					from, to = length/2, length/2
+				}
+				span := to - from
+				n := max(int(math.Ceil(span/shoreMost)), 1)
+				fine := max(int(math.Ceil(span/shoreCrowded)), n)
+				last := fine - 1
+				if end && span > 0 {
+					last = fine
+				}
+				for j := 0; j <= last; j++ {
+					f := float32((from + span*float64(j)/float64(fine)) / length)
 					at := geom.NewVec(u.X+d.X*f, u.Y+d.Y*f)
-					if !inSquare(at, area) || c.tileOf(at) != t {
+					coarse := j == 0 || j == fine || j*n/fine != (j-1)*n/fine
+					// a point of the land's not a pair's, under a board's mask where the pair's is
+					// hidden or of the game's, reaches out between pairs shoreMost apart
+					if !inSquare(at, area) || c.tileOf(at) != t ||
+						!coarse && (crowded == nil || !crowded(at)) {
 						continue
 					}
-					wet, dry, ok := c.across(at, d, length)
-					if !ok || !inSquare(wet, world) || !inSquare(dry, world) {
+					sea, dry, ok := c.across(at, d, length)
+					if !ok || !inSquare(sea, world) || !inSquare(dry, world) {
 						continue
 					}
-					out = append(out,
-						plane.Point{At: wet, Keep: float32(math.Inf(1)), Drawn: true,
-							Step: seaStep},
-						plane.Point{At: dry, Height: height(dry), Keep: float32(math.Inf(1)),
-							Drawn: true})
-					// by a corner and round an islet the land's cells beside a pair would reach
-					// out between the sea's until the next of its points, far off on a flat sea
-					sharp := t.small[e] || k == 0 && t.turns(int(t.prev[e]), e) ||
-						k == n-1 && t.turns(e, int(t.next[e]))
-					if !sharp {
+					wet = append(wet, plane.Point{At: sea, Keep: float32(math.Inf(1)),
+						Drawn: true, Step: seaStep})
+					land = append(land, plane.Point{At: dry, Height: height(dry),
+						Keep: float32(math.Inf(1)), Drawn: true})
+					if !coarse {
 						continue
 					}
-					away := wet.Sub(dry)
+					away := sea.Sub(dry)
 					l := float32(math.Hypot(float64(away.X), float64(away.Y)))
-					guard := wet.Add(geom.NewVec(away.X/l*shoreGuard, away.Y/l*shoreGuard))
-					if inSquare(guard, world) && !c.land(guard) && !c.near(guard, 1) {
-						out = append(out, plane.Point{At: guard, Keep: float32(math.Inf(1)),
+					out := at.Add(geom.NewVec(away.X/l*shoreRow, away.Y/l*shoreRow))
+					// an inlet narrower than two rows keeps none: its sea's cells meet amid it
+					if inSquare(out, world) && !c.land(out) && !c.near(out, shoreRow-shoreApart) {
+						row = append(row, plane.Point{At: out, Keep: float32(math.Inf(1)),
 							Drawn: true, Step: seaStep})
 					}
+				}
+				// round a sharp corner the row turns from one edge's way out to the next's, so
+				// the sea's cells there reach no farther out than along the edges
+				if f := int(t.next[e]); end && inSquare(v, area) && c.tileOf(v) == t {
+					row = c.rounding(row, v, d, t.b[f].Sub(t.a[f]), world)
 				}
 			}
 		}
 	}
-	return out
+	return land, wet, row
 }
 
-// near reports whether a place lies within r of a coastline
-func (c *coast) near(at geom.Vec, r float32) bool {
-	t := c.tileOf(at)
-	if t == nil {
-		return false
+// rounding is row with the row's points round a corner at v from an edge along d to one along
+// f, shoreRow out and no farther apart than shoreMost, where the rule of a row's point lets them
+func (c *coast) rounding(row []plane.Point, v, d, f geom.Vec, world geom.AABB) []plane.Point {
+	normal := func(w geom.Vec) (float64, float64) {
+		l := math.Hypot(float64(w.X), float64(w.Y))
+		return -float64(w.Y) / l, float64(w.X) / l
 	}
-	c0, r0 := t.square(geom.NewVec(at.X-r, at.Y-r))
-	c1, r1 := t.square(geom.NewVec(at.X+r, at.Y+r))
-	for row := r0; row <= r1; row++ {
-		for col := c0; col <= c1; col++ {
-			sq := row*t.cols + col
-			for _, e := range t.filed[t.start[sq]:t.start[sq+1]] {
-				if !t.cut[e] && apart(at, t.a[e], t.b[e]) < r {
-					return true
+	ax, ay := normal(d)
+	bx, by := normal(f)
+	if c.land(geom.NewVec(v.X+float32(ax)*shoreApart, v.Y+float32(ay)*shoreApart)) {
+		ax, ay, bx, by = -ax, -ay, -bx, -by
+	}
+	turn := math.Atan2(ax*by-ay*bx, ax*bx+ay*by)
+	n := int(math.Ceil(math.Abs(turn) * shoreRow / shoreMost))
+	for k := 1; k < n; k++ {
+		sin, cos := math.Sincos(turn * float64(k) / float64(n))
+		out := geom.NewVec(v.X+float32((ax*cos-ay*sin)*shoreRow),
+			v.Y+float32((ax*sin+ay*cos)*shoreRow))
+		if inSquare(out, world) && !c.land(out) && !c.near(out, shoreRow-shoreApart) {
+			row = append(row, plane.Point{At: out, Keep: float32(math.Inf(1)), Drawn: true,
+				Step: seaStep})
+		}
+	}
+	return row
+}
+
+// near reports whether a place lies within r of a coastline, whichever tile holds it
+func (c *coast) near(at geom.Vec, r float32) bool {
+	c0, r0 := max(int((at.X-r)/c.side), 0), max(int((at.Y-r)/c.side), 0)
+	c1, r1 := min(int((at.X+r)/c.side), c.cols-1), min(int((at.Y+r)/c.side), c.rows-1)
+	for tr := r0; tr <= r1; tr++ {
+		for tc := c0; tc <= c1; tc++ {
+			t := c.tiles[tr*c.cols+tc]
+			if t == nil {
+				continue
+			}
+			s0, q0 := t.square(geom.NewVec(at.X-r, at.Y-r))
+			s1, q1 := t.square(geom.NewVec(at.X+r, at.Y+r))
+			for row := q0; row <= q1; row++ {
+				for col := s0; col <= s1; col++ {
+					sq := row*t.cols + col
+					for _, e := range t.filed[t.start[sq]:t.start[sq+1]] {
+						if !t.cut[e] && apart(at, t.a[e], t.b[e]) < r {
+							return true
+						}
+					}
 				}
 			}
 		}

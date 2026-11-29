@@ -494,7 +494,7 @@ func meshesOver(s lib.Mesh, squares []geom.AABB, origin func(geom.AABB) geom.Vec
 	takes [Kinds]render.Taking, lv [2]lod.Level, kinds []Kind,
 	ways *beds) ([]mapfile.GroundMesh, error) {
 	corners := welded(s, step)
-	shore := shoreOf(corners, step)
+	shore := shoreOf(s, corners, step)
 	grownSq := make([]geom.AABB, len(squares))
 	for i, sq := range squares {
 		grownSq[i] = grown(sq, meshBand)
@@ -556,11 +556,15 @@ func meshesOver(s lib.Mesh, squares []geom.AABB, origin func(geom.AABB) geom.Vec
 }
 
 // shoreOf is the places on the shore among a surface's welded corners, three a triangle, their
-// heights in steps of step: at zero or below, a corner of a triangle with a corner above zero
-func shoreOf(corners []corner, step float32) map[geom.Vec]bool {
+// heights in steps of step: at zero or below, a corner of a triangle with a corner above zero,
+// and the point a shore's pair holds in the sea (shoreWet), its fans' first corner
+func shoreOf(s lib.Mesh, corners []corner, step float32) map[geom.Vec]bool {
 	out := map[geom.Vec]bool{}
 	for t := 0; t+3 <= len(corners); t += 3 {
 		cs := corners[t : t+3]
+		if plane.Origin(s.Tags[t/3])&shoreWet != 0 && !stepFace(s.Positions[3*t:3*t+9]) {
+			out[cs[0].at] = true
+		}
 		if max(mapfile.StepOf(cs[0].height, step), mapfile.StepOf(cs[1].height, step),
 			mapfile.StepOf(cs[2].height, step)) <= 0 {
 			continue

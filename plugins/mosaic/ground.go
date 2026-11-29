@@ -158,28 +158,105 @@ func (g *ground) make(i int) *laying {
 			*pts = kept
 		}
 	}
+	var shore []step
 	if c := g.m.coast; c != nil {
 		// the sea is a step of its own, no corner of it reading the land's heights; the
-		// picture's own points give way to the shore's pairs, whose cells alone meet on the line
+		// picture's own points give way to the shore's pairs, whose cells alone meet on the line,
+		// and in the sea to its row
 		kept := l.terrain[:0]
+		crowd := map[[2]int32][]geom.Vec{}
+		// the points of the land's not the pairs' near the line, which would reach out over it
+		// between pairs shoreMost apart
+		crowding := func(at geom.Vec) {
+			if c.land(at) && c.near(at, shoreMost/2) {
+				sq := [2]int32{int32(at.X / shoreMost), int32(at.Y / shoreMost)}
+				crowd[sq] = append(crowd[sq], at)
+			}
+		}
 		for _, p := range l.terrain {
-			if p.Drawn && c.near(p.At, shoreMost/2) {
+			land := c.land(p.At)
+			if p.Drawn && (c.near(p.At, shoreMost/2) || !land && c.near(p.At, shoreRow)) {
 				continue
 			}
-			if p.Height = g.m.Ground(p.At); !c.land(p.At) {
+			if p.Height = g.m.Ground(p.At); !land {
 				p.Step = seaStep
+			}
+			if !p.Drawn {
+				crowding(p.At)
 			}
 			kept = append(kept, p)
 		}
-		l.terrain = append(kept, c.shore(g.parts[i].box,
-			geom.NewAABB(geom.NewVec(0, 0), geom.NewVec(g.width, g.height)), g.m.Ground)...)
+		// the board's picture alone of the land beside its roads gives way to the sea, and the
+		// sea's side of the shore to a road's own strip over the water
+		overSea := map[[2]int32][]geom.Vec{}
+		for _, pts := range []*[]site.Point{&b.points, &b.plain} {
+			kept := (*pts)[:0]
+			for _, p := range *pts {
+				land := c.land(p.At)
+				if !open(p.Kind) && !land {
+					sq := [2]int32{int32(p.At.X / shoreMost), int32(p.At.Y / shoreMost)}
+					overSea[sq] = append(overSea[sq], p.At)
+				}
+				if !p.Drawn || !open(p.Kind) || land {
+					crowding(p.At)
+					kept = append(kept, p)
+				}
+			}
+			*pts = kept
+		}
+		near := func(by map[[2]int32][]geom.Vec, at geom.Vec, r float32) bool {
+			x, y := int32(at.X/shoreMost), int32(at.Y/shoreMost)
+			for j := y - 1; j <= y+1; j++ {
+				for i := x - 1; i <= x+1; i++ {
+					for _, q := range by[[2]int32{i, j}] {
+						if d := q.Sub(at); d.X*d.X+d.Y*d.Y < r*r {
+							return true
+						}
+					}
+				}
+			}
+			return false
+		}
+		within := func(at geom.Vec, r float32) bool { return near(crowd, at, r) }
+		dry, wet, row := c.shore(g.parts[i].box,
+			geom.NewAABB(geom.NewVec(0, 0), geom.NewVec(g.width, g.height)), g.m.Ground,
+			func(at geom.Vec) bool { return within(at, shoreMost/2) })
+		// the sea's side of the shore stands under the board's masks, its pairs' points laid as
+		// the sea's, and so do its pairs' points of the land with no other near them, which
+		// alone hold the land there
+		masked := func(at geom.Vec) bool {
+			for _, m := range b.masks {
+				if inRings([][]geom.Vec{m}, at) {
+					return true
+				}
+			}
+			return false
+		}
+		for _, p := range dry {
+			if masked(p.At) && !within(p.At, shoreApart) {
+				row = append(row, p)
+			} else {
+				kept = append(kept, p)
+			}
+		}
+		l.terrain = kept
+		for _, pts := range []*[]plane.Point{&wet, &row} {
+			kept := (*pts)[:0]
+			for _, p := range *pts {
+				if !near(overSea, p.At, shoreMost/2) {
+					kept = append(kept, p)
+				}
+			}
+			*pts = kept
+		}
+		shore = []step{{kind: Sea, points: wet}, {kind: Ground, points: row}}
 	}
-	l.steps = stepsOf(b)
+	l.steps = append(stepsOf(b), shore...)
 	return l
 }
 
 // put lays a part worked out on the plane: its masks first, so its terrain never stands under
-// them, then its terrain's points and the board's
+// them, then its terrain's points, the board's and the sea's side of its shore
 func (g *ground) put(i int, l *laying) {
 	p := &g.parts[i]
 	g.serial++
@@ -189,6 +266,8 @@ func (g *ground) put(i int, l *laying) {
 	for k := range Kinds {
 		origins[k] = originOf(g.serial, k)
 	}
+	// the shore's pairs' points of the sea, laid as the sea's, are the ground's own told apart
+	origins[Sea] = origins[Ground] | shoreWet
 	p.origins = append(append(p.origins[:0], terrain), origins...)
 	for _, s := range l.steps {
 		if s.mask {

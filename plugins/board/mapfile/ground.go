@@ -42,7 +42,7 @@ type GroundMesh struct {
 // GroundVertex is a vertex of a mesh: its place and height, the level's metres, the way up
 // off the ground there, its surface's kind, a number of the map maker's, the shade it takes
 // (render.Taking), and whether it stands on the shore: at zero or below, a corner of a triangle
-// with a corner above zero.
+// with a corner above zero or the sea's point of a pair across a coastline.
 type GroundVertex struct {
 	At     geom.Vec
 	Height float32

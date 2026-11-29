@@ -44,4 +44,8 @@
 // of the cell its own point lies in, near and from afar, and near, over a board's cell and on a
 // road's bank, as the cover told its own outline; a game's level names the kind of cell each is
 // drawn as, whose look colours it.
+//
+// A level's coastlines end the ground on their line, the sea beyond lying at zero, no cell of
+// the game's moved, and tell the sea's surf how far off the shore it lies as far as 20 m out: a
+// scene asking a longer reach has it stop there.
 package mosaic
