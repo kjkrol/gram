@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	"github.com/kjkrol/aabbworld/geom"
+	"github.com/kjkrol/gram/internal/f32"
 	"github.com/kjkrol/gram/plugins/board/mapfile"
 	"github.com/kjkrol/gram/plugins/mosaic/site"
 	lib "github.com/kjkrol/mosaic"
@@ -48,8 +49,10 @@ const (
 	// stations stand near enough for no point past it to reach the water
 	bedClear float32 = 10.5
 	// how sharply a line turns at a station for the samples either side of it to stand too,
-	// radians
-	bedTurn = math.Pi / 8
+	// radians, and how far within the cells of its water a sample between two lies at the
+	// least, a share of half the water's width: a bend turns its water's rows aside, not narrower
+	bedTurn         = math.Pi / 8
+	bedHeld float32 = 0.1
 	// how much nearer a station's rows than a game's point in a corridor the water's edge lies
 	// at the least, metres, or a station stands across from the point
 	bedSafe float32 = 0.5
@@ -297,9 +300,10 @@ func bedOf(m Map, f mapfile.Feature, w Water, from float32) bedLine {
 
 // stationsOf are the samples a line's rows stand at: its ends, where it begins or ends giving
 // way, and as many between as keep its rows within a quarter of its water's width of it (a
-// line bending more between two lets the rows across its inner side reach its middle) and its
-// bed within bedRise of the bed worked out, no farther apart than its corridor lets them
-// (apartMost), and those either side of a sharp turn
+// line bending more between two lets the rows across its inner side reach its middle), each
+// sample between two held by their water (held) and its bed within bedRise of the bed worked
+// out, no farther apart than its corridor lets them (apartMost), and those either side of a
+// sharp turn
 func stationsOf(s []bedSample) []int32 {
 	if len(s) == 0 {
 		return nil
@@ -312,58 +316,111 @@ func stationsOf(s []bedSample) []int32 {
 		}
 	}
 	type span struct{ a, b int }
-	var todo []span
-	last := 0
-	for k := 1; k < len(s); k++ {
-		if keep[k] {
-			todo = append(todo, span{last, k})
-			last = k
-		}
-	}
-	for len(todo) > 0 {
-		sp := todo[len(todo)-1]
-		todo = todo[:len(todo)-1]
-		if sp.b-sp.a < 2 {
-			continue
-		}
-		a, b := s[sp.a], s[sp.b]
-		worst, at := float32(0), -1
-		for k := sp.a + 1; k < sp.b; k++ {
-			f := float32(k-sp.a) / float32(sp.b-sp.a)
-			bad := max(apart(s[k].at, a.at, b.at)/(a.edge()/4),
-				float32(math.Abs(float64(s[k].bed-(a.bed+(b.bed-a.bed)*f))))/bedRise)
-			if bad > worst {
-				worst, at = bad, k
+	split := func() {
+		var todo []span
+		last := 0
+		for k := 1; k < len(s); k++ {
+			if keep[k] {
+				todo = append(todo, span{last, k})
+				last = k
 			}
 		}
-		d := b.at.Sub(a.at)
-		if worst <= 1 && float32(math.Hypot(float64(d.X), float64(d.Y))) <= a.apartMost() {
-			continue
+		for len(todo) > 0 {
+			sp := todo[len(todo)-1]
+			todo = todo[:len(todo)-1]
+			if sp.b-sp.a < 2 {
+				continue
+			}
+			a, b := s[sp.a], s[sp.b]
+			worst, at := float32(0), -1
+			for k := sp.a + 1; k < sp.b; k++ {
+				f := float32(k-sp.a) / float32(sp.b-sp.a)
+				bad := max(apart(s[k].at, a.at, b.at)/(a.edge()/4),
+					f32.Abs(s[k].bed-(a.bed+(b.bed-a.bed)*f))/bedRise,
+					2-held(s, sp.a, sp.b, k)/(s[k].water*bedHeld))
+				if bad > worst {
+					worst, at = bad, k
+				}
+			}
+			d := b.at.Sub(a.at)
+			if worst <= 1 && f32.Hypot(d.X, d.Y) <= a.apartMost() {
+				continue
+			}
+			if worst <= 1 {
+				at = (sp.a + sp.b) / 2
+			}
+			keep[at] = true
+			todo = append(todo, span{sp.a, at}, span{at, sp.b})
 		}
-		if worst <= 1 {
-			at = (sp.a + sp.b) / 2
-		}
-		keep[at] = true
-		todo = append(todo, span{sp.a, at}, span{at, sp.b})
 	}
-	var out []int32
-	for k, kept := range keep {
-		if kept {
-			out = append(out, int32(k))
+	kept := func() []int32 {
+		var out []int32
+		for k, kept := range keep {
+			if kept {
+				out = append(out, int32(k))
+			}
 		}
+		return out
 	}
-	// a sharp turn's rows hold its water only with the samples either side of it standing too
-	var turned []int32
+	split()
+	// a sharp turn's rows hold its water only with the samples either side of it standing too,
+	// and the stretches either side of those held by their water too
+	out := kept()
 	for j := 1; j+1 < len(out); j++ {
 		a, b, c := s[out[j-1]].at, s[out[j]].at, s[out[j+1]].at
 		u, v := b.Sub(a), c.Sub(b)
 		dot := float64(u.X)*float64(v.X) + float64(u.Y)*float64(v.Y)
 		l := math.Hypot(float64(u.X), float64(u.Y)) * math.Hypot(float64(v.X), float64(v.Y))
 		if l > 0 && dot < l*math.Cos(bedTurn) {
-			turned = append(turned, out[j]-1, out[j]+1)
+			keep[out[j]-1], keep[out[j]+1] = true, true
 		}
 	}
-	return slices.Compact(slices.Sorted(slices.Values(append(out, turned...))))
+	split()
+	return kept()
+}
+
+// held is how far a sample between two stations lies within the cells of their water from
+// those of the rows holding its edges, as lay puts them: a line bending at a station turns its
+// rows off the stretch, the edge's on its inner side toward the stretch's middle
+func held(s []bedSample, a, b, k int) float32 {
+	var water [4]geom.Vec
+	var edges [8]geom.Vec
+	nw, ne := 0, 0
+	for _, j := range [...]int{a, b} {
+		t := s[j]
+		ahead := geom.NewVec(t.across.Y, -t.across.X)
+		for c := range 2 {
+			o := bedColumn * float32(2*c-1)
+			if t.wall == 0 {
+				if c > 0 {
+					break
+				}
+				o = 0
+			}
+			w := geom.NewVec(t.at.X+ahead.X*o, t.at.Y+ahead.Y*o)
+			water[nw] = w
+			nw++
+			for _, side := range [...]float32{1, -1} {
+				edges[ne] = geom.NewVec(w.X+t.across.X*side*t.edge(),
+					w.Y+t.across.Y*side*t.edge())
+				ne++
+			}
+		}
+	}
+	p := s[k].at
+	sq := func(v geom.Vec) float32 { d := p.Sub(v); return d.X*d.X + d.Y*d.Y }
+	near := water[0]
+	for _, w := range water[1:nw] {
+		if sq(w) < sq(near) {
+			near = w
+		}
+	}
+	depth := f32.Inf(1)
+	for _, e := range edges[:ne] {
+		d := e.Sub(near)
+		depth = min(depth, (sq(e)-sq(near))/(2*f32.Hypot(d.X, d.Y)))
+	}
+	return depth
 }
 
 // file files a line's stretches between its stations that do not give way by the squares

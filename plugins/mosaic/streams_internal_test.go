@@ -391,3 +391,56 @@ func TestAStreamsBedIsAStepOfItsOwn(t *testing.T) {
 			across, area)
 	}
 }
+
+// TestAStreamBendingAtItsStationsKeepsItsWaterWhole bakes testdata/flat with a stream bending
+// 17° every 20 m across its hill's flank: its water covers its line all along, the rows holding
+// its edges on a bend's inner side never reaching it.
+func TestAStreamBendingAtItsStationsKeepsItsWaterWhole(t *testing.T) {
+	var line [][2]float64
+	for i := range 16 {
+		line = append(line, [2]float64{1250 + 20*float64(i), 690 + 1.5*float64(1-2*(i%2))})
+	}
+	read := bakedFlatOf(t, flatStreamed(t, line), Baking{Water: Water{Stone: 2}})
+	var near []keptTriangle
+	for row := range 4 {
+		for col := range 4 {
+			g, err := read.GroundOf(0, col, row)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for i, ms := range keptTriangles(t, g) {
+				if g.Meshes[i].Finest > 3 {
+					continue
+				}
+				for _, tr := range ms {
+					if c := tr.at[0]; c.X > 1240 && c.X < 1560 && c.Y > 670 && c.Y < 710 {
+						near = append(near, tr)
+					}
+				}
+			}
+		}
+	}
+	dry := 0
+	var first geom.Vec
+	for i := 1; i < len(line); i++ {
+		a := geom.NewVec(float32(line[i-1][0]), float32(line[i-1][1]))
+		b := geom.NewVec(float32(line[i][0]), float32(line[i][1]))
+		for s := range 20 {
+			f := float32(s) / 20
+			p := geom.NewVec(a.X+(b.X-a.X)*f, a.Y+(b.Y-a.Y)*f)
+			if p.X < 1260 || p.X > 1540 {
+				continue
+			}
+			if k, ok := kindIn(near, p); !ok || k != Stream {
+				if dry == 0 {
+					first = p
+				}
+				dry++
+			}
+		}
+	}
+	if dry > 0 {
+		t.Errorf("%d places of the stream's line a metre apart lie off its water, the first %v",
+			dry, first)
+	}
+}
