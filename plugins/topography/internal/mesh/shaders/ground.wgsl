@@ -42,6 +42,23 @@ const meshShines: u32 = 128u;
 // render.Taking leaves free
 const meshShore: u32 = 16u;
 
+// meshUpright is the way up n, but where it lies level, as a face between steps does, leaned up
+// by meshWallLean towards the sky, so a wall reads as stone in the light: shaded turned from the
+// sun, lit turned to it. A slope of the land, its z over meshWallFrom, stays as it is.
+fn meshUpright(n: vec3<f32>) -> vec3<f32> {
+    let lean = meshWallLean * (1.0 - smoothstep(meshWallUnder, meshWallFrom, n.z));
+    if lean <= 0.0 {
+        return n;
+    }
+    return normalize(n + vec3<f32>(0.0, 0.0, lean));
+}
+
+// how far meshUpright leans a level way up; the z under which a way up is a face's, leaned
+// wholly, and from which the land's, left as it is
+const meshWallLean: f32 = 0.5;
+const meshWallUnder: f32 = 0.01;
+const meshWallFrom: f32 = 0.03;
+
 @vertex
 fn vs_main(@location(0) w: vec3<u32>) -> Piece {
     // the places' 24 bits signed, by a shift up and back
@@ -83,6 +100,7 @@ fn vs_main(@location(0) w: vec3<u32>) -> Piece {
         // running water lies level, whatever its way up tells
         s.normal = vec3<f32>(0.0, 0.0, 1.0);
     }
+    s.normal = meshUpright(s.normal);
     s.taken = f32(t);
     s.shore = f32(((w.y >> 24u) & meshShore) / meshShore);
     return s;
@@ -98,7 +116,7 @@ fn vs_main(@location(0) w: vec3<u32>) -> Piece {
 // RunningWaterOf, the lattice's), darkened as much as the clouds over it take of the sun where
 // it takes their shadow (the atmosphere's, cast while U.Cover is over 0), turned to the Fog as
 // far off as the air hazes it (U.Visibility, 0 clear). A step's face is drawn from either side,
-// lit as its way up says.
+// lit as its way up says (meshUpright).
 // Near the shore the sea's swell turns to it and breaks (meshShoreAt).
 @fragment
 fn fs_main(s: Piece) -> @location(0) vec4<f32> {
