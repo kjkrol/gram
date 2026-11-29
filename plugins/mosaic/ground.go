@@ -110,20 +110,11 @@ func (g *ground) make(i int) *laying {
 		l.terrain[k].Drawn = l.terrain[k].Keep < g.within
 	}
 	g.flatten(i, l.terrain, b)
+	// the ground's own points of the game's left standing in a stream's corridor, which lie on
+	// its bank once the sea has told their heights, but those holding a road's strip's edge
+	var sloped map[geom.Vec]bool
+	var banked func(at geom.Vec, h float32) float32
 	if bd := g.beds; bd != nil {
-		kept := l.terrain[:0]
-		for _, p := range l.terrain {
-			if p.Drawn && bd.clears(p.At) {
-				continue
-			}
-			if !p.Drawn && bd.clears(p.At) {
-				l.posts = append(l.posts, p.At)
-			}
-			kept = append(kept, p)
-		}
-		l.terrain = kept
-		// the picture's own points of the land beside a road give way too, but those holding
-		// the edge of a road's strip
 		strips := map[[2]int32][]geom.Vec{}
 		for _, p := range b.points {
 			if !open(p.Kind) {
@@ -144,6 +135,57 @@ func (g *ground) make(i int) *laying {
 			}
 			return false
 		}
+		// a road's strip in a stream's corridor on a side, within bedRoom along it, holds the
+		// wall there, as lay's rows find it
+		held := func(s bedSample, side float32) bool {
+			ahead := geom.NewVec(s.across.Y, -s.across.X)
+			c := s.clear()
+			var lo, hi geom.Vec
+			for i, o := range [...]float32{s.edge(), c} {
+				for j, a := range [...]float32{-bedRoom, bedRoom} {
+					p := geom.NewVec(s.at.X+s.across.X*side*o+ahead.X*a,
+						s.at.Y+s.across.Y*side*o+ahead.Y*a)
+					if i+j == 0 {
+						lo, hi = p, p
+					}
+					lo = geom.NewVec(min(lo.X, p.X), min(lo.Y, p.Y))
+					hi = geom.NewVec(max(hi.X, p.X), max(hi.Y, p.Y))
+				}
+			}
+			for y := int32(lo.Y / bedRoom); y <= int32(hi.Y/bedRoom); y++ {
+				for x := int32(lo.X / bedRoom); x <= int32(hi.X/bedRoom); x++ {
+					for _, q := range strips[[2]int32{x, y}] {
+						d := q.Sub(s.at)
+						o := (d.X*s.across.X + d.Y*s.across.Y) * side
+						if a := d.X*ahead.X + d.Y*ahead.Y; o > s.edge() && o <= c &&
+							a >= -bedRoom && a <= bedRoom {
+							return true
+						}
+					}
+				}
+			}
+			return false
+		}
+		banked = func(at geom.Vec, h float32) float32 {
+			return bd.banked(at, h, g.m.Ground, held)
+		}
+		sloped = map[geom.Vec]bool{}
+		kept := l.terrain[:0]
+		for _, p := range l.terrain {
+			if bd.clears(p.At) {
+				if p.Drawn {
+					continue
+				}
+				l.posts = append(l.posts, p.At)
+				if !holds(p.At) {
+					sloped[p.At] = true
+				}
+			}
+			kept = append(kept, p)
+		}
+		l.terrain = kept
+		// the picture's own points of the land beside a road give way too, but those holding
+		// the edge of a road's strip
 		for _, pts := range []*[]site.Point{&b.points, &b.plain} {
 			kept := (*pts)[:0]
 			for _, p := range *pts {
@@ -250,6 +292,13 @@ func (g *ground) make(i int) *laying {
 			*pts = kept
 		}
 		shore = []step{{kind: Sea, points: wet}, {kind: Ground, points: row}}
+	}
+	if len(sloped) > 0 {
+		for k := range l.terrain {
+			if p := &l.terrain[k]; p.Step == 0 && sloped[p.At] {
+				p.Height = banked(p.At, p.Height)
+			}
+		}
 	}
 	l.steps = append(stepsOf(b), shore...)
 	return l

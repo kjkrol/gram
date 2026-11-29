@@ -5,10 +5,12 @@ import (
 	"io/fs"
 	"math"
 	"os"
+	"slices"
 	"testing"
 	"testing/fstest"
 
 	"github.com/kjkrol/aabbworld/geom"
+	"github.com/kjkrol/gram/internal/f32"
 	"github.com/kjkrol/gram/plugins/board/mapfile"
 	"github.com/kjkrol/gram/plugins/mosaic/site"
 )
@@ -297,8 +299,9 @@ func TestARunningWatersWayUpTellsTheWayItRuns(t *testing.T) {
 }
 
 // TestAStreamsBedIsAStepOfItsOwn bakes testdata/flat with a stream running across its hill's
-// flank, its bed cut into the slope: the crown of its walls lies at the ground's height between
-// its stations as at them, its walls' faces are stone and its water lies level across its way.
+// flank, its bed cut into the slope: the crown of its walls lies at the ground's height, or a
+// bank's over the bed, between its stations as at them, its walls' faces are stone and its water
+// lies level across its way.
 func TestAStreamsBedIsAStepOfItsOwn(t *testing.T) {
 	line := [][2]float64{{1250, 690}, {1400, 700}, {1560, 690}}
 	fsys := flatStreamed(t, line)
@@ -336,8 +339,9 @@ func TestAStreamsBedIsAStepOfItsOwn(t *testing.T) {
 		}
 		for _, side := range [...]float32{1, -1} {
 			p := geom.NewVec(s.at.X+s.across.X*side*s.reach(), s.at.Y+s.across.Y*side*s.reach())
-			if h, ok := heightIn(all, p); ok && max(m.Ground(p), s.bed)-h > worst {
-				worst, at = max(m.Ground(p), s.bed)-h, p
+			want := min(max(m.Ground(p), s.bed), s.bed+DefaultWater.Bank)
+			if h, ok := heightIn(all, p); ok && want-h > worst {
+				worst, at = want-h, p
 			}
 		}
 	}
@@ -442,5 +446,84 @@ func TestAStreamBendingAtItsStationsKeepsItsWaterWhole(t *testing.T) {
 	if dry > 0 {
 		t.Errorf("%d places of the stream's line a metre apart lie off its water, the first %v",
 			dry, first)
+	}
+}
+
+// TestAStreamsWallsAreBanksWhereNoRoadHoldsThem bakes testdata/flat with a stream running
+// across its hill's flank, cut deep into it: a step across its bed stands no taller than a bank's
+// height as a rule and never twice that, and past its crown the land rises through its corridor
+// to the ground with no pit.
+func TestAStreamsWallsAreBanksWhereNoRoadHoldsThem(t *testing.T) {
+	line := [][2]float64{{1250, 690}, {1400, 700}, {1560, 690}}
+	fsys := flatStreamed(t, line)
+	read := bakedFlatOf(t, fsys, Baking{Water: Water{Stone: 2}})
+	m, err := Load(fsys, "level.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m = m.filled()
+	var all []keptTriangle
+	for row := range 4 {
+		for col := range 4 {
+			g, err := read.GroundOf(0, col, row)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for i, ms := range keptTriangles(t, g) {
+				if g.Meshes[i].Finest > 3 {
+					continue
+				}
+				for _, tr := range ms {
+					if c := tr.at[0]; c.X > 1200 && c.X < 1610 && c.Y > 640 && c.Y < 750 {
+						all = append(all, tr)
+					}
+				}
+			}
+		}
+	}
+	var path []geom.Vec
+	for _, p := range line {
+		path = append(path, geom.NewVec(float32(p[0]), float32(p[1])))
+	}
+	l := bedOf(m, stream("way/1", path...), DefaultWater, float32(math.Inf(1)))
+	var steps []float32
+	pit, cut := float32(0), float32(0)
+	var pitAt geom.Vec
+	for k, s := range l.samples {
+		if k < 10 || k >= len(l.samples)-10 || k%3 != 0 {
+			continue
+		}
+		cut = max(cut, s.ground-s.bed)
+		crown := s.bed + DefaultWater.Bank
+		for _, side := range [...]float32{1, -1} {
+			prev, tallest := float32(math.NaN()), float32(0)
+			for o := float32(0); o <= s.clear(); o += 0.1 {
+				p := geom.NewVec(s.at.X+s.across.X*side*o, s.at.Y+s.across.Y*side*o)
+				h, ok := heightIn(all, p)
+				if !ok {
+					continue
+				}
+				if d := f32.Abs(h - prev); d > tallest {
+					tallest = d
+				}
+				prev = h
+				if o > s.reach()+0.5 && min(crown, m.Ground(p))-h > pit {
+					pit, pitAt = min(crown, m.Ground(p))-h, p
+				}
+			}
+			steps = append(steps, tallest)
+		}
+	}
+	if cut < 3 {
+		t.Fatalf("the bed is cut %.1f m into the slope at the most, want a deep one", cut)
+	}
+	slices.Sort(steps)
+	if mid, most := steps[len(steps)/2], steps[len(steps)-1]; mid > DefaultWater.Bank+0.1 ||
+		most > 2*DefaultWater.Bank {
+		t.Errorf("the tallest steps across the bed's sides are %.2f m in the middle and %.2f m "+
+			"at the most, want a bank's %.1f m", mid, most, DefaultWater.Bank)
+	}
+	if pit > 1 {
+		t.Errorf("the land past the crown lies %.2f m under it at %v", pit, pitAt)
 	}
 }

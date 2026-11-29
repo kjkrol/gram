@@ -18,23 +18,25 @@ import (
 // Water is how a level's open streams and channels are drawn, metres: a stream's water Stream
 // wide in the middle of its bed, as wide wall to wall as the map tells, else Bed; the bed's
 // bottom the lowest ground within Across of its line, never rising downstream, at most Cut
-// under the ground at the line, between its water and its walls the cover Stone (0, the cell's
-// own); a channel's water as wide as the map tells, else Channel, on the ground.
+// under the ground at the line, its walls no taller than Bank where no road's strip holds them,
+// the land rising past them as a bank, between its water and its walls the cover Stone (0, the
+// cell's own); a channel's water as wide as the map tells, else Channel, on the ground.
 type Water struct {
 	Stream, Bed, Channel float32
-	Cut, Across          float32
+	Cut, Across, Bank    float32
 	Stone                uint8
 }
 
 // DefaultWater is a summer's water: a stream 1.5 m wide in a bed 6 m wide cut 5 m at the most
-// into the ground, its lowest within 24 m either side; a channel 0.6 m wide.
-var DefaultWater = Water{Stream: 1.5, Bed: 6, Channel: 0.6, Cut: 5, Across: 24}
+// into the ground, its lowest within 24 m either side, its walls 1.5 m tall at the most; a
+// channel 0.6 m wide.
+var DefaultWater = Water{Stream: 1.5, Bed: 6, Channel: 0.6, Cut: 5, Across: 24, Bank: 1.5}
 
 func (w Water) filled() Water {
 	d := DefaultWater
 	return Water{Stream: cmp.Or(w.Stream, d.Stream), Bed: cmp.Or(w.Bed, d.Bed),
 		Channel: cmp.Or(w.Channel, d.Channel), Cut: cmp.Or(w.Cut, d.Cut),
-		Across: cmp.Or(w.Across, d.Across), Stone: w.Stone}
+		Across: cmp.Or(w.Across, d.Across), Bank: cmp.Or(w.Bank, d.Bank), Stone: w.Stone}
 }
 
 const (
@@ -80,10 +82,12 @@ const (
 )
 
 // beds are the beds of a level's open streams and channels, worked out once for the whole
-// level: each line's samples along it and the stations its rows stand at, filed by square
+// level: each line's samples along it and the stations its rows stand at, filed by square, and
+// how tall a stream's walls stand where no road's strip holds them (Water.Bank)
 type beds struct {
 	lines   []bedLine
 	squares map[[2]int32][]bedStretch
+	bank    float32
 }
 
 // bedLine is a stream's or a channel's line: its samples every bedApart metres downstream
@@ -144,7 +148,8 @@ func newBeds(m Map, all []mapfile.Feature, w Water) *beds {
 	for i, f := range lines {
 		ending[f.Path[len(f.Path)-1]] = append(ending[f.Path[len(f.Path)-1]], i)
 	}
-	b := &beds{lines: make([]bedLine, len(lines)), squares: map[[2]int32][]bedStretch{}}
+	b := &beds{lines: make([]bedLine, len(lines)), squares: map[[2]int32][]bedStretch{},
+		bank: w.Bank}
 	done := make([]bool, len(lines))
 	var level func(i int) float32
 	busy := make([]bool, len(lines))
@@ -493,6 +498,39 @@ func (b *beds) clears(at geom.Vec) bool {
 	return found
 }
 
+// banked is the height a point of the land standing at a place in a stream's corridor is laid
+// at, h its own: no higher than its bank rising from the walls' crown, b.bank over the bed, to
+// the ground at the corridor's edge, but on a side held by a road's strip (held)
+func (b *beds) banked(at geom.Vec, h float32, ground func(geom.Vec) float32,
+	held func(s bedSample, side float32) bool) float32 {
+	b.each(at, 0, func(st bedStretch) bool {
+		// a place past a stretch's end lies across from the next, not from this one
+		l := &b.lines[st.line]
+		u, v := l.samples[st.from].at, l.samples[st.to].at
+		if d, q := v.Sub(u), at.Sub(u); q.X*d.X+q.Y*d.Y < 0 ||
+			q.X*d.X+q.Y*d.Y > d.X*d.X+d.Y*d.Y {
+			return true
+		}
+		s, off := b.along(st, at)
+		if s.gone || s.wall == 0 || off >= s.clear() {
+			return true
+		}
+		side := float32(1)
+		if d := at.Sub(s.at); d.X*s.across.X+d.Y*s.across.Y < 0 {
+			side = -1
+		}
+		if held(s, side) {
+			return true
+		}
+		crown, c := s.bed+b.bank, s.clear()
+		land := ground(geom.NewVec(s.at.X+s.across.X*side*c, s.at.Y+s.across.Y*side*c))
+		f := min(max((off-s.reach())/(c-s.reach()), 0), 1)
+		h = min(h, max(crown+(land-crown)*f, s.bed))
+		return true
+	})
+	return h
+}
+
 // wayAt is the way a line of a kind runs at a place, a unit downstream in the level's plane:
 // that of the nearest of its stretches reaching the place, false none
 func (b *beds) wayAt(at geom.Vec, kind mapfile.Kind) (geom.Vec, bool) {
@@ -728,24 +766,38 @@ func (k *baking) lay(g *ground, groups map[uid.UID64]plane.Group, laid,
 			}
 		}
 		// a stream's walls, as far as the land beside a road lets them, bedRoom short of a
-		// road's strip, whose own edge holds the bed where it lies nearer
+		// road's strip, whose own edge holds the bed where it lies nearer; a side with no strip
+		// within the corridor a bank's height over the bed at the most
 		for _, side := range [...]float32{1, -1} {
 			if s.wall == 0 {
 				break
 			}
-			room := s.reach() + bedRoom
-			for d := s.edge() + bedGuard; d < room; d += bedGuard / 2 {
+			road := s.clear()
+			for d := s.edge() + bedGuard; d < road; d += bedGuard / 2 {
 				if _, ok := k.bedKind(g.plane, groups, off(side*d)); !ok {
-					room = d
+					road = d
 				}
 			}
-			d := min(s.reach(), room-bedRoom)
+			d := min(s.reach(), road-bedRoom)
 			if d < s.edge()+bedGuard/2 {
 				continue
 			}
 			at := off(side * d)
+			kind, ok := k.bedKind(g.plane, groups, at)
+			if !ok {
+				continue
+			}
+			h := max(k.m.Ground(at), s.bed)
+			if road < s.clear() {
+				pts, kinds = append(pts, plane.Point{At: at, Height: h}), append(kinds, kind)
+				continue
+			}
+			pts = append(pts, plane.Point{At: at, Height: min(h, s.bed+k.beds.bank)})
+			kinds = append(kinds, kind)
+			// the land at the corridor's edge, which the bank rises to from the crown
+			at = off(side * s.clear())
 			if kind, ok := k.bedKind(g.plane, groups, at); ok {
-				pts = append(pts, plane.Point{At: at, Height: max(k.m.Ground(at), s.bed)})
+				pts = append(pts, plane.Point{At: at, Height: k.m.Ground(at)})
 				kinds = append(kinds, kind)
 			}
 		}
