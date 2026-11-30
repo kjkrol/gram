@@ -532,7 +532,7 @@ func meshesOver(s lib.Mesh, squares []geom.AABB, origin func(geom.AABB) geom.Vec
 		}
 		ms.Base = mapfile.StepOf(low, step)
 		at := origin(sq)
-		var tris []packed
+		var tris, laid []packed
 		for _, t := range by[i] {
 			k := kindOf(s.Tags[t])
 			if kinds != nil {
@@ -551,12 +551,14 @@ func meshesOver(s lib.Mesh, squares []geom.AABB, origin func(geom.AABB) geom.Vec
 				}
 				ws[v] = w
 			}
-			if !coversNothing(ws) {
+			if !coversNothing(ws) && plane.Origin(s.Tags[t])&laidOff != 0 {
+				laid = append(laid, ws)
+			} else if !coversNothing(ws) {
 				tris = append(tris, ws)
 			}
 		}
 		vs := vertices{ms: &ms}
-		for _, tr := range mended(tris) {
+		for _, tr := range append(mended(tris), laid...) {
 			ways.lean(&tr, at, ms.Base, step)
 			vs.add(tr)
 		}

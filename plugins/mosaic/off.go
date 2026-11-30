@@ -10,6 +10,7 @@ import (
 	"github.com/kjkrol/gram/plugins/mosaic/site"
 	roads "github.com/kjkrol/gram/plugins/roads/site"
 	lib "github.com/kjkrol/mosaic"
+	"github.com/kjkrol/mosaic/plane"
 )
 
 // The roads off the ground as the ground's meshes draw them, in metres.
@@ -18,16 +19,22 @@ const (
 	deckFace = 1.2
 	// a tube's portal: a headwall so much wider than its cross-section either side, reaching so
 	// high over the road and as far under it as a deck's face, its mouth the carriageway's width
-	// and so high
+	// and so high, standing so far into the tube: off the portal's line, where the road's own
+	// corners lie, which a mesh's mending would fan its faces to
 	wallBeyond = 1.5
 	wallHigh   = 6.0
 	mouthHigh  = 5.0
+	wallBack   = 0.05
 	// how far apart a deck's cross-sections stand along it at the most, in full and told plainly
 	deckApart  = 8.0
 	plainApart = 24.0
 	// how far past a core a deck is drawn for its meshes
 	deckReach = meshBand + 32
 )
+
+// laidOff marks the tag of a surface's triangle of the roads off the ground: no mending fans it,
+// nor the ground's to its corners, whose places a mesh's mending reads as the ground's
+const laidOff plane.Origin = 1 << 61
 
 // offOf is what of a network lies off the ground, which the tests of a level as it lies with
 // none hold to nil
@@ -60,6 +67,27 @@ func (m Map) held(n *roads.Network) Map {
 // Off is what of the map's roads lies off the ground's level and holds its heights, nil where
 // none: its decks, tubes and hubs, and what became of each stretch and junction off it.
 func (m Map) Off() *site.Off { return m.off }
+
+// heldKeep has the picture's points of a part of the ground the roads off the ground hold
+// stand where the held heights ask for them too, each to the finer of the two tolerances under
+// the game's: the game's points stay as the map's own heights choose them
+func (m Map) heldKeep(area geom.AABB, terrain []plane.Point, within float32) {
+	if m.off == nil || !m.off.Reaches(area) {
+		return
+	}
+	heights := m.choosing()
+	held := plane.Relief(area, m.Apart, m.Seed,
+		func(at geom.Vec) float32 { return m.off.Held(at, heights(at)) }, m.Rungs)
+	if len(held) != len(terrain) {
+		return
+	}
+	finest := math.Nextafter32(within, 0)
+	for k := range terrain {
+		if p := &terrain[k]; p.Drawn && held[k].At == p.At && held[k].Keep > p.Keep {
+			p.Keep = min(held[k].Keep, finest)
+		}
+	}
+}
 
 // unheld is the map's heights before its roads off the ground hold them, which a board's roads
 // are graded by before they are held
@@ -111,7 +139,7 @@ func (k *baking) offGround(s lib.Mesh, kinds []Kind, core geom.AABB,
 	s.Normals = append(slices.Clip(s.Normals), add.up...)
 	s.Tags = slices.Clip(s.Tags)
 	for _, kind := range add.kinds {
-		s.Tags = append(s.Tags, uint64(kind))
+		s.Tags = append(s.Tags, uint64(laidOff)|uint64(kind))
 	}
 	if kinds != nil {
 		kinds = append(slices.Clip(kinds[:tris]), add.kinds...)
@@ -275,10 +303,12 @@ func (m *offMesh) mouth(d *site.Deck, e int) {
 		s = d.Length()
 	}
 	at, left := d.Along(s)
-	out := geom.NewVec(left.Y, -left.X)
+	// the way out of the tube: against its path at its start, along it at its end
+	out := geom.NewVec(-left.Y, left.X)
 	if e == 1 {
 		out = mul(out, -1)
 	}
+	at = at.Sub(mul(out, wallBack))
 	up := [3]float32{out.X, out.Y, 0}
 	right, far := float32(-d.Half), float32(d.Half)
 	if len(d.Bands) > 0 {
