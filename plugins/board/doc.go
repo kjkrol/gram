@@ -236,5 +236,6 @@
 // words unit.Fallen, unit.StandingOn, unit.OnKind) and cell.Now (every cell a step; places
 // [Around]).
 // Knobs, for an effect's Alter: cell.Ground (a cell's kind), cell.Floor, cell.Wall, cell.Rail
-// (what stands on it). Commands, a player's: [Grid], [Holds] (looks).
+// (what stands on it). Commands, a player's: [Grid], [Holds] (looks). A map's storeys, for the
+// plugins laying them: [StoreyPiece], [StoreyPieces].
 package board
