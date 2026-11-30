@@ -33,5 +33,7 @@
 // afar, a step a tier ([KeepGrounded], [File.GroundKept], [File.AfarTiers]). A tile
 // of the overview keeps the pieces of the lines of roads and open water drawn from afar
 // ([LinePiece], [KeepLines], [File.LinesOf]), the manifest saying it does ([KeepLined],
-// [File.LinesKept]).
+// [File.LinesKept]), and the [Storey]s of the cells under the roads off the ground, their
+// ways and where they lead ([KeepStoreys], [File.StoreysOf], [KeepStoreyed],
+// [File.StoreysKept]).
 package mapfile

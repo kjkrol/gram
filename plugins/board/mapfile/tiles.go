@@ -36,8 +36,9 @@ type tiling struct {
 	boarded bool
 	rules   uint32
 	// what the manifest says of the ground the tiles keep, nil none
-	ground *groundPart
-	lines  *linesPart
+	ground  *groundPart
+	lines   *linesPart
+	storeys *storeysPart
 }
 
 func newTiling(fsys fs.FS, dir, name string, m *manifest) (*tiling, error) {
@@ -50,7 +51,7 @@ func newTiling(fsys fs.FS, dir, name string, m *manifest) (*tiling, error) {
 	if b := m.Tiles.Board; b != nil {
 		t.boarded, t.rules = true, b.Rules
 	}
-	t.ground, t.lines = m.Tiles.Ground, m.Tiles.Lines
+	t.ground, t.lines, t.storeys = m.Tiles.Ground, m.Tiles.Lines, m.Tiles.Storeys
 	if t.side <= 0 || len(t.tiers) == 0 {
 		return nil, fmt.Errorf("board: %s: its tiles have no side or no tier", name)
 	}

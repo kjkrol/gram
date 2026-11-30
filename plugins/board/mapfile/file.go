@@ -70,8 +70,9 @@ type manifest struct {
 		Board  *struct {
 			Rules uint32 `yaml:"rules"`
 		} `yaml:"board"`
-		Ground *groundPart `yaml:"ground"`
-		Lines  *linesPart  `yaml:"lines"`
+		Ground  *groundPart  `yaml:"ground"`
+		Lines   *linesPart   `yaml:"lines"`
+		Storeys *storeysPart `yaml:"storeys"`
 	} `yaml:"tiles"`
 	Parts map[string]yaml.Node `yaml:",inline"`
 }
@@ -86,6 +87,13 @@ type groundPart struct {
 // linesPart is what a manifest says of the lines its overview's tiles keep
 type linesPart struct {
 	Format uint32 `yaml:"format"`
+}
+
+// storeysPart is what a manifest says of the storeys its overview's tiles keep: their format
+// and the counts of what was found of them, by name
+type storeysPart struct {
+	Format uint32         `yaml:"format"`
+	Told   map[string]int `yaml:"told"`
 }
 
 // DefaultCorner is the radius of a junction's corners where the manifest sets none.

@@ -53,6 +53,9 @@ type Mapped interface {
 	// HeightOf is the ground's height at c's middle as the level keeps it, wherever the ground
 	// drawn is read: a cell's level.
 	HeightOf(c cell.ID) float32
+	// Storeys are c's storeys as the level keeps them, by their levels, the lowest first: the
+	// grid's own, never to be changed; none where the level keeps none.
+	Storeys(c cell.ID) []mapfile.Storey
 	// Way appends c's line, through the middle of the strip it is from its start to its end;
 	// none for a cell of no such strip.
 	Way(c cell.ID, dst []geom.Vec) []geom.Vec

@@ -1,11 +1,13 @@
 package grids
 
 import (
+	"cmp"
 	"encoding/binary"
 	"fmt"
 	"hash/fnv"
 	"math"
 	"runtime"
+	"slices"
 	"sync"
 	"sync/atomic"
 
@@ -72,6 +74,9 @@ type Mosaic struct {
 	askedLock sync.Mutex
 	// by square, its cells' edges a place in it is told by, made as one is first asked for
 	bands []atomic.Pointer[band]
+	// by cell the first of its storeys in storeys, the level's where it keeps them, by level
+	storeyAt []uint32
+	storeys  []mapfile.Storey
 }
 
 // band is the edges of the rings of a square's cells, the cells as the index lists them, that
@@ -163,7 +168,60 @@ func ReadMosaic(level *mapfile.File, rules uint32) (*Mosaic, error) {
 		return nil, err
 	}
 	m.level = level
+	if err := m.readStoreys(rules); err != nil {
+		return nil, err
+	}
 	return m, nil
+}
+
+// readStoreys reads the storeys of the cells where the level keeps them, each of a cell of
+// the grid's and of a level no other of the cell's is
+func (m *Mosaic) readStoreys(rules uint32) error {
+	kept, _, err := m.level.StoreysKept()
+	if err != nil || !kept {
+		return err
+	}
+	side, _ := m.level.Tiled()
+	side *= 1 << mapfile.Overview
+	cols, rows := int(f32.Ceil(m.width/side)), int(f32.Ceil(m.height/side))
+	n := len(m.kinds)
+	for i := range cols * rows {
+		ss, err := m.level.StoreysOf(i%cols, i/cols, rules)
+		if err != nil {
+			return err
+		}
+		for _, s := range ss {
+			if int(s.Cell) >= n {
+				return fmt.Errorf("board: a storey of the cell %d, of the level's %d", s.Cell,
+					n)
+			}
+		}
+		m.storeys = append(m.storeys, ss...)
+	}
+	slices.SortStableFunc(m.storeys, func(a, b mapfile.Storey) int {
+		return cmp.Or(cmp.Compare(a.Cell, b.Cell), cmp.Compare(a.Level, b.Level))
+	})
+	m.storeyAt = make([]uint32, n+1)
+	for k, s := range m.storeys {
+		if k > 0 && m.storeys[k-1].Cell == s.Cell && m.storeys[k-1].Level == s.Level {
+			return fmt.Errorf("board: two storeys of the cell %d at the level %d", s.Cell,
+				s.Level)
+		}
+		m.storeyAt[s.Cell+1]++
+	}
+	for c := range n {
+		m.storeyAt[c+1] += m.storeyAt[c]
+	}
+	return nil
+}
+
+// Storeys are c's storeys as the level keeps them, by their levels, the lowest first: the
+// grid's own, never to be changed; none where the level keeps none.
+func (m *Mosaic) Storeys(c cell.ID) []mapfile.Storey {
+	if m.storeyAt == nil || c >= cell.ID(len(m.kinds)) {
+		return nil
+	}
+	return m.storeys[m.storeyAt[c]:m.storeyAt[c+1]:m.storeyAt[c+1]]
 }
 
 // NewMosaic is the grid of cells, each numbered by its place among them, over a map width by
