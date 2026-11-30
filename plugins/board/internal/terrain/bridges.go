@@ -23,7 +23,9 @@ type Bridges struct {
 func (t *Cells) SetBridges(b Bridges) { t.bridges = b }
 
 func (t *Cells) keepBridges(sites []site, first bool) {
-	if !slices.ContainsFunc(sites, func(s site) bool { return bridged(&s.built) }) {
+	// a map's storeys are its own to keep
+	if t.mapped != nil ||
+		!slices.ContainsFunc(sites, func(s site) bool { return bridged(&s.built) }) {
 		return
 	}
 	at := map[cell.ID]int{}

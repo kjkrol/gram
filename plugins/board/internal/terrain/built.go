@@ -239,6 +239,9 @@ func (s *builtSystem) refuse(id uid.UID64, b cell.Built) {
 
 func (s *builtSystem) widest(links cell.Links) float32 {
 	g := s.cells.lattice
+	if s.cells.mapped != nil {
+		return f32.Inf(1) // a map's storey is as wide as its ways
+	}
 	if g == nil {
 		return s.cells.grid.CellSpan()
 	}

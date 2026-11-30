@@ -56,6 +56,9 @@ type Mapped interface {
 	// Storeys are c's storeys as the level keeps them, by their levels, the lowest first: the
 	// grid's own, never to be changed; none where the level keeps none.
 	Storeys(c cell.ID) []mapfile.Storey
+	// StoreyTop is the height of c's storey of level at its middle, where its steps are told
+	// from; false where c has none there.
+	StoreyTop(c cell.ID, level uint8) (float32, bool)
 	// StoreysOn calls visit with every storey p lies on, within half a way's width or a hub's
 	// outline, till it returns false: its cell and level, its height at p and how far p lies
 	// off its way's line.

@@ -177,6 +177,16 @@ func (m *Mosaic) StoreysOn(p geom.Vec, visit func(c cell.ID, level uint8, height
 	}
 }
 
+// StoreyTop is the height of c's storey of level at its middle, where its walks from node to
+// node are told from; false where c has none there.
+func (m *Mosaic) StoreyTop(c cell.ID, level uint8) (float32, bool) {
+	s, ok := m.storeyOf(c, level)
+	if !ok {
+		return 0, false
+	}
+	return m.storey.tops[s], true
+}
+
 // storeyOf is c's storey of level as storeys numbers it; false where c has none there
 func (m *Mosaic) storeyOf(c cell.ID, level uint8) (int, bool) {
 	if m.storeyAt == nil || c >= cell.ID(len(m.kinds)) || level == 0 {

@@ -28,6 +28,7 @@ type Cells struct {
 	Edge      func(c, n cell.ID) float32
 	grid      grid.Grid
 	lattice   grid.Lattice // the grid's directions shared by its cells, nil for a map's own
+	mapped    grid.Mapped  // a map's own cells, whose storeys it tells; nil for a lattice
 	square    uint64       // a square grid's cell count; 0 for any other grid
 	seed      *cell.TerrainMap
 	store     *store // nil before Setup
@@ -69,6 +70,7 @@ func New(g grid.Grid) *Cells {
 		passage: make([]uint64, n), passed: make([]uint64, n), hashing: maphash.MakeSeed()}
 	t.read.t = t
 	t.lattice, _ = grid.LatticeOf(g)
+	t.mapped, _ = grid.MappedOf(g)
 	if sq, ok := g.(*grids.Square); ok {
 		t.square = uint64(sq.Width) * uint64(sq.Height)
 	}

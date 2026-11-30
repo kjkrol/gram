@@ -10,6 +10,7 @@ import (
 	"github.com/kjkrol/gram/entity/kind"
 	"github.com/kjkrol/gram/plugins/board"
 	"github.com/kjkrol/gram/plugins/board/cell"
+	"github.com/kjkrol/gram/plugins/board/grid"
 	"github.com/kjkrol/gram/plugins/interiors"
 	"github.com/kjkrol/gram/plugins/light"
 	"github.com/kjkrol/gram/plugins/vision"
@@ -41,11 +42,12 @@ type Look struct {
 }
 
 // Row is a tunnel as a level's file writes it: from the head From to the head To, turning at the
-// cells Via.
+// cells Via; or, on a board of a map's own cells, Storeys: the map's tubes are of its kind.
 type Row struct {
-	From cell.ID   `yaml:"from"`
-	To   cell.ID   `yaml:"to"`
-	Via  []cell.ID `yaml:"via"`
+	From    cell.ID   `yaml:"from"`
+	To      cell.ID   `yaml:"to"`
+	Via     []cell.ID `yaml:"via"`
+	Storeys bool      `yaml:"storeys"`
 }
 
 // RoomRow is a chamber as a level's file writes it: under the rectangle of cells from From to
@@ -57,13 +59,15 @@ type RoomRow struct {
 }
 
 // a piece of a structure under a cell: its floor's height over the cell's ground's level, a
-// negative one, the storey it takes and, of a tunnel, the ways it runs on
+// negative one, the storey it takes and, of a tunnel, the ways it runs on, as wide as its
+// Width where that is not 0
 type boreRow struct {
 	At     cell.ID
 	Links  cell.Links
 	Height float32
 	Storey uint8
 	Wide   bool
+	Width  float32
 }
 
 // a structure whole: the box over its cells, from its corner At, and its lowest floor
@@ -131,8 +135,12 @@ func (t *Types) define(name string, spec Spec) {
 	}
 	w, brd := t.p.worldPlugin, t.p.board
 	span := brd.Read(0).Board().Grid.CellSpan()
-	bores := board.NewEntities(brd, board.Shape{Size: span, Height: spec.Clear},
-		func(r boreRow) cell.ID { return r.At })
+	shape := board.Shape{Size: span, Height: spec.Clear}
+	if _, mapped := grid.MappedOf(brd.Read(0).Board().Grid); mapped {
+		// unseen, standing for a storey as long as its ways: as small as the world lets
+		shape.Size = max(float32(w.Res.Config.Entities.MinSize), 1)
+	}
+	bores := board.NewEntities(brd, shape, func(r boreRow) cell.ID { return r.At })
 	bores.Define(boreName(name),
 		comp.Load(func(r boreRow) cell.Floor {
 			f := cell.Floor{
@@ -147,6 +155,9 @@ func (t *Types) define(name string, spec Spec) {
 			}
 			if !r.Wide {
 				f.Width = spec.Width
+			}
+			if r.Width > 0 {
+				f.Width = r.Width
 			}
 			return f
 		}),
