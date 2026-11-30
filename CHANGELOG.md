@@ -267,6 +267,9 @@
 - `topography`: a height asked of a level's ground past a coastline, where only the ground
   from afar was read, lay metres over the sea, and a forest planted trees on the water: such a
   place is the sea's, at zero.
+- `topography`: a face down a step of a level's ground (a cliff, a bank's wall, a tunnel's
+  headwall) drew one row of its detail's tile drawn out up it, in stripes: its grain lies along
+  the face and up it.
 - `mosaic/site`: a bank's foot keeps to its own ground (`Rules` 12): none folds over its road's
   bend, comes within a row's spacing of a car park or stands nearer another road's bank than its
   own crest; on the inside of a tight bend, by a car park and between two roads on a hillside

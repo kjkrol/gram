@@ -28,7 +28,8 @@ struct Piece {
     // 1 at a corner on the shore, 0 at one off it: in a triangle of the sea, the shore's mark
     @location(7) shore: f32,
     // how wide its kind's running water ripples, world units (0 as the lattice's), and the least
-    // speed it runs at where its corners tell their way
+    // speed it runs at where its corners tell their way; of a step's face (meshWall), which no
+    // water runs on, the level way along it
     @location(8) @interpolate(flat) ripple: vec2<f32>,
     // at a corner of running water the level part of its way up, and 1; 0 elsewhere: over a
     // triangle, xy / z is its running corners' way
@@ -37,6 +38,10 @@ struct Piece {
 
 // render.Shines: a surface that takes no shade at all
 const meshShines: u32 = 128u;
+
+// the bit a step's face rides with in the float of the shade it takes, past a render.Taking's
+// and the library's givesWay
+const meshWall: u32 = 512u;
 
 // the bit of a vertex's shade telling it stands on the shore (board/mapfile's Shore), one a
 // render.Taking leaves free
@@ -100,6 +105,11 @@ fn vs_main(@location(0) w: vec3<u32>) -> Piece {
         // running water lies level, whatever its way up tells
         s.normal = vec3<f32>(0.0, 0.0, 1.0);
     }
+    if s.normal.z < meshWallUnder && water.r <= 0.0 {
+        t |= meshWall;
+        s.ripple = normalize(vec2<f32>(-s.normal.y, s.normal.x));
+        s.look.z = 0.0;
+    }
     s.normal = meshUpright(s.normal);
     s.taken = f32(t);
     s.shore = f32(((w.y >> 24u) & meshShore) / meshShore);
@@ -116,7 +126,7 @@ fn vs_main(@location(0) w: vec3<u32>) -> Piece {
 // RunningWaterOf, the lattice's), darkened as much as the clouds over it take of the sun where
 // it takes their shadow (the atmosphere's, cast while U.Cover is over 0), turned to the Fog as
 // far off as the air hazes it (U.Visibility, 0 clear). A step's face is drawn from either side,
-// lit as its way up says (meshUpright).
+// lit as its way up says (meshUpright), its grain laid along it and up it, still.
 // Near the shore the sea's swell turns to it and breaks (meshShoreAt).
 @fragment
 fn fs_main(s: Piece) -> @location(0) vec4<f32> {
@@ -125,7 +135,11 @@ fn fs_main(s: Piece) -> @location(0) vec4<f32> {
     let sea = s.water.x > 0.0;
     let dx = dpdx(vec3<f32>(s.world.xy, select(s.world.z, s.shore, sea)));
     let dy = dpdy(vec3<f32>(s.world.xy, select(s.world.z, s.shore, sea)));
-    let pixel = max(length(dx.xy), length(dy.xy));
+    let wall = takes(s.taken, meshWall);
+    var pixel = max(length(dx.xy), length(dy.xy));
+    if wall {
+        pixel = max(length(dx), length(dy));
+    }
     if U.MeshSectors.w > 0.5 && !meshDrawn(s.world.xy) {
         discard;
     }
@@ -162,7 +176,13 @@ fn fs_main(s: Piece) -> @location(0) vec4<f32> {
     let light = lightOn(up, sun, s.world, lit, takes(s.taken, takesLamps));
     var paint = s.paint;
     if s.look.x > 0.5 && U.DetailPx > 0.0 {
-        paint *= meshGrain(s.world.xy, s.look, s.seen, pixel);
+        var at = s.world.xy;
+        if wall {
+            // from above a face is a line, and its grain read there one row of the tile drawn
+            // out up it
+            at = vec2<f32>(dot(s.world.xy, s.ripple), s.world.z);
+        }
+        paint *= meshGrain(at, s.look, s.seen, pixel);
     }
     if s.water.x > 0.0 && U.MeshSea.x > 0.0 {
         paint = SeaShallows(paint, U.MeshShallows, meshDepthAt(s.world.xy), U.MeshShoal);
