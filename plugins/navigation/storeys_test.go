@@ -729,3 +729,47 @@ func TestStoreys_ARailingKeepsAWalkerOnTheDeckAndWithoutOneItStepsOffAndFalls(t 
 		}
 	}
 }
+
+func TestStoreys_TwoWalkersMeetingOnTheDeckHoldItsCellsOnItsLevel(t *testing.T) {
+	g, img := decked(t)
+	sw := newStoreyWorld(t, g, img, []geom.Vec{geom.NewVec(200, 390),
+		geom.NewVec(201, 205)}, railing)
+	sw.send(0, geom.NewVec(200, 205))
+	sw.send(1, geom.NewVec(201, 390))
+	both := 0
+	sw.walk(t, 3*time.Minute, func(ticks []storeyTick) {
+		a, b := ticks[0], ticks[1]
+		if f32.Hypot(a.at.X-b.at.X, a.at.Y-b.at.Y) < 10 && a.at.Y > 272 && a.at.Y < 336 {
+			if a.level == cell.OnGround || b.level == cell.OnGround {
+				t.Fatalf("meeting over the valley, they hold %d on %d and %d on %d", a.c,
+					a.level, b.c, b.level)
+			}
+			both++
+		}
+	})
+	end := sw.tick()
+	if f32.Hypot(end[0].at.X-200, end[0].at.Y-205) > 3 ||
+		f32.Hypot(end[1].at.X-201, end[1].at.Y-390) > 3 || both == 0 {
+		t.Errorf("crossing on the deck: end at %v and %v, met over %d ticks", end[0].at,
+			end[1].at, both)
+	}
+}
+
+func TestStoreys_AWalkerOnTheRoadAlongTheHeadKeepsToTheGround(t *testing.T) {
+	g, img := decked(t)
+	from, to := geom.NewVec(196, 362), geom.NewVec(196, 342)
+	sw := newStoreyWorld(t, g, img, []geom.Vec{from}, railing)
+	sw.send(0, to)
+	changes, last := 0, cell.OnGround
+	sw.walk(t, time.Minute, func(ticks []storeyTick) {
+		if w := ticks[0]; w.level != last {
+			changes++
+			last = w.level
+		}
+	})
+	end := sw.tick()[0]
+	if f32.Hypot(end.at.X-to.X, end.at.Y-to.Y) > 3 || changes != 0 {
+		t.Errorf("along the road past the south head: ends at %v, its level changed %d times",
+			end.at, changes)
+	}
+}

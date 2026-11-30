@@ -155,6 +155,21 @@ func latticeOf(g grid.Grid) grid.Lattice {
 	return l
 }
 
+// keepHeld has w keep, on a map's own cells, to the ground it holds while that takes its feet,
+// as the board's keep has it: a storey's head as high as the ground is either
+func (s *System) keepHeld(w *walker, at geom.Vec, z *world.Z) {
+	h, ok := s.terrain.(interface {
+		LevelHeld(p geom.Vec, feet, reach float32, entity uid.UID64,
+			held cell.ID) (cell.ID, cell.Level, bool)
+	})
+	if s.mapped == nil || z == nil || !ok {
+		return
+	}
+	if c, on, ok := h.LevelHeld(at, z.Altitude, z.Reach(), w.id, w.at.Cell); ok {
+		w.actual, w.on = c, on
+	}
+}
+
 func mappedOf(g grid.Grid) grid.Mapped {
 	m, _ := grid.MappedOf(g)
 	return m
@@ -356,10 +371,11 @@ func (s *System) begin(w *walker, z *world.Z, mover *unit.Mover, owners *tag.Tag
 	}
 	var ok bool
 	w.off = s.offOf(w.base.Pos.Size)
-	if w.actual, w.on, ok = spacing.LevelOf(s.grid, s.terrain, s.from(w.base.Pos.Center(),
-		w.off), z); !ok {
+	at := s.from(w.base.Pos.Center(), w.off)
+	if w.actual, w.on, ok = spacing.LevelOf(s.grid, s.terrain, at, z); !ok {
 		w.actual = w.current
 	}
+	s.keepHeld(w, at, z)
 	w.m = bodies.Member{ID: w.id, Cell: w.current, From: w.current, Leg: w.o.Leg, Domain: w.domain,
 		Pos: w.base.Pos, Vel: w.base.Vel.Delta(), Facing: w.base.Vel.Dir, Order: w.o,
 		Brake: w.st.Braking(), Share: 1, MaxSpeed: w.st.MaxSpeed, Level: w.level}

@@ -23,6 +23,8 @@ type board struct {
 	grid.Grid
 	// the grid as a map laid it: its steps' slopes are its own; nil for a lattice
 	mapped grid.Mapped
+	// who holds the cells, the plugin's, where a unit's level is read by its hold
+	occupancy cell.OccupancyRead
 
 	cells   *terrain.Cells
 	field   *field.Field // the main read's
@@ -64,6 +66,12 @@ type BoardRead struct {
 	b     *board
 	cells *terrain.Read
 	cover *field.Field
+
+	// the level an entity holds a cell on, found by a method bound once
+	holding func(uid.UID64, cell.Domain, cell.Level)
+	holder  uid.UID64
+	heldOn  cell.Level
+	heldBy  bool
 }
 
 var _ cell.Terrain = (*BoardRead)(nil)
@@ -120,6 +128,27 @@ func (r *BoardRead) CellFor(p geom.Vec, feet, reach float32) (cell.ID, bool) {
 func (r *BoardRead) LevelFor(p geom.Vec, feet, reach float32) (c cell.ID, level cell.Level,
 	ok bool) {
 	return r.cells.LevelFor(p, feet, reach, r.altitude)
+}
+
+// LevelHeld is LevelFor for entity holding the cell held: over a map's own cells it keeps to a
+// ground it holds while the ground takes its feet, as the board's keep does.
+func (r *BoardRead) LevelHeld(p geom.Vec, feet, reach float32, entity uid.UID64,
+	held cell.ID) (cell.ID, cell.Level, bool) {
+	r.holder, r.heldBy = entity, false
+	if r.b.occupancy != nil {
+		if r.holding == nil {
+			r.holding = r.isHolding
+		}
+		r.b.occupancy.Holders(held, r.holding)
+	}
+	c, level, _, ok := r.footing(p, feet, reach, held, r.heldOn, r.heldBy)
+	return c, level, ok
+}
+
+func (r *BoardRead) isHolding(e uid.UID64, _ cell.Domain, level cell.Level) {
+	if e == r.holder {
+		r.heldBy, r.heldOn = true, level
+	}
 }
 
 func (r *BoardRead) footing(p geom.Vec, feet, reach float32, held cell.ID, on cell.Level,

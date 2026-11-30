@@ -222,9 +222,6 @@ func (f *Field) Solid(
 	box geom.AABB,
 	visit func(collide.FieldBox) bool,
 ) {
-	if f.mapped != nil {
-		return // collision does not stand on a map's own cells
-	}
 	sq := f.square
 	body := sizeOf(box)
 	if sq == nil {
@@ -567,9 +564,6 @@ func ends(freeA, freeB bool) collide.Ends {
 // it, a deck or a wall's gap box fits through taking it: the collision.Field contract, a push never
 // makes it more. Off the board is none of it.
 func (f *Field) Overhang(layers world.Layers, box geom.AABB) float32 {
-	if f.mapped != nil {
-		return 0
-	}
 	sq := f.square
 	if sq == nil {
 		return f.overhangCells(layers, box)

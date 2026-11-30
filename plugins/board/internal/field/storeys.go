@@ -6,9 +6,25 @@ import (
 	"github.com/kjkrol/gram/internal/f32"
 	"github.com/kjkrol/gram/plugins/board/cell"
 	"github.com/kjkrol/gram/plugins/board/internal/terrain"
+	"github.com/kjkrol/gram/plugins/board/mapfile"
 	"github.com/kjkrol/gram/plugins/collision"
 	"github.com/kjkrol/gram/plugins/world"
 )
+
+// Walled is the field collision stands on over a map's own cells: none of their cells solid,
+// its storeys' railings and tubes' walls alone.
+func (f *Field) Walled() collision.Field { return walled{f} }
+
+type walled struct{ f *Field }
+
+func (walled) Solid(world.Layers, collision.Band, geom.AABB, func(collide.FieldBox) bool) {}
+
+func (w walled) Walls(layers world.Layers, band collision.Band, box geom.AABB,
+	visit func(collide.FieldWall) bool) {
+	w.f.Walls(layers, band, box, visit)
+}
+
+func (walled) Overhang(world.Layers, geom.AABB) float32 { return 0 }
 
 // storeyWalls visits the walls along the ways of a map's storeys box may meet, half a railing
 // out past each side: a tube's for a body in its room, a deck's where its cell's railing keeps
@@ -39,9 +55,22 @@ func (f *Field) storeyWalls(layers world.Layers, band collision.Band, box geom.A
 			if s.Level != n.k {
 				continue
 			}
+			head, headed := f32.Inf(1), false
+			for _, nd := range s.Nodes {
+				if nd.Kind == mapfile.NodeCrossing && nd.Level == 0 {
+					head, headed = nd.Height, true
+				}
+			}
 			for _, w := range s.Ways {
 				for i := 1; i < len(w.Stations); i++ {
 					a, z := w.Stations[i-1], w.Stations[i]
+					if !walled && headed {
+						// a deck rises out of its head's ground, railed once it stands clear
+						var ok bool
+						if a, z, ok = clearOf(a, z, head); !ok {
+							continue
+						}
+					}
 					lo, hi := min(a.Height, z.Height), max(a.Height, z.Height)
 					var reach collision.Band
 					switch {
@@ -112,3 +141,32 @@ func (f *Field) meetsAt(_ cell.ID, _ uint8, height, _ float32) bool {
 // junctionRise is how far over or under a wall's own way another way may lie and still be
 // one of the junction it meets, metres
 const junctionRise = 2
+
+// clearOf is the part of the stretch from a to z standing headClear or more over or under
+// head, its ends' heights straight between them; false where none does
+func clearOf(a, z mapfile.Station, head float32) (mapfile.Station, mapfile.Station, bool) {
+	clearA, clearZ := f32.Abs(a.Height-head) >= headClear, f32.Abs(z.Height-head) >= headClear
+	switch {
+	case clearA && clearZ:
+		return a, z, true
+	case !clearA && !clearZ || a.Height == z.Height:
+		return a, z, false
+	}
+	at := head + headClear
+	if a.Height+z.Height < 2*head {
+		at = head - headClear
+	}
+	t := (at - a.Height) / (z.Height - a.Height)
+	mid := mapfile.Station{
+		At:     geom.NewVec(a.At.X+(z.At.X-a.At.X)*t, a.At.Y+(z.At.Y-a.At.Y)*t),
+		Height: at,
+	}
+	if clearA {
+		return a, mid, true
+	}
+	return mid, z, true
+}
+
+// headClear is how far over its head's ground a deck stands before it is railed, metres: its
+// head is walked across as ground
+const headClear = 1

@@ -170,9 +170,12 @@ func (r *Read) KindOn(c cell.ID, p geom.Vec, feet, reach float32,
 	}
 	b := r.store.builtOf(i)
 	switch {
+	case t.mapped != nil && b == nil:
+		// a storey over p is another cell's
+		b = &NoBuilt
 	case b == nil:
 		return k, cell.OnGround
-	case b.Floor.Allows|b.More[0].Allows|b.More[1].Allows == 0 &&
+	case t.mapped == nil && b.Floor.Allows|b.More[0].Allows|b.More[1].Allows == 0 &&
 		(t.bands == 0 || !t.reached[i]):
 		return b.Over(k), cell.OnGround
 	}
