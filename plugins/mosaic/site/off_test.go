@@ -380,3 +380,40 @@ func TestTheGroundBesideADeckInAHillSlopesUpFromItsHold(t *testing.T) {
 		}
 	}
 }
+
+func TestARoadRunningAlongUnderADeckIsCutAllAlongIt(t *testing.T) {
+	v := geom.NewVec
+	bridge := map[string]string{"bridge": "yes", "layer": "1"}
+	var fs []mapfile.Feature
+	for _, l := range []line{
+		{"residential", nil, []geom.Vec{v(0, 300), v(400, 300)}},
+		{"service", nil, []geom.Vec{v(196, 312), v(196, 345)}},
+		{"tertiary", nil, []geom.Vec{v(200, 0), v(200, 240)}},
+		{"tertiary", bridge, []geom.Vec{v(200, 240), v(200, 360)}},
+		{"tertiary", nil, []geom.Vec{v(200, 360), v(200, 600)}},
+	} {
+		fs = append(fs, l.feature())
+	}
+	n, err := roads.NewNetwork(fs, table)
+	if err != nil {
+		t.Fatal(err)
+	}
+	o := site.OffGround(n, rising)
+	found := false
+	for _, c := range o.Cuts {
+		if f32.Abs(c.At.X-196) > 0.5 {
+			continue
+		}
+		found = true
+		if c.Under < 30 || f32.Abs(c.Depth-5) > 0.05 {
+			t.Errorf("the road along under the deck: %+v", c)
+		}
+	}
+	if !found {
+		t.Fatalf("no cut of the road along under the deck among %+v", o.Cuts)
+	}
+	at := v(196, 330)
+	if got, want := o.Held(at, rising(at)), rising(at)-5; f32.Abs(got-want) > 0.05 {
+		t.Errorf("under the deck the road along it stands at %g, want %g", got, want)
+	}
+}
