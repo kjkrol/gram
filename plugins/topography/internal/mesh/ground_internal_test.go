@@ -4,6 +4,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -372,7 +373,8 @@ func TestASectorFromAfarIsDrawnInTheStepItsScaleAsksFor(t *testing.T) {
 		{[2]float32{0.2, 0.4}, [2]int{2, 1}},
 	} {
 		s := see(c.scales)
-		if [2]int(s.step) != c.steps || len(s.stepParts[0]) != 1 || !s.stepped[1] ||
+		got := [2]int{int(s.step[0]), int(s.step[1])}
+		if got != c.steps || len(s.stepParts[0]) != 1 || !s.stepped[1] ||
 			!s.stepped[2] || !s.afar {
 			t.Errorf("at %v the sectors drawn in the steps %v, the finer's meshes %d, want %v",
 				c.scales, s.step, len(s.stepParts[0]), c.steps)
@@ -431,6 +433,71 @@ func TestAFinerStepsTilesReadAreJoinedAsTheyChange(t *testing.T) {
 	}
 	if g.joinSteps(2 * joinEvery); g.joins[1].joined != nil || len(g.joins[1].ranges) != 0 {
 		t.Errorf("its tile forgotten, the join holds %d parts", len(g.joins[1].ranges))
+	}
+}
+
+// TestTheStepsWordsFollowACameraAsLaidAfresh moves a camera's sectors over the stepped level, 8
+// by 4 sectors of 64 m, across a step's threshold, back and through a frame that sees as the one
+// before, the finer step's tile read in between: each frame's words equal those laid on a sight
+// of no frame before.
+func TestTheStepsWordsFollowACameraAsLaidAfresh(t *testing.T) {
+	g, err := New(steppedLevel(t, plane(3), plane(4)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := NewRenderer(g, Config{})
+	sector := func(i int) geom.AABB {
+		x, y := float32(64*(i%8)), float32(64*(i/8))
+		return geom.NewAABB(geom.NewVec(x, y), geom.NewVec(x+64, y+64))
+	}
+	type seen struct {
+		c0, r0, c1, r1 int
+		scale          func(col int) float32
+		level          lod.Level
+	}
+	flat := func(v float32) func(int) float32 { return func(int) float32 { return v } }
+	split := func(col int) float32 { return map[bool]float32{true: 0.4, false: 0.2}[col < 4] }
+	frames := []seen{
+		{0, 0, 3, 1, flat(0.4), lod.L5},
+		{0, 0, 3, 1, flat(0.4), lod.L5},
+		{0, 0, 3, 1, flat(0.4), lod.L5},
+		{2, 1, 6, 3, split, lod.L5},
+		{2, 1, 6, 3, flat(0.1), lod.L5},
+		{2, 1, 6, 3, flat(0.1), lod.L5},
+		{0, 0, 7, 3, split, lod.L4},
+		{2, 1, 6, 3, split, lod.L5},
+	}
+	lay := func(s *sight, f seen) {
+		s.fresh(32, len(g.steps))
+		s.cols, s.rows, s.side, s.top = 8, 4, 64, 0.6
+		for row := f.r0; row <= f.r1; row++ {
+			for col := f.c0; col <= f.c1; col++ {
+				level := lod.L5
+				if col == f.c0 && row == f.r0 {
+					level = f.level
+				}
+				r.sector(s, row*8+col, sector(row*8+col), level, f.scale(col), false, false)
+			}
+		}
+		r.stepWords(s)
+		r.neighbours(s)
+	}
+	moving := &sight{cols: 8, rows: 4, side: 64}
+	for n, f := range frames {
+		if n == 2 {
+			read(t, g, unit{0, 0, false, 1})
+		}
+		r.frame++
+		lay(moving, f)
+		afresh := &sight{cols: 8, rows: 4, side: 64}
+		lay(afresh, f)
+		if !slices.Equal(moving.word, afresh.word) {
+			t.Errorf("frame %d: the words laid as the camera moved differ from those laid afresh",
+				n)
+		}
+		if n == 1 && moving.relaid {
+			t.Error("a frame seeing as the one before laid the steps' words anew")
+		}
 	}
 }
 
