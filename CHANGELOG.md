@@ -247,8 +247,26 @@
   step}`, an 8-bit grey image of a depth a corner, `File.Sea`, `Sea.At`), its ground keeping
   its heights, laid into a level already written by `KeepSea`; a cut level keeps the image
   whole beside its manifest.
+- `mosaic`, `mosaic/site`: the roads off the ground's level are drawn (`site.OffGround`,
+  `site.Rules` 15): a bridge's stretch a deck of its own cross-section in a sector's meshes, a
+  junction off the ground within its outline, a tunnel a headwall with its mouth at each portal
+  (the surface `Mouth`, after `Channel`: the covers' surfaces number one higher); the map's
+  heights are held under a deck, a road of the ground passing under it in a cutting along its
+  own corridor, and behind a portal, no cell of the game's moved. Nothing of them is walked yet.
+- `board/mapfile`, `mosaic`, `topography`: the roads out of tunnels and the open water told
+  from afar as a map's lines: pieces with their half width and rank kept in the overview's tiles
+  (`mapfile.LinePiece`, `mosaic.KeepLines`, which writes them alone into a level baked before,
+  `mosaic.LineRank`), drawn over the ground from afar no thinner than their rank's floor of
+  pixels, the least rank thinning away (`painter.Lines`, `topography.Plugin.WithLines`; the
+  defaults draw them unasked).
+- `board/mapfile`: `Land`, the land within a level's coastlines (`File.Land`, `Land.Holds`).
+- `mosaic`: `Baking.Cliff`, the cover a face down a step of the ground's own or of a road's
+  bank is drawn as where it stands a man's height.
 
 **Fixed**
+- `topography`: a height asked of a level's ground past a coastline, where only the ground
+  from afar was read, lay metres over the sea, and a forest planted trees on the water: such a
+  place is the sea's, at zero.
 - `mosaic/site`: a bank's foot keeps to its own ground (`Rules` 12): none folds over its road's
   bend, comes within a row's spacing of a car park or stands nearer another road's bank than its
   own crest; on the inside of a tight bend, by a car park and between two roads on a hillside
