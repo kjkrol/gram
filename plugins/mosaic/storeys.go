@@ -50,6 +50,10 @@ const (
 	toldOutside    = "the longest stretch of a way outside its own cell"
 	toldBeyondHead = "the longest stretch of a way beyond its head"
 	toldFarthest   = "the farthest a way lies off its cell's region"
+	// a cell of more than three storeys whose pieces of one way were joined into one, and the
+	// farthest such a way lies off the cell's region between them
+	toldJoined    = "a cell of more than three storeys joining the pieces of one way"
+	toldFarJoined = "the farthest a way joined in a cell lies off its region"
 	// what the landing storeys measure: the way from a head's or a mouth's landing to its
 	// storey's nearest crossing, and how far off its cell's own ground the storey stands there
 	measHeadWay  = "the way from a head's landing to its first crossing"
@@ -578,7 +582,9 @@ func (st *storeying) nearest(at geom.Vec) int32 {
 // cut cuts an edge into its pieces within the cells, each end told what it is: a node's piece
 // in its node's cell, two pieces of cells sharing no edge stepped through a cell sharing one
 // with both, a piece keeping what of the way leaves its cell and comes back near (sticky), and
-// the way from a head a piece of the cell beyond the head's, crossing into the head's ground
+// the way from a head a piece of the cell beyond the head's, crossing into the head's ground:
+// a way lying within its head's cell up to a node joining one other edge alone is the cell's
+// beyond along that edge
 func (st *storeying) cut(ei int, out []sPiece) []sPiece {
 	e := &st.edges[ei]
 	breaks := slices.Clone(e.at)
@@ -990,6 +996,8 @@ type sGroup struct {
 	level   uint8
 	dropped bool
 	landing bool
+	// joins are pieces of one way the storey joins along it outside its cell, each to the next
+	joins [][2]int
 }
 
 // storeys gathers the pieces of each cell joined at nodes into its storeys, at most three a
@@ -1062,6 +1070,9 @@ func (st *storeying) storeys(pieces []sPiece) []mapfile.Storey {
 	for _, c := range cellsHeld {
 		gs := byCell[c]
 		if len(gs) > 3 {
+			gs = st.joined(pieces, groups, gs)
+		}
+		if len(gs) > 3 {
 			slices.SortStableFunc(gs, func(a, b int) int {
 				return cmp.Or(cmp.Compare(groups[b].rank, groups[a].rank),
 					cmp.Compare(groups[b].length, groups[a].length))
@@ -1106,6 +1117,74 @@ func (st *storeying) storeys(pieces []sPiece) []mapfile.Storey {
 	}
 	st.told.count(toldStorey, len(out))
 	st.cover()
+	return out
+}
+
+// joined are a cell's storeys of more than three with those holding pieces of one way joined
+// into one, its walk going out and back along the way between them however far it strays
+func (st *storeying) joined(pieces []sPiece, groups []sGroup, gs []int) []int {
+	parent := map[int]int{}
+	var find func(int) int
+	find = func(g int) int {
+		if p, ok := parent[g]; ok && p != g {
+			r := find(p)
+			parent[g] = r
+			return r
+		}
+		return g
+	}
+	by := map[int]int{}
+	for _, g := range gs {
+		for _, e := range groupEdges(pieces, groups[g]) {
+			if h, ok := by[e]; ok {
+				if a, b := find(h), find(g); a != b {
+					parent[b] = a
+				}
+			} else {
+				by[e] = g
+			}
+		}
+	}
+	var out []int
+	for _, g := range gs {
+		r := find(g)
+		if r == g {
+			out = append(out, g)
+			continue
+		}
+		to, from := &groups[r], &groups[g]
+		n := float64(len(to.pieces) + len(from.pieces))
+		to.height = (to.height*float64(len(to.pieces)) + from.height*float64(len(from.pieces))) / n
+		to.rank, to.length = max(to.rank, from.rank), to.length+from.length
+		to.landing = to.landing || from.landing
+		for _, pi := range from.pieces {
+			pieces[pi].group = r
+		}
+		to.pieces = append(to.pieces, from.pieces...)
+		from.pieces = nil
+	}
+	if len(out) == len(gs) {
+		return gs
+	}
+	c := groups[gs[0]].cell
+	st.told.count(toldJoined, 1)
+	for _, g := range out {
+		ps := slices.Clone(groups[g].pieces)
+		slices.SortFunc(ps, func(a, b int) int {
+			return cmp.Or(cmp.Compare(pieces[a].edge, pieces[b].edge),
+				cmp.Compare(pieces[a].s0, pieces[b].s0))
+		})
+		for k := 1; k < len(ps); k++ {
+			a, b := pieces[ps[k-1]], pieces[ps[k]]
+			if a.edge != b.edge || a.s1 >= b.s0 || a.ends[1].kind != endCross {
+				continue
+			}
+			groups[g].joins = append(groups[g].joins, [2]int{ps[k-1], ps[k]})
+			e := &st.edges[a.edge]
+			st.told.worst(toldFarJoined, e.point((a.s1+b.s0)/2),
+				float32(st.strays(e, c, a.s1, b.s0)))
+		}
+	}
 	return out
 }
 
@@ -1170,6 +1249,7 @@ func (st *storeying) storey(pieces []sPiece, groups []sGroup, g int,
 	s := mapfile.Storey{Cell: uint32(gr.cell), Level: gr.level,
 		Complex: complexes[pieces[gr.pieces[0]].edge]}
 	joints := map[int]int{}
+	nodeOf := map[[2]int]uint16{}
 	hubs := map[int]bool{}
 	type landing struct {
 		node int
@@ -1229,6 +1309,7 @@ func (st *storeying) storey(pieces []sPiece, groups []sGroup, g int,
 			ends[end] = uint16(len(s.Nodes))
 			s.Nodes = append(s.Nodes, node)
 		}
+		nodeOf[[2]int{pi, 0}], nodeOf[[2]int{pi, 1}] = ends[0], ends[1]
 		s.Ways = append(s.Ways, mapfile.StoreyWay{From: ends[0], To: ends[1], Half: e.half,
 			Under: e.under, Stations: st.stations(e, p.s0, p.s1)})
 		if e.hub >= 0 {
@@ -1241,6 +1322,13 @@ func (st *storeying) storey(pieces []sPiece, groups []sGroup, g int,
 			decks = true
 			s.Thickness = deckFace
 		}
+	}
+	for _, j := range gr.joins {
+		a, b := pieces[j[0]], pieces[j[1]]
+		e := &st.edges[a.edge]
+		s.Ways = append(s.Ways, mapfile.StoreyWay{From: nodeOf[[2]int{j[0], 1}],
+			To: nodeOf[[2]int{j[1], 0}], Half: e.half, Under: e.under,
+			Stations: st.stations(e, a.s1, b.s0)})
 	}
 	degree := make([]int, len(s.Nodes))
 	for _, w := range s.Ways {
