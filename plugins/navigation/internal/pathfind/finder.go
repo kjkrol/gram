@@ -77,6 +77,13 @@ type Finder struct {
 	// storey is met
 	floors    [][cell.Storeys]Storey
 	offFloors [cell.Storeys]Storey
+
+	// a map's own cells, whose storeys are stepped onto, along and off as their nodes lead
+	mapped grid.Mapped
+	// the level the entity searched for holds a cell on, by a method bound once
+	holding func(uid.UID64, cell.Domain, cell.Level)
+	heldOn  cell.Level
+	heldBy  bool
 }
 
 // Level is which level of its goal cell a route ends on; a goal of one level takes any.
@@ -179,6 +186,8 @@ const (
 func New(g grid.Grid, terrain cell.Terrain, pacing Pacing, occupancy cell.Occupancy) *Finder {
 	p := &Finder{grid: g, terrain: terrain, occupancy: occupancy, span: g.CellSpan()}
 	p.lattice, _ = grid.LatticeOf(g)
+	p.mapped, _ = grid.MappedOf(g)
+	p.holding = p.isHolding
 	p.paces(pacing)
 	p.ways, _ = terrain.(ways)
 	p.built, _ = terrain.(built)
@@ -495,6 +504,12 @@ func (p *Finder) Steps(domain cell.Domain, body Body, from, to cell.ID) (onto ce
 	at := node{from, p.levelOf(rf, body)}
 	c := p.flanks(from, to)
 	for _, level := range p.levelsOf(rt) {
+		if p.mapped != nil && (at.level != ground || level != ground) {
+			if _, ok := p.storeyStep(at, rf, rt, level, body); ok {
+				return cell.Level(level), true
+			}
+			continue
+		}
 		if p.crosses(at, rf, rt, level, c.diagonal) && p.passes(at, rf, rt, level, body, c) &&
 			p.fits(from, to, level, body) && p.stepAt(rt, level).admits &&
 			p.paced(from, rt, level) && (!p.limited || p.within(at, rf, rt, level, body)) &&
@@ -638,6 +653,9 @@ func (p *Finder) leveledFrom(from, prev node,
 // step is what the step from from onto rn's cell on level costs, rf from's cell, c the corner
 // it cuts and cut whether that is cut off; false where the step is refused
 func (p *Finder) step(from node, rf, rn *read, level uint8, c corner, cut bool) (float64, bool) {
+	if p.mapped != nil && (from.level != ground || level != ground) {
+		return p.storeyStep(from, rf, rn, level, p.body)
+	}
 	if !p.occupancy.CanEnter(rn.c, cell.Level(level), p.entity, p.domain) ||
 		!p.crosses(from, rf, rn, level, c.diagonal) ||
 		cut && !p.along(from, rf, rn, level) ||
@@ -848,6 +866,9 @@ func (p *Finder) levelOf(r *read, body Body) uint8 {
 	if p.storeysOf(r); r.levels == 0 {
 		return ground
 	}
+	if p.mapped != nil {
+		return p.held(r)
+	}
 	level, best := ground, f32.Inf(-1)
 	floors := p.floorsOf(r.c)
 	for s := range uint8(cell.Storeys) {
@@ -908,6 +929,10 @@ func (p *Finder) passes(from node, rf, rn *read, level uint8, body Body, c corne
 // mouthed says whether a sunk storey of r's cell runs out towards n's and ends there: the way
 // between them on the ground lies down its mouth
 func (p *Finder) mouthed(r, n *read) bool {
+	// a map's tube is entered by its nodes alone, the ground over it walked as any
+	if p.mapped != nil {
+		return false
+	}
 	if p.storeysOf(r); r.sunk == 0 || p.built == nil {
 		return false
 	}
@@ -931,6 +956,10 @@ func (p *Finder) heightAt(from, n cell.ID, r *read, level uint8) float32 {
 // the ground is read along the part of the step walked on it: before the edge it steps onto a
 // deck at, past the one it steps off at
 func (p *Finder) underway(from node, rf, rn *read, level uint8, body Body, c corner) bool {
+	// a map's own cells keep no headroom under a deck: their walk is no straight line
+	if p.mapped != nil {
+		return true
+	}
 	if !p.raised(rf) && !p.raised(rn) && !(c.diagonal && (p.raised(c.r1) || p.raised(c.r2))) {
 		return true
 	}
@@ -1057,3 +1086,48 @@ func (p *Finder) Snap(domain cell.Domain, body Body, from cell.ID,
 
 // a walk off the cells crosses any of them
 func anyCell(cell.ID) bool { return true }
+
+// storeyStep is step over a map's own cells where either end is a storey: only as a storey's
+// node leads, as wide as its ways, priced by the walk StoreyLeg tells and paced as any step
+func (p *Finder) storeyStep(from node, rf, rn *read, level uint8, body Body) (float64, bool) {
+	i, ok := grid.Way(p.grid, from.c, rn.c)
+	if !ok {
+		return 0, false
+	}
+	length, _, width, ok := p.mapped.StoreyLeg(from.c, from.level, i, level)
+	if !ok || !p.occupancy.CanEnter(rn.c, cell.Level(level), p.entity, p.domain) ||
+		!p.roomy(rn, level, &body) ||
+		body.Size != (geom.Vec{}) && breadth(p.grid.StepOf(from.c, i), body.Size) > width ||
+		p.limited && !p.within(from, rf, rn, level, body) {
+		return 0, false
+	}
+	k := p.stepAt(rn, level)
+	if !k.admits {
+		return 0, false
+	}
+	if !p.sloped || k.graded {
+		return float64(length) * k.rate, true
+	}
+	share := p.pacing.Pace(from.c, rn.c, p.kindOn(rn, level, false), cell.Level(level), p.domain)
+	if share <= 0 {
+		return 0, false
+	}
+	return float64(length) / share, true
+}
+
+// held is the level of r's cell the entity searched for holds it on, where a storey of its
+// carries its domain; else its ground
+func (p *Finder) held(r *read) uint8 {
+	p.heldBy = false
+	p.occupancy.Holders(r.c, p.holding)
+	if !p.heldBy || p.heldOn == cell.OnGround || !p.has(r, uint8(p.heldOn)) {
+		return ground
+	}
+	return uint8(p.heldOn)
+}
+
+func (p *Finder) isHolding(e uid.UID64, _ cell.Domain, level cell.Level) {
+	if e == p.entity {
+		p.heldBy, p.heldOn = true, level
+	}
+}

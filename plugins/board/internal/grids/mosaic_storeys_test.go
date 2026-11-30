@@ -66,7 +66,8 @@ func decked(t *testing.T) grid.Mapped {
 }
 
 // reshaped is the level's heights, pixels of 16 m, with a valley 8 m deep along the lane under
-// the bridge and a ridge 12 m high over the tube, the heads and the portals on the plane
+// the bridge, its sides walked down, and a ridge 12 m high over the tube, the heads and the
+// portals on the plane
 func reshaped(t *testing.T, raw []byte) []byte {
 	t.Helper()
 	img, err := png.Decode(bytes.NewReader(raw))
@@ -78,9 +79,9 @@ func reshaped(t *testing.T, raw []byte) []byte {
 		t.Fatalf("heights of %T", img)
 	}
 	for row := 17; row <= 20; row++ {
-		for col := 7; col <= 17; col++ {
+		for col := 3; col <= 21; col++ {
 			px := g.Gray16At(col, row)
-			px.Y -= 800
+			px.Y -= uint16(200 * min(col-2, 22-col, 4))
 			g.SetGray16(col, row, px)
 		}
 		for col := 23; col <= 29; col++ {

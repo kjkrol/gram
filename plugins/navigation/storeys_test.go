@@ -31,6 +31,7 @@ import (
 	"github.com/kjkrol/gram/plugins/gravity"
 	"github.com/kjkrol/gram/plugins/mosaic"
 	"github.com/kjkrol/gram/plugins/motion"
+	"github.com/kjkrol/gram/plugins/navigation/internal/pathfind"
 	ownerpkg "github.com/kjkrol/gram/plugins/players/owner"
 	"github.com/kjkrol/gram/plugins/selection"
 	"github.com/kjkrol/gram/plugins/underground"
@@ -88,7 +89,8 @@ func decked(t testing.TB) (grid.Mapped, *image.Gray16) {
 }
 
 // reshaped is the level's heights, pixels of 16 m, with a valley 8 m deep along the lane under
-// the bridge and a ridge 12 m high over the tube, the heads and the portals on the plane
+// the bridge, its sides walked down, and a ridge 12 m high over the tube, the heads and the
+// portals on the plane
 func reshaped(t testing.TB, raw []byte) []byte {
 	t.Helper()
 	img, err := png.Decode(bytes.NewReader(raw))
@@ -100,9 +102,9 @@ func reshaped(t testing.TB, raw []byte) []byte {
 		t.Fatalf("heights of %T", img)
 	}
 	for row := 17; row <= 20; row++ {
-		for col := 7; col <= 17; col++ {
+		for col := 3; col <= 21; col++ {
 			px := g.Gray16At(col, row)
-			px.Y -= 800
+			px.Y -= uint16(200 * min(col-2, 22-col, 4))
 			g.SetGray16(col, row, px)
 		}
 		for col := 23; col <= 29; col++ {
@@ -480,4 +482,91 @@ func TestStoreys_WhoeverIsOnAStoreyStandsAtItsWaysHeightAndWhoeverIsUnderItOnThe
 	if floor, _ = surfaces.Surface(underLane, cell.Land, over, 0.45); f32.Abs(floor-over) > 0.01 {
 		t.Errorf("on the ridge over the tube: stands at %.2f m, the ground at %.2f", floor, over)
 	}
+}
+
+// routeOf is the route the walker's finder finds from a to b and the level of each step
+func (sw *storeyWorld) routeOf(t *testing.T, a, b geom.Vec) ([]cell.ID, []uint8) {
+	t.Helper()
+	from, _ := sw.grid.CellAt(a)
+	to, _ := sw.grid.CellAt(b)
+	f := sw.nav.finder
+	body := pathfind.Body{Feet: sw.relief.At(a), Step: 0.45, Height: 1.8,
+		Size: geom.NewVec(walkerSide, walkerSide)}
+	var dst [64]cell.ID
+	n, ok := f.Find(1, cell.Land, body, from, to, pathfind.Either, dst[:])
+	if !ok {
+		t.Fatalf("no route from %v to %v", a, b)
+	}
+	lo, hi := f.Levels()
+	levels := make([]uint8, n)
+	for k := range n {
+		levels[k] = uint8(lo>>k&1 | hi>>k&1<<1)
+	}
+	return append([]cell.ID{from}, dst[:n]...), append([]uint8{0}, levels...)
+}
+
+func TestStoreys_ARouteOverTheBridgeOrThroughTheTubeStepsAlongTheirStoreys(t *testing.T) {
+	g, img := decked(t)
+	sw := newStoreyWorld(t, g, img, nil, cell.Rail{})
+	sw.ecs.Tick(50 * time.Millisecond)
+	toHead := func(c cell.ID, h geom.Vec) float32 {
+		m := g.CellCenter(c)
+		return walkedAlong(m, g.Through(c, m, -1, h, nil))
+	}
+	for _, c := range []struct {
+		name     string
+		from, to geom.Vec
+		heads    [2]geom.Vec
+		along    float32
+	}{
+		{"over the bridge", geom.NewVec(200, 380), geom.NewVec(200, 212),
+			[2]geom.Vec{southHead, northHead}, 112},
+		{"through the tube", geom.NewVec(420, 384), geom.NewVec(420, 208),
+			[2]geom.Vec{tubeSouth, tubeNorth}, 120},
+	} {
+		cells, levels := sw.routeOf(t, c.from, c.to)
+		first, last := -1, -1
+		for k := range levels {
+			if levels[k] != 0 {
+				if first < 0 {
+					first = k - 1
+				}
+				last = k + 1
+			}
+		}
+		if first < 0 || last >= len(cells) || levels[last] != 0 {
+			t.Errorf("%s: the route %v on levels %v keeps off the storeys", c.name, cells, levels)
+			continue
+		}
+		var priced float32
+		for k := first + 1; k <= last; k++ {
+			i, _ := grid.Way(g, cells[k-1], cells[k])
+			l, _, _, ok := g.StoreyLeg(cells[k-1], levels[k-1], i, levels[k])
+			if !ok {
+				t.Fatalf("%s: step %d onto %d's level %d is no storey's", c.name, k, cells[k],
+					levels[k])
+			}
+			priced += l
+		}
+		want := toHead(cells[first], c.heads[0]) + c.along + toHead(cells[last], c.heads[1])
+		if f32.Abs(priced-want) > 0.1*want {
+			t.Errorf("%s: over its storeys priced %.1f m, the walk %.1f m", c.name, priced, want)
+		}
+	}
+	// the lane, its west cell under the bridge, is walked on its ground
+	cells, levels := sw.routeOf(t, geom.NewVec(140, 296), geom.NewVec(330, 297))
+	for k := range levels {
+		if levels[k] != 0 {
+			t.Errorf("along the lane under the bridge, %d on level %d", cells[k], levels[k])
+		}
+	}
+}
+
+func walkedAlong(from geom.Vec, places []geom.Vec) float32 {
+	l, last := float32(0), from
+	for _, p := range places {
+		l += f32.Hypot(p.X-last.X, p.Y-last.Y)
+		last = p
+	}
+	return l
 }
