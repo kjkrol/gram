@@ -131,7 +131,7 @@ func Bake(m Map, n *roads.Network, width, height float32, dir, name string, b Ba
 	if m.level == nil {
 		return errors.New("mosaic: a level is baked once its tiles carry its board")
 	}
-	m = m.filled()
+	m = m.filled().held(n)
 	b = b.filled(m)
 	// the windows ask the heights all over the level at once
 	m.level.Hold(0)
@@ -400,7 +400,8 @@ func (k *baking) window(g *ground, wx, wy int, dir string) error {
 		}
 	}
 	for i, lv := range bakedLevels {
-		meshes, err := k.meshes(shown[i], core, lv, k.stoned(shown[i], kinds[i]))
+		s, ks := k.offGround(shown[i], k.stoned(shown[i], kinds[i]), core, lv)
+		meshes, err := k.meshes(s, core, lv, ks)
 		if err != nil {
 			return err
 		}

@@ -108,15 +108,17 @@ func (m Map) Lay(width, height float32) *site.Board {
 		m.tiles.Hold(0)
 		defer m.tiles.Hold(heldTiles)
 	}
-	m = m.filled()
+	m = m.filled().held(m.Roads)
+	ground, far := m.unheld()
 	// the ground's own points of the game's, every rung of them as a part laid in full holds
 	// them: the cells' pieces judged among the sparser alone were not the game's. Each square
 	// is worked out once, the blocks round it asking it too.
 	var mu sync.Mutex
 	squares := map[geom.AABB]*reliefOf{}
 	cfg := site.Config{
-		Ground: m.Ground,
-		Far:    m.Far,
+		Ground: ground,
+		Far:    far,
+		Off:    m.off,
 		Terrain: func(area geom.AABB) []plane.Point {
 			mu.Lock()
 			r, ok := squares[area]

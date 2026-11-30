@@ -99,5 +99,5 @@ func Load(fsys fs.FS, name string) (Map, error) {
 	if m.Roads, err = networkOf(l, features); err != nil {
 		return Map{}, fmt.Errorf("mosaic: %w", err)
 	}
-	return m, nil
+	return m.held(m.Roads), nil
 }

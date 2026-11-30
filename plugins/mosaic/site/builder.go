@@ -317,6 +317,7 @@ func (b *builder) plan() {
 		}
 		if j.Level != 0 {
 			b.board.Report.Off++
+			b.tellOff(-1, ji)
 			continue
 		}
 		jc := &junc{ji: ji, j: j, own: map[int]bool{}}
@@ -356,6 +357,7 @@ func (b *builder) plan() {
 		}
 		if s.Level != 0 {
 			b.board.Report.Off++
+			b.tellOff(si, -1)
 			continue
 		}
 		laid := s.Laid()

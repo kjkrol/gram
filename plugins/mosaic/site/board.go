@@ -12,7 +12,7 @@ import (
 
 // Rules is the version of the rules a board is laid by: a change that moves a point of a board
 // is a new version, and a board kept in a level's tiles by other rules is refused.
-const Rules = 14
+const Rules = 15
 
 // Kind is what a cell of the board is, or what a point laid for the picture alone shows.
 type Kind uint8
@@ -94,10 +94,12 @@ type Board struct {
 
 // Report is what laying a board did, counted.
 type Report struct {
-	// Stretches and Junctions are those laid; Off those on another level, laid on none yet.
+	// Stretches and Junctions are those laid; Off those on another level, laid on none, and
+	// Told what became of them, drawn by the ground (Config.Off) or why not.
 	Stretches int
 	Junctions int
 	Off       int
+	Told      map[string]int
 	// Stopgaps are the junctions with no shape, laid as their ground alone; Cut the roads
 	// that end inside another, cut back to clear it; Footways the footways laid.
 	Stopgaps int
@@ -135,6 +137,9 @@ type Config struct {
 	// Area is the ground's extent, which no point lies past, nothing of the network far off it
 	// laid; zero, none.
 	Area geom.AABB
+	// Off is the network's roads off the ground's level, which hold the heights Ground and Far
+	// tell under and over them; nil, none.
+	Off *Off
 	// Keep is the tolerance the board's points stand to, the game's; Detail the coarsest the
 	// view's own points between them stand at, each only as far as the drawing needs it; Plain
 	// the tolerance the plain roads stand from.
@@ -170,6 +175,7 @@ func (c Config) filled() Config {
 // and the green strip between it and a kerb one, a cell left in pieces mended.
 func Lay(n *roads.Network, cfg Config) *Board {
 	b := newBuilder(n, cfg.filled())
+	b.ground, b.far = cfg.Off.holding(b.ground), cfg.Off.holding(b.far)
 	b.plan()
 	for _, r := range b.roads {
 		if r != nil {
