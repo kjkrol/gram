@@ -58,7 +58,12 @@
 // islands over it by their kerb; a tunnel's its mouths, a headwall across its road where it
 // opens, the mouth on it a surface of its own ([Mouth]). The map's heights are held under the
 // decks and behind the tubes' portals for everything that asks them ([Map.Off]), the ground's
-// own points chosen by the heights as they were.
+// own points chosen by the heights as they were. The level keeps how the roads off the ground
+// run through the cells under them: each connected piece of theirs within a cell a storey of it,
+// 1 to 3, its ways at their heights and where they lead, into a neighbour's storey or onto the
+// ground at its head, where its road meets it; what does not fit is counted and told
+// ([Storeyed]):
+// the bake's last step, and alone over a level baked before ([KeepStoreys]).
 //
 // A level's coastlines end the ground on their line, the sea beyond lying at zero, no cell of
 // the game's moved, and tell the sea's surf how far off the shore it lies as far as 20 m out: a

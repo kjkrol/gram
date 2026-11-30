@@ -482,7 +482,7 @@ other, each as columns as `lines.bin`'s; places, heights, widths, thicknesses an
 | table | a record's columns |
 |---|---|
 | storeys | the cell's number; its level, 1 to 3; its complex's number; its decks' thickness; its tubes' room; how many nodes, ways and hubs it has |
-| nodes | x, y, height; which of the cell's neighbours, as `cells.bin` lists them, a crossing leads into (`int32`, -1 none); the level it arrives at there in bits 0–7, the ground's 0, and in bits 8–15 what the node is: 0 a joint of its ways, 1 a crossing into the neighbour, 2 a landing onto the ground within its own cell, 3 a dead end |
+| nodes | x, y, height; which of the cell's neighbours, as `cells.bin` lists them, a crossing leads into (`int32`, -1 none); the level it arrives at there in bits 0–7, and in bits 8–15 what the node is: 0 a joint of its ways, 1 a crossing into the neighbour, 2 a landing onto the ground within its own cell (a deck's head or a tube's mouth, where its road meets the ground), 3 a dead end |
 | ways | the nodes it runs from and to, by their order in the storey; half its width walked; 1 where it runs under the ground (a tube's); how many stations it has |
 | stations | x, y, the carriageway's height; how much it rises across a metre to the way's left, in 1/65536 (`int32`) |
 | hubs | how many corners its outline and how many end lines it has |
@@ -496,8 +496,8 @@ to the junction's middle) cut by the cells, the pieces within a cell joined wher
 storey, two side by side or a line coming back two. A way's height and tilt run straight
 between its stations, as the decks' do; a place within a hub stands at its lines' heights, each
 the more the nearer. A storey ends where its road crosses into a neighbour, at the same place
-and height as the neighbour's storey it leads to, or onto the ground at the edge of the cell of
-the road it meets there; nothing of a road off the ground is a storey in that cell.
+and height as the neighbour's storey it leads to, or lands on the ground within its own cell
+where its road meets it, at the ground's height there.
 
 A piece is a stretch of a road's or an open stream's line as far as it lies in the tile, its
 line thinned to 2 m and cut no longer than 128 m and where the ground told from afar between its
