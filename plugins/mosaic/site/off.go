@@ -30,8 +30,10 @@ const (
 	portalSkip = 3.0
 	portalRise = 6.0
 	portalHeld = 40.0
-	// how far past a structure's cross-section either side the ground is held
+	// how far past a structure's cross-section either side the ground is held, and past that how
+	// far its side slopes up from the hold a metre a metre, a road of the ground's left as it is
 	holdBeyond = 1.0
+	sideSlope  = 10.0
 	// the side of the squares the structures are found by place in
 	offCell = 32.0
 	// how close the heights of a structure's places within it come to their rest
@@ -504,7 +506,7 @@ func (o *Off) deck(n *roads.Network, si int, g func(xy) float32, height map[int]
 			d.Mouths[e] = true
 		}
 	}
-	o.index(o.decks, len(o.Decks), l, d.reach)
+	o.index(o.decks, len(o.Decks), l, d.reach+sideSlope)
 	o.Decks = append(o.Decks, d)
 	if d.Tube {
 		return ToldTube
@@ -537,7 +539,7 @@ func (o *Off) hub(n *roads.Network, ji int, height map[int]float32) string {
 		h.Lines = append(h.Lines, a.Line)
 		h.Heights = append(h.Heights, h0+(h1-h0)*along/total)
 	}
-	h.lo, h.hi = box(xys(j.Outline), holdBeyond)
+	h.lo, h.hi = box(xys(j.Outline), holdBeyond+sideSlope)
 	cell := func(v float64) int { return int(math.Floor(v / offCell)) }
 	for gx := cell(h.lo.x); gx <= cell(h.hi.x); gx++ {
 		for gy := cell(h.lo.y); gy <= cell(h.hi.y); gy++ {
@@ -643,7 +645,8 @@ func (o *Off) Held(at geom.Vec, h float32) float32 {
 	lowest, highest := float32(math.Inf(1)), float32(math.Inf(-1))
 	for di, b := range best {
 		d := &o.Decks[di]
-		if math.Abs(b.off) > d.reach {
+		side := math.Abs(b.off) - d.reach
+		if side > sideSlope || side > 0 && (d.Tube || o.onRoad(p, key)) {
 			continue
 		}
 		lo, hi := 0.0, d.line.total
@@ -669,7 +672,7 @@ func (o *Off) Held(at geom.Vec, h float32) float32 {
 		if d.leaves[1] {
 			clear = math.Min(clear, d.line.total-b.s)
 		}
-		lowest = min(lowest, d.Height(float32(b.s), float32(b.off))-float32(clear))
+		lowest = min(lowest, d.Height(float32(b.s), float32(b.off))-float32(clear-max(side, 0)))
 	}
 	for _, hi := range hubs {
 		hb := &o.Hubs[hi]
@@ -677,14 +680,14 @@ func (o *Off) Held(at geom.Vec, h float32) float32 {
 			continue
 		}
 		outline := xys(hb.Outline)
-		if !inside(outline, p) && edgeDist(outline, p) > holdBeyond {
+		side := 0.0
+		if !inside(outline, p) {
+			side = edgeDist(outline, p) - holdBeyond
+		}
+		if hb.Tube || side > sideSlope || side > 0 && o.onRoad(p, key) {
 			continue
 		}
-		if hb.Tube {
-			continue
-		}
-		clear := float32(floorClear)
-		lowest = min(lowest, hb.Height(at)-clear)
+		lowest = min(lowest, hb.Height(at)-float32(floorClear-max(side, 0)))
 	}
 	return min(max(h, highest), lowest)
 }
