@@ -109,6 +109,7 @@ func (g *ground) make(i int) *laying {
 	for k := range l.terrain {
 		l.terrain[k].Drawn = l.terrain[k].Keep < g.within
 	}
+	g.m.heldKeep(g.parts[i].box, l.terrain, g.within)
 	g.flatten(i, l.terrain, b)
 	// the ground's own points of the game's left standing in a stream's corridor, which lie on
 	// its bank once the sea has told their heights, but those holding a road's strip's edge

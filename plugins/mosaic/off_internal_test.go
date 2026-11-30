@@ -80,7 +80,7 @@ func bakedTriangles(t *testing.T, dir string, at lod.Level) []zdTri {
 						gv := g.Vertex(ms, int(ms.Indices[k+v]))
 						tr.at[v], tr.z[v] = gv.At, gv.Height
 						if v == 0 {
-							tr.kind = Kind(gv.Kind)
+							tr.kind, tr.up = Kind(gv.Kind), gv.Up
 						}
 					}
 					out = append(out, tr)
@@ -94,6 +94,7 @@ func bakedTriangles(t *testing.T, dir string, at lod.Level) []zdTri {
 type zdTri struct {
 	at   [3]geom.Vec
 	z    [3]float32
+	up   [3]float32
 	kind Kind
 }
 
@@ -146,12 +147,14 @@ func TestABakedLevelDrawsItsDeckAtItsHeightsAndItsTunnelsMouths(t *testing.T) {
 				laid++
 			case tr.kind == Ground:
 				ground++
+				// no ground stands over the deck: near its ends the road's end cells and the
+				// ground's beside them reach some metres under it at the road's height
 				for v := range 3 {
-					if limit := d.Height(along(tr.at[v]), 0) - 1.9; tr.z[v] > limit &&
-						f32.Abs(tr.at[v].X-200) < half && along(tr.at[v]) > 2 &&
-						along(tr.at[v]) < d.Length()-2 {
-						t.Errorf("L%d: the ground at %v stands at %g under the deck at %g", at,
-							tr.at[v], tr.z[v], limit+1.9)
+					if limit := d.Height(along(tr.at[v]), 0) + 0.05; tr.z[v] > limit &&
+						f32.Abs(tr.at[v].X-200) < half && along(tr.at[v]) > 1 &&
+						along(tr.at[v]) < d.Length()-1 {
+						t.Errorf("L%d: the ground at %v stands at %g over the deck at %g", at,
+							tr.at[v], tr.z[v], limit-0.05)
 					}
 				}
 			}
@@ -161,12 +164,24 @@ func TestABakedLevelDrawsItsDeckAtItsHeightsAndItsTunnelsMouths(t *testing.T) {
 		}
 	}
 	tb := &m.off.Decks[tube]
-	for e, want := range []geom.Vec{tb.Path[0], tb.Path[len(tb.Path)-1]} {
+	ends := []geom.Vec{tb.Path[0], tb.Path[len(tb.Path)-1]}
+	for e, want := range ends {
+		// the way out of the tube there, along y
+		out := float32(1)
+		if want.Y < ends[1-e].Y {
+			out = -1
+		}
 		mouths := 0
 		for _, tr := range bakedTriangles(t, dir, lod.L2) {
-			if mid := tr.mid(); tr.kind == Mouth && f32.Abs(mid.X-want.X) < tb.Half &&
-				f32.Abs(mid.Y-want.Y) < 0.01 {
-				mouths++
+			mid := tr.mid()
+			if tr.kind != Mouth || f32.Abs(mid.X-want.X) > tb.Half || f32.Abs(mid.Y-want.Y) > 0.1 {
+				continue
+			}
+			mouths++
+			if tr.at[0] != tr.at[1] && tr.at[1] != tr.at[2] && tr.at[0] != tr.at[2] ||
+				tr.up[1]*out < 0.99 {
+				t.Errorf("a mouth's triangle at %v does not stand facing out of the tube: %+v",
+					want, tr)
 			}
 		}
 		if mouths != 2 {

@@ -255,6 +255,23 @@ func OffGround(n *roads.Network, ground func(geom.Vec) float32) *Off {
 	return o
 }
 
+// Reaches reports whether a road off the ground holds the ground anywhere in an area.
+func (o *Off) Reaches(area geom.AABB) bool {
+	if o == nil {
+		return false
+	}
+	cell := func(v float32) int { return int(math.Floor(float64(v) / offCell)) }
+	for gx := cell(area.TopLeft.X); gx <= cell(area.BottomRight.X); gx++ {
+		for gy := cell(area.TopLeft.Y); gy <= cell(area.BottomRight.Y); gy++ {
+			key := [2]int{gx, gy}
+			if len(o.decks[key]) > 0 || len(o.hubs[key]) > 0 || len(o.cuts[key]) > 0 {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // onRoad reports whether a place lies on a road of the ground, within its corridor, or within a
 // junction's outline and a metre
 func (o *Off) onRoad(p xy, key [2]int) bool {
@@ -479,7 +496,7 @@ func (o *Off) deck(n *roads.Network, si int, g func(xy) float32, height map[int]
 					d.Tilts[e] = tiltAt(l, e, float64(d.Half), g)
 				}
 			}
-			if d.Tube && op.Level > s.Level {
+			if d.Tube && op.Level >= 0 {
 				d.Mouths[e] = len(p.Ends) == 1
 			}
 		}
