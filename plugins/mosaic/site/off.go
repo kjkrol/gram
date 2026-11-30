@@ -11,16 +11,22 @@ import (
 
 // The rules of the roads off the ground's level, from the mosaic's proof, lengths in metres.
 const (
-	// how far under a deck the ground stands at the least, and a road of the ground passing
-	// under it, the clearance growing a metre a metre from where the deck leaves the ground
+	// how far under a deck the ground stands at the least, the clearance growing a metre a
+	// metre from where the deck leaves the ground; how much room a road of the ground passing
+	// under it keeps, lowered along its own corridor and so far past it, the lowering falling
+	// off along its line so steeply from the deck's edges
 	floorClear = 2.0
 	roadClear  = 5.0
+	cutBeyond  = 2.0
+	cutFall    = 0.12
 	// how far over a tube's floor the ground stands at the least behind its portal, its room and
-	// its cover, from so far past the portal, the raise falling off to nothing so far along it
-	// and never more than its room and cover: past that the ground lies as the map has it, where
-	// the tube's chord runs over it as much as anywhere
+	// its cover: level so far past the portal, the raise growing to its full over so far more
+	// and falling off to nothing so far along it, never more than its room and cover, nor on a
+	// road of the ground or a junction's ground; past that the ground lies as the map has it,
+	// where the tube's chord runs over it as much as anywhere
 	tubeHeld   = 7.0
-	portalSkip = 0.25
+	portalSkip = 3.0
+	portalRise = 6.0
 	portalHeld = 40.0
 	// how far past a structure's cross-section either side the ground is held
 	holdBeyond = 1.0
@@ -58,6 +64,35 @@ type Off struct {
 	hubs  map[[2]int][]int
 	under map[[2]int][]piece
 	roads map[int]corridorOf
+	// the junctions of the ground by the squares of offCell their outlines reach
+	ground map[[2]int][]int
+	rings  map[int][]xy
+	// Cuts are the roads of the ground lowered to pass under the decks, by the squares of
+	// offCell they reach
+	Cuts []Cut
+	cuts map[[2]int][]int
+}
+
+// Cut is a road of the ground lowered where it passes under a deck: the stretch, where it
+// crosses, how deep, the steepest it rises along the lowering, and whether the lowering reaches
+// an end of the stretch, and a junction there.
+type Cut struct {
+	Stretch  int
+	At       geom.Vec
+	Depth    float32
+	Steepest float32
+	End      bool
+	Junction bool
+	// along the stretch's line where the deck stands over it, and how far either side of the
+	// line the lowering reaches
+	from, to float64
+	half     float64
+}
+
+// lowering is how far a cut lowers the ground u along its road's line
+func (c *Cut) lowering(u float64) float32 {
+	past := math.Max(0, math.Max(c.from-u, u-c.to))
+	return max(0, c.Depth-float32(cutFall*past))
 }
 
 // corridorOf is a road of the ground's line and how far either side of it its strips reach
@@ -101,9 +136,7 @@ type Hub struct {
 	// Middle is its middle cut into triangles, its islands left out, and Isles its islands
 	Middle [][3]geom.Vec
 	Isles  [][3]geom.Vec
-	// the ground's roads meeting it at its places, and the box round its outline grown by
-	// holdBeyond
-	shared []int
+	// the box round its outline grown by holdBeyond
 	lo, hi xy
 }
 
@@ -157,7 +190,8 @@ func (d *Deck) Height(s, off float32) float32 {
 func OffGround(n *roads.Network, ground func(geom.Vec) float32) *Off {
 	o := &Off{Told: map[string]int{}, stretches: map[int]string{}, junctions: map[int]string{},
 		decks: map[[2]int][]piece{}, hubs: map[[2]int][]int{}, under: map[[2]int][]piece{},
-		roads: map[int]corridorOf{}}
+		roads: map[int]corridorOf{}, cuts: map[[2]int][]int{}, ground: map[[2]int][]int{},
+		rings: map[int][]xy{}}
 	g := graded(ground)
 	height, fixed := placeHeights(n, g)
 	for ji, j := range n.Junctions {
@@ -189,7 +223,141 @@ func OffGround(n *roads.Network, ground func(geom.Vec) float32) *Off {
 		o.roads[si] = corridorOf{l, half}
 		o.index(o.under, si, l, half)
 	}
+	for ji, j := range n.Junctions {
+		if j.Level != 0 || len(j.Outline) < 3 {
+			continue
+		}
+		ring := xys(j.Outline)
+		o.rings[ji] = ring
+		lo, hi := box(ring, holdBeyond)
+		cell := func(v float64) int { return int(math.Floor(v / offCell)) }
+		for gx := cell(lo.x); gx <= cell(hi.x); gx++ {
+			for gy := cell(lo.y); gy <= cell(hi.y); gy++ {
+				o.ground[[2]int{gx, gy}] = append(o.ground[[2]int{gx, gy}], ji)
+			}
+		}
+	}
+	for i := range o.Decks {
+		if !o.Decks[i].Tube {
+			o.cutUnder(n, i, g)
+		}
+	}
 	return o
+}
+
+// onRoad reports whether a place lies on a road of the ground, within its corridor, or within a
+// junction's outline and a metre
+func (o *Off) onRoad(p xy, key [2]int) bool {
+	for _, pc := range o.under[key] {
+		r := o.roads[pc.of]
+		if _, _, dist := pieceFoot(r.line, pc.k, p, false); dist <= r.half {
+			return true
+		}
+	}
+	for _, ji := range o.ground[key] {
+		if ring := o.rings[ji]; inside(ring, p) || edgeDist(ring, p) <= holdBeyond {
+			return true
+		}
+	}
+	return false
+}
+
+// cutUnder lowers every road of the ground a deck passes over, but those meeting it at its
+// places, along its own corridor so its road has the room under it at the crossing, the
+// road's own evening kept
+func (o *Off) cutUnder(n *roads.Network, di int, g func(xy) float32) {
+	d := &o.Decks[di]
+	width := d.reach - holdBeyond
+	done := map[int]bool{}
+	for k := 1; k < len(d.line.pts); k++ {
+		a, b := d.line.pts[k-1], d.line.pts[k]
+		cell := func(v float64) int { return int(math.Floor(v / offCell)) }
+		for gx := cell(math.Min(a.x, b.x)); gx <= cell(math.Max(a.x, b.x)); gx++ {
+			for gy := cell(math.Min(a.y, b.y)); gy <= cell(math.Max(a.y, b.y)); gy++ {
+				for _, pc := range o.under[[2]int{gx, gy}] {
+					if done[pc.of] || slices.Contains(d.shared, pc.of) {
+						continue
+					}
+					r := o.roads[pc.of]
+					c, e := r.line.pts[pc.k-1], r.line.pts[pc.k]
+					x, ok := crossing(a, b, c, e)
+					if !ok {
+						continue
+					}
+					done[pc.of] = true
+					sx, _ := d.line.foot(x)
+					ux := r.line.at[pc.k-1] + x.sub(c).len()
+					o.cut(n, pc.of, r, ux, d.Height(float32(sx), 0), width, d, g)
+				}
+			}
+		}
+	}
+}
+
+// crossing is where two pieces of line cross, if they do
+func crossing(a, b, c, d xy) (xy, bool) {
+	r, s := b.sub(a), d.sub(c)
+	den := r.cross(s)
+	if math.Abs(den) < 1e-12 {
+		return xy{}, false
+	}
+	t, u := c.sub(a).cross(s)/den, c.sub(a).cross(r)/den
+	if t < 0 || t > 1 || u < 0 || u > 1 {
+		return xy{}, false
+	}
+	return a.add(r.mul(t)), true
+}
+
+// cut lowers a road of the ground crossing under a deck at ux along its line, where the deck
+// stands at a height
+func (o *Off) cut(n *roads.Network, si int, r corridorOf, ux float64, deck float32,
+	width float64, d *Deck, g func(xy) float32) {
+	under := func(u float64) bool {
+		_, off := d.line.foot(r.line.point(u))
+		return math.Abs(off) <= width
+	}
+	c := Cut{Stretch: si, At: r.line.point(ux).vec(), from: ux, to: ux, half: r.half + cutBeyond}
+	for c.from > 0 && under(c.from-0.05) {
+		c.from -= 0.05
+	}
+	for c.to < r.line.total && under(c.to+0.05) {
+		c.to += 0.05
+	}
+	c.Depth = max(0, g(r.line.point(ux))-(deck-roadClear))
+	if c.Depth == 0 {
+		return
+	}
+	reach := float64(c.Depth) / cutFall
+	s := n.Stretches[si]
+	for e, beyond := range [2]bool{c.from-reach < 0, c.to+reach > r.line.total} {
+		if beyond {
+			c.End = true
+			c.Junction = c.Junction || n.Places[s.Places[e]].Junction >= 0
+		}
+	}
+	h := func(u float64) float32 { return g(r.line.point(u)) - c.lowering(u) }
+	for u := math.Max(0, c.from-reach-2); u+2 <= math.Min(r.line.total, c.to+reach+2); u += 2 {
+		c.Steepest = max(c.Steepest, float32(math.Abs(float64(h(u+2)-h(u))))/2)
+	}
+	ci := len(o.Cuts)
+	o.Cuts = append(o.Cuts, c)
+	lo, hi := math.Max(0, c.from-reach), math.Min(r.line.total, c.to+reach)
+	cell := func(v float64) int { return int(math.Floor(v / offCell)) }
+	seen := map[[2]int]bool{}
+	for u := lo; ; u = math.Min(hi, u+offCell/2) {
+		p := r.line.point(u)
+		for gx := cell(p.x - c.half); gx <= cell(p.x+c.half); gx++ {
+			for gy := cell(p.y - c.half); gy <= cell(p.y+c.half); gy++ {
+				if key := [2]int{gx, gy}; !seen[key] {
+					seen[key] = true
+					o.cuts[key] = append(o.cuts[key], ci)
+				}
+			}
+		}
+		if u >= hi {
+			break
+		}
+	}
 }
 
 // placeHeights is the height of each place off the ground: the graded ground's where a stretch
@@ -327,15 +495,6 @@ func (o *Off) hub(n *roads.Network, ji int, height map[int]float32) string {
 		h.Lines = append(h.Lines, a.Line)
 		h.Heights = append(h.Heights, h0+(h1-h0)*along/total)
 	}
-	for _, pi := range j.Places {
-		for _, q := range n.Places[pi].Onward {
-			if op := n.Places[q]; op.Level == 0 {
-				for _, oe := range op.Ends {
-					h.shared = append(h.shared, oe.Stretch)
-				}
-			}
-		}
-	}
 	h.lo, h.hi = box(xys(j.Outline), holdBeyond)
 	cell := func(v float64) int { return int(math.Floor(v / offCell)) }
 	for gx := cell(h.lo.x); gx <= cell(h.hi.x); gx++ {
@@ -418,6 +577,15 @@ func (o *Off) Held(at geom.Vec, h float32) float32 {
 	p := xyOf(at)
 	key := [2]int{int(math.Floor(p.x / offCell)), int(math.Floor(p.y / offCell))}
 	pieces, hubs := o.decks[key], o.hubs[key]
+	var lowered float32
+	for _, ci := range o.cuts[key] {
+		c := &o.Cuts[ci]
+		l := o.roads[c.Stretch].line
+		if u, off := l.foot(p); math.Abs(off) <= c.half && u >= 0 && u <= l.total {
+			lowered = max(lowered, c.lowering(u))
+		}
+	}
+	h -= lowered
 	if len(pieces) == 0 && len(hubs) == 0 {
 		return h
 	}
@@ -439,11 +607,12 @@ func (o *Off) Held(at geom.Vec, h float32) float32 {
 		lo, hi := 0.0, d.line.total
 		if d.Tube {
 			for e, from := range [2]float64{b.s, d.line.total - b.s} {
-				if !d.Mouths[e] || from <= portalSkip || from >= portalHeld {
+				if !d.Mouths[e] || from <= portalSkip || from >= portalHeld || o.onRoad(p, key) {
 					continue
 				}
 				want := d.Height(float32(b.s), float32(b.off)) + tubeHeld
-				raise := min(max(want-h, 0), tubeHeld) * float32(1-from/portalHeld)
+				grow := math.Min((from-portalSkip)/portalRise, 1-from/portalHeld)
+				raise := min(max(want-h, 0), tubeHeld) * float32(grow)
 				highest = max(highest, h+raise)
 			}
 			continue
@@ -452,9 +621,6 @@ func (o *Off) Held(at geom.Vec, h float32) float32 {
 			continue
 		}
 		clear := floorClear
-		if o.overRoad(d.shared, p) {
-			clear = roadClear
-		}
 		if d.leaves[0] {
 			clear = math.Min(clear, b.s)
 		}
@@ -476,28 +642,9 @@ func (o *Off) Held(at geom.Vec, h float32) float32 {
 			continue
 		}
 		clear := float32(floorClear)
-		if o.overRoad(hb.shared, p) {
-			clear = roadClear
-		}
 		lowest = min(lowest, hb.Height(at)-clear)
 	}
 	return min(max(h, highest), lowest)
-}
-
-// overRoad reports whether a place under a deck lies within a road of the ground's corridor,
-// one of those it meets at its places aside
-func (o *Off) overRoad(shared []int, p xy) bool {
-	for _, pc := range o.under[[2]int{int(math.Floor(p.x / offCell)),
-		int(math.Floor(p.y / offCell))}] {
-		if slices.Contains(shared, pc.of) {
-			continue
-		}
-		r := o.roads[pc.of]
-		if _, _, dist := pieceFoot(r.line, pc.k, p, false); dist <= r.half {
-			return true
-		}
-	}
-	return false
 }
 
 // holding is a height of the ground read as the roads off the ground hold it

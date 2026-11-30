@@ -161,16 +161,23 @@ func TestTheGroundIsHeldUnderADeckAndBehindATubesPortals(t *testing.T) {
 		at   geom.Vec
 		want float32
 	}{
-		// over the road under the deck, its clearance a road's; past the road a deck's
+		// over the road under the deck, its room a road's, the road lowered along its own
+		// corridor, falling off at 12 % from the deck's edges; past the road a deck's
 		{v(200, 300), rising(v(200, 300)) - 5},
+		{v(220, 307), rising(v(220, 307)) - (5 - 0.12*14.5)},
+		{v(220, 310), rising(v(220, 310))},
+		{v(250, 300), rising(v(250, 300))},
 		{v(204, 330), rising(v(204, 330)) - 2},
 		// the clearance grows from where the deck leaves the ground
 		{v(200, 241), rising(v(200, 241)) - 1},
 		// past the deck's cross-section and its metre, held nowhere
 		{v(200+d.Half+5, 330), rising(v(200+d.Half+5, 330))},
-		// behind the tube's portal its floor, its room and its cover, the raise falling off
-		// to nothing 40 m along it; past that the ground as the map has it
-		{v(600, 250), rising(v(600, 250)) + 7*0.75},
+		// behind the tube's portal level for 3 m, then its floor, its room and its cover over
+		// 6 m more, the raise falling off to nothing 40 m along it; past that the ground as the
+		// map has it; never on the road going on from the portal
+		{v(600+tube.Half-0.5, 241.5), rising(v(600+tube.Half-0.5, 241.5))},
+		{v(600+tube.Half-0.5, 246), rising(v(600+tube.Half-0.5, 246)) + 7*0.5},
+		{v(600, 255), rising(v(600, 255)) + 7*0.625},
 		{v(600, 340), rising(v(600, 340)) + 7*0.5},
 		{v(600, 300), rising(v(600, 300))},
 		{v(600+tube.Half+5, 340), rising(v(600+tube.Half+5, 340))},
@@ -268,4 +275,35 @@ func lineNear(p geom.Vec, l [2]geom.Vec) bool {
 	n := d.X*d.X + d.Y*d.Y
 	tt := min(max(((p.X-l[0].X)*d.X+(p.Y-l[0].Y)*d.Y)/n, 0), 1)
 	return f32.Hypot(p.X-l[0].X-d.X*tt, p.Y-l[0].Y-d.Y*tt) < 0.01
+}
+
+func TestARoadPassingUnderADeckRunsInACuttingOfItsOwnEvening(t *testing.T) {
+	n := levels(t)
+	o := site.OffGround(n, rising)
+	cuts := 0
+	for _, c := range o.Cuts {
+		if f32.Abs(c.At.Y-300) > 0.01 {
+			continue
+		}
+		cuts++
+		if f32.Abs(c.Depth-5) > 0.01 || c.Steepest > 0.121 || c.End {
+			t.Errorf("the cut at %v: %+v", c.At, c)
+		}
+	}
+	if cuts != 1 {
+		t.Fatalf("%d cuts of the road under the deck, among %+v", cuts, o.Cuts)
+	}
+	b := site.Lay(n, site.Config{Ground: rising, Off: o})
+	for _, p := range b.Points {
+		if p.Drawn || f32.Abs(p.At.Y-300) > 3 || p.At.X < 150 || p.At.X > 260 ||
+			b.Cells[p.Group-1].Kind != site.Lane {
+			continue
+		}
+		// a row stands at its station's height, on the road's line
+		past := max(0, f32.Abs(p.At.X-200)-5.5)
+		want := rising(geom.NewVec(p.At.X, 300)) - max(0, 5-0.12*past)
+		if f32.Abs(p.Height-want) > 0.02 {
+			t.Errorf("the lane's row at %v stands at %g, want %g", p.At, p.Height, want)
+		}
+	}
 }
