@@ -34,6 +34,14 @@ type Field struct {
 	boxes    []geom.AABB
 	decks    []terrain.Deck
 	seen     []storey
+	// a map's own cells, walled along their storeys alone, and what is found of them by
+	// methods bound once
+	mapped  grid.Mapped
+	near    []storey
+	nearing func(c cell.ID, level uint8) bool
+	high    float32
+	met     bool
+	meets   func(c cell.ID, level uint8, height, off float32) bool
 }
 
 type storey struct {
@@ -46,15 +54,16 @@ func New(g grid.Grid, cells *terrain.Read, altitude func(c cell.ID) float32) *Fi
 	sq, _ := g.(*grids.Square)
 	l, _ := grid.LatticeOf(g)
 	veils := make([]veil, g.CellCount())
+	m, _ := grid.MappedOf(g)
 	return &Field{grid: g, lattice: l, square: sq, cells: cells, altitude: altitude,
-		veils: &veils}
+		veils: &veils, mapped: m}
 }
 
 // Fork is the same ground read through cells and altitude of another goroutine, with scratch of
 // its own.
 func (f *Field) Fork(cells *terrain.Read, altitude func(c cell.ID) float32) *Field {
 	return &Field{grid: f.grid, lattice: f.lattice, square: f.square, cells: cells,
-		altitude: altitude, veils: f.veils}
+		altitude: altitude, veils: f.veils, mapped: f.mapped}
 }
 
 // Version and Changes are the cells' counts: the cover's copies are kept by them.
@@ -259,6 +268,10 @@ func (f *Field) Solid(
 // A deck's ends are free where the bridge ends or a head takes over.
 func (f *Field) Walls(layers world.Layers, band collision.Band, box geom.AABB,
 	visit func(collide.FieldWall) bool) {
+	if f.mapped != nil {
+		f.storeyWalls(layers, band, box, visit)
+		return
+	}
 	if !f.cells.Banded() && !f.cells.Rooms() {
 		return
 	}

@@ -56,6 +56,27 @@ type Mapped interface {
 	// Storeys are c's storeys as the level keeps them, by their levels, the lowest first: the
 	// grid's own, never to be changed; none where the level keeps none.
 	Storeys(c cell.ID) []mapfile.Storey
+	// StoreyTop is the height of c's storey of level at its middle, where its steps are told
+	// from; false where c has none there.
+	StoreyTop(c cell.ID, level uint8) (float32, bool)
+	// StoreysOn calls visit with every storey p lies on, within half a way's width or a hub's
+	// outline and short of a way's end crossing out of its cell, till it returns false: its
+	// cell and level, its height at p and how far p lies off its way's line.
+	StoreysOn(p geom.Vec, visit func(c cell.ID, level uint8, height, off float32) bool)
+	// StoreysIn calls visit with every storey whose ways, half their widths out, or hubs may
+	// meet box, each once, till it returns false: its cell and level.
+	StoreysIn(box geom.AABB, visit func(c cell.ID, level uint8) bool)
+	// StoreyLeg is the step from c on level, 0 its ground, into its i-th neighbour on onto,
+	// where a storey's node leads one: its walk's length from middle to middle, its rise over
+	// that and how wide its narrowest way is.
+	StoreyLeg(c cell.ID, level uint8, i int, onto uint8) (length, rise, width float32, ok bool)
+	// StoreyInto appends to dst the places a walk from from, on c's level, passes on its way
+	// into c's i-th neighbour on onto, the last where it is in; none where no node leads there.
+	StoreyInto(c cell.ID, level uint8, from geom.Vec, i int, onto uint8,
+		dst []geom.Vec) []geom.Vec
+	// StoreyThrough appends to dst the places a walk from from to to passes along c's storey of
+	// level, to the last.
+	StoreyThrough(c cell.ID, level uint8, from, to geom.Vec, dst []geom.Vec) []geom.Vec
 	// Way appends c's line, through the middle of the strip it is from its start to its end;
 	// none for a cell of no such strip.
 	Way(c cell.ID, dst []geom.Vec) []geom.Vec

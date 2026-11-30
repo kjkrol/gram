@@ -116,6 +116,9 @@ func (s *builtSystem) Update(*goke.CmdBuf, time.Duration) {
 		if b.Rail.Keeps == 0 {
 			continue
 		}
+		if s.cells.mapped != nil {
+			continue // a map's storey is railed along its ways, wherever they lead
+		}
 		if _, through, _ := s.cells.run(b.Floor); !through || !band(b.Floor) {
 			b.Rail = cell.Rail{} // a railing stands along a band carrying someone through alone
 		}
@@ -239,6 +242,9 @@ func (s *builtSystem) refuse(id uid.UID64, b cell.Built) {
 
 func (s *builtSystem) widest(links cell.Links) float32 {
 	g := s.cells.lattice
+	if s.cells.mapped != nil {
+		return f32.Inf(1) // a map's storey is as wide as its ways
+	}
 	if g == nil {
 		return s.cells.grid.CellSpan()
 	}

@@ -13,6 +13,13 @@ import (
 // straight to to where next is none of c's neighbours
 func (s *System) walkTo(c cell.ID, from geom.Vec, next cell.ID, to geom.Vec,
 	dst []geom.Vec) []geom.Vec {
+	return s.walkLevels(c, cell.OnGround, from, next, cell.OnGround, to, dst)
+}
+
+// walkLevels is walkTo from c's level on into next's level onto, a storey of a map's own cells
+// walked along its ways
+func (s *System) walkLevels(c cell.ID, on cell.Level, from geom.Vec, next cell.ID,
+	onto cell.Level, to geom.Vec, dst []geom.Vec) []geom.Vec {
 	if s.lattice != nil {
 		return append(dst, to)
 	}
@@ -24,7 +31,21 @@ func (s *System) walkTo(c cell.ID, from geom.Vec, next cell.ID, to geom.Vec,
 		}
 		i = k
 	}
-	return s.grid.Through(c, from, i, to, dst)
+	switch {
+	case s.mapped == nil || on == cell.OnGround && onto == cell.OnGround:
+		return s.grid.Through(c, from, i, to, dst)
+	case i < 0:
+		return s.mapped.StoreyThrough(c, uint8(on), from, to, dst)
+	}
+	n := len(dst)
+	dst = s.mapped.StoreyInto(c, uint8(on), from, i, uint8(onto), dst)
+	if len(dst) > n {
+		from = dst[len(dst)-1]
+	}
+	if onto == cell.OnGround {
+		return s.grid.Through(next, from, -1, to, dst)
+	}
+	return s.mapped.StoreyThrough(next, uint8(onto), from, to, dst)
 }
 
 // planeFrom is where the last leg of the walk from c's middle, off it by off, to want in next
@@ -75,10 +96,14 @@ func (s *System) walkInto(have geom.Vec, at cell.ID, p *order.Path, target cell.
 	reach float32) (route []geom.Vec, first int) {
 	s.route = s.route[:0]
 	from, c, first, beyond := have, at, -1, float32(0)
+	on := cell.OnGround
+	if p.Index > 0 && p.Steps[p.Index-1] == at {
+		on = order.LevelAt(p, p.Index-1)
+	}
 	for k, steps := int(p.Index), 0; steps <= maxAhead; steps++ {
-		next := target
+		next, onto := target, on
 		if k < int(p.Length) {
-			next = p.Steps[k]
+			next, onto = p.Steps[k], order.LevelAt(p, uint16(k))
 		}
 		// the goal's cell ends the walk as the route's last step alone: met on the way, its
 		// deck over the goal under it, it is walked into
@@ -86,13 +111,17 @@ func (s *System) walkInto(have geom.Vec, at cell.ID, p *order.Path, target cell.
 		n := len(s.route)
 		switch {
 		case final:
-			s.route = s.walkTo(c, from, next, end, s.route)
+			s.route = s.walkLevels(c, on, from, next, onto, end, s.route)
 		case next == c:
 			k++
 			continue
 		default:
 			if i, ok := grid.Way(s.grid, c, next); ok {
-				s.route = s.grid.Into(c, from, i, s.route)
+				if s.mapped != nil && (on != cell.OnGround || onto != cell.OnGround) {
+					s.route = s.mapped.StoreyInto(c, uint8(on), from, i, uint8(onto), s.route)
+				} else {
+					s.route = s.grid.Into(c, from, i, s.route)
+				}
 			}
 			if len(s.route) == n { // off its route's cells: to the next one's middle
 				s.route = append(s.route, s.grid.CellCenter(next))
@@ -109,7 +138,7 @@ func (s *System) walkInto(have geom.Vec, at cell.ID, p *order.Path, target cell.
 		if final || beyond > 2*reach+aheadSlack {
 			break
 		}
-		from, c, k = s.route[len(s.route)-1], next, k+1
+		from, c, on, k = s.route[len(s.route)-1], next, onto, k+1
 	}
 	route, passed := rejoin(have, s.route, max(reach, 1))
 	return route, max(first-passed, 0)

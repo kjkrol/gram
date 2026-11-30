@@ -150,6 +150,7 @@ func NewPlugin(g grid.Grid, occupancy cell.Occupancy, worldPlugin *world.Plugin)
 		worldPlugin.Sheets()
 	}
 	p.holdsView = p.newHoldsView()
+	p.board.occupancy = occupancy
 	return p
 }
 
@@ -477,11 +478,13 @@ func (p *Plugin) WithMotion(m *motion.Plugin, mobility cell.Mobility) *Plugin {
 }
 
 // WithCollision makes the board's Solid cells the solid ground c pushes colliders out of; a board
-// of a map's own cells, no lattice, gives c none: collision does not stand on them. Call before
-// Use.
+// of a map's own cells gives c no cells, collision does not stand on them, but its storeys'
+// railings and tubes' walls. Call before Use.
 func (p *Plugin) WithCollision(c *collision.Plugin) *Plugin {
 	if _, ok := grid.LatticeOf(p.board.Grid); ok {
 		c.WithField(p.board.field)
+	} else if _, ok := grid.MappedOf(p.board.Grid); ok {
+		c.WithField(p.board.field.Walled())
 	}
 	return p
 }

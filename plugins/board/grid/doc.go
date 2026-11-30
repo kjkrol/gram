@@ -12,7 +12,9 @@
 // [DefaultGrids] makes a square or a hex lattice, or a [Mapped] grid of the cells round points a
 // map laid in a level's tiles (DefaultGrids.Mosaic), each cell with neighbours of its own, found
 // at a place through squares that are an index alone, and the storeys the level keeps of it
-// under the roads off the ground (Mapped.Storeys).
+// under the roads off the ground (Mapped.Storeys): found over a place by their ways
+// (StoreysOn), stepped between neighbours as their nodes lead (StoreyLeg) and walked along their
+// ways (StoreyInto, StoreyThrough).
 //
 // Nothing outside a grid spells its neighbours out: [Way] and [Link] name the neighbour one cell
 // is of another, [Nearest] the one a vector points to; on a lattice [Direction] names the

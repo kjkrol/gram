@@ -297,6 +297,16 @@ func (l BoardLevels) Over(p geom.Vec) (under float32, ok bool) {
 	return under, ok
 }
 
+// Held is the level entity holds c on, as the board's occupancy keeps it.
+func (l BoardLevels) Held(entity uid.UID64, c cell.ID) (on cell.Level, ok bool) {
+	l.Read.Occupancy().Holders(c, func(e uid.UID64, _ cell.Domain, level cell.Level) {
+		if e == entity {
+			on, ok = level, true
+		}
+	})
+	return on, ok
+}
+
 func (l BoardLevels) KindAt(c cell.ID, level cell.Level) cell.Kind {
 	return l.Read.Board().KindAt(c, level)
 }

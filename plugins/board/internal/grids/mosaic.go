@@ -77,6 +77,7 @@ type Mosaic struct {
 	// by cell the first of its storeys in storeys, the level's where it keeps them, by level
 	storeyAt []uint32
 	storeys  []mapfile.Storey
+	storey   storeyed
 }
 
 // band is the edges of the rings of a square's cells, the cells as the index lists them, that
@@ -212,6 +213,7 @@ func (m *Mosaic) readStoreys(rules uint32) error {
 	for c := range n {
 		m.storeyAt[c+1] += m.storeyAt[c]
 	}
+	m.laid()
 	return nil
 }
 

@@ -1,6 +1,11 @@
 package bridges
 
 import (
+	"errors"
+	"slices"
+
+	"github.com/kjkrol/aabbworld/geom"
+	"github.com/kjkrol/gram/entity/kind"
 	"github.com/kjkrol/gram/plugins/board"
 	"github.com/kjkrol/gram/plugins/bridges/site"
 )
@@ -13,7 +18,8 @@ func (p *Plugin) Write() *Write { return &p.write }
 
 // Spawn builds every bridge a level's file has, a line `{kind: <a kind of bridge>, from: [x, y],
 // to: [x, y]}`, its deck at its first head's level. One the Rules refuse fails Populate with its
-// line.
+// line. On a board of a map's own cells a line `{kind: <a kind of bridge>, storeys: true}` lays
+// the map's decks as pieces of that kind, a whole a complex.
 func (w *Write) Spawn(level *board.Level) error {
 	p := w.p
 	heights := level.Heights()
@@ -21,6 +27,9 @@ func (w *Write) Spawn(level *board.Level) error {
 	gr := g.Grid()
 	return board.Each(level, func(name string, r Row, at string) error {
 		t := p.types.Named(name)
+		if r.Storeys {
+			return p.storeys(t)
+		}
 		way, spans, err := site.Line(gr, r.From, r.To, p.cfg.Rules.Longest)
 		if err != nil {
 			return err
@@ -34,4 +43,47 @@ func (w *Write) Spawn(level *board.Level) error {
 		p.worldPlugin.Write().SeedWhole(whole, pieces...)
 		return nil
 	})
+}
+
+// storeys lays the decks of the map's storeys as pieces of t, the storeys whose ways run more
+// under the ground than over it left to the underground
+func (p *Plugin) storeys(t Type) error {
+	pieces := board.StoreyPieces(p.board.Read(0).Board().Grid)
+	if pieces == nil {
+		return errors.New("bridges: storeys of a board of no map's own cells")
+	}
+	pieces = slices.DeleteFunc(pieces, func(s board.StoreyPiece) bool { return s.Under })
+	slices.SortStableFunc(pieces, func(a, b board.StoreyPiece) int {
+		return int(a.Complex) - int(b.Complex)
+	})
+	for k := 0; k < len(pieces); {
+		n := k + 1
+		for n < len(pieces) && pieces[n].Complex == pieces[k].Complex {
+			n++
+		}
+		box := pieces[k].Box
+		var deck float32
+		parts := make([]kind.Entry, 0, n-k)
+		for _, s := range pieces[k:n] {
+			lo := geom.NewVec(min(box.TopLeft.X, s.Box.TopLeft.X),
+				min(box.TopLeft.Y, s.Box.TopLeft.Y))
+			hi := geom.NewVec(max(box.BottomRight.X, s.Box.BottomRight.X),
+				max(box.BottomRight.Y, s.Box.BottomRight.Y))
+			box = geom.NewAABB(lo, hi)
+			deck = max(deck, s.Top)
+			parts = append(parts, t.deck.Entry(deckRow{At: s.Cell, Links: s.Links,
+				Height: s.Height, Dir: s.Dir, Storey: s.Storey, Width: s.Width}))
+		}
+		mid := (box.TopLeft.Y + box.BottomRight.Y) / 2
+		whole := wholeRow{
+			From:   geom.NewVec(box.TopLeft.X, mid),
+			To:     geom.NewVec(box.BottomRight.X, mid),
+			Dir:    geom.NewVec(1, 0),
+			Deck:   deck,
+			Across: box.BottomRight.Y - box.TopLeft.Y,
+		}
+		p.worldPlugin.Write().SeedWhole(t.whole.Entry(whole), parts...)
+		k = n
+	}
+	return nil
 }

@@ -23,6 +23,8 @@ type board struct {
 	grid.Grid
 	// the grid as a map laid it: its steps' slopes are its own; nil for a lattice
 	mapped grid.Mapped
+	// who holds the cells, the plugin's, where a unit's level is read by its hold
+	occupancy cell.OccupancyRead
 
 	cells   *terrain.Cells
 	field   *field.Field // the main read's
@@ -64,6 +66,12 @@ type BoardRead struct {
 	b     *board
 	cells *terrain.Read
 	cover *field.Field
+
+	// the level an entity holds a cell on, found by a method bound once
+	holding func(uid.UID64, cell.Domain, cell.Level)
+	holder  uid.UID64
+	heldOn  cell.Level
+	heldBy  bool
 }
 
 var _ cell.Terrain = (*BoardRead)(nil)
@@ -122,9 +130,36 @@ func (r *BoardRead) LevelFor(p geom.Vec, feet, reach float32) (c cell.ID, level 
 	return r.cells.LevelFor(p, feet, reach, r.altitude)
 }
 
-func (r *BoardRead) footing(p geom.Vec, feet, reach float32) (c cell.ID, level cell.Level,
-	raised, ok bool) {
-	if c, level, ok = r.LevelFor(p, feet, reach); !ok {
+// LevelHeld is LevelFor for entity holding the cell held: over a map's own cells it keeps to a
+// ground it holds while the ground takes its feet, as the board's keep does.
+func (r *BoardRead) LevelHeld(p geom.Vec, feet, reach float32, entity uid.UID64,
+	held cell.ID) (cell.ID, cell.Level, bool) {
+	r.holder, r.heldBy = entity, false
+	if r.b.occupancy != nil {
+		if r.holding == nil {
+			r.holding = r.isHolding
+		}
+		r.b.occupancy.Holders(held, r.holding)
+	}
+	c, level, _, ok := r.footing(p, feet, reach, held, r.heldOn, r.heldBy)
+	return c, level, ok
+}
+
+func (r *BoardRead) isHolding(e uid.UID64, _ cell.Domain, level cell.Level) {
+	if e == r.holder {
+		r.heldBy, r.heldOn = true, level
+	}
+}
+
+func (r *BoardRead) footing(p geom.Vec, feet, reach float32, held cell.ID, on cell.Level,
+	holding bool) (c cell.ID, level cell.Level, raised, ok bool) {
+	h := terrain.Held{Cell: held, Level: on, Known: holding}
+	if heights := r.b.mapping.Heights(); holding && heights != nil {
+		h.Ground = heights.At(p)
+	} else {
+		h.Known = false
+	}
+	if c, level, ok = r.cells.LevelHeld(p, feet, reach, r.altitude, h); !ok {
 		return c, cell.OnGround, false, false
 	}
 	return c, level, r.built(c).Levelled(), true
@@ -400,15 +435,23 @@ func (s surfaces) Surface(p geom.Vec, d cell.Domain, feet, step float32) (floor,
 		d = cell.Land
 	}
 	room := f32.Inf(-1)
-	s.r.DecksOver(p, func(c cell.ID, f cell.Floor) {
-		deck := s.graded(c, f, p, s.r.altitude(c)+f.Height)
+	c, ok := s.r.CellAt(p)
+	if !ok {
+		return floor, ceiling
+	}
+	s.r.cells.DecksOver(c, p, func(dk terrain.Deck) bool {
+		c, f := dk.Cell, dk.Built.Floor
+		deck := dk.Top
+		if !dk.Told {
+			deck = s.graded(c, f, p, s.r.altitude(c)+f.Height)
+		}
 		if f.Room() {
 			// whoever has its feet in a room stands on its floor, whatever the ground does
 			if roof := deck + f.Clear; f.Allows&d != 0 && deck <= feet+step && feet < roof &&
 				deck > room {
 				room, ceiling = deck, min(ceiling, roof)
 			}
-			return
+			return true
 		}
 		if f.Allows&d != 0 && deck <= feet+step {
 			floor = max(floor, deck)
@@ -416,6 +459,7 @@ func (s surfaces) Surface(p geom.Vec, d cell.Domain, feet, step float32) (floor,
 		if under := deck - f.Thickness; f.Thickness > 0 && under > feet {
 			ceiling = min(ceiling, under)
 		}
+		return true
 	})
 	if !f32.IsInf(room, -1) {
 		floor = room

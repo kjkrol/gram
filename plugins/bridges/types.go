@@ -10,6 +10,7 @@ import (
 	"github.com/kjkrol/gram/internal/f32"
 	"github.com/kjkrol/gram/plugins/board"
 	"github.com/kjkrol/gram/plugins/board/cell"
+	"github.com/kjkrol/gram/plugins/board/grid"
 	"github.com/kjkrol/gram/plugins/collision"
 	"github.com/kjkrol/gram/plugins/light"
 	"github.com/kjkrol/gram/plugins/vision"
@@ -30,17 +31,22 @@ type Spec struct {
 	Pier      float32
 }
 
-// Row is a bridge as a level's file writes it: from the head From to the head To.
+// Row is a bridge as a level's file writes it: from the head From to the head To; or, on a
+// board of a map's own cells, Storeys: the map's decks are of its kind.
 type Row struct {
-	From cell.ID `yaml:"from"`
-	To   cell.ID `yaml:"to"`
+	From    cell.ID `yaml:"from"`
+	To      cell.ID `yaml:"to"`
+	Storeys bool    `yaml:"storeys"`
 }
 
+// a deck's piece on its cell: its storey, and its width where not the kind's
 type deckRow struct {
 	At     cell.ID
 	Links  cell.Links
 	Height float32
 	Dir    geom.Vec
+	Storey uint8
+	Width  float32
 }
 
 // a pier: where it stands, from its foot to under the deck, facing along its bridge
@@ -50,14 +56,19 @@ type pierRow struct {
 	Dir         geom.Vec
 }
 
-// a bridge whole: its heads' middles, the way from the first to the second, its deck's level
+// a bridge whole: its heads' middles, the way from the first to the second, its deck's level,
+// and how wide it lies where not its kind's
 type wholeRow struct {
 	From, To geom.Vec
 	Dir      geom.Vec
 	Deck     float32
+	Across   float32
 }
 
 func (r wholeRow) lie(wide float32) world.Lie {
+	if r.Across > 0 {
+		wide = r.Across
+	}
 	return world.Lie{Length: f32.Hypot(r.To.X-r.From.X, r.To.Y-r.From.Y), Width: wide}
 }
 
@@ -93,6 +104,8 @@ func (t *Types) Define(name string, spec Spec) {
 	}
 	w, brd := t.p.worldPlugin, t.p.board
 	span := brd.Read(0).Board().Grid.CellSpan()
+	// a map's decks are its ground's to draw and to shade
+	_, mapped := grid.MappedOf(brd.Read(0).Board().Grid)
 	kind.Define[Row](w.Kinds(), name, kind.Spec{
 		comp.Load(func(r Row) world.Position {
 			m := brd.Read(0).Board().CellCenter(r.From)
@@ -102,10 +115,14 @@ func (t *Types) Define(name string, spec Spec) {
 		comp.Const(world.Velocity{}),
 	})
 	shape := board.Shape{Size: span, Height: spec.Thickness}
+	if mapped {
+		// unseen, standing for a storey as long as its ways: as small as the world lets
+		shape.Size = max(float32(w.Res.Config.Entities.MinSize), 1)
+	}
 	decks := board.NewEntities(brd, shape, func(r deckRow) cell.ID { return r.At })
 	deck := []comp.Comp{
 		comp.Load(func(r deckRow) cell.Floor {
-			return cell.Floor{
+			f := cell.Floor{
 				Allows:    spec.Allows,
 				Height:    r.Height,
 				Thickness: spec.Thickness,
@@ -114,12 +131,22 @@ func (t *Types) Define(name string, spec Spec) {
 				Graded:    true,
 				Links:     r.Links,
 				Width:     spec.Width,
+				Storey:    r.Storey,
 			}
+			if r.Width > 0 {
+				f.Width = r.Width
+			}
+			return f
 		}),
 		comp.Const(spec.Rail),
 		comp.Load(func(r deckRow) world.Velocity { return world.Velocity{Dir: r.Dir} }),
 		// the handle casts the deck's shadow whole
 		comp.Const(light.Shadow{Cast: light.NoShadow}),
+	}
+	whole := light.Shadow{Cast: light.Baked}
+	if mapped {
+		deck = append(deck, comp.Const(world.Unseen{}))
+		whole.Cast = light.NoShadow
 	}
 	decks.Define(deckName(name), deck...)
 	half := spec.Pier / 2
@@ -148,7 +175,7 @@ func (t *Types) Define(name string, spec Spec) {
 			return world.Z{Altitude: r.Deck, Height: spec.Thickness}
 		}),
 		comp.Load(func(r wholeRow) world.Lie { return r.lie(spec.Width) }),
-		comp.Const(light.Shadow{Cast: light.Baked}),
+		comp.Const(whole),
 		// its pieces cut sight, cell by cell
 		comp.Const(vision.Transparency{Value: 1}),
 		comp.Const(world.Fixed{}),

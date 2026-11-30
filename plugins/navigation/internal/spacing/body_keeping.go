@@ -650,7 +650,7 @@ func spanAcross(h, a geom.Vec) float32 { return h.X*f32.Abs(a.X) + h.Y*f32.Abs(a
 
 func (k *BodyKeeping) open(m bodies.Member, p geom.Vec) (ground bool, in uid.UID64, taken bool) {
 	cell, ok := CellOf(k.grid, k.terrain, p, &m.Z)
-	if !ok || !k.fits(m, p, m.Z, nil) || !k.finder.asides(m, cell) {
+	if !ok || !k.fits(m, p, m.Z, nil) || !k.finder.asides(m, cell) || k.drops(m, p) {
 		return false, 0, false
 	}
 	h := half(m)
@@ -686,4 +686,18 @@ func (k *BodyKeeping) OnGoal(self, other bodies.Body) bool {
 func (k *BodyKeeping) Settle(m bodies.Member, o *order.MoveOrder, other bodies.Body) bool {
 	k.placeAgain(m, o, append(k.met(o), other))
 	return true
+}
+
+// drops reports whether m would step aside off a map's storey, its railing or not: it stands at
+// p half its height or more under or over where it stands
+func (k *BodyKeeping) drops(m bodies.Member, p geom.Vec) bool {
+	if _, mapped := grid.MappedOf(k.grid); !mapped || m.Lift > 0 || k.ground == nil {
+		return false
+	}
+	surfaces, ok := k.ground().(ground.Surfaces)
+	if !ok {
+		return false
+	}
+	floor, _ := surfaces.Surface(p, m.Domain, m.Z.Altitude, m.Z.Reach())
+	return f32.Abs(floor-m.Z.Altitude) > m.Z.Height/2
 }
