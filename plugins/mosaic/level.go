@@ -70,17 +70,31 @@ func Load(fsys fs.FS, name string) (Map, error) {
 		m.level = l
 		return m, nil
 	}
+	features, err := roadFeatures(l, tier)
+	if err != nil {
+		return Map{}, err
+	}
+	if m.Roads, err = networkOf(l, features); err != nil {
+		return Map{}, fmt.Errorf("mosaic: %w", err)
+	}
+	return m.held(m.Roads), nil
+}
+
+// roadFeatures are the features a level's roads are laid by: all of them in a tier, and where
+// it is coarser than the level as it is alone, the ways to walk and the car parks that lie in
+// the level alone
+func roadFeatures(l *mapfile.File, tier int) ([]mapfile.Feature, error) {
 	all := geom.NewAABB(geom.NewVec(0, 0), geom.NewVec(l.Width, l.Height))
 	features, err := l.Within(all, tier)
 	if err != nil {
-		return Map{}, err
+		return nil, err
 	}
 	if tier > 0 {
 		// the ways to walk lie in the level as it is alone, a car park smaller than the overview
 		// keeps there too, and the network lays them
 		fine, err := l.Within(all, 0)
 		if err != nil {
-			return Map{}, err
+			return nil, err
 		}
 		far := map[string]bool{}
 		for _, f := range features {
@@ -96,8 +110,5 @@ func Load(fsys fs.FS, name string) (Map, error) {
 			}
 		}
 	}
-	if m.Roads, err = networkOf(l, features); err != nil {
-		return Map{}, fmt.Errorf("mosaic: %w", err)
-	}
-	return m.held(m.Roads), nil
+	return features, nil
 }

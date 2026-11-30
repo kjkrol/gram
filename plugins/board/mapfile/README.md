@@ -357,6 +357,7 @@ out/
   …
   5/<column>_<row>/ground.bin     the ground told from afar, its coarsest step
   3/<column>_<row>/lines.bin      the lines of the roads and the open water drawn from afar
+  3/<column>_<row>/storeys.bin    the storeys of the cells under the roads off the ground
 ```
 
 - `ground.tolerances` says, by a level's name (`L2`…`L5`), how far the meshes drawn at it may lie
@@ -377,6 +378,12 @@ out/
 - A tile of the overview keeping a piece of a line has `lines.bin`, and the manifest says
   `tiles: {..., lines: {format: 1}}`; `KeepLines` and `KeepLined` write them, `File.LinesKept`
   and `File.LinesOf` read them. A level without has no `lines:`.
+- A tile of the overview holding the middle of a cell with a storey has `storeys.bin`, and the
+  manifest says `tiles: {..., storeys: {format: 1, told: {...}}}`, `told` counting by name what
+  the map maker found of them, the counts that are not zero alone (a way stepped through a
+  corner, a storey left out of a cell of more than three, a tube with less ground over its floor
+  than its room...); `KeepStoreys` and `KeepStoreyed` write them, `File.StoreysKept` and
+  `File.StoreysOf` read them. A level without has no `storeys:`, and its cells no storeys.
 
 `cells.bin`, little-endian: `GRCL`, the format's version `3` and the rules' version (`uint32`
 each), then a zlib stream of the body: five counts (`uint32`): cells, rings, corners,
@@ -466,6 +473,35 @@ stream keeps its words (differences, zigzagged, a column's lowest bytes first):
 | from height, to height | the ground's heights at them as the tile's ground told from afar tells them, in 1/128 m (`int32`) |
 | half | half the line's width, in 1/128 m |
 | look | its rank in bits 0–1 (1 to 3, the higher the more it matters), 1 in bit 2 where it is water, 1 in bit 3 where it runs under the ground, in bits 16–31 how far along its line it starts, in quarter metres modulo 16 384 m (what a broken line's dashes are counted from; told of a road under the ground alone), and in bits 8–15 the kind of surface whose colour it is drawn in (as a mesh's vertex tells its surface's) |
+
+`storeys.bin`, little-endian: `GRST`, the format's version `1`, the rules' version and the
+counts of its seven tables (`uint32` each), then a zlib stream of the tables one after the
+other, each as columns as `lines.bin`'s; places, heights, widths, thicknesses and rooms in
+1/128 m (`int32`):
+
+| table | a record's columns |
+|---|---|
+| storeys | the cell's number; its level, 1 to 3; its complex's number; its decks' thickness; its tubes' room; how many nodes, ways and hubs it has |
+| nodes | x, y, height; which of the cell's neighbours, as `cells.bin` lists them, a crossing leads into (`int32`, -1 none); the level it arrives at there in bits 0–7, the ground's 0 at a head, and in bits 8–15 what the node is: 0 a joint of its ways, 1 a crossing into the neighbour, 2 a landing onto the ground within its own cell where there is no cell to cross from, 3 a dead end |
+| ways | the nodes it runs from and to, by their order in the storey; half its width walked; 1 where it runs under the ground (a tube's); how many stations it has |
+| stations | x, y, the carriageway's height; how much it rises across a metre to the way's left, in 1/65536 (`int32`) |
+| hubs | how many corners its outline and how many end lines it has |
+| hubs' corners | x, y |
+| hubs' lines | the end line's ends, x, y and x, y, and the arm's height there |
+
+each storey's nodes, ways and hubs following its own, each way's stations its own and each
+hub's corners and lines its own. A storey is a connected piece of the roads off the ground
+within one cell: the lines of the decks and tubes and the legs of the hubs (from each arm's end
+to the junction's middle) cut by the cells, the pieces within a cell joined where they meet one
+storey, two side by side or a line coming back two. A way's height and tilt run straight
+between its stations, as the decks' do; a place within a hub stands at its lines' heights, each
+the more the nearer. A storey ends where its road crosses into a neighbour, at the same place
+and height as the neighbour's storey it leads to; at a head, where its road meets the ground,
+into the ground of the cell the head lies in, the way from the head on a storey of the cell
+beyond. It lands on the ground within its own cell only where there is no cell to cross from (a
+tube's dead-end mouth, the far head of a short bridge). A way is its cell's while it leaves it
+and comes back no farther off than half its width, 3 m at the least, and past a head over the
+head's cell: a storey is found by its ways, not by the cell under a place.
 
 A piece is a stretch of a road's or an open stream's line as far as it lies in the tile, its
 line thinned to 2 m and cut no longer than 128 m and where the ground told from afar between its

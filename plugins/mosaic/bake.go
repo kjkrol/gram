@@ -171,6 +171,9 @@ func Bake(m Map, n *roads.Network, width, height float32, dir, name string, b Ba
 	if err := KeepLines(m, n, dir, name, b); err != nil {
 		return err
 	}
+	if _, err := KeepStoreys(m, n, dir, name, b); err != nil {
+		return err
+	}
 	tolerances := map[string]float32{}
 	for _, lv := range bakedLevels {
 		for l := lv[0]; l <= lv[1]; l++ {
