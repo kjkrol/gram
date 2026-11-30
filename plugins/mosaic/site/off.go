@@ -19,6 +19,8 @@ const (
 	roadClear  = 5.0
 	cutBeyond  = 2.0
 	cutFall    = 0.12
+	// the steepest a lowering may fall off to nothing by its road's end where 12 % would not
+	cutSteepest = 0.40
 	// how far over a tube's floor the ground stands at the least behind its portal, its room and
 	// its cover: level so far past the portal, the raise growing to its full over so far more
 	// and falling off to nothing so far along it, never more than its room and cover, nor on a
@@ -74,25 +76,33 @@ type Off struct {
 }
 
 // Cut is a road of the ground lowered where it passes under a deck: the stretch, where it
-// crosses, how deep, the steepest it rises along the lowering, and whether the lowering reaches
-// an end of the stretch, and a junction there.
+// crosses, how deep, the room it keeps under the deck, the steepest its lowering falls off
+// either way, and whether 12 % would not have brought it to nothing by a junction's end line.
+// The lowering is nothing at the stretch's ends but where it ends dead, none at all where the
+// deck stands over the end.
 type Cut struct {
 	Stretch  int
 	At       geom.Vec
 	Depth    float32
-	Steepest float32
-	End      bool
+	Room     float32
+	Ramp     float32
 	Junction bool
-	// along the stretch's line where the deck stands over it, and how far either side of the
-	// line the lowering reaches
+	// along the stretch's line where the deck stands over it, how steep the lowering falls off
+	// towards its start and its end, and how far either side of the line it reaches
 	from, to float64
+	falls    [2]float64
 	half     float64
 }
 
 // lowering is how far a cut lowers the ground u along its road's line
 func (c *Cut) lowering(u float64) float32 {
-	past := math.Max(0, math.Max(c.from-u, u-c.to))
-	return max(0, c.Depth-float32(cutFall*past))
+	switch {
+	case u < c.from:
+		return max(0, c.Depth-float32(c.falls[0]*(c.from-u)))
+	case u > c.to:
+		return max(0, c.Depth-float32(c.falls[1]*(u-c.to)))
+	}
+	return c.Depth
 }
 
 // corridorOf is a road of the ground's line and how far either side of it its strips reach
@@ -323,25 +333,40 @@ func (o *Off) cut(n *roads.Network, si int, r corridorOf, ux float64, deck float
 	for c.to < r.line.total && under(c.to+0.05) {
 		c.to += 0.05
 	}
-	c.Depth = max(0, g(r.line.point(ux))-(deck-roadClear))
-	if c.Depth == 0 {
+	want := max(0, g(r.line.point(ux))-(deck-roadClear))
+	if want == 0 {
 		return
 	}
-	reach := float64(c.Depth) / cutFall
+	// the room each side leaves the lowering to fall off in by the stretch's end, its junction's
+	// end line, none needed where it ends dead
 	s := n.Stretches[si]
-	for e, beyond := range [2]bool{c.from-reach < 0, c.to+reach > r.line.total} {
-		if beyond {
-			c.End = true
-			c.Junction = c.Junction || n.Places[s.Places[e]].Junction >= 0
+	ends := [2]float64{c.from - float64(s.Set[0]), r.line.total - float64(s.Set[1]) - c.to}
+	c.Depth = want
+	for e := range 2 {
+		if k := n.Places[s.Places[e]].Kind; k == roads.DeadEnd || k == roads.Edge {
+			ends[e] = math.Inf(1)
 		}
+		c.Depth = min(c.Depth, float32(cutSteepest*math.Max(ends[e], 0)))
 	}
-	h := func(u float64) float32 { return g(r.line.point(u)) - c.lowering(u) }
-	for u := math.Max(0, c.from-reach-2); u+2 <= math.Min(r.line.total, c.to+reach+2); u += 2 {
-		c.Steepest = max(c.Steepest, float32(math.Abs(float64(h(u+2)-h(u))))/2)
+	c.Depth = max(c.Depth, 0)
+	c.Room = roadClear - (want - c.Depth)
+	for e := range 2 {
+		c.falls[e] = cutFall
+		if c.Depth > 0 {
+			c.falls[e] = math.Max(cutFall, float64(c.Depth)/ends[e])
+		}
+		c.Ramp = max(c.Ramp, float32(c.falls[e]))
+		if c.falls[e] > cutFall && n.Places[s.Places[e]].Junction >= 0 {
+			c.Junction = true
+		}
 	}
 	ci := len(o.Cuts)
 	o.Cuts = append(o.Cuts, c)
-	lo, hi := math.Max(0, c.from-reach), math.Min(r.line.total, c.to+reach)
+	if c.Depth == 0 {
+		return
+	}
+	lo := math.Max(0, c.from-float64(c.Depth)/c.falls[0])
+	hi := math.Min(r.line.total, c.to+float64(c.Depth)/c.falls[1])
 	cell := func(v float64) int { return int(math.Floor(v / offCell)) }
 	seen := map[[2]int]bool{}
 	for u := lo; ; u = math.Min(hi, u+offCell/2) {

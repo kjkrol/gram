@@ -286,7 +286,7 @@ func TestARoadPassingUnderADeckRunsInACuttingOfItsOwnEvening(t *testing.T) {
 			continue
 		}
 		cuts++
-		if f32.Abs(c.Depth-5) > 0.01 || c.Steepest > 0.121 || c.End {
+		if f32.Abs(c.Depth-5) > 0.01 || c.Room != 5 || c.Ramp > 0.121 || c.Junction {
 			t.Errorf("the cut at %v: %+v", c.At, c)
 		}
 	}
@@ -305,5 +305,51 @@ func TestARoadPassingUnderADeckRunsInACuttingOfItsOwnEvening(t *testing.T) {
 		if f32.Abs(p.Height-want) > 0.02 {
 			t.Errorf("the lane's row at %v stands at %g, want %g", p.At, p.Height, want)
 		}
+	}
+}
+
+func TestACutsLoweringIsNothingByTheJunctionItsRoadEndsAt(t *testing.T) {
+	v := geom.NewVec
+	bridge := map[string]string{"bridge": "yes", "layer": "1"}
+	var fs []mapfile.Feature
+	for _, l := range []line{
+		{"residential", nil, []geom.Vec{v(0, 300), v(240, 300)}},
+		{"residential", nil, []geom.Vec{v(240, 150), v(240, 300)}},
+		{"residential", nil, []geom.Vec{v(240, 300), v(240, 450)}},
+		{"tertiary", nil, []geom.Vec{v(200, 0), v(200, 240)}},
+		{"tertiary", bridge, []geom.Vec{v(200, 240), v(200, 360)}},
+		{"tertiary", nil, []geom.Vec{v(200, 360), v(200, 600)}},
+	} {
+		fs = append(fs, l.feature())
+	}
+	n, err := roads.NewNetwork(fs, table)
+	if err != nil {
+		t.Fatal(err)
+	}
+	o := site.OffGround(n, rising)
+	if len(o.Cuts) != 1 {
+		t.Fatalf("%d cuts", len(o.Cuts))
+	}
+	c := o.Cuts[0]
+	s := n.Stretches[c.Stretch]
+	if c.Ramp <= 0.12 || c.Ramp > 0.4 || !c.Junction || c.Room <= 0 || c.Room > 5 {
+		t.Errorf("the cut by the junction: %+v", c)
+	}
+	// the stretch's end line at the junction, a point of its corridor there and past it
+	set := s.Set[1]
+	if s.Path[0].X > s.Path[len(s.Path)-1].X {
+		set = s.Set[0]
+	}
+	if set < 1 {
+		t.Fatalf("the stretch ends %g short of the junction", set)
+	}
+	for _, at := range []geom.Vec{v(240-set, 300), v(240-set, 303), v(240-set/2, 300)} {
+		if got := o.Held(at, rising(at)); got != rising(at) {
+			t.Errorf("at %v by the junction the ground is lowered %g", at, rising(at)-got)
+		}
+	}
+	if got := o.Held(v(205, 300), rising(v(205, 300))); rising(v(205, 300))-got < c.Depth-0.1 {
+		t.Errorf("under the deck the ground is lowered %g, the cut %g deep",
+			rising(v(205, 300))-got, c.Depth)
 	}
 }
