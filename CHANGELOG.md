@@ -253,12 +253,13 @@
   (the surface `Mouth`, after `Channel`: the covers' surfaces number one higher); the map's
   heights are held under a deck, a road of the ground passing under it in a cutting along its
   own corridor, and behind a portal, no cell of the game's moved. Nothing of them is walked yet.
-- `board/mapfile`, `mosaic`, `topography`: the roads out of tunnels and the open water told
-  from afar as a map's lines: pieces with their half width and rank kept in the overview's tiles
+- `board/mapfile`, `mosaic`, `topography`: the roads and the open water told from afar as a
+  map's lines: pieces with their half width and rank kept in the overview's tiles
   (`mapfile.LinePiece`, `mosaic.KeepLines`, which writes them alone into a level baked before,
   `mosaic.LineRank`), drawn over the ground from afar no thinner than their rank's floor of
-  pixels, the least rank thinning away (`painter.Lines`, `topography.Plugin.WithLines`; the
-  defaults draw them unasked).
+  pixels, the least rank thinning away, a road in a tunnel a broken line over the ground above
+  it, its dashes counted from the line's start (`LinePiece.Under`, `LinePiece.Along`,
+  `painter.Lines`, `topography.Plugin.WithLines`; the defaults draw them unasked).
 - `board/mapfile`: `Land`, the land within a level's coastlines (`File.Land`, `Land.Holds`).
 - `mosaic`: `Baking.Cliff`, the cover a face down a step of the ground's own or of a road's
   bank is drawn as where it stands a man's height.

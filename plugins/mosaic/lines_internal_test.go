@@ -48,8 +48,9 @@ func linedFlat(t *testing.T) fs.FS {
 
 // TestABakedOverviewKeepsTheRoadsAndStreamsLines bakes testdata/flat with a stream, a primary
 // road and its tunnel: its overview's tile keeps the lines of the roads at their ranks and of
-// the stream as water, at the heights of the ground told from afar, none of the tunnel's, and
-// writing them alone into the level baked keeps them as the bake did.
+// the stream as water, at the heights of the ground told from afar, the tunnel's alone as
+// running under the ground, and writing them alone into the level baked keeps them as the bake
+// did.
 func TestABakedOverviewKeepsTheRoadsAndStreamsLines(t *testing.T) {
 	dir := t.TempDir()
 	read := bakedFlatIn(t, linedFlat(t), dir, Baking{})
@@ -79,6 +80,7 @@ func TestABakedOverviewKeepsTheRoadsAndStreamsLines(t *testing.T) {
 	by := map[string]int{}
 	for _, l := range lines {
 		mid := geom.NewVec((l.From.X+l.To.X)/2, (l.From.Y+l.To.Y)/2)
+		under := false
 		switch {
 		case l.Water:
 			by["stream"]++
@@ -94,11 +96,22 @@ func TestABakedOverviewKeepsTheRoadsAndStreamsLines(t *testing.T) {
 			}
 		case near(mid, geom.NewVec(1100, 1150), geom.NewVec(1700, 1300)):
 			by["tunnel"]++
+			under = true
+			if l.Rank != 3 {
+				t.Errorf("the tunnel's piece at %v of the rank %d", mid, l.Rank)
+			}
+			from := f32.Hypot(l.From.X-1100, l.From.Y-1150)
+			if f32.Abs(l.Along-from) > lineStray+0.5 {
+				t.Errorf("the tunnel's piece %g m along it told %g m along", from, l.Along)
+			}
 		default:
 			by["other"]++
 			if l.Rank != 1 {
 				t.Errorf("the residential road's piece at %v of the rank %d", mid, l.Rank)
 			}
+		}
+		if l.Under != under || !under && l.Along != 0 {
+			t.Errorf("the piece at %v under the ground: %v, %g m along", mid, l.Under, l.Along)
 		}
 		if f32.Hypot(l.To.X-l.From.X, l.To.Y-l.From.Y) > lineLongest+0.01 {
 			t.Errorf("a piece from %v to %v", l.From, l.To)
@@ -110,7 +123,7 @@ func TestABakedOverviewKeepsTheRoadsAndStreamsLines(t *testing.T) {
 			}
 		}
 	}
-	if by["stream"] == 0 || by["primary"] == 0 || by["other"] == 0 || by["tunnel"] > 0 {
+	if by["stream"] == 0 || by["primary"] == 0 || by["other"] == 0 || by["tunnel"] == 0 {
 		t.Errorf("the overview keeps %v pieces", by)
 	}
 	if err := mapfile.KeepLines(dir, mapfile.Overview, 0, 0, nil); err != nil {

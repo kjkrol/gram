@@ -16,7 +16,7 @@ func TestATilesLinesAreReadAsTheyWereKept(t *testing.T) {
 		{From: geom.NewVec(130.5, 4.25), To: geom.NewVec(190.125, 60), Heights: [2]float32{
 			12.3, 14.05}, Half: 3.5, Rank: 3, Kind: 1},
 		{From: geom.NewVec(190.125, 60), To: geom.NewVec(250, 61.5), Heights: [2]float32{
-			14.05, -0.5}, Half: 2.75, Rank: 1, Kind: 1},
+			14.05, -0.5}, Half: 2.75, Rank: 1, Under: true, Kind: 1, Along: 1234.25},
 		{From: geom.NewVec(140, 200), To: geom.NewVec(141, 230), Half: 0.75, Rank: 2,
 			Water: true, Kind: 15},
 	}
@@ -46,7 +46,7 @@ func TestATilesLinesAreReadAsTheyWereKept(t *testing.T) {
 		if !near(r.From.X, w.From.X) || !near(r.From.Y, w.From.Y) || !near(r.To.X, w.To.X) ||
 			!near(r.To.Y, w.To.Y) || !near(r.Heights[0], w.Heights[0]) ||
 			!near(r.Heights[1], w.Heights[1]) || !near(r.Half, w.Half) || r.Rank != w.Rank ||
-			r.Water != w.Water || r.Kind != w.Kind {
+			r.Water != w.Water || r.Under != w.Under || r.Kind != w.Kind || r.Along != w.Along {
 			t.Errorf("the line %d read as %+v, kept as %+v", i, r, w)
 		}
 	}

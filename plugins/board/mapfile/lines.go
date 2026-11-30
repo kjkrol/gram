@@ -24,11 +24,21 @@ type LinePiece struct {
 	Half     float32
 	Rank     uint8
 	Water    bool
-	Kind     uint8
+	// Under says the road runs under the ground there, a tunnel's: its heights the ground's
+	// over it.
+	Under bool
+	Kind  uint8
+	// Along is how far along its line the piece starts, world units, as a broken line's dashes
+	// are counted: kept to a quarter of a unit, modulo LineAlong.
+	Along float32
 }
 
 // LineRanks is how many ranks a line is told by, none's 0 among them.
 const LineRanks = 4
+
+// LineAlong is how far along its line a piece's start is told before it is counted from zero
+// again, world units.
+const LineAlong = 16384
 
 const (
 	linesFile   = "lines.bin"
@@ -123,6 +133,10 @@ func encodeLines(lines []LinePiece) ([]byte, error) {
 		if l.Water {
 			attr |= 1 << 2
 		}
+		if l.Under {
+			attr |= 1 << 3
+		}
+		attr |= uint32(int64(math.Round(float64(l.Along)*4))&0xffff) << 16
 		copy(words[lineWords*i:], []uint32{unitsOf(l.From.X), unitsOf(l.From.Y),
 			unitsOf(l.To.X), unitsOf(l.To.Y), unitsOf(l.Heights[0]), unitsOf(l.Heights[1]),
 			unitsOf(l.Half), attr})
@@ -172,7 +186,8 @@ func decodeLines(raw []byte) ([]LinePiece, error) {
 		lines[i] = LinePiece{From: geom.NewVec(fromUnits(w[0]), fromUnits(w[1])),
 			To:      geom.NewVec(fromUnits(w[2]), fromUnits(w[3])),
 			Heights: [2]float32{fromUnits(w[4]), fromUnits(w[5])}, Half: fromUnits(w[6]),
-			Rank: uint8(w[7] & 3), Water: w[7]&(1<<2) != 0, Kind: uint8(w[7] >> 8)}
+			Rank: uint8(w[7] & 3), Water: w[7]&(1<<2) != 0, Under: w[7]&(1<<3) != 0,
+			Kind: uint8(w[7] >> 8), Along: float32(w[7]>>16) / 4}
 	}
 	return lines, z.Close()
 }

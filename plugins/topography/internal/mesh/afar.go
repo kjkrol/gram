@@ -14,7 +14,7 @@ import (
 )
 
 // a piece of a line an instance: its ends, then their heights, half its width and its rank,
-// water and kind
+// water, kind, running under the ground and how far along its line it starts
 var afarShader = render.NewMeshShaderWith("topography mesh lines afar",
 	render.Files(shaders, "shaders/lines_afar.wgsl"),
 	[]render.Uniform{
@@ -32,6 +32,7 @@ var afarShader = render.NewMeshShaderWith("topography mesh lines afar",
 		{Name: "Warmth", Size: 1},
 		{Name: "LineRoad", Size: 4},
 		{Name: "LineWater", Size: 4},
+		{Name: "LineUnder", Size: 4},
 		{Name: "LineFloor", Size: 4},
 		{Name: "LineHeld", Size: 4},
 		{Name: "LineGone", Size: 4},
@@ -95,6 +96,10 @@ func linesOf(level *mapfile.File, fc, fr int) (*afarLines, error) {
 			if p.Water {
 				code += 4
 			}
+			if p.Under {
+				along := int(f32.Round(p.Along/afarAlongStep)) % afarAlongSteps
+				code += afarUnder + 2*afarUnder*float32(along)
+			}
 			data = append(data, p.From.X, p.From.Y, p.To.X, p.To.Y, p.Heights[0], p.Heights[1],
 				p.Half, code)
 			t.ranked[mapfile.LineRanks-1-int(p.Rank)]++
@@ -118,9 +123,19 @@ func linesOf(level *mapfile.File, fc, fr int) (*afarLines, error) {
 // SetLines styles the lines drawn over the ground from afar as l says.
 func (r *Renderer) SetLines(l painter.Lines) { r.afarLook = l }
 
-// afarRise is how far the ground from afar strays from a piece between its ends at the most,
-// metres, and some: the shader's afarRise
-const afarRise = 2
+const (
+	// afarRise is how far the ground from afar strays from a piece between its ends at the
+	// most, metres, and some: the shader's afarRise
+	afarRise = 2
+	// what a piece under the ground adds to its instance's rank, water and kind: past the
+	// kinds a byte tells
+	afarUnder = 4096
+	// how far along its line a piece under the ground starts, past afarUnder: so many steps
+	// of so many world units, as many as a float32 holds whole there: the longest dash and
+	// its gap, the shader's afarAlong
+	afarAlongStep  = 0.5
+	afarAlongSteps = 2048
+)
 
 // drawAfar draws the lines of the roads and the open water over the ground from afar cam's
 // Compose left some sector seen to, lit and hazed under the frame's uniforms u
@@ -209,6 +224,7 @@ func (r *Renderer) drawAfar(t render.Target, cam camera.Camera, u render.Uniform
 	r.setAfar("Warmth", r.shading.Warmth)
 	r.setAfar("LineRoad", straight(look.Road)...)
 	r.setAfar("LineWater", straight(look.Water)...)
+	r.setAfar("LineUnder", straight(look.Under)...)
 	var floor, held, gone [4]float32
 	for k, rank := range look.Ranks {
 		floor[k], held[k], gone[k] = rank.Floor, rank.Held, rank.Gone

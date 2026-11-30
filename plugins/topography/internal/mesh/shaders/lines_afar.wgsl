@@ -1,7 +1,9 @@
 // The lines of the roads and the open water over the ground told from afar, as a map draws
 // them: an instance a piece, from (x, y) to (z, w), world units, the second vec4 the ground's
 // heights at its ends, half its width, world units, and its rank (0 to 3) plus 4 where it is
-// water plus 8 times the kind of surface whose colour it takes (a column of image0, the kinds).
+// water plus 8 times the kind of surface whose colour it takes (a column of image0, the kinds)
+// plus 4096 where it runs under the ground, a tunnel's, and 8192 times how far along its line
+// it starts, half world units up to afarAlong of them: drawn broken, in U.LineUnder.
 // Its quad lies along it on the screen as the cells' lines' do (lines.wgsl); a pixel finds the
 // ground point drawn there from the depth the ground left and, where the ground from afar stands
 // (image1, the sectors' word, as U.MeshSectors tells it), covers it as much as a line of the
@@ -19,6 +21,10 @@ struct Afar {
 // (mosaic's lineRise), and the pixels it widens a piece's quad by at the most
 const afarRise = 2.0;
 const afarRiseMost = 16.0;
+// a dash of a line under the ground and the gap after it, pixels each at the least and twice
+// that at the most: a power of two of world units, so the dashes stand as the camera draws out
+const afarDash = 5.0;
+const afarAlong = 1024.0;
 
 fn afarClip(p: vec3<f32>) -> vec4<f32> {
     let from = p.xy - U.MeshEye.xy;
@@ -162,8 +168,18 @@ fn fs_main(s: Afar) -> AfarLaid {
     let water = (code & 4u) != 0u;
     var paint = select(U.LineRoad, U.LineWater, water);
     if paint.a <= 0.0 {
-        let kind = vec2<f32>(f32(code >> 3u), 0.0);
+        let kind = vec2<f32>(f32((code >> 3u) & 255u), 0.0);
         paint = vec4<f32>(textureLoad(image0, vec2<i32>(D.rect0.xy + kind), 0).rgb, 1.0);
+    }
+    if (code & 4096u) != 0u {
+        let period = min(exp2(ceil(log2(2.0 * afarDash / scale))), afarAlong);
+        let run = f32((code >> 13u) & 2047u) * 0.5 + t * length(ab);
+        if fract(run / period) >= 0.5 {
+            discard; // a gap
+        }
+        if U.LineUnder.a > 0.0 {
+            paint = U.LineUnder;
+        }
     }
     var rgb = paint.rgb * afarLight(p);
     if U.Cover > 0.0 && U.CloudsShadeGround > 0.5 {

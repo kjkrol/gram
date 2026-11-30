@@ -83,6 +83,9 @@ func KeepLines(m Map, n *roads.Network, dir, name string, b Baking) error {
 				continue
 			}
 			t.path = piece.path
+			if t.under {
+				t.along = piece.along
+			}
 			lines[r*cols+c] = append(lines[r*cols+c], t)
 		}
 	}
@@ -91,12 +94,12 @@ func KeepLines(m Map, n *roads.Network, dir, name string, b Baking) error {
 		rank = LineRank
 	}
 	for _, s := range n.Stretches {
-		if s.Level < 0 || tunnelled(s.Tags) || s.Across.Half() <= 0 {
+		if s.Across.Half() <= 0 {
 			continue
 		}
 		if r := rank(s.Highway); r > 0 {
 			put(s.Path, traced{half: s.Across.Half(), rank: min(r, mapfile.LineRanks-1),
-				kind: Carriageway})
+				kind: Carriageway, under: s.Level < 0 || tunnelled(s.Tags)})
 		}
 	}
 	var streams []mapfile.Feature
@@ -221,7 +224,10 @@ type traced struct {
 	half  float32
 	rank  uint8
 	water bool
+	under bool
 	kind  Kind
+	// how far along its line the stretch starts, a line under the ground's alone
+	along float32
 }
 
 // tunnelled reports whether a road's tags say it runs in a tunnel, a building's passage aside
@@ -255,9 +261,14 @@ func keepTileLines(l *mapfile.File, m Map, dir string, col, row int, lines []tra
 	}
 	var out []mapfile.LinePiece
 	for _, t := range lines {
+		run := t.along
 		for i := 1; i < len(t.path); i++ {
 			out = piecesOf(out, t.path[i-1], t.path[i], height, mapfile.LinePiece{Half: t.half,
-				Rank: t.rank, Water: t.water, Kind: uint8(t.kind)})
+				Rank: t.rank, Water: t.water, Under: t.under, Kind: uint8(t.kind), Along: run})
+			if t.under {
+				d := t.path[i].Sub(t.path[i-1])
+				run += f32.Hypot(d.X, d.Y)
+			}
 		}
 	}
 	return mapfile.KeepLines(dir, mapfile.Overview, col, row, out)
@@ -300,6 +311,9 @@ func piecesOf(out []mapfile.LinePiece, a, b geom.Vec, height func(geom.Vec) floa
 		if worst < 0 {
 			p := like
 			p.From, p.To, p.Heights = at(i), at(j), [2]float32{hs[i], hs[j]}
+			if p.Under {
+				p.Along += long * float32(i) / float32(samples)
+			}
 			out = append(out, p)
 			return
 		}
@@ -310,10 +324,12 @@ func piecesOf(out []mapfile.LinePiece, a, b geom.Vec, height func(geom.Vec) floa
 	return out
 }
 
-// tiled is a stretch of a path lying in the overview's tile at col and row
+// tiled is a stretch of a path lying in the overview's tile at col and row, and how far along
+// the path it starts
 type tiled struct {
 	col, row int
 	path     []geom.Vec
+	along    float32
 }
 
 // cutToTiles is path cut where it crosses the edges of tiles side a side, each stretch in the
@@ -324,11 +340,14 @@ func cutToTiles(path []geom.Vec, side float32) []tiled {
 		mid := geom.NewVec((a.X+b.X)/2, (a.Y+b.Y)/2)
 		return int(f32.Floor(mid.X / side)), int(f32.Floor(mid.Y / side))
 	}
+	var run float32
 	for i := 1; i < len(path); i++ {
 		a, b := path[i-1], path[i]
 		// the share of the way from a to b at which each tile's edge is crossed
 		ts := []float32{0, 1}
 		d := b.Sub(a)
+		long, before := f32.Hypot(d.X, d.Y), run
+		run += long
 		for _, axis := range [2][2]float32{{a.X, d.X}, {a.Y, d.Y}} {
 			if axis[1] == 0 {
 				continue
@@ -359,7 +378,8 @@ func cutToTiles(path []geom.Vec, side float32) []tiled {
 				out[n-1].path = append(out[n-1].path, to)
 				continue
 			}
-			out = append(out, tiled{col: c, row: r, path: []geom.Vec{from, to}})
+			out = append(out, tiled{col: c, row: r, path: []geom.Vec{from, to},
+				along: before + long*ts[k-1]})
 		}
 	}
 	return out

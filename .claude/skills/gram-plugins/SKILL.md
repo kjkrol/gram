@@ -1856,8 +1856,10 @@ a level's board (`Map.Lay`), counts it (`CensusOf`) and bakes its ground into th
 - **From afar the roads and the open water are a map's lines** (2026-11-30): `KeepLines`
   (`Bake`'s last step; `gramap -lines` writes them alone into a level baked before, in
   minutes) keeps pieces by rank in the overview's tiles, the topography draws them over the
-  ground from afar no thinner than their rank's floor (`painter.Lines`). Tunnels are left out,
-  as the square game's lie unseen. They cost the whole island's view a third of its frames
+  ground from afar no thinner than their rank's floor (`painter.Lines`). A road in a tunnel is
+  a broken grey line over the ground above it (the user's word, 2026-11-30: from afar as the
+  square game marks a tunnel's course, near nothing), its dashes counted from the line's
+  start (`LinePiece.Along`). They cost the whole island's view a third of its frames
   (197 to 131), the price of roads that stay.
 - **What a shore is drawn as** (2026-11-30): a face down a step a man high is the cliff's
   cover (`Baking.Cliff`), near and from afar; a piece of land apart from the land, no longer

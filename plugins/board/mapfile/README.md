@@ -454,8 +454,9 @@ stream keeps its words (differences, zigzagged, a column's lowest bytes first):
 | from x, from y, to x, to y | the piece's ends, the level's metres in 1/128 m (`int32`) |
 | from height, to height | the ground's heights at them as the tile's ground told from afar tells them, in 1/128 m (`int32`) |
 | half | half the line's width, in 1/128 m |
-| look | its rank in bits 0–1 (1 to 3, the higher the more it matters), 1 in bit 2 where it is water, and in bits 8–15 the kind of surface whose colour it is drawn in (as a mesh's vertex tells its surface's) |
+| look | its rank in bits 0–1 (1 to 3, the higher the more it matters), 1 in bit 2 where it is water, 1 in bit 3 where it runs under the ground, in bits 16–31 how far along its line it starts, in quarter metres modulo 16 384 m (what a broken line's dashes are counted from; told of a road under the ground alone), and in bits 8–15 the kind of surface whose colour it is drawn in (as a mesh's vertex tells its surface's) |
 
 A piece is a stretch of a road's or an open stream's line as far as it lies in the tile, its
 line thinned to 2 m and cut no longer than 128 m and where the ground told from afar between its
-ends strays more than a metre from the straight line between their heights.
+ends strays more than a metre from the straight line between their heights. A road's in a tunnel
+is kept as running under the ground, at the heights of the ground over it.

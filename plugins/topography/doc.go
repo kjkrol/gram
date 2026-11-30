@@ -81,7 +81,8 @@
 // ground's own triangles, level water lying still. Over the ground a mapped grid tells from
 // afar the roads and the open water its level keeps lines of (board/mapfile's LinePiece) are
 // drawn as a map draws them, as wide as life where that is wider than their rank's floor of
-// pixels, styled by a painter.Lines ([Plugin.WithLines]).
+// pixels, a road under the ground a broken line, styled by a painter.Lines
+// ([Plugin.WithLines]).
 //
 // # Drawing and commands
 //
