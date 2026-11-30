@@ -350,20 +350,28 @@ are, working none of it out.
 
 ```
 out/
-  level.yaml                      tiles: {..., board: {rules: 14}, ground: {format: 3, tolerances: {...}}}
+  level.yaml                      tiles: {..., board: {rules: 14}, ground: {format: 4, tolerances: {...}, afar: [1, 2, 3, 4, 5]}}
   0/<column>_<row>/cells.bin      the cells of the game's anchored in the tile
   0/<column>_<row>/ground.bin     the tile's ground, a mesh a sector and level
-  3/<column>_<row>/ground.bin     the ground told from afar
+  1/<column>_<row>/ground.bin     the ground told from afar, its finest step
+  …
+  5/<column>_<row>/ground.bin     the ground told from afar, its coarsest step
   3/<column>_<row>/lines.bin      the lines of the roads and the open water drawn from afar
 ```
 
 - `ground.tolerances` says, by a level's name (`L2`…`L5`), how far the meshes drawn at it may lie
-  from the map's ground; `ground.format` is the version of `ground.bin`'s layout, a reader
-  refusing another. A level whose tiles keep no ground has no `ground:`.
+  from the map's ground; `ground.afar` the tiers whose tiles keep the ground told from afar, a
+  step each, the finest first, each step's points twice as far apart as the one's before;
+  `ground.format` is the version of what the tiles keep of the ground, `4`, a reader refusing
+  another: a level of format `3` keeps a single ground from afar in the overview, and has its
+  grounds from afar written anew (`mosaic.KeepAfar`). A level whose tiles keep no ground has no
+  `ground:`.
 - Every tile of the finest tier has both files, a tile of the sea's too: its folder holds them
   alone, no heights and no features, and is still the sea.
 - `KeepGround` and `KeepCells` write a tile's, `KeepGrounded` the manifest's part;
-  `File.GroundKept`, `File.GroundOf` and `File.CellsOf` read them.
+  `File.GroundKept`, `File.AfarTiers`, `File.GroundOf` and `File.CellsOf` read them. A tier of
+  the ground from afar past the tiles' own (`tiles.tiers`) has folders holding `ground.bin`
+  alone.
 - A tile of the overview keeping a piece of a line has `lines.bin`, and the manifest says
   `tiles: {..., lines: {format: 1}}`; `KeepLines` and `KeepLined` write them, `File.LinesKept`
   and `File.LinesOf` read them. A level without has no `lines:`.
@@ -426,7 +434,8 @@ neighbouring squares overlap in that band, the depth deciding where they meet at
 A tile of the finest tier keeps for each world sector of it the strategic scale's (L4) and,
 where its triangles draw some of the board (a surface of the board's kinds: neither the
 ground's own, its sea, its water nor a cover of it), the standard scale's (L2 to L3); elsewhere the strategic one's
-serves every level from L2. One of the overview's keeps one, the whole tile from afar (L5).
+serves every level from L2. One of a tier of the ground from afar keeps one, the whole tile from
+afar (L5) in that tier's step.
 Read, a mesh is the GPU's: its vertices, three 32-bit words each, and its triangles, three
 vertex numbers each (`uint32`), to be uploaded as they are:
 

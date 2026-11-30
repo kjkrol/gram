@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 
 	"github.com/kjkrol/aabbworld/geom"
+	"go.yaml.in/yaml/v3"
 )
 
 // Ground is what a tile keeps of its ground drawn ahead: meshes of triangles in the layout a
@@ -68,8 +69,11 @@ const VertexWords = 3
 const PlaceUnit = 1.0 / 128
 
 const (
-	groundFile   = "ground.bin"
-	groundFormat = 3
+	groundFile = "ground.bin"
+	// the version of ground.bin's layout, and of what the tiles keep of the ground as the
+	// manifest says it: format 4 keeps the ground told from afar in steps, a tier each
+	meshesFormat = 3
+	groundFormat = 4
 	placeMost    = 1<<23 - 1
 )
 
@@ -141,7 +145,7 @@ func upFrom(u, w uint8) [3]float32 {
 func (g *Ground) encode() ([]byte, error) {
 	var out bytes.Buffer
 	out.Write(groundMagic[:])
-	head := []any{uint32(groundFormat), uint32(len(g.Meshes)), g.Origin.X, g.Origin.Y, g.Step}
+	head := []any{uint32(meshesFormat), uint32(len(g.Meshes)), g.Origin.X, g.Origin.Y, g.Step}
 	streams := make([][]byte, len(g.Meshes))
 	for i := range g.Meshes {
 		m := &g.Meshes[i]
@@ -184,9 +188,9 @@ func decodeGround(raw []byte) (*Ground, error) {
 	var format, count uint32
 	g := &Ground{}
 	r.get(&format)
-	if r.err == nil && format != groundFormat {
+	if r.err == nil && format != meshesFormat {
 		return nil, fmt.Errorf("a ground of format %d, where this reader reads %d", format,
-			groundFormat)
+			meshesFormat)
 	}
 	r.get(&count)
 	if count > boardMost {
@@ -346,15 +350,30 @@ func keepTileFile(dir string, tier, col, row int, name string, data []byte) erro
 }
 
 // KeepGrounded has the manifest name of the level in tiles in dir say its tiles keep their
-// ground, drawn at the tolerances by a level's name.
-func KeepGrounded(dir, name string, tolerances map[string]float32) error {
+// ground, drawn at the tolerances by a level's name, nil those it says already, and told from
+// afar in steps by the tiles of the tiers afar, the finest first.
+func KeepGrounded(dir, name string, tolerances map[string]float32, afar []int) error {
 	manifest := filepath.Join(dir, filepath.FromSlash(name))
 	raw, err := os.ReadFile(manifest)
 	if err != nil {
 		return err
 	}
+	if tolerances == nil {
+		var said struct {
+			Tiles struct {
+				Ground *groundPart `yaml:"ground"`
+			} `yaml:"tiles"`
+		}
+		if err := yaml.Unmarshal(raw, &said); err != nil {
+			return fmt.Errorf("board: %s: %w", name, err)
+		}
+		if said.Tiles.Ground == nil {
+			return fmt.Errorf("board: %s: its tiles keep no ground to tell from afar", name)
+		}
+		tolerances = said.Tiles.Ground.Tolerances
+	}
 	text, err := tilesSaying(raw, "ground", map[string]any{"format": groundFormat,
-		"tolerances": tolerances})
+		"tolerances": tolerances, "afar": afar})
 	if err != nil {
 		return fmt.Errorf("board: %s: %w", name, err)
 	}

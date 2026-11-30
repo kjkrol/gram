@@ -29,7 +29,8 @@
 // stretches of edge they share, one portal a pair with its width and its feet ([KeepCells],
 // [File.CellsOf]), and its [Ground], meshes a sector and the levels each is drawn at in the
 // layout a GPU draws them in ([KeepGround], [File.GroundOf], [Ground.Read], [PackVertex]); the
-// manifest says the tolerances they were drawn at ([KeepGrounded], [File.GroundKept]). A tile
+// manifest says the tolerances they were drawn at and the tiers keeping the ground told from
+// afar, a step a tier ([KeepGrounded], [File.GroundKept], [File.AfarTiers]). A tile
 // of the overview keeps the pieces of the lines of roads and open water drawn from afar
 // ([LinePiece], [KeepLines], [File.LinesOf]), the manifest saying it does ([KeepLined],
 // [File.LinesKept]).

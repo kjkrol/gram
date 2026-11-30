@@ -30,10 +30,12 @@
 // ([CoverCell], [Baking]), with their middles, outlines and neighbours, a strip's cell with the
 // line through its middle as the rules laid it, a pair of neighbours with one portal, its width
 // along the edge and its feet along either line, and the meshes of the ground a sector and
-// level, the standard scale's only where the board lies, the overview's the ground told from
-// afar on the relief's points no nearer than about a pixel where the whole level is seen,
-// standing where its heights need them, the roads a game asks for over it ([Baking],
-// [MainRoad]). The map's open streams and channels are drawn as their water ([Water]) on points
+// level, the standard scale's only where the board lies, and the ground told from afar in
+// steps, each twice as sparse as the one before and kept in the tiles of a tier of its own
+// from the first: from points a few times the relief's finest apart to those about a pixel
+// apart where the whole level is seen, each step's standing where its heights need them, the
+// roads a game asks for over it ([Baking], [MainRoad]), and alone over a level baked before
+// ([KeepAfar]). The map's open streams and channels are drawn as their water ([Water]) on points
 // of the picture alone along their lines, no cell of the game's moved: a stream's in a bed of
 // stone never rising downstream and cut a few metres into the ground at the most, a channel's
 // on the ground, each breaking where a road's own strip lies over it. A mesh's corners are welded,
