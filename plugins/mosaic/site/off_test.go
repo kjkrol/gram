@@ -152,7 +152,7 @@ func TestATunnelGoingStraightOnToABridgeOpensOntoItAndMeetsItsHeight(t *testing.
 	}
 }
 
-func TestTheGroundIsHeldUnderADeckAndOverATube(t *testing.T) {
+func TestTheGroundIsHeldUnderADeckAndBehindATubesPortals(t *testing.T) {
 	o := site.OffGround(levels(t), rising)
 	d := deckAt(t, o, geom.NewVec(200, 240))
 	tube := deckAt(t, o, geom.NewVec(600, 240))
@@ -168,9 +168,12 @@ func TestTheGroundIsHeldUnderADeckAndOverATube(t *testing.T) {
 		{v(200, 241), rising(v(200, 241)) - 1},
 		// past the deck's cross-section and its metre, held nowhere
 		{v(200+d.Half+5, 330), rising(v(200+d.Half+5, 330))},
-		// over the tube its floor, its room and its cover
-		{v(600, 330), rising(v(600, 330)) + 7},
-		{v(600+tube.Half+5, 330), rising(v(600+tube.Half+5, 330))},
+		// behind the tube's portal its floor, its room and its cover, the raise falling off
+		// to nothing 40 m along it; past that the ground as the map has it
+		{v(600, 250), rising(v(600, 250)) + 7*0.75},
+		{v(600, 340), rising(v(600, 340)) + 7*0.5},
+		{v(600, 300), rising(v(600, 300))},
+		{v(600+tube.Half+5, 340), rising(v(600+tube.Half+5, 340))},
 		// past its portal the ground's own
 		{v(600, 239.9), rising(v(600, 239.9))},
 	} {

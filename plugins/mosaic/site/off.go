@@ -15,10 +15,13 @@ const (
 	// under it, the clearance growing a metre a metre from where the deck leaves the ground
 	floorClear = 2.0
 	roadClear  = 5.0
-	// how far over a tube's floor the ground stands at the least, its room and its cover, held
-	// from so far past where it leaves the ground
+	// how far over a tube's floor the ground stands at the least behind its portal, its room and
+	// its cover, from so far past the portal, the raise falling off to nothing so far along it
+	// and never more than its room and cover: past that the ground lies as the map has it, where
+	// the tube's chord runs over it as much as anywhere
 	tubeHeld   = 7.0
 	portalSkip = 0.25
+	portalHeld = 40.0
 	// how far past a structure's cross-section either side the ground is held
 	holdBeyond = 1.0
 	// the side of the squares the structures are found by place in
@@ -406,8 +409,8 @@ func pieceFoot(l *line, k int, p xy, open bool) (s, off, dist float64) {
 }
 
 // Held is a height at a place as the roads off the ground hold the ground there: no higher
-// than a deck over it less its clearance, no lower than a tube's floor under it and its room
-// and cover, each within the structure's cross-section and a metre.
+// than a deck over it less its clearance, behind a tube's portal raised towards its floor and
+// its room and cover, each within the structure's cross-section and a metre.
 func (o *Off) Held(at geom.Vec, h float32) float32 {
 	if o == nil {
 		return h
@@ -435,14 +438,13 @@ func (o *Off) Held(at geom.Vec, h float32) float32 {
 		}
 		lo, hi := 0.0, d.line.total
 		if d.Tube {
-			if d.leaves[0] {
-				lo = portalSkip
-			}
-			if d.leaves[1] {
-				hi -= portalSkip
-			}
-			if b.s > lo && b.s < hi {
-				highest = max(highest, d.Height(float32(b.s), float32(b.off))+tubeHeld)
+			for e, from := range [2]float64{b.s, d.line.total - b.s} {
+				if !d.Mouths[e] || from <= portalSkip || from >= portalHeld {
+					continue
+				}
+				want := d.Height(float32(b.s), float32(b.off)) + tubeHeld
+				raise := min(max(want-h, 0), tubeHeld) * float32(1-from/portalHeld)
+				highest = max(highest, h+raise)
 			}
 			continue
 		}
@@ -471,7 +473,6 @@ func (o *Off) Held(at geom.Vec, h float32) float32 {
 			continue
 		}
 		if hb.Tube {
-			highest = max(highest, hb.Height(at)+tubeHeld)
 			continue
 		}
 		clear := float32(floorClear)

@@ -100,8 +100,9 @@
 // end. A junction off the ground is a [Hub], its middle and its islands cut into triangles, its
 // height its arms' at their end lines, between them the more the nearer. The ground under a
 // deck stands its clearance under it, 5 m over a road of the ground passing under, the
-// clearance growing from where the deck leaves the ground, and over a tube its room and cover,
-// within its cross-section or its outline and a metre ([Off.Held]); a board laid with them
+// clearance growing from where the deck leaves the ground, and behind a tube's portal its room
+// and cover, falling off to the ground's own 40 m in, within its cross-section or its outline
+// and a metre ([Off.Held]); a board laid with them
 // ([Config.Off]) grades its roads by the ground and holds them so, and tells what became of
 // every stretch and junction off the ground ([Report]'s Told).
 //

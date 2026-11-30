@@ -57,6 +57,10 @@ func (m Map) held(n *roads.Network) Map {
 	return m
 }
 
+// Off is what of the map's roads lies off the ground's level and holds its heights, nil where
+// none: its decks, tubes and hubs, and what became of each stretch and junction off it.
+func (m Map) Off() *site.Off { return m.off }
+
 // unheld is the map's heights before its roads off the ground hold them, which a board's roads
 // are graded by before they are held
 func (m Map) unheld() (ground, far func(geom.Vec) float32) {
