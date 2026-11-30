@@ -18,6 +18,15 @@ Protokół i pułapki pomiaru: `gram-perf`; jak się rysuje: `gram-render`. Licz
   odczyty kraty w łańcuchu `&&` i wczesny `return` też przegrały. Każdą zmianę `mesh.wgsl` i
   tego, co wciąga z `water`, mierzy się na tym szczeblu, zanim się jej uwierzy; FPS dema przy
   1024×768 tego nie pokazał wyraźnie, benchmark tak.
+- Shader gruntu z siatek (`topography/internal/mesh/shaders/ground.wgsl`) stoi na progu
+  SIMD16 kompilatora Intela w Mesie: jedna wartość więcej trzymana przez obliczenie światła
+  (drugie wywołanie `meshGrain`, pochodne trzymane do ziarna, normalna czytana po `lightOn`)
+  zrzuca go do SIMD8 i zabiera ok. 10% klatek w każdym widoku (2026-11-29, 2026-11-30: start
+  118 → 106). Zdjęcia ani testy tego nie pokażą, tylko `INTEL_DEBUG=fs` z wyłączoną pamięcią
+  shaderów (`MESA_SHADER_CACHE_DISABLE=true`, `GRAM_SHADER_CACHE=off`): shader fragmentów
+  gruntu ma mieć szerokość SIMD16 bez „SIMD16 FS compile failed”. Sprawdza się to przed
+  pomiarem klatek. Nową rzecz niesie się w płaskiej zmiennej, której dany przypadek nie używa
+  (kierunek wzdłuż ściany w `ripple`), albo wkłada w wartość już żywą (`pixel`).
 - `Painter_Bake` (`plugins/topography/internal/painter`) i `Composer_Render`
   (`render/internal/compose`) leżą poza `bench/`: `measure.sh` ich nie widzi.
 - Klatki dem i ich GC mierzy `gram-probe`; klatka headless niesie readback (`CLAUDE.md`).

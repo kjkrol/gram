@@ -713,7 +713,11 @@ Madeira at 100 m a cell, gram's own examples till v0.22.0.
   out a pixel at a time, not at the corners as the lattice's: the meshes lay millions of
   triangles, a far view drawing most of them (some 8 ms a frame on an Intel iGPU under clouds; a
   coarse image of the shade a frame, read once a pixel, is the way down); the haze needs the
-  world's `Scale`.
+  world's `Scale`. A step's face (its way up level: a cliff, a bank's wall, a tunnel's
+  headwall) lays its detail along the face and up it (`meshWall`, 2026-11-30): read by the
+  world's x and y as the ground is, it showed one row of the tile drawn out up it, stripes on
+  every cliff. A height asked past a coastline is the sea's (`mapfile.Land`): the ground from
+  afar leans metres over the water there, and a forest planted trees on it.
 - **The cells' lines over a mapped grid are the board's grid** (stage W2): drawn as the routes
   are (an instance a piece of an edge no longer than 4 m, its quad laid along it on the screen
   in the vertex stage, a pixel's ground point from the ground's depth, `ReadGround`), each
@@ -1836,6 +1840,34 @@ a level's board (`Map.Lay`), counts it (`CensusOf`) and bakes its ground into th
   a thin post. A Step of their own for the water (walls as step faces) cost a fifth more
   triangles and was dropped. The dry floor is laid under an origin of no surface (`dryBed`),
   told as the map maker's stone once the surface is taken (`stoned`).
+
+- **Roads off the ground are drawn, not walked** (2026-11-30, the user's order: bridges and
+  tunnels in steps, seen first): `site.OffGround` tells a deck over what lies under it, a
+  junction off the ground within its outline and a tunnel's mouths; `Off.Held` holds the map's
+  heights under them (the ground 2 m under a deck, a ground road under one in a cutting along
+  its own corridor with ramps, the ground raised behind a portal alone), the points chosen by
+  the heights unheld, so no cell moves; the decks, the hubs and the headwalls are triangles
+  appended to a sector's meshes after the ground's (`offGround`), out of its mending. The
+  surface `Mouth` stands after `Channel`, so the covers' surfaces moved by one with
+  `site.Rules` 15: a level and the code that draws it enter a clone together. A bank's foot is
+  laid on the held ground (`slopeFoot`), else a bank under a deck came up through it. Walking
+  them waits for the user's choice: cells of a level's own joined at the portals, or storeys
+  on the cells beneath.
+- **From afar the roads and the open water are a map's lines** (2026-11-30): `KeepLines`
+  (`Bake`'s last step; `gramap -lines` writes them alone into a level baked before, in
+  minutes) keeps pieces by rank in the overview's tiles, the topography draws them over the
+  ground from afar no thinner than their rank's floor (`painter.Lines`). Tunnels are left out,
+  as the square game's lie unseen. They cost the whole island's view a third of its frames
+  (197 to 131), the price of roads that stay.
+- **What a shore is drawn as** (2026-11-30): a face down a step a man high is the cliff's
+  cover (`Baking.Cliff`), near and from afar; a piece of land apart from the land, no longer
+  than `isletSpan` (under a window's margin, so every window sees it whole) and with nothing of
+  a board's on it, is the islet's (`islets`: the land's triangles joined by their welded
+  places); from afar a triangle whose cell's point lies out at sea takes the land it reaches
+  (`coveredAfar.shore`), else a town's front was the islet's rock in blocks 300 m wide. The
+  ground from afar bakes in two seconds once the level's cells are at hand (`baking.afar` over
+  the cells read back from a level): a change to it alone needs no write of the island, though
+  gramap has no mode for it yet.
 
 ## roads, with site
 
