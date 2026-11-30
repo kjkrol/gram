@@ -60,8 +60,8 @@
 // decks and behind the tubes' portals for everything that asks them ([Map.Off]), the ground's
 // own points chosen by the heights as they were. The level keeps how the roads off the ground
 // run through the cells under them: each connected piece of theirs within a cell a storey of it,
-// 1 to 3, its ways at their heights and where they lead, into a neighbour's storey or onto the
-// ground at its head, where its road meets it; what does not fit is counted and told
+// 1 to 3, its ways at their heights and where they lead, into a neighbour's storey or at its
+// head into the ground of the cell the head lies in; what does not fit is counted and told
 // ([Storeyed]):
 // the bake's last step, and alone over a level baked before ([KeepStoreys]).
 //

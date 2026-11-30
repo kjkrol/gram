@@ -38,7 +38,7 @@ type StoreyNode struct {
 	Height float32
 	Kind   NodeKind
 	// Neighbour is which of the cell's neighbours a crossing leads into, as the cell lists them;
-	// Level the level it arrives at there.
+	// Level the level it arrives at there, the ground's 0 at a head.
 	Neighbour int32
 	Level     uint8
 }
@@ -47,7 +47,7 @@ type StoreyNode struct {
 type NodeKind uint8
 
 // The nodes: a place joining the storey's ways, a crossing into a neighbour of its cell, a
-// landing onto the ground within its own cell where its road meets it, a dead end.
+// landing onto the ground within its own cell where there is no cell to cross from, a dead end.
 const (
 	NodeJoint NodeKind = iota
 	NodeCrossing

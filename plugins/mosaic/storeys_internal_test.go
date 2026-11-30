@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -133,11 +134,11 @@ func TestTheStoreysOfABakedLevelPairAcrossTheGridsNeighbours(t *testing.T) {
 		}
 	}
 	if heads := told[toldHeadIn] + told[toldHeadBy]; heads != 5 {
-		t.Errorf("%d heads land, want the bridge's, the ramp's, the branch's and the tube's two",
-			heads)
+		t.Errorf("%d heads lie on their roads' cells, want the bridge's, the ramp's, the "+
+			"branch's and the tube's two", heads)
 	}
 	near := func(a, b geom.Vec) bool { return f32.Hypot(a.X-b.X, a.Y-b.Y) <= 0.01 }
-	storeys, crossings, landings, onHub := 0, 0, 0, 0
+	storeys, crossings, heads, landings, onHub := 0, 0, 0, 0, 0
 	for c := range cell.ID(g.CellCount()) {
 		for _, s := range g.Storeys(c) {
 			storeys++
@@ -148,7 +149,6 @@ func TestTheStoreysOfABakedLevelPairAcrossTheGridsNeighbours(t *testing.T) {
 			for k, n := range s.Nodes {
 				if n.Kind == mapfile.NodeLanding {
 					landings++
-					landed(t, s, k)
 				}
 				if n.Kind != mapfile.NodeCrossing {
 					continue
@@ -158,6 +158,15 @@ func TestTheStoreysOfABakedLevelPairAcrossTheGridsNeighbours(t *testing.T) {
 				if !ok {
 					t.Fatalf("the cell %d's storey crosses into its neighbour %d of %d", c,
 						n.Neighbour, g.Degree(c))
+				}
+				if n.Level == 0 {
+					heads++
+					walked(t, s, k)
+					if at, _ := g.CellAt(n.At); at != nb {
+						t.Errorf("the cell %d's storey leaves at its head %v for the ground of "+
+							"%d, the head lying in %d", c, n.At, nb, at)
+					}
+					continue
 				}
 				if d := onRing(g, c, n.At); d > 0.01 {
 					t.Errorf("the cell %d's crossing at %v lies %g m off its outline", c,
@@ -206,16 +215,15 @@ func TestTheStoreysOfABakedLevelPairAcrossTheGridsNeighbours(t *testing.T) {
 			}
 		}
 	}
-	if storeys == 0 || crossings == 0 || landings != 5 || onHub == 0 {
-		t.Errorf("%d storeys, %d crossings, %d landings, %d stations on the hub", storeys,
-			crossings, landings, onHub)
+	if storeys == 0 || crossings == 0 || heads != 5 || landings != 0 || onHub == 0 {
+		t.Errorf("%d storeys, %d crossings, %d heads, %d landings, %d stations on the hub",
+			storeys, crossings, heads, landings, onHub)
 	}
 }
 
-// landed checks a storey's landing: its walk to every other node it reaches runs from the
-// landing to that node along the storey's ways, as long as its stations are apart, and it
-// reaches a crossing or a joint
-func landed(t *testing.T, s mapfile.Storey, from int) {
+// walked checks a storey's walks from a node: to every other node it reaches it runs along
+// the storey's ways, as long as its stations are apart, and it reaches a crossing or a joint
+func walked(t *testing.T, s mapfile.Storey, from int) {
 	t.Helper()
 	reached := false
 	for k, n := range s.Nodes {
@@ -235,13 +243,13 @@ func landed(t *testing.T, s mapfile.Storey, from int) {
 		}
 		if walk[0].At != s.Nodes[from].At || walk[len(walk)-1].At != n.At ||
 			f32.Abs(sum-length) > 0.01 || length <= 0 {
-			t.Errorf("the cell %d's walk from its landing at %v to %v: %d stations from %v to "+
+			t.Errorf("the cell %d's walk from %v to %v: %d stations from %v to "+
 				"%v, %g long, its stations %g apart", s.Cell, s.Nodes[from].At, n.At, len(walk),
 				walk[0].At, walk[len(walk)-1].At, length, sum)
 		}
 	}
 	if !reached {
-		t.Errorf("the cell %d's landing at %v reaches no crossing or joint", s.Cell,
+		t.Errorf("the cell %d's node at %v reaches no crossing or joint", s.Cell,
 			s.Nodes[from].At)
 	}
 }
@@ -359,5 +367,104 @@ func TestALevelWithoutStoreysReadsAsBefore(t *testing.T) {
 		if s := g.Storeys(c); s != nil {
 			t.Fatalf("the cell %d has storeys %v", c, s)
 		}
+	}
+}
+
+// squaresOf is a storeying over cols by rows square cells 100 m a side, numbered row by row,
+// each a neighbour of the four beside it, and one edge along a line, half wide, its ends
+func squaresOf(cols, rows int, half float32, ends [2]sEnd, line ...geom.Vec) *storeying {
+	v := geom.NewVec
+	cells := make([]*mapfile.Cell, cols*rows)
+	for r := range rows {
+		for c := range cols {
+			x, y := float32(100*c), float32(100*r)
+			cl := &mapfile.Cell{ID: uint32(r*cols + c), Stretch: -1, Junction: -1,
+				Middle: v(x+50, y+50), Box: geom.NewAABB(v(x, y), v(x+100, y+100)),
+				Rings: [][]mapfile.Corner{{{At: v(x, y)}, {At: v(x+100, y)},
+					{At: v(x+100, y+100)}, {At: v(x, y+100)}}}}
+			for _, d := range [][2]int{{1, 0}, {0, 1}, {-1, 0}, {0, -1}} {
+				if nc, nr := c+d[0], r+d[1]; nc >= 0 && nc < cols && nr >= 0 && nr < rows {
+					cl.Neighbours = append(cl.Neighbours,
+						mapfile.Neighbour{ID: uint32(nr*cols + nc), Width: 100})
+				}
+			}
+			cells[r*cols+c] = cl
+		}
+	}
+	e := sEdge{pts: line, at: make([]float64, len(line)), hub: -1, half: half, ends: ends}
+	for k := 1; k < len(line); k++ {
+		e.at[k] = e.at[k-1] + dist64(line[k-1], line[k])
+	}
+	st := &storeying{cells: cells, edges: []sEdge{e},
+		told: &Storeyed{Told: map[string]int{}, Worst: map[string][]Worst{}}}
+	st.indexCells()
+	return st
+}
+
+// pieceCells are the cells of an edge's pieces, in order
+func pieceCells(ps []sPiece) []int32 {
+	var out []int32
+	for _, p := range ps {
+		out = append(out, p.cell)
+	}
+	return out
+}
+
+func TestAWayWeavingAlongAnEdgeStaysItsCells(t *testing.T) {
+	v := geom.NewVec
+	dead := [2]sEnd{{kind: endDead}, {kind: endDead}}
+	st := squaresOf(2, 1, 2, dead, v(50, 10), v(102, 30), v(98, 50), v(102.5, 70), v(50, 90))
+	if ps := st.cut(0, nil); !slices.Equal(pieceCells(ps), []int32{0}) || ps[0].s1 !=
+		st.edges[0].total() {
+		t.Errorf("a way 3 m into its neighbour at the most and back is the pieces %v",
+			pieceCells(ps))
+	}
+	st = squaresOf(2, 1, 2, dead, v(50, 10), v(110, 30), v(50, 90))
+	if ps := st.cut(0, nil); !slices.Equal(pieceCells(ps), []int32{0, 1, 0}) {
+		t.Errorf("a way 10 m into its neighbour and back is the pieces %v", pieceCells(ps))
+	}
+	st = squaresOf(2, 2, 2, dead, v(50, 30), v(150, 150))
+	ps := st.cut(0, nil)
+	if !slices.Equal(pieceCells(ps), []int32{0, 1, 3}) || ps[1].s1-ps[1].s0 > 14 {
+		t.Errorf("a way through a corner of a cell is the pieces %v", pieceCells(ps))
+	}
+	for k := 1; k < len(ps); k++ {
+		if ps[k-1].ends[1].kind != endCross || ps[k-1].ends[1].other != k ||
+			ps[k-1].s1 != ps[k].s0 {
+			t.Errorf("the pieces %d and %d do not cross into each other", k-1, k)
+		}
+	}
+}
+
+func TestAWayLeavesItsHeadsCellsForTheCellsBeyond(t *testing.T) {
+	v := geom.NewVec
+	ground := sEnd{kind: endGround, junction: -1}
+	st := squaresOf(3, 1, 2, [2]sEnd{ground, ground}, v(20, 50), v(280, 50))
+	ps := st.cut(0, nil)
+	if !slices.Equal(pieceCells(ps), []int32{1}) || ps[0].s0 != 0 || ps[0].s1 != 260 ||
+		ps[0].ends[0] != (pEnd{kind: endGround, cell: 0}) ||
+		ps[0].ends[1] != (pEnd{kind: endGround, cell: 2}) {
+		t.Errorf("a bridge over three cells is %v, its ends %v", pieceCells(ps), ps[0].ends)
+	}
+	st = squaresOf(2, 1, 2, [2]sEnd{ground, ground}, v(50, 50), v(150, 50))
+	ps = st.cut(0, nil)
+	if !slices.Equal(pieceCells(ps), []int32{1}) || ps[0].s0 != 0 ||
+		ps[0].ends[0] != (pEnd{kind: endGround, cell: 0}) || ps[0].ends[1].kind != endLanding ||
+		st.told.Told[toldLandBridge] != 1 {
+		t.Errorf("a short bridge between two cells is %v, its ends %v, told %v", pieceCells(ps),
+			ps[0].ends, st.told.Told)
+	}
+	st = squaresOf(2, 1, 2, [2]sEnd{ground, {kind: endDead}}, v(20, 50), v(80, 50))
+	ps = st.cut(0, nil)
+	if !slices.Equal(pieceCells(ps), []int32{0}) || ps[0].ends[0].kind != endLanding ||
+		ps[0].ends[1].kind != endDead || st.told.Told[toldLandWithin] != 1 {
+		t.Errorf("a way within its head's cell is %v, its ends %v", pieceCells(ps), ps[0].ends)
+	}
+	st = squaresOf(2, 1, 2, [2]sEnd{{kind: endLanding}, ground}, v(20, 50), v(180, 50))
+	ps = st.cut(0, nil)
+	if !slices.Equal(pieceCells(ps), []int32{0}) || ps[0].ends[0].kind != endLanding ||
+		ps[0].ends[1] != (pEnd{kind: endGround, cell: 1}) || st.told.Told[toldLandMouth] != 1 {
+		t.Errorf("a tube from a dead-end mouth to a head is %v, its ends %v", pieceCells(ps),
+			ps[0].ends)
 	}
 }

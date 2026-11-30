@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"runtime"
 	"slices"
@@ -29,16 +30,26 @@ const (
 	toldOverThree = "a storey left out of a cell of more than three, of the rank %d"
 	toldShallow   = "a tube with less ground over its floor than its room"
 	toldShallowM  = "a metre of a tube with less ground over its floor than its room"
-	toldHeadIn    = "a head landing within its road's cell"
-	toldHeadBy    = "a head landing beside its road's cell, a metre off at the most"
-	toldAstray    = "a head landing on no cell of its road"
-	toldLanding   = "a tube's dead-end mouth landing within its own cell"
-	toldOverLand  = "a cell of more than three storeys, a landing one among them"
-	toldNoCross   = "a landing storey with no crossing"
-	toldMixed     = "a storey holding a deck's and a tube's part"
-	toldDead      = "a dead end"
-	toldShapeless = "an end at a junction off the ground with no shape"
-	toldLongest   = "the longest way within one cell"
+	toldHeadIn    = "a head lying within its road's cell"
+	toldHeadBy    = "a head lying beside its road's cell, a metre off at the most"
+	toldAstray    = "a head lying on no cell of its road"
+	// the landings, where there is no cell to cross from, by why
+	toldLandMouth  = "a landing at a tube's dead-end mouth"
+	toldLandNoCell = "a landing at a head on no cell"
+	toldLandBridge = "a landing at the far head of a way between two neighbouring cells"
+	toldLandWithin = "a landing at a head of a way within its head's cell"
+	toldOverLand   = "a cell of more than three storeys, a landing one among them"
+	toldNoCross    = "a landing storey with no crossing"
+	toldMixed      = "a storey holding a deck's and a tube's part"
+	toldDead       = "a dead end"
+	toldShapeless  = "an end at a junction off the ground with no shape"
+	toldLongest    = "the longest way within one cell"
+	toldOverAgain  = "a cell of more than three storeys, a way coming back into it"
+	// how far a way runs outside its own cell and comes back, beyond a head over the head's
+	// cell, and the farthest it lies off its cell's region
+	toldOutside    = "the longest stretch of a way outside its own cell"
+	toldBeyondHead = "the longest stretch of a way beyond its head"
+	toldFarthest   = "the farthest a way lies off its cell's region"
 	// what the landing storeys measure: the way from a head's or a mouth's landing to its
 	// storey's nearest crossing, and how far off its cell's own ground the storey stands there
 	measHeadWay  = "the way from a head's landing to its first crossing"
@@ -54,10 +65,15 @@ const (
 	coverStep = 1.0
 	// how far apart a hub's leg's stations stand, metres
 	legStep = 2.0
-	// how near two places where a way crosses edges are one, and how near a cell's edge a place
-	// of a road meeting the ground lies on it, metres
+	// how far off a cell's region a way leaving it and coming back stays the cell's at the
+	// least, and how far apart along it its strays are read, metres
+	stickAway = 3.0
+	strayStep = 1.0
+	// how near two places where a way crosses edges are one, how near a cell's edge a head lies
+	// beside it and on it, metres
 	crossNear = 1e-4
 	edgeNear  = 1.0
+	onEdge    = 0.01
 	// the side of the squares the cells under the roads off the ground are found by place in
 	storeySquare = 64.0
 )
@@ -212,6 +228,10 @@ type storeying struct {
 	held  []int32
 	// what of the hubs became an edge, by its junction
 	hubOf map[int]int
+	// how many edges' ends each node joins, and the ways within their heads' cells waiting
+	// at a node for the way they go on into
+	degree  map[int]int
+	pending map[int]pendingHead
 	// the values of each measure
 	measured map[string][]float32
 }
@@ -285,8 +305,8 @@ type sPiece struct {
 	group  int
 }
 
-// pEnd is a piece's end: a node, the piece it crosses into, a landing, at a head where its
-// road meets the ground or at a tube's mouth where it ends, or a dead end
+// pEnd is a piece's end: a node, the piece it crosses into, the cell whose ground it crosses
+// into at a head, a landing, at a head or at a tube's mouth, or a dead end
 type pEnd struct {
 	kind  endKind
 	node  int
@@ -312,9 +332,20 @@ func (st *storeying) lay() []mapfile.Storey {
 	for i, at := range st.nodes {
 		st.held[i] = st.locate(at)
 	}
+	st.degree, st.pending = map[int]int{}, map[int]pendingHead{}
+	for _, e := range st.edges {
+		for _, end := range e.ends {
+			if end.kind == endJoint {
+				st.degree[end.node]++
+			}
+		}
+	}
 	var pieces []sPiece
 	for ei := range st.edges {
 		pieces = st.cut(ei, pieces)
+	}
+	for _, node := range slices.Sorted(maps.Keys(st.pending)) {
+		st.landed(pieces, st.pending[node])
 	}
 	return st.storeys(pieces)
 }
@@ -544,9 +575,10 @@ func (st *storeying) nearest(at geom.Vec) int32 {
 	return near
 }
 
-// cut cuts an edge into its pieces within the cells, each end told what it is: an end meeting
-// the ground landing at its head, a node's piece in its node's cell, two pieces of cells
-// sharing no edge stepped through a cell sharing one with both
+// cut cuts an edge into its pieces within the cells, each end told what it is: a node's piece
+// in its node's cell, two pieces of cells sharing no edge stepped through a cell sharing one
+// with both, a piece keeping what of the way leaves its cell and comes back near (sticky), and
+// the way from a head a piece of the cell beyond the head's, crossing into the head's ground
 func (st *storeying) cut(ei int, out []sPiece) []sPiece {
 	e := &st.edges[ei]
 	breaks := slices.Clone(e.at)
@@ -598,66 +630,241 @@ func (st *storeying) cut(ei int, out []sPiece) []sPiece {
 		return out
 	}
 	ps[0].s0, ps[len(ps)-1].s1 = 0, e.total()
-	for k := range ps {
-		ps[k].ends = [2]pEnd{{kind: endCross}, {kind: endCross}}
-	}
-	ps[0].ends[0] = st.endOf(e.ends[0])
-	ps[len(ps)-1].ends[1] = st.endOf(e.ends[1])
-	st.headed(e, ps)
+	ps = st.headed(e, ps)
 	ps = st.stubbed(e, ps)
-	var kept []sPiece
-	for k, p := range ps {
+	var runs [][]sPiece
+	var run []sPiece
+	for _, p := range ps {
 		if p.cell < 0 {
-			if len(kept) > 0 {
-				kept[len(kept)-1].ends[1] = pEnd{kind: endDead}
-			}
-			if k+1 < len(ps) {
-				ps[k+1].ends[0] = pEnd{kind: endDead}
-			}
 			st.told.count(toldOffCells, 1)
 			st.told.worst(toldOffCells, e.point(p.s0), float32(p.s1-p.s0))
+			if len(run) > 0 {
+				runs, run = append(runs, run), nil
+			}
 			continue
 		}
-		if k > 0 && ps[k-1].cell >= 0 && len(kept) > 0 &&
-			kept[len(kept)-1].ends[1].kind == endCross {
-			prev := &kept[len(kept)-1]
-			if !st.share(prev.cell, p.cell) {
-				via, ok := st.stepVia(prev.cell, p.cell, e.point(p.s0))
-				if ok {
-					kept = append(kept, sPiece{edge: ei, cell: via, s0: p.s0, s1: p.s0,
-						ends: [2]pEnd{{kind: endCross}, {kind: endCross}}})
-					st.told.count(toldCorner, 1)
-					st.told.worst(toldCorner, e.point(p.s0), 0)
-				} else {
-					prev.ends[1] = pEnd{kind: endDead}
-					p.ends[0] = pEnd{kind: endDead}
-					st.told.count(toldCut, 1)
-					st.told.worst(toldCut, e.point(p.s0), 0)
+		if len(run) > 0 && !st.share(run[len(run)-1].cell, p.cell) {
+			if via, ok := st.stepVia(run[len(run)-1].cell, p.cell, e.point(p.s0)); ok {
+				run = append(run, sPiece{edge: ei, cell: via, s0: p.s0, s1: p.s0})
+				st.told.count(toldCorner, 1)
+				st.told.worst(toldCorner, e.point(p.s0), 0)
+			} else {
+				st.told.count(toldCut, 1)
+				st.told.worst(toldCut, e.point(p.s0), 0)
+				runs, run = append(runs, run), nil
+			}
+		}
+		run = append(run, p)
+	}
+	if len(run) > 0 {
+		runs = append(runs, run)
+	}
+	for ri, run := range runs {
+		run = st.sticky(e, run)
+		for k := range run {
+			run[k].ends = [2]pEnd{{kind: endCross}, {kind: endCross}}
+		}
+		headed := false
+		switch {
+		case run[0].s0 > 0 && ri == 0 && e.ends[0].kind == endGround:
+			run[0].ends[0] = st.landing(toldLandNoCell, e.point(run[0].s0), true)
+		case run[0].s0 > 0:
+			run[0].ends[0] = pEnd{kind: endDead}
+		case e.ends[0].kind == endGround && len(run) > 1:
+			head := run[0]
+			run = run[1:]
+			st.beyond(e, run[0].cell, head)
+			run[0].s0, run[0].ends[0] = head.s0, pEnd{kind: endGround, cell: head.cell}
+			headed = true
+		case e.ends[0].kind == endGround && len(run) == 1 && run[0].s1 == e.total() &&
+			st.alone(e.ends[1]):
+			st.pending[e.ends[1].node] = pendingHead{run[0].cell, []int{len(out)}, 0}
+			run[0].ends[0] = pEnd{kind: endLanding, head: true}
+		case e.ends[0].kind == endGround:
+			run[0].ends[0] = st.landing(toldLandWithin, e.point(0), true)
+		case e.ends[0].kind == endJoint && st.pendingIn(e.ends[0].node, run[0].cell):
+			p := st.pending[e.ends[0].node]
+			delete(st.pending, e.ends[0].node)
+			run[0].ends[0] = st.endOf(e.ends[0], e.point(0))
+			if len(run) > 1 {
+				head := run[0]
+				run = run[1:]
+				run[0].s0, run[0].ends[0] = head.s0, head.ends[0]
+				st.relabel(out, p, run[0].cell)
+			} else if p.pieces = append(p.pieces, len(out)); run[0].s1 == e.total() &&
+				st.alone(e.ends[1]) {
+				st.pending[e.ends[1].node] = p
+			} else {
+				st.landed(out, p)
+			}
+		default:
+			run[0].ends[0] = st.endOf(e.ends[0], e.point(0))
+		}
+		last := len(run) - 1
+		switch {
+		case run[last].s1 < e.total():
+			run[last].ends[1] = pEnd{kind: endDead}
+		case e.ends[1].kind == endGround && len(run) > 1:
+			head := run[last]
+			run = run[:last]
+			st.beyond(e, run[last-1].cell, head)
+			run[last-1].s1, run[last-1].ends[1] = head.s1, pEnd{kind: endGround, cell: head.cell}
+		case e.ends[1].kind == endGround && headed:
+			run[last].ends[1] = st.landing(toldLandBridge, e.point(e.total()), true)
+		case e.ends[1].kind == endGround && len(run) == 1 && run[0].s0 == 0 &&
+			st.alone(e.ends[0]):
+			st.pending[e.ends[0].node] = pendingHead{run[0].cell, []int{len(out)}, 1}
+			run[0].ends[1] = pEnd{kind: endLanding, head: true}
+		case e.ends[1].kind == endGround:
+			run[last].ends[1] = st.landing(toldLandWithin, e.point(e.total()), true)
+		case e.ends[1].kind == endJoint && st.pendingIn(e.ends[1].node, run[last].cell):
+			p := st.pending[e.ends[1].node]
+			delete(st.pending, e.ends[1].node)
+			run[last].ends[1] = st.endOf(e.ends[1], e.point(e.total()))
+			if len(run) > 1 {
+				head := run[last]
+				run = run[:last]
+				run[last-1].s1, run[last-1].ends[1] = head.s1, head.ends[1]
+				st.relabel(out, p, run[last-1].cell)
+			} else if p.pieces = append(p.pieces, len(out)); run[0].s0 == 0 &&
+				st.alone(e.ends[0]) {
+				st.pending[e.ends[0].node] = p
+			} else {
+				st.landed(out, p)
+			}
+		default:
+			run[last].ends[1] = st.endOf(e.ends[1], e.point(e.total()))
+		}
+		base := len(out)
+		for k := range run {
+			for end := range 2 {
+				if run[k].ends[end].kind == endCross {
+					run[k].ends[end].other = base + k + 2*end - 1
 				}
 			}
 		}
-		kept = append(kept, p)
+		out = append(out, run...)
 	}
-	base := len(out)
-	for k := range kept {
-		for end := range 2 {
-			if kept[k].ends[end].kind == endCross {
-				kept[k].ends[end].other = base + k + 2*end - 1
-			}
-		}
-	}
-	return append(out, kept...)
+	return out
 }
 
-// endOf is a piece's end where its edge ends
-func (st *storeying) endOf(e sEnd) pEnd {
+// pendingHead is a way lying within its head's cell up to a node where it goes on into one
+// edge alone, and on so through such nodes: the head's cell, the pieces, the first with the
+// head at its end of that side
+type pendingHead struct {
+	head   int32
+	pieces []int
+	side   int
+}
+
+// alone reports whether an edge's end joins one other edge alone
+func (st *storeying) alone(e sEnd) bool { return e.kind == endJoint && st.degree[e.node] == 2 }
+
+// pendingIn reports whether a way within its head's cell waits at a node lying in a cell
+func (st *storeying) pendingIn(node int, c int32) bool {
+	p, ok := st.pending[node]
+	return ok && p.head == c
+}
+
+// relabel gives a way that lay within its head's cell to the cell beyond, the way it goes on
+// into, its head a crossing into the head's cell's ground
+func (st *storeying) relabel(out []sPiece, p pendingHead, c int32) {
+	for _, k := range p.pieces {
+		out[k].cell = c
+		st.beyond(&st.edges[out[k].edge], c, out[k])
+	}
+	out[p.pieces[0]].ends[p.side] = pEnd{kind: endGround, cell: p.head}
+}
+
+// landed counts a way within its head's cell that goes on into no cell beyond it: it lands at
+// its head
+func (st *storeying) landed(out []sPiece, p pendingHead) {
+	e := &st.edges[out[p.pieces[0]].edge]
+	at := e.point(0)
+	if p.side == 1 {
+		at = e.point(e.total())
+	}
+	st.landing(toldLandWithin, at, true)
+}
+
+// sticky is a run of an edge's pieces each in a cell sharing an edge with the next, a cell's
+// piece keeping what of the way leaves it and comes back no farther off its region than the
+// way's half width, stickAway at the least: the pieces of the cells it passes then made none
+func (st *storeying) sticky(e *sEdge, run []sPiece) []sPiece {
+	away := max(float64(e.half), stickAway)
+	out := []sPiece{run[0]}
+	for i := 1; i < len(run); {
+		c := out[len(out)-1].cell
+		back, far := -1, 0.0
+		for j := i; j < len(run); j++ {
+			if run[j].cell == c {
+				back = j
+				break
+			}
+			if far = max(far, st.strays(e, c, run[j].s0, run[j].s1)); far > away {
+				break
+			}
+		}
+		if back < 0 {
+			out = append(out, run[i])
+			i++
+			continue
+		}
+		at := e.point(run[i].s0)
+		st.told.worst(toldOutside, at, float32(run[back].s0-run[i].s0))
+		st.told.worst(toldFarthest, at, float32(far))
+		out[len(out)-1].s1 = run[back].s1
+		i = back + 1
+	}
+	return out
+}
+
+// beyond notes how far a way runs past its head, over the head's cell, a storey of the cell
+// beyond, and how far off that cell's region
+func (st *storeying) beyond(e *sEdge, c int32, head sPiece) {
+	at := e.point(head.s0)
+	if head.s0 > 0 {
+		at = e.point(head.s1)
+	}
+	st.told.worst(toldBeyondHead, at, float32(head.s1-head.s0))
+	st.told.worst(toldFarthest, at, float32(st.strays(e, c, head.s0, head.s1)))
+}
+
+// strays is how far off a cell's region the way lies at the most from s0 to s1 along it
+func (st *storeying) strays(e *sEdge, c int32, s0, s1 float64) float64 {
+	rings := ringsOrRead(st, c)
+	far := 0.0
+	for s := s0; ; s = min(s+strayStep, s1) {
+		at := e.point(s)
+		if !inRings(rings, at) {
+			far = max(far, float64(dist(rings, at)))
+		}
+		if s >= s1 {
+			break
+		}
+	}
+	for k, a := range e.at {
+		if a > s0 && a < s1 && !inRings(rings, e.pts[k]) {
+			far = max(far, float64(dist(rings, e.pts[k])))
+		}
+	}
+	return far
+}
+
+// landing is a landing where there is no cell to cross from, counted by why
+func (st *storeying) landing(why string, at geom.Vec, head bool) pEnd {
+	st.told.count(why, 1)
+	st.told.worst(why, at, 0)
+	return pEnd{kind: endLanding, head: head}
+}
+
+// endOf is a piece's end where its edge ends on no ground
+func (st *storeying) endOf(e sEnd, at geom.Vec) pEnd {
 	switch e.kind {
 	case endJoint:
 		return pEnd{kind: endJoint, node: e.node}
 	case endLanding:
-		return pEnd{kind: endLanding}
-	case endGround:
-		return pEnd{kind: endLanding, head: true}
+		return st.landing(toldLandMouth, at, false)
 	}
 	return pEnd{kind: endDead}
 }
@@ -695,10 +902,11 @@ func (st *storeying) stepVia(a, b int32, at geom.Vec) (int32, bool) {
 	return 0, false
 }
 
-// headed has each end of an edge meeting the ground land at its head, where the road meets it,
-// within the cell the head lies in: one of its road's, its junction's or its stretches', or
-// else beside one, a metre off at the most, told
-func (st *storeying) headed(e *sEdge, ps []sPiece) {
+// headed has each end of an edge meeting the ground, its head, start in the cell the head lies
+// in, a cell of its road's where it lies on the edge of one, a piece of no length put there
+// where the way runs on from another; and tells where it lies: within a cell of its road's,
+// its junction's or its stretches', beside one, a metre off at the most, or not
+func (st *storeying) headed(e *sEdge, ps []sPiece) []sPiece {
 	for end := range 2 {
 		if e.ends[end].kind != endGround {
 			continue
@@ -715,13 +923,20 @@ func (st *storeying) headed(e *sEdge, ps []sPiece) {
 			}
 			return cl.Stretch >= 0 && slices.Contains(e.ends[end].stretches, cl.Stretch)
 		}
-		told := toldAstray
-		if c := ps[k].cell; c >= 0 && road(c) {
+		told, in := toldAstray, st.locate(at)
+		if in < 0 {
+			in = st.nearest(at)
+		}
+		if in >= 0 && road(in) {
 			told = toldHeadIn
-		} else if c >= 0 {
-			for _, nb := range st.cells[c].Neighbours {
-				if road(int32(nb.ID)) && dist(ringsOrRead(st, int32(nb.ID)), at) < edgeNear {
+		} else if in >= 0 {
+			for _, nb := range st.cells[in].Neighbours {
+				d := dist(ringsOrRead(st, int32(nb.ID)), at)
+				if road(int32(nb.ID)) && d < edgeNear {
 					told = toldHeadBy
+					if d < onEdge {
+						in = int32(nb.ID)
+					}
 					break
 				}
 			}
@@ -730,7 +945,17 @@ func (st *storeying) headed(e *sEdge, ps []sPiece) {
 		if told != toldHeadIn {
 			st.told.worst(told, at, 0)
 		}
+		if in < 0 || in == ps[k].cell {
+			continue
+		}
+		stub := sPiece{edge: ps[k].edge, cell: in, s0: s, s1: s}
+		if end == 0 {
+			ps = append([]sPiece{stub}, ps...)
+		} else {
+			ps = append(ps, stub)
+		}
 	}
+	return ps
 }
 
 func ringsOrRead(st *storeying, c int32) [][]geom.Vec {
@@ -743,20 +968,12 @@ func ringsOrRead(st *storeying, c int32) [][]geom.Vec {
 // stubbed are an edge's pieces with a piece of no length in its node's cell put at an end
 // joining others at a node lying in another cell than the end's piece
 func (st *storeying) stubbed(e *sEdge, ps []sPiece) []sPiece {
-	if end := ps[0].ends[0]; end.kind == endJoint && st.held[end.node] != ps[0].cell &&
-		ps[0].s0 == 0 {
-		stub := sPiece{edge: ps[0].edge, cell: st.held[end.node], ends: [2]pEnd{end,
-			{kind: endCross}}}
-		ps[0].ends[0] = pEnd{kind: endCross}
-		ps = append([]sPiece{stub}, ps...)
+	if end := e.ends[0]; end.kind == endJoint && st.held[end.node] != ps[0].cell {
+		ps = append([]sPiece{{edge: ps[0].edge, cell: st.held[end.node]}}, ps...)
 	}
-	last := len(ps) - 1
-	if end := ps[last].ends[1]; end.kind == endJoint && st.held[end.node] != ps[last].cell &&
-		ps[last].s1 == e.total() {
-		stub := sPiece{edge: ps[last].edge, cell: st.held[end.node], s0: e.total(),
-			s1: e.total(), ends: [2]pEnd{{kind: endCross}, end}}
-		ps[last].ends[1] = pEnd{kind: endCross}
-		ps = append(ps, stub)
+	if end := e.ends[1]; end.kind == endJoint && st.held[end.node] != ps[len(ps)-1].cell {
+		ps = append(ps, sPiece{edge: ps[0].edge, cell: st.held[end.node], s0: e.total(),
+			s1: e.total()})
 	}
 	return ps
 }
@@ -858,6 +1075,15 @@ func (st *storeying) storeys(pieces []sPiece) []mapfile.Storey {
 					break
 				}
 			}
+			in, again := map[int]int{}, 0
+			for _, g := range gs {
+				for _, e := range groupEdges(pieces, groups[g]) {
+					if in[e]++; in[e] == 2 {
+						again = 1
+					}
+				}
+			}
+			st.told.count(toldOverAgain, again)
 			st.told.count(toldOver, 1)
 			st.told.worst(toldOver, st.cells[c].Middle, float32(len(gs)-3))
 			gs = gs[:3]
@@ -879,6 +1105,17 @@ func (st *storeying) storeys(pieces []sPiece) []mapfile.Storey {
 	}
 	st.told.count(toldStorey, len(out))
 	st.cover()
+	return out
+}
+
+// groupEdges are the edges a group's pieces are of, each once
+func groupEdges(pieces []sPiece, g sGroup) []int {
+	var out []int
+	for _, pi := range g.pieces {
+		if e := pieces[pi].edge; !slices.Contains(out, e) {
+			out = append(out, e)
+		}
+	}
 	return out
 }
 
@@ -960,11 +1197,14 @@ func (st *storeying) storey(pieces []sPiece, groups []sGroup, g int,
 				}
 				joints[pe.node] = len(s.Nodes)
 				node.Kind = mapfile.NodeJoint
-			case endCross:
-				q := pieces[pe.other]
-				other, level := q.cell, groups[q.group].level
-				if groups[q.group].dropped {
-					other = -1
+			case endCross, endGround:
+				other, level := pe.cell, uint8(0)
+				if pe.kind == endCross {
+					q := pieces[pe.other]
+					other, level = q.cell, groups[q.group].level
+					if groups[q.group].dropped {
+						other = -1
+					}
 				}
 				node.Kind = mapfile.NodeDead
 				if other >= 0 {
@@ -979,10 +1219,6 @@ func (st *storeying) storey(pieces []sPiece, groups []sGroup, g int,
 			case endLanding:
 				node.Kind = mapfile.NodeLanding
 				landings = append(landings, landing{len(s.Nodes), pe.head})
-				if !pe.head {
-					st.told.count(toldLanding, 1)
-					st.told.worst(toldLanding, at, 0)
-				}
 			default:
 				node.Kind = mapfile.NodeDead
 			}
