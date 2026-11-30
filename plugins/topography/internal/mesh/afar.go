@@ -37,6 +37,8 @@ var afarShader = render.NewMeshShaderWith("topography mesh lines afar",
 		{Name: "LineHeld", Size: 4},
 		{Name: "LineGone", Size: 4},
 		{Name: "LinePixel", Size: 1},
+		{Name: "LineStrays", Size: 4},
+		{Name: "LineStraysPast", Size: 4},
 	}).Instanced(2)
 
 // afarLines are the lines of the roads and the open water the overview's tiles keep, as the
@@ -124,8 +126,8 @@ func linesOf(level *mapfile.File, fc, fr int) (*afarLines, error) {
 func (r *Renderer) SetLines(l painter.Lines) { r.afarLook = l }
 
 const (
-	// afarRise is how far the ground from afar strays from a piece between its ends at the
-	// most, metres, and some: the shader's afarRise
+	// afarRise is how far the finest step of the ground from afar strays from a piece between
+	// its ends at the most, metres, and some: the shader's afarRise
 	afarRise = 2
 	// what a piece under the ground adds to its instance's rank, water and kind: past the
 	// kinds a byte tells
@@ -171,7 +173,8 @@ func (r *Renderer) drawAfar(t render.Target, cam camera.Camera, u render.Uniform
 	look := r.afarLook
 	r.afarSpans = r.afarSpans[:0]
 	for _, tile := range l.tiles {
-		if !tr.Shows(tile.box, 0, tile.low-afarRise, tile.high+afarRise, w, h, hole, holed) {
+		if !tr.Shows(tile.box, 0, tile.low-afarRise-r.ground.stray, tile.high+afarRise+
+			r.ground.stray, w, h, hole, holed) {
 			continue
 		}
 		// the ranks drawn there, the highest first: none thinned away where the tile is seen
@@ -204,8 +207,7 @@ func (r *Renderer) drawAfar(t render.Target, cam camera.Camera, u render.Uniform
 	r.setAfar("ViewSize", w, h)
 	r.setAfar("ViewAt", float32(at.X), float32(at.Y))
 	r.setAfar("LinePixel", pixelOf(field, w, h))
-	b := r.sectors.Bounds()
-	r.setAfar("MeshSectors", float32(b.Dx()), float32(b.Dy()), s.side, 1)
+	r.setAfar("MeshSectors", float32(s.cols), float32(s.rows), s.side, 1)
 	var seeing, up float32
 	var way [3]float32
 	if r.cfg.Air != nil {
@@ -232,7 +234,11 @@ func (r *Renderer) drawAfar(t render.Target, cam camera.Camera, u render.Uniform
 	r.setAfar("LineFloor", floor[:]...)
 	r.setAfar("LineHeld", held[:]...)
 	r.setAfar("LineGone", gone[:]...)
-	r.afarOpts.Images = [4]*render.Image{kinds, r.sectors}
+	var strays [8]float32
+	copy(strays[:], r.ground.strays)
+	r.setAfar("LineStrays", strays[:4]...)
+	r.setAfar("LineStraysPast", strays[4:]...)
+	r.afarOpts.Images = [4]*render.Image{kinds, r.band(s, 0)}
 	r.afarOpts.Depth, r.afarOpts.ReadDepth = t.Depth, t.Ground
 	r.afarOpts.Kept, r.afarOpts.Spans = l.kept, r.afarSpans
 	t.Screen.DrawMesh(nil, afarShader, &r.afarOpts)

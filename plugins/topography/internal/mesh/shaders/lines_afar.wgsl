@@ -16,9 +16,10 @@ struct Afar {
     @location(1) @interpolate(flat) look: vec4<f32>,
 }
 
-// how much higher or lower than the line between its ends' heights the ground from afar lies
-// along a piece at the most, metres: the bake splits a piece where it would stray further
-// (mosaic's lineRise), and the pixels it widens a piece's quad by at the most
+// how much higher or lower than the line between its ends' heights the finest step of the
+// ground from afar lies along a piece at the most, metres: the bake splits a piece where it
+// would stray further (mosaic's lineRise), and the pixels it widens a piece's quad by at the
+// most for it and a coarser step drawn in its place
 const afarRise = 2.0;
 const afarRiseMost = 16.0;
 // a dash of a line under the ground and the gap after it, pixels each at the least and twice
@@ -34,6 +35,21 @@ fn afarClip(p: vec3<f32>) -> vec4<f32> {
 fn afarPixel(c: vec4<f32>) -> vec2<f32> {
     let n = c.xy / c.w;
     return vec2<f32>((n.x + 1.0) * 0.5 * U.ViewSize.x, (1.0 - n.y) * 0.5 * U.ViewSize.y);
+}
+
+// afarStray is how far the step of the ground from afar drawn at p lies off the finest one at
+// the most, metres: each within its tolerance of the map (U.LineStrays, the first four steps',
+// and U.LineStraysPast), the sectors' word telling the step in alpha, from 1
+fn afarStray(p: vec2<f32>) -> f32 {
+    let k = u32(round(afarSector(p).a * 255.0));
+    if k <= 1u {
+        return 0.0;
+    }
+    var off = U.LineStraysPast[min(k, 8u) - 5u];
+    if k <= 4u {
+        off = U.LineStrays[k - 1u];
+    }
+    return off + U.LineStrays.x;
 }
 
 // afarSector is the sectors' word of the sector holding p
@@ -80,12 +96,25 @@ fn vs_main(@builtin(vertex_index) vid: u32, @location(0) ends: vec4<f32>,
     if long > 1e-3 {
         way = (b - a) / long;
     }
-    let pad = max(look.z * scale, U.LineFloor[rank] * 0.5) + 0.75 +
-        min(afarRise * scale, afarRiseMost);
     let across = vec2<f32>(-way.y, way.x);
+    // the pixels a vertical world unit moves the ground at either end along the piece and across
+    // it: the ground drawn off the piece's heights lies so far off its quad, none from above
+    var up = vec2<f32>(scale);
+    let u0 = afarClip(vec3<f32>(ends.xy, look.x + 1.0));
+    let u1 = afarClip(vec3<f32>(ends.zw, look.y + 1.0));
+    if u0.w > 0.0 && u1.w > 0.0 {
+        let d0 = afarPixel(u0) - a;
+        let d1 = afarPixel(u1) - b;
+        up = max(abs(vec2<f32>(dot(d0, way), dot(d0, across))),
+            abs(vec2<f32>(dot(d1, way), dot(d1, across))));
+    }
+    let stray = max(afarStray(ends.xy), afarStray(ends.zw));
+    let lift = min((afarRise + stray) * up, vec2<f32>(afarRiseMost));
+    let width = max(look.z * scale, U.LineFloor[rank] * 0.5) + 0.75;
+    let pad = vec2<f32>(width) + lift;
     var along = array<f32, 6>(0.0, 1.0, 0.0, 1.0, 1.0, 0.0);
     var side = array<f32, 6>(-1.0, -1.0, 1.0, -1.0, 1.0, 1.0);
-    let px = a + way * (along[vid] * (long + 2.0 * pad) - pad) + across * (side[vid] * pad);
+    let px = a + way * (along[vid] * (long + 2.0 * pad.x) - pad.x) + across * (side[vid] * pad.y);
     s.clip = vec4<f32>(px.x / U.ViewSize.x * 2.0 - 1.0, 1.0 - px.y / U.ViewSize.y * 2.0, 0.0,
         1.0);
     return s;

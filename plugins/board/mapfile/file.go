@@ -3,7 +3,9 @@ package mapfile
 import (
 	"fmt"
 	"io/fs"
+	"maps"
 	"path"
+	"slices"
 
 	"github.com/kjkrol/aabbworld/geom"
 	"go.yaml.in/yaml/v3"
@@ -78,6 +80,7 @@ type manifest struct {
 type groundPart struct {
 	Format     uint32             `yaml:"format"`
 	Tolerances map[string]float32 `yaml:"tolerances"`
+	Afar       map[int]float32    `yaml:"afar"`
 }
 
 // linesPart is what a manifest says of the lines its overview's tiles keep
@@ -266,11 +269,34 @@ func (l *File) GroundKept() (map[string]float32, bool, error) {
 	if l.tiles == nil || l.tiles.ground == nil {
 		return nil, false, nil
 	}
-	if f := l.tiles.ground.Format; f != groundFormat {
+	switch f := l.tiles.ground.Format; {
+	case f == 3:
+		return nil, true, fmt.Errorf("board: the level's ground is of format 3, where this "+
+			"reader reads %d: write its grounds from afar anew (gramap -afar)", groundFormat)
+	case f != groundFormat:
 		return nil, true, fmt.Errorf("board: the level's ground is of format %d, where this "+
 			"reader reads %d: bake it anew", f, groundFormat)
 	}
 	return l.tiles.ground.Tolerances, true, nil
+}
+
+// AfarTiers is the tiers whose tiles keep the ground told from afar, a step each, the finest
+// first: its one mesh a tile (GroundOf), drawn at L5; none where the tiles keep no ground.
+func (l *File) AfarTiers() []int {
+	if l.tiles == nil || l.tiles.ground == nil {
+		return nil
+	}
+	return slices.Sorted(maps.Keys(l.tiles.ground.Afar))
+}
+
+// AfarTolerances is how far from the map's heights each step of the ground told from afar may
+// lie, world units, in the order of AfarTiers.
+func (l *File) AfarTolerances() []float32 {
+	var out []float32
+	for _, tier := range l.AfarTiers() {
+		out = append(out, l.tiles.ground.Afar[tier])
+	}
+	return out
 }
 
 // BoardWithin is the board the tiles a box overlaps carry, laid by the rules of the version

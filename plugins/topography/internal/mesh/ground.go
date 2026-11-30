@@ -15,18 +15,20 @@ import (
 	"github.com/kjkrol/gram/render"
 )
 
-// farTier is the tier of a level's tiles keeping its ground told from afar
-const farTier = 3
-
 // Ground is a level's ground as its tiles keep it drawn ahead (board/mapfile's ground.bin): its
-// meshes read on workers of their own as the frames ask for them, the ground from afar all
-// read as it is made, and the ground's height anywhere through the finest mesh read there.
-// Safe for concurrent use.
+// meshes read on workers of their own as the frames ask for them, the ground from afar's
+// coarsest step all read as it is made, and the ground's height anywhere through the finest
+// mesh read there. Safe for concurrent use.
 type Ground struct {
 	level      *mapfile.File
 	side       float32
 	cols, rows int
-	far        []*part
+	// the tiers keeping the ground from afar, a step each, the finest first, how far each lies
+	// off the map at the most and a coarser one off the finest, and the meshes of the coarsest
+	steps  []int
+	strays []float32
+	stray  float32
+	far    []*part
 	// the ground from afar in one mesh, drawn by the ranges of its tiles; nil where its
 	// vertices cannot be told from one corner and base
 	afar      *joined
@@ -67,10 +69,11 @@ type found struct {
 }
 
 // unit is a tile's meshes drawn at a level of the standard scale, or at one of the strategic:
-// a mesh drawn at both is in both
+// a mesh drawn at both is in both; or a tile's of a step of the ground from afar, from 1
 type unit struct {
 	col, row int
 	coarse   bool
+	afar     int
 }
 
 // meshes are the meshes of a unit read, and the frame they were last drawn in
@@ -97,8 +100,8 @@ type part struct {
 	buckets buckets
 }
 
-// New is the ground the tiles of level keep, the ground from afar read whole on every
-// processor; a level whose tiles keep none, or keep it in another format, is refused.
+// New is the ground the tiles of level keep, the ground from afar's coarsest step read whole on
+// every processor; a level whose tiles keep none, or keep it in another format, is refused.
 func New(level *mapfile.File) (*Ground, error) {
 	if _, ok, err := level.GroundKept(); err != nil || !ok {
 		if err == nil {
@@ -109,9 +112,16 @@ func New(level *mapfile.File) (*Ground, error) {
 	side, _ := level.Tiled()
 	g := &Ground{level: level, side: side, cols: int(f32.Ceil(level.Width / side)),
 		rows: int(f32.Ceil(level.Height / side)), read: map[unit]*meshes{},
-		asked: map[unit]bool{}, broken: map[unit]bool{}, jobs: make(chan unit, 4096)}
-	far := side * (1 << farTier)
-	fc, fr := int(f32.Ceil(level.Width/far)), int(f32.Ceil(level.Height/far))
+		asked: map[unit]bool{}, broken: map[unit]bool{}, jobs: make(chan unit, 4096),
+		steps: level.AfarTiers(), strays: level.AfarTolerances()}
+	for _, t := range g.strays[min(1, len(g.strays)):] {
+		g.stray = max(g.stray, t+g.strays[0])
+	}
+	var fc, fr, tier int
+	if len(g.steps) > 0 {
+		tier = g.steps[len(g.steps)-1]
+		fc, fr = g.across(tier)
+	}
 	tiles := make([][]*part, fc*fr)
 	errs := make([]error, len(tiles))
 	next := make(chan int)
@@ -119,7 +129,7 @@ func New(level *mapfile.File) (*Ground, error) {
 	for range runtime.GOMAXPROCS(0) {
 		wg.Go(func() {
 			for i := range next {
-				tiles[i], errs[i] = g.parts(farTier, i%fc, i/fc, func(*mapfile.GroundMesh) bool {
+				tiles[i], errs[i] = g.parts(tier, i%fc, i/fc, func(*mapfile.GroundMesh) bool {
 					return true
 				})
 			}
@@ -148,7 +158,8 @@ func New(level *mapfile.File) (*Ground, error) {
 	if g.land, err = level.Land(); err != nil {
 		return nil, err
 	}
-	if g.lined, err = linesOf(level, fc, fr); err != nil {
+	lc, lr := g.across(mapfile.Overview)
+	if g.lined, err = linesOf(level, lc, lr); err != nil {
 		return nil, err
 	}
 	for range max(runtime.GOMAXPROCS(0)/2, 1) {
@@ -157,11 +168,18 @@ func New(level *mapfile.File) (*Ground, error) {
 	return g, nil
 }
 
+// across is how many tiles of a tier run across the level and down it
+func (g *Ground) across(tier int) (cols, rows int) {
+	side := g.side * float32(int(1)<<tier)
+	return int(f32.Ceil(g.level.Width / side)), int(f32.Ceil(g.level.Height / side))
+}
+
 // Span is the lowest and the highest the ground from afar lies.
 func (g *Ground) Span() (low, high float32) { return g.low, g.high }
 
 // HeightAt is the ground's height at p through the finest mesh read there: a tile's mesh of
-// the standard scale, of the strategic one, or the ground from afar; 0 where none lies.
+// the standard scale, of the strategic one, or of the finest step of the ground from afar; 0
+// where none lies.
 func (g *Ground) HeightAt(p geom.Vec) float32 {
 	bx, by := math.Float32bits(p.X), math.Float32bits(p.Y)
 	slot := &g.found[(bx*0x9e3779b1^by*0x85ebca77)>>(32-foundBits)]
@@ -186,7 +204,7 @@ func (g *Ground) heightAt(p geom.Vec) float32 {
 	g.mu.Lock()
 	var best *part
 	for _, coarse := range [2]bool{false, true} {
-		if m := g.read[unit{col, row, coarse}]; m != nil && best == nil {
+		if m := g.read[unit{col, row, coarse, 0}]; m != nil && best == nil {
 			for _, q := range m.parts {
 				if within(q.square, p) {
 					best = q
@@ -205,6 +223,25 @@ func (g *Ground) heightAt(p geom.Vec) float32 {
 	if g.land != nil && !g.land.Holds(p) {
 		return 0
 	}
+	best = nil
+	g.mu.Lock()
+	for k := 1; k < len(g.steps) && best == nil; k++ {
+		side := g.side * float32(int(1)<<g.steps[k-1])
+		if m := g.read[unit{int(p.X / side), int(p.Y / side), false, k}]; m != nil {
+			for _, q := range m.parts {
+				if within(q.square, p) {
+					best = q
+					break
+				}
+			}
+		}
+	}
+	g.mu.Unlock()
+	if best != nil {
+		if h, ok := best.heightAt(p); ok {
+			return h
+		}
+	}
 	for _, q := range g.far {
 		if within(q.square, p) {
 			h, _ := q.heightAt(p)
@@ -220,7 +257,7 @@ func (g *Ground) heightIn(box geom.AABB, coarse bool, p geom.Vec) float32 {
 	col, row := int((box.TopLeft.X+1e-3)/g.side), int((box.TopLeft.Y+1e-3)/g.side)
 	g.mu.Lock()
 	var in *part
-	if m := g.read[unit{col, row, coarse}]; m != nil {
+	if m := g.read[unit{col, row, coarse, 0}]; m != nil {
 		for _, q := range m.parts {
 			if meets(q.square, box) && within(q.square, p) {
 				in = q
@@ -244,7 +281,11 @@ func within(b geom.AABB, p geom.Vec) bool {
 
 // ask has the meshes of u read, unless they are, are being read or failed to be
 func (g *Ground) ask(u unit) {
-	if u.col < 0 || u.row < 0 || u.col >= g.cols || u.row >= g.rows {
+	cols, rows := g.cols, g.rows
+	if u.afar > 0 {
+		cols, rows = g.across(g.steps[u.afar-1])
+	}
+	if u.col < 0 || u.row < 0 || u.col >= cols || u.row >= rows {
 		return
 	}
 	g.mu.Lock()
@@ -271,13 +312,25 @@ func (g *Ground) meshesOf(u unit, frame uint64) []*part {
 	return m.parts
 }
 
+// meshesRead is the meshes of u read and whether they are, marked drawn in frame
+func (g *Ground) meshesRead(u unit, frame uint64) ([]*part, bool) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	m := g.read[u]
+	if m == nil {
+		return nil, false
+	}
+	m.used = frame
+	return m.parts, true
+}
+
 // strategic is the box of tiles whose meshes at the strategic scale are read, the least column
 // and row and the most, whole; false none is
 func (g *Ground) strategic() (box [4]int, ok bool) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	for u := range g.read {
-		if !u.coarse {
+		if !u.coarse || u.afar > 0 {
 			continue
 		}
 		if !ok {
@@ -314,8 +367,15 @@ func (g *Ground) count() (read, asked int) {
 
 func (g *Ground) work() {
 	for u := range g.jobs {
-		parts, err := g.parts(0, u.col, u.row, func(m *mapfile.GroundMesh) bool {
-			if u.coarse {
+		tier := 0
+		if u.afar > 0 {
+			tier = g.steps[u.afar-1]
+		}
+		parts, err := g.parts(tier, u.col, u.row, func(m *mapfile.GroundMesh) bool {
+			switch {
+			case u.afar > 0:
+				return true
+			case u.coarse:
 				return lod.Level(m.Coarsest) >= lod.L4
 			}
 			return lod.Level(m.Finest) < lod.L4

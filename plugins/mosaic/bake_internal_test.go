@@ -1,8 +1,11 @@
 package mosaic
 
 import (
+	"bytes"
+	"fmt"
 	"math"
 	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 
@@ -211,53 +214,56 @@ func TestABakedLevelKeepsTheGroundAsItIsDrawn(t *testing.T) {
 	}
 }
 
-// TestTheGroundFromAfarStandsOnTheReliefsSparsePointsTheHeightsNeed holds the ground from
-// afar a level's overview keeps to the relief's points of the rung no nearer than Baking.Far,
-// standing where they tell the heights past the overview's tolerance, and of the rung over
-// it: those points and no others are its cells, none of a road's but where Baking.Afar asks.
+// TestTheGroundFromAfarStandsOnTheReliefsSparsePointsTheHeightsNeed holds each step of the
+// ground from afar, a tier's tiles, to the relief's points of its rungs, standing where they
+// tell the heights past its tolerance, and of its sparsest: those points and no others are its
+// cells, none of a road's but where Baking.Afar asks.
 func TestTheGroundFromAfarStandsOnTheReliefsSparsePointsTheHeightsNeed(t *testing.T) {
 	m, n, dir := bakedFunchal(t)
 	m = m.filled()
 	b := Baking{}.filled(m)
 	world := geom.NewAABB(geom.NewVec(0, 0), geom.NewVec(funchalSide, funchalSide))
-	from := 0
-	for m.Apart*float32(int(1)<<from) < b.Far {
-		from++
+	steps := b.steps(m)
+	if len(steps) != 5 || steps[0].tier != 1 || steps[0].from != 2 || steps[0].sparsest != 5 ||
+		steps[0].tolerance != 2 || steps[3].sparsest != 7 || steps[4].from != 6 ||
+		steps[4].sparsest != 7 || steps[4].tolerance != b.Tolerances[lod.L5] {
+		t.Fatalf("the steps from afar %+v", steps)
 	}
-	want := map[geom.Vec]bool{}
-	for _, p := range plane.Coarse(world, m.Apart, m.Seed, m.Ground, from+2, from) {
-		if p.Keep >= b.Tolerances[lod.L5] {
-			want[p.At] = true
-		}
-	}
-	sites := func(dir string) (map[geom.Vec]bool, int) {
+	// sites are a step's cells' points over the level, those of a road's counted apart
+	sites := func(dir string, s afarStep) (map[geom.Vec]bool, int) {
 		read, err := mapfile.Load(os.DirFS(dir), "level.yaml")
 		if err != nil {
 			t.Fatal(err)
 		}
-		far, err := read.GroundOf(mapfile.Overview, 0, 0)
-		if err != nil || far == nil || len(far.Meshes) != 1 || far.Read(0) != nil {
-			t.Fatalf("the ground from afar: %v, %v", far, err)
+		if tiers := read.AfarTiers(); len(tiers) != len(steps) {
+			t.Fatalf("the manifest tells the ground from afar in the tiers %v", tiers)
 		}
-		ms := &far.Meshes[0]
-		if lod.Level(ms.Finest) != lod.L5 || lod.Level(ms.Coarsest) != lod.L5 {
-			t.Errorf("the ground from afar drawn from L%d to L%d", ms.Finest, ms.Coarsest)
-		}
+		side := m.Tile * float32(int(1)<<s.tier)
+		across := int(math.Ceil(funchalSide / float64(side)))
 		out, roads := map[geom.Vec]bool{}, 0
-		for k := 0; k < len(ms.Indices); k += 3 {
-			// a cell's fan: its point first
-			v := far.Vertex(ms, int(ms.Indices[k]))
-			if Kind(v.Kind) != Ground {
-				roads++
-				continue
+		for i := range across * across {
+			far, err := read.GroundOf(s.tier, i%across, i/across)
+			if err != nil || far == nil || len(far.Meshes) != 1 || far.Read(0) != nil {
+				t.Fatalf("the ground from afar of tier %d: %v, %v", s.tier, far, err)
 			}
-			if inSquare(v.At, world) {
-				out[v.At] = true
+			ms := &far.Meshes[0]
+			if lod.Level(ms.Finest) != lod.L5 || lod.Level(ms.Coarsest) != lod.L5 {
+				t.Errorf("the ground from afar drawn from L%d to L%d", ms.Finest, ms.Coarsest)
+			}
+			for k := 0; k < len(ms.Indices); k += 3 {
+				// a cell's fan: its point first
+				v := far.Vertex(ms, int(ms.Indices[k]))
+				if Kind(v.Kind) != Ground {
+					roads++
+					continue
+				}
+				if inSquare(v.At, ms.Square) && inSquare(v.At, world) {
+					out[v.At] = true
+				}
 			}
 		}
 		return out, roads
 	}
-	got, roads := sites(dir)
 	near := func(at geom.Vec, in map[geom.Vec]bool) bool {
 		for o := range in {
 			if d := at.Sub(o); d.X*d.X+d.Y*d.Y < 1.0/64/64 {
@@ -266,54 +272,192 @@ func TestTheGroundFromAfarStandsOnTheReliefsSparsePointsTheHeightsNeed(t *testin
 		}
 		return false
 	}
-	for at := range want {
-		if !near(at, got) {
-			t.Errorf("the point at %v stands from afar, the ground from afar has no cell round it",
-				at)
-		}
-	}
-	for at := range got {
-		if !near(at, want) {
-			t.Errorf("the ground from afar has a cell round %v, no point standing from afar", at)
-		}
-		for o := range got {
-			if d := at.Sub(o); o != at && d.X*d.X+d.Y*d.Y < b.Far*b.Far*0.99 {
-				t.Errorf("the ground from afar's points at %v and %v stand nearer than %g", at, o,
-					b.Far)
+	// stands holds each step to the points standing over ground and says how many tier 1 has
+	stands := func(ground func(geom.Vec) float32) int {
+		standing := 0
+		for _, s := range steps {
+			want := map[geom.Vec]bool{}
+			for _, p := range plane.Coarse(world, m.Apart, m.Seed, ground, s.sparsest+1,
+				s.from) {
+				if p.Keep >= s.tolerance {
+					want[p.At] = true
+				}
 			}
+			got, roads := sites(dir, s)
+			for at := range want {
+				if !near(at, got) {
+					t.Errorf("the point at %v stands in tier %d, its ground has no cell round "+
+						"it", at, s.tier)
+				}
+			}
+			least := m.Apart * float32(int(1)<<s.from)
+			for at := range got {
+				if !near(at, want) {
+					t.Errorf("tier %d's ground has a cell round %v, no point standing there",
+						s.tier, at)
+				}
+				for o := range got {
+					if d := at.Sub(o); o != at && d.X*d.X+d.Y*d.Y < least*least*0.99 {
+						t.Errorf("tier %d's points at %v and %v stand nearer than %g", s.tier,
+							at, o, least)
+					}
+				}
+			}
+			if len(want) == 0 || roads > 0 {
+				t.Errorf("tier %d's ground stands on %d points, %d of its triangles a road's",
+					s.tier, len(want), roads)
+			}
+			if s.tier == 1 {
+				standing = len(got)
+			}
+			t.Logf("tier %d: %d points no nearer than %g m", s.tier, len(got), least)
 		}
+		return standing
 	}
-	if len(want) == 0 || roads > 0 {
-		t.Errorf("the ground from afar stands on %d points, %d of its triangles a road's",
-			len(want), roads)
-	}
-	// on level ground the sparser rung alone stands
+	relief := stands(m.Ground)
+	// on level ground the sparsest rung stands alone but where too few round a point tell a plane
 	level := m
 	level.Ground = func(geom.Vec) float32 { return 3 }
 	k := &baking{m: level, n: n, b: b, width: funchalSide, height: funchalSide, tiles: m.level,
 		step: m.level.HeightStep()}
-	if err := k.afar(dir); err != nil {
+	if _, err := k.afar(dir); err != nil {
 		t.Fatal(err)
 	}
-	flat, _ := sites(dir)
-	for at := range flat {
-		for o := range flat {
-			if d := at.Sub(o); o != at && d.X*d.X+d.Y*d.Y < 4*b.Far*b.Far*0.99 {
-				t.Errorf("on level ground the points at %v and %v stand nearer than %g", at, o,
-					2*b.Far)
-			}
-		}
+	if flat := stands(level.Ground); flat >= relief {
+		t.Errorf("tier 1 stands on %d points on level ground, %d over the relief", flat, relief)
 	}
 	// the roads asked for lie over it
 	k.m, k.b = m, Baking{Afar: MainRoad}.filled(m)
-	if err := k.afar(dir); err != nil {
+	if _, err := k.afar(dir); err != nil {
 		t.Fatal(err)
 	}
-	if _, roads = sites(dir); roads == 0 {
+	if _, roads := sites(dir, steps[0]); roads == 0 {
 		t.Error("the main roads asked for lie nowhere over the ground from afar")
 	}
-	t.Logf("the ground from afar: %d points no nearer than %g m, %d on level ground", len(got),
-		b.Far, len(flat))
+}
+
+// TestEveryStepFromAfarKeepsTheGroundOfItsTier bakes testdata/flat with covers and a coastline
+// round its hill: each step's tier keeps a mesh a tile drawn at L5, its vertices within half as
+// much again as the step's tolerance of the map's heights (the last, whose points cannot tell
+// L5's everywhere, within a quarter of their spacing), its shore, where its sea's triangles meet
+// its land's, within a quarter of the step's spacing of the coastline at the median, a coast
+// lower than its tolerance, and no nearer than a finer step's; and
+// the ground from afar written alone over the level baked, a window a tile, is what the bake
+// wrote.
+func TestEveryStepFromAfarKeepsTheGroundOfItsTier(t *testing.T) {
+	cover := func(c mapfile.Cell) uint8 {
+		if c.Height > 30 {
+			return 3
+		}
+		return uint8(int(c.Middle.X/64) % 3)
+	}
+	b := Baking{Cover: cover}
+	dir := t.TempDir()
+	read := bakedFlatIn(t, coastedFlat(t), dir, b)
+	m, err := Load(os.DirFS(dir), "level.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m = m.filled()
+	steps := b.filled(m).steps(m)
+	if tiers := read.AfarTiers(); len(steps) != 4 || !slices.Equal(tiers, []int{1, 2, 3, 4}) {
+		t.Fatalf("the ground from afar in the tiers %v, %d steps", tiers, len(steps))
+	}
+	step := read.HeightStep()
+	kept := map[string][]byte{}
+	finer := 0.0
+	for _, s := range steps {
+		side := m.Tile * float32(int(1)<<s.tier)
+		across := int(math.Ceil(2048 / float64(side)))
+		sea, land := map[geom.Vec]bool{}, map[geom.Vec]bool{}
+		worst, triangles := float32(0), 0
+		for i := range across * across {
+			col, row := i%across, i/across
+			g, err := read.GroundOf(s.tier, col, row)
+			if err != nil || g == nil || len(g.Meshes) != 1 || g.Read(0) != nil {
+				t.Fatalf("tier %d's tile %d_%d keeps %v: %v", s.tier, col, row, g, err)
+			}
+			ms := &g.Meshes[0]
+			if lod.Level(ms.Finest) != lod.L5 || lod.Level(ms.Coarsest) != lod.L5 {
+				t.Errorf("tier %d drawn from L%d to L%d", s.tier, ms.Finest, ms.Coarsest)
+			}
+			triangles += len(ms.Indices) / 3
+			for v := range len(ms.Vertices) / mapfile.VertexWords {
+				at := g.Vertex(ms, v)
+				worst = max(worst, f32.Abs(at.Height-m.Ground(at.At)))
+				if Kind(at.Kind) == Sea {
+					sea[at.At] = true
+				} else {
+					land[at.At] = true
+				}
+			}
+			file := filepath.Join(dir, fmt.Sprint(s.tier), fmt.Sprintf("%d_%d", col, row),
+				"ground.bin")
+			if kept[file], err = os.ReadFile(file); err != nil {
+				t.Fatal(err)
+			}
+		}
+		// the shore: where the sea's triangles meet the land's
+		var shore []geom.Vec
+		for at := range sea {
+			if land[at] {
+				shore = append(shore, at)
+			}
+		}
+		spacing := m.Apart * float32(int(1)<<s.from)
+		// a cell's corner lies between points, which tell the heights to the tolerance
+		bound := 1.5 * s.tolerance
+		if s == steps[len(steps)-1] {
+			bound = max(bound, spacing/4)
+		}
+		if worst > bound+step {
+			t.Errorf("tier %d lies %g m off the map's heights, its bound %g", s.tier, worst,
+				bound)
+		}
+		var off []float64
+		for _, at := range shore {
+			// the road along the north runs over the sea
+			if at.Y > 200 {
+				off = append(off, fromRing(circleCoast(), at))
+			}
+		}
+		slices.Sort(off)
+		if len(off) == 0 {
+			t.Fatalf("tier %d has no shore", s.tier)
+		}
+		if median := off[len(off)/2]; median > float64(spacing/4) || median < finer {
+			t.Errorf("tier %d's shore off the coastline by %.1f m at the median, the finer "+
+				"one's by %.1f", s.tier, median, finer)
+		}
+		t.Logf("tier %d's shore off the coastline: median %.1f m, most %.1f", s.tier,
+			off[len(off)/2], off[len(off)-1])
+		finer = off[len(off)/2]
+		t.Logf("tier %d: %d triangles, %g m off the map at the most", s.tier, triangles, worst)
+	}
+	manifest, err := os.ReadFile(filepath.Join(dir, "level.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for file := range kept {
+		if err := os.Remove(file); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sideWas := bakeSide
+	bakeSide = 128
+	defer func() { bakeSide = sideWas }()
+	if err := KeepAfar(m, nil, dir, "level.yaml", b); err != nil {
+		t.Fatal(err)
+	}
+	for file, want := range kept {
+		if got, err := os.ReadFile(file); err != nil || !bytes.Equal(got, want) {
+			t.Errorf("%s written alone: %d bytes, %d baked (%v)", file, len(got), len(want), err)
+		}
+	}
+	if again, err := os.ReadFile(filepath.Join(dir, "level.yaml")); err != nil ||
+		!bytes.Equal(again, manifest) {
+		t.Errorf("the manifest written alone:\n%s\nbaked:\n%s", again, manifest)
+	}
 }
 
 // drawsBoardWithin reports whether any of a drawing's triangles touching a box is of the board

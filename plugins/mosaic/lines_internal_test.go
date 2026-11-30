@@ -48,7 +48,7 @@ func linedFlat(t *testing.T) fs.FS {
 
 // TestABakedOverviewKeepsTheRoadsAndStreamsLines bakes testdata/flat with a stream, a primary
 // road and its tunnel: its overview's tile keeps the lines of the roads at their ranks and of
-// the stream as water, at the heights of the ground told from afar, the tunnel's alone as
+// the stream as water, at the heights of the finest step from afar, the tunnel's alone as
 // running under the ground, and writing them alone into the level baked keeps them as the bake
 // did.
 func TestABakedOverviewKeepsTheRoadsAndStreamsLines(t *testing.T) {
@@ -61,13 +61,16 @@ func TestABakedOverviewKeepsTheRoadsAndStreamsLines(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	far, err := read.GroundOf(mapfile.Overview, 0, 0)
-	if err != nil || far == nil {
-		t.Fatalf("the ground from afar: %v, %v", far, err)
-	}
 	var tris []keptTriangle
-	for _, ts := range keptTriangles(t, far) {
-		tris = append(tris, ts...)
+	finest := read.AfarTiers()[0]
+	for i := range 4 {
+		far, err := read.GroundOf(finest, i%2, i/2)
+		if err != nil || far == nil {
+			t.Fatalf("the finest step from afar: %v, %v", far, err)
+		}
+		for _, ts := range keptTriangles(t, far) {
+			tris = append(tris, ts...)
+		}
 	}
 	near := func(at geom.Vec, line ...geom.Vec) bool {
 		for i := 1; i < len(line); i++ {

@@ -94,7 +94,8 @@
 // hex board the cells' tops alone from L3, a quad a sector at L5; over a mapped grid the level's
 // mesh of the sector's square drawn at the level, read as it is first seen, the coarser drawn till
 // it is, at L5 by the frame budget's shift the strategic mesh where it is read (as a lattice draws
-// such a sector in its own lattice, coarser), else the ground from afar, the cells' edges the level
+// such a sector in its own lattice, coarser), else the step of the ground from afar its scale asks
+// for (view.View.Scale), a coarser one till that is read, the cells' edges the level
 // keeps drawn on it from L2 in as the board's grid), the skirt to the horizon as at L5, turning
 // into the fog before its sight's end; from L4 the sheet of what stands there (world.Read.Sheet)
 // rises over the ground as relief in the frame's light, at L5 in half, the skirt bare; a camera
