@@ -444,9 +444,11 @@ func (b *builder) slopeFoot(sd side, at, left xy, far float64) []row {
 	from := math.Abs(float64(crest.off))
 	// as far as the ground lies off there: on a hillside gentler than one in one it settles
 	d := 0.0
+	// the ground as the roads off it hold it: a bank under a deck ends under it
+	ground := func(p xy) float32 { return b.cfg.Off.Held(p.vec(), b.cfg.Ground(p.vec())) }
 	for range 16 {
 		p := at.add(left.mul(sd.sign * (from + d)))
-		d = math.Min(margin, math.Abs(float64(b.cfg.Ground(p.vec()))-top))
+		d = math.Min(margin, math.Abs(float64(ground(p))-top))
 	}
 	if d < bankLeast {
 		return []row{crest}
@@ -460,7 +462,7 @@ func (b *builder) slopeFoot(sd side, at, left xy, far float64) []row {
 	p := at.add(left.mul(sd.sign * (from + d)))
 	foot.slope = true
 	foot.off = float32(sd.sign * (from + d))
-	foot.lift = b.cfg.Ground(p.vec()) - b.ground(at)
+	foot.lift = ground(p) - b.ground(at)
 	if d < amidLeast || !sd.whole {
 		return []row{crest, foot}
 	}

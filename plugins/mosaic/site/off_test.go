@@ -417,3 +417,24 @@ func TestARoadRunningAlongUnderADeckIsCutAllAlongIt(t *testing.T) {
 		t.Errorf("under the deck the road along it stands at %g, want %g", got, want)
 	}
 }
+
+func TestABankUnderADeckEndsUnderItNotOnTheGroundAsItWas(t *testing.T) {
+	n := levels(t)
+	o := site.OffGround(n, rising)
+	d := deckAt(t, o, geom.NewVec(200, 240))
+	from, _ := d.Along(0)
+	b := site.Lay(n, site.Config{Ground: rising, Off: o})
+	seen := 0
+	for _, p := range b.Points {
+		if f32.Abs(p.At.X-200) > d.Half || p.At.Y < 250 || p.At.Y > 350 {
+			continue
+		}
+		seen++
+		if top := d.Height(p.At.Y-from.Y, 0) - 2; p.Height > top+0.05 {
+			t.Errorf("the board's point at %v stands at %g under a deck at %g", p.At, p.Height, top+2)
+		}
+	}
+	if seen == 0 {
+		t.Fatal("no point of the board under the deck")
+	}
+}
