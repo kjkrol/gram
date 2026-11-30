@@ -1284,11 +1284,12 @@ func (k *baking) keepCells(dir string) error {
 	return nil
 }
 
-// afarStep is a step of the ground told from afar: the tier whose tiles keep it, the relief's rung
-// its points stand on at the least and how far from the map's heights it may lie
+// afarStep is a step of the ground told from afar: the tier whose tiles keep it, the relief's
+// rungs its points stand on, from the finest to the sparsest, which stands whole, and how far
+// from the map's heights it may lie
 type afarStep struct {
-	tier, from int
-	tolerance  float32
+	tier, from, sparsest int
+	tolerance            float32
 }
 
 // steps are the ground told from afar's, the finest first in tier 1: from the relief's rung no
@@ -1309,14 +1310,16 @@ func (b Baking) steps(m Map) []afarStep {
 		if from == last {
 			tolerance = b.Tolerances[lod.L5]
 		}
-		out = append(out, afarStep{tier: len(out) + 1, from: from, tolerance: tolerance})
+		out = append(out, afarStep{tier: len(out) + 1, from: from,
+			sparsest: min(from+3, last+1), tolerance: tolerance})
 	}
 	return out
 }
 
 // afar bakes the ground told from afar into its steps' tiles and says their tiers, none
-// where the level has no overview: each step the relief's points of its rung, standing only
-// where the heights need them at its tolerance, and of the rung over it, with the map's
+// where the level has no overview: each step the relief's points of its rungs, standing only
+// where the heights need them at its tolerance, and of its sparsest, the shore's pairs holding
+// its coastlines no farther apart along them than its points, with the map's
 // heights at the points and the roads Baking.Afar keeps over them, a mesh a tile; laid a window
 // of tiles at a time on the workers, a window as many points as one of the sectors' bake
 func (k *baking) afar(dir string) ([]int, error) {
@@ -1383,7 +1386,7 @@ func (k *baking) afarWindow(dir string, s afarStep, col, row, cols, rows int, un
 	apart := k.m.Apart * float32(int(1)<<s.from)
 	// a cell's point lies no farther from any place of it than the sparsest rung stands apart,
 	// and a cell reaching a tile's is told by points as far again round it
-	margin := max(viewMargin, 2*apart+meshBand)
+	margin := max(viewMargin, k.m.Apart*float32(int(1)<<s.sparsest)+meshBand)
 	core := clip(geom.NewAABB(geom.NewVec(float32(col)*side, float32(row)*side),
 		geom.NewVec(float32(col+cols)*side, float32(row+rows)*side)), world)
 	area := clip(grown(core, 2*margin), world)
@@ -1396,11 +1399,32 @@ func (k *baking) afarWindow(dir string, s afarStep, col, row, cols, rows int, un
 			return err
 		}
 	}
-	terrain := plane.Coarse(area, k.m.Apart, k.m.Seed, k.m.Ground, s.from+2, s.from)
+	terrain := plane.Coarse(area, k.m.Apart, k.m.Seed, k.m.Ground, s.sparsest+1, s.from)
+	var wet []plane.Point
+	if c := k.m.coast; c != nil {
+		// the shore's pairs hold the coastline as the finest tier's do, the ground's own
+		// points standing back from it, those in the sea a step under the land
+		var dry []plane.Point
+		dry, wet = c.pairs(area, world, apart, k.m.Ground)
+		kept := terrain[:0]
+		for _, p := range terrain {
+			if c.near(p.At, apart/2) {
+				continue
+			}
+			if !c.land(p.At) {
+				p.Step = seaStep
+			}
+			kept = append(kept, p)
+		}
+		terrain = append(kept, dry...)
+	}
 	for i := range terrain {
 		terrain[i].Drawn = true
 	}
 	fp.Put(plane.TerrainPart(1<<kindBits), terrain...)
+	if len(wet) > 0 {
+		fp.Put(originOf(uint64(Kinds)+1, Ground)|shoreWet, wet...)
+	}
 	updated(fp)
 	for r := row; r < row+rows; r++ {
 		for c := col; c < col+cols; c++ {

@@ -215,17 +215,18 @@ func TestABakedLevelKeepsTheGroundAsItIsDrawn(t *testing.T) {
 }
 
 // TestTheGroundFromAfarStandsOnTheReliefsSparsePointsTheHeightsNeed holds each step of the
-// ground from afar, a tier's tiles, to the relief's points of its rung, standing where they
-// tell the heights past its tolerance, and of the rung over it: those points and no others are
-// its cells, none of a road's but where Baking.Afar asks.
+// ground from afar, a tier's tiles, to the relief's points of its rungs, standing where they
+// tell the heights past its tolerance, and of its sparsest: those points and no others are its
+// cells, none of a road's but where Baking.Afar asks.
 func TestTheGroundFromAfarStandsOnTheReliefsSparsePointsTheHeightsNeed(t *testing.T) {
 	m, n, dir := bakedFunchal(t)
 	m = m.filled()
 	b := Baking{}.filled(m)
 	world := geom.NewAABB(geom.NewVec(0, 0), geom.NewVec(funchalSide, funchalSide))
 	steps := b.steps(m)
-	if len(steps) != 5 || steps[0].tier != 1 || steps[0].from != 2 || steps[0].tolerance != 2 ||
-		steps[4].from != 6 || steps[4].tolerance != b.Tolerances[lod.L5] {
+	if len(steps) != 5 || steps[0].tier != 1 || steps[0].from != 2 || steps[0].sparsest != 5 ||
+		steps[0].tolerance != 2 || steps[3].sparsest != 7 || steps[4].from != 6 ||
+		steps[4].sparsest != 7 || steps[4].tolerance != b.Tolerances[lod.L5] {
 		t.Fatalf("the steps from afar %+v", steps)
 	}
 	// sites are a step's cells' points over the level, those of a road's counted apart
@@ -276,7 +277,8 @@ func TestTheGroundFromAfarStandsOnTheReliefsSparsePointsTheHeightsNeed(t *testin
 		standing := 0
 		for _, s := range steps {
 			want := map[geom.Vec]bool{}
-			for _, p := range plane.Coarse(world, m.Apart, m.Seed, ground, s.from+2, s.from) {
+			for _, p := range plane.Coarse(world, m.Apart, m.Seed, ground, s.sparsest+1,
+				s.from) {
 				if p.Keep >= s.tolerance {
 					want[p.At] = true
 				}
@@ -313,7 +315,7 @@ func TestTheGroundFromAfarStandsOnTheReliefsSparsePointsTheHeightsNeed(t *testin
 		return standing
 	}
 	relief := stands(m.Ground)
-	// on level ground the sparser rung stands alone but where too few round a point tell a plane
+	// on level ground the sparsest rung stands alone but where too few round a point tell a plane
 	level := m
 	level.Ground = func(geom.Vec) float32 { return 3 }
 	k := &baking{m: level, n: n, b: b, width: funchalSide, height: funchalSide, tiles: m.level,
@@ -335,10 +337,11 @@ func TestTheGroundFromAfarStandsOnTheReliefsSparsePointsTheHeightsNeed(t *testin
 }
 
 // TestEveryStepFromAfarKeepsTheGroundOfItsTier bakes testdata/flat with covers and a coastline
-// round its hill: each step's tier keeps a mesh a tile drawn at L5, its vertices within the
-// step's tolerance of the map's heights (the last, whose points cannot tell L5's everywhere,
-// within a quarter of their spacing), its shore, where its sea's triangles meet its land's,
-// within three spacings of the coastline at the median and no nearer than a finer step's; and
+// round its hill: each step's tier keeps a mesh a tile drawn at L5, its vertices within half as
+// much again as the step's tolerance of the map's heights (the last, whose points cannot tell
+// L5's everywhere, within a quarter of their spacing), its shore, where its sea's triangles meet
+// its land's, within a quarter of the step's spacing of the coastline at the median, a coast
+// lower than its tolerance, and no nearer than a finer step's; and
 // the ground from afar written alone over the level baked, a window a tile, is what the bake
 // wrote.
 func TestEveryStepFromAfarKeepsTheGroundOfItsTier(t *testing.T) {
@@ -402,7 +405,8 @@ func TestEveryStepFromAfarKeepsTheGroundOfItsTier(t *testing.T) {
 			}
 		}
 		spacing := m.Apart * float32(int(1)<<s.from)
-		bound := s.tolerance
+		// a cell's corner lies between points, which tell the heights to the tolerance
+		bound := 1.5 * s.tolerance
 		if s == steps[len(steps)-1] {
 			bound = max(bound, spacing/4)
 		}
@@ -421,7 +425,7 @@ func TestEveryStepFromAfarKeepsTheGroundOfItsTier(t *testing.T) {
 		if len(off) == 0 {
 			t.Fatalf("tier %d has no shore", s.tier)
 		}
-		if median := off[len(off)/2]; median > 3*float64(spacing) || median < finer {
+		if median := off[len(off)/2]; median > float64(spacing/4) || median < finer {
 			t.Errorf("tier %d's shore off the coastline by %.1f m at the median, the finer "+
 				"one's by %.1f", s.tier, median, finer)
 		}

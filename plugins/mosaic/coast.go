@@ -1,6 +1,8 @@
 package mosaic
 
 import (
+	"cmp"
+	"maps"
 	"math"
 	"slices"
 
@@ -344,6 +346,74 @@ func (c *coast) shore(area, world geom.AABB, height func(geom.Vec) float32,
 		}
 	}
 	return land, wet, row
+}
+
+// pairs is the shore over an area for a ground whose points stand apart: a pair of points across
+// every coastline as shore lays them, its land's at the heights there and its sea's at zero a
+// step apart, standing at every tolerance, so their cells meet on the line; of the places along
+// the line in each square apart a side, the one nearest its middle, wherever the area ends
+func (c *coast) pairs(area, world geom.AABB, apart float32,
+	height func(geom.Vec) float32) (land, wet []plane.Point) {
+	type place struct {
+		at, d  geom.Vec
+		length float64
+		off    float32
+	}
+	best := map[[2]int32]place{}
+	look := grown(area, apart)
+	c0, r0 := int(look.TopLeft.X/c.side), int(look.TopLeft.Y/c.side)
+	c1, r1 := int(look.BottomRight.X/c.side), int(look.BottomRight.Y/c.side)
+	for tr := max(r0, 0); tr <= min(r1, c.rows-1); tr++ {
+		for tc := max(c0, 0); tc <= min(c1, c.cols-1); tc++ {
+			t := c.tiles[tr*c.cols+tc]
+			if t == nil {
+				continue
+			}
+			for e := range t.a {
+				u, v := t.a[e], t.b[e]
+				if t.cut[e] || max(u.X, v.X) < look.TopLeft.X || min(u.X, v.X) > look.BottomRight.X ||
+					max(u.Y, v.Y) < look.TopLeft.Y || min(u.Y, v.Y) > look.BottomRight.Y {
+					continue
+				}
+				d := v.Sub(u)
+				length := math.Hypot(float64(d.X), float64(d.Y))
+				n := max(int(math.Ceil(length/float64(apart/4))), 1)
+				for j := range n + 1 {
+					f := float32(float64(j) / float64(n))
+					at := geom.NewVec(u.X+d.X*f, u.Y+d.Y*f)
+					if c.tileOf(at) != t {
+						continue
+					}
+					sq := [2]int32{int32(math.Floor(float64(at.X / apart))),
+						int32(math.Floor(float64(at.Y / apart)))}
+					mid := geom.NewVec((float32(sq[0])+0.5)*apart, (float32(sq[1])+0.5)*apart)
+					o := at.Sub(mid)
+					off := o.X*o.X + o.Y*o.Y
+					if b, ok := best[sq]; !ok || off < b.off || off == b.off && before(at, b.at) {
+						best[sq] = place{at, d, length, off}
+					}
+				}
+			}
+		}
+	}
+	squares := slices.SortedFunc(maps.Keys(best), func(a, b [2]int32) int {
+		return cmp.Or(cmp.Compare(a[1], b[1]), cmp.Compare(a[0], b[0]))
+	})
+	for _, sq := range squares {
+		b := best[sq]
+		if !inSquare(b.at, area) {
+			continue
+		}
+		sea, dry, ok := c.across(b.at, b.d, b.length)
+		if !ok || !inSquare(sea, world) || !inSquare(dry, world) {
+			continue
+		}
+		wet = append(wet, plane.Point{At: sea, Keep: float32(math.Inf(1)), Drawn: true,
+			Step: seaStep})
+		land = append(land, plane.Point{At: dry, Height: height(dry), Keep: float32(math.Inf(1)),
+			Drawn: true})
+	}
+	return land, wet
 }
 
 // rounding is row with the row's points round a corner at v from an edge along d to one along
