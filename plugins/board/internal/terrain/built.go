@@ -31,6 +31,7 @@ type builtSystem struct {
 
 	now, last []site
 	raw       []site // as the entities have it, before the rules
+	walked    []site // as the entities were last walked, in the walk's order
 	checked   uint64
 	laid      bool // after the first gathering a broken bridge no longer panics
 }
@@ -107,6 +108,12 @@ func (s *builtSystem) Update(*goke.CmdBuf, time.Duration) {
 			}
 		}
 	}
+	// the same pieces walked in the same order over the same cells gather to the same: with
+	// thousands standing for good (a map's bridges and tunnels) the sort was most of a step
+	if s.laid && s.cells.version == s.checked && slices.Equal(s.now, s.walked) {
+		return
+	}
+	s.walked = append(s.walked[:0], s.now...)
 	if !slices.IsSortedFunc(s.now, bySite) {
 		slices.SortFunc(s.now, bySite)
 	}
