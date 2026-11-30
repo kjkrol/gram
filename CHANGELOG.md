@@ -270,6 +270,11 @@
 - `topography`: a face down a step of a level's ground (a cliff, a bank's wall, a tunnel's
   headwall) drew one row of its detail's tile drawn out up it, in stripes: its grain lies along
   the face and up it.
+- `mosaic`: land standing apart from the land in a cell of the sea's is drawn as the islet's
+  cover (`Baking.Islet`) whatever land lies beside its cell: a rock off a shore was a block of
+  the shore's own cover. From afar a triangle whose point lies out at sea is drawn as the
+  shore it reaches, and the land of a cell of the sea's beside a board's cells alone as the
+  ground's own: a town's front was drawn the islet's from afar, in blocks.
 - `mosaic/site`: a bank's foot keeps to its own ground (`Rules` 12): none folds over its road's
   bend, comes within a row's spacing of a car park or stands nearer another road's bank than its
   own crest; on the inside of a tight bend, by a car park and between two roads on a hillside

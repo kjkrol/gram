@@ -142,14 +142,16 @@ func (k *baking) covering(p *plane.Plane, groups map[uid.UID64]plane.Group,
 	return w
 }
 
-// kinds is the surface each triangle of s is drawn as: the ground's own and a road's bank as
-// the sea where they lie at zero, else the ground's own as the cover of the game's cell its own
-// cell's point lies in, the land beside it in a cell of the sea's (landOf), the ground over a
-// board's cell and a road's bank as the cover told their own cell (ownCover), the rest as laid
-func (w *covering) kinds(s lib.Mesh) ([]Kind, error) {
+// kinds is the surface each triangle of s, cut at view, is drawn as: the ground's own and a
+// road's bank as the sea where they lie at zero, else the ground's own as the cover of the
+// game's cell its own cell's point lies in, the land beside it in a cell of the sea's (landOf)
+// but the islet's where it stands apart from the land (apart), the ground over a board's cell
+// and a road's bank as the cover told their own cell (ownCover), the rest as laid
+func (w *covering) kinds(s lib.Mesh, view geom.AABB) ([]Kind, error) {
 	out := make([]Kind, s.Triangles())
 	at := pointsOf(s)
 	own := map[geom.Vec]Kind{}
+	var inSea, cliffs []int
 	for t := range out {
 		if out[t] = kindOf(s.Tags[t]); out[t] != Ground && out[t] != Roadside {
 			continue
@@ -159,6 +161,9 @@ func (w *covering) kinds(s lib.Mesh) ([]Kind, error) {
 			continue
 		}
 		if k, ok := cliffOf(s.Positions[9*t:9*t+9], w.k.b.Cliff); ok {
+			if out[t] == Ground {
+				cliffs = append(cliffs, t)
+			}
 			out[t] = k
 			continue
 		}
@@ -183,12 +188,94 @@ func (w *covering) kinds(s lib.Mesh) ([]Kind, error) {
 		}
 		kind, err := w.kindOf(id)
 		if err == nil && kind == SeaCell {
+			inSea = append(inSea, t)
 			kind, err = w.landOf(id)
 		}
 		if err != nil {
 			return nil, err
 		}
 		out[t] = surfaceOf(kind)
+	}
+	if w.k.b.Islet > 0 && len(inSea) > 0 {
+		islets, err := w.apart(s, out, at, inSea, cliffs, view)
+		if err != nil {
+			return nil, err
+		}
+		for _, t := range islets {
+			out[t] = surfaceOf(CoverCell + w.k.b.Islet - 1)
+		}
+	}
+	return out, nil
+}
+
+// apart are the triangles of s among inSea, each land in a cell of the sea's, that stand apart
+// from the land: on ground that, followed by the places its triangles share, nowhere lies in
+// a cell of the land's nor reaches the edge of view, past which more of it may lie. kinds are
+// the triangles' surfaces so far, points their cells' and cliffs those drawn as a cliff.
+func (w *covering) apart(s lib.Mesh, kinds []Kind, points []geom.Vec, inSea, cliffs []int,
+	view geom.AABB) ([]int, error) {
+	sea := make([]bool, s.Triangles())
+	for _, t := range inSea {
+		sea[t] = true
+	}
+	for _, t := range cliffs {
+		id, ok := w.p.CellAt(points[t])
+		if !ok || w.groups[id] > 0 {
+			continue
+		}
+		kind, err := w.kindOf(id)
+		if err != nil {
+			return nil, err
+		}
+		sea[t] = kind == SeaCell
+	}
+	ids := map[place]int32{}
+	var parent []int32
+	of := make([]int32, 3*s.Triangles())
+	for v, p := range placesOf(s) {
+		i, ok := ids[p]
+		if !ok {
+			i = int32(len(parent))
+			ids[p] = i
+			parent = append(parent, i)
+		}
+		of[v] = i
+	}
+	find := func(i int32) int32 {
+		for parent[i] != i {
+			parent[i] = parent[parent[i]]
+			i = parent[i]
+		}
+		return i
+	}
+	for t := range s.Triangles() {
+		if kinds[t] == Sea {
+			continue
+		}
+		a := find(of[3*t])
+		parent[find(of[3*t+1])] = a
+		parent[find(of[3*t+2])] = a
+	}
+	inner := grown(view, -1)
+	landed := make([]bool, len(parent))
+	for t := range s.Triangles() {
+		if kinds[t] == Sea {
+			continue
+		}
+		on := !sea[t]
+		for c := 0; c < 3 && !on; c++ {
+			u := geom.NewVec(s.Positions[9*t+3*c], s.Positions[9*t+3*c+1])
+			on = !holds(inner, geom.NewAABB(u, u))
+		}
+		if on {
+			landed[find(of[3*t])] = true
+		}
+	}
+	var out []int
+	for _, t := range inSea {
+		if !landed[find(of[3*t])] {
+			out = append(out, t)
+		}
 	}
 	return out, nil
 }
@@ -242,6 +329,26 @@ func (k *baking) landBeside(c *mapfile.Cell, byID map[uint32]*mapfile.Cell) uint
 		}
 	}
 	return k.mostOf(count)
+}
+
+// landAfar is the kind the land of a cell of the sea's is drawn as from afar: as near
+// (landBeside), but the ground's own where cells of a board alone lie beside it, a town's
+// front and no islet
+func (k *baking) landAfar(c *mapfile.Cell, byID map[uint32]*mapfile.Cell) uint8 {
+	board := false
+	for _, n := range c.Neighbours {
+		switch o := byID[n.ID]; {
+		case o == nil:
+		case o.Kind == GroundCell || o.Kind >= CoverCell:
+			return k.landBeside(c, byID)
+		case o.Kind < GroundCell:
+			board = true
+		}
+	}
+	if board {
+		return GroundCell
+	}
+	return k.landBeside(c, byID)
 }
 
 // mostOf is the kind counted most, the least of a tie, the islet's (Baking.Islet) where none is
@@ -338,8 +445,9 @@ func (w *covering) kindOf(id uid.UID64) (uint8, error) {
 const afarSide = 64
 
 // coveredAfar is the ground told from afar drawn with the covers of the level's cells: a
-// triangle of the ground's own as the cover of the cell its own point lies in, the land of a
-// cell of the sea's as near (covering.landOf); nil without Baking.Cover
+// triangle of the ground's own as the cover of the cell its own point lies in, one whose point
+// lies in a cell of the sea's as the cell under its highest corner, the shore it reaches, and
+// the land of a cell of the sea's as landAfar tells; nil without Baking.Cover
 type coveredAfar struct {
 	cells []*mapfile.Cell
 	drawn []uint8
@@ -363,7 +471,7 @@ func (k *baking) coveredAfar() *coveredAfar {
 			c := &cs[i].cell
 			kind := c.Kind
 			if kind == SeaCell {
-				kind = k.landBeside(c, byID)
+				kind = k.landAfar(c, byID)
 			}
 			if kind < CoverCell {
 				continue
@@ -407,14 +515,37 @@ func (a *coveredAfar) kinds(s lib.Mesh, step float32) []Kind {
 			out[t] = k
 			continue
 		}
-		for _, n := range a.by[squareOf(at[t])] {
-			if c := a.cells[n]; holds(c.Box, geom.NewAABB(at[t], at[t])) && inCell(c, at[t]) {
-				out[t] = surfaceOf(a.drawn[n])
-				break
-			}
+		n, ok := a.under(at[t])
+		if ok && a.cells[n].Kind == SeaCell {
+			n, ok = a.under(landward(s.Positions[9*t : 9*t+9]))
+		}
+		if ok {
+			out[t] = surfaceOf(a.drawn[n])
 		}
 	}
 	return out
+}
+
+// under is the cell of those drawn from afar a place lies in
+func (a *coveredAfar) under(at geom.Vec) (int32, bool) {
+	for _, n := range a.by[squareOf(at)] {
+		if c := a.cells[n]; holds(c.Box, geom.NewAABB(at, at)) && inCell(c, at) {
+			return n, true
+		}
+	}
+	return 0, false
+}
+
+// landward is a place of a triangle by its highest corner, a tenth of the way to its middle
+func landward(p []float32) geom.Vec {
+	h := 0
+	for c := 1; c < 3; c++ {
+		if p[3*c+2] > p[3*h+2] {
+			h = c
+		}
+	}
+	mx, my := (p[0]+p[3]+p[6])/3, (p[1]+p[4]+p[7])/3
+	return geom.NewVec(p[3*h]+(mx-p[3*h])/10, p[3*h+1]+(my-p[3*h+1])/10)
 }
 
 // inCell reports whether a place lies in a cell's outline, its rings by the even-odd rule

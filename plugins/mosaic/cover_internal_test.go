@@ -12,6 +12,7 @@ import (
 	"github.com/kjkrol/gram/lod"
 	"github.com/kjkrol/gram/plugins/board/mapfile"
 	"github.com/kjkrol/gram/plugins/mosaic/site"
+	lib "github.com/kjkrol/mosaic"
 	"github.com/kjkrol/mosaic/plane"
 	"github.com/kjkrol/uid"
 )
@@ -415,7 +416,7 @@ func drawnByHand(t *testing.T, rows []handRow) map[float32][]Kind {
 	}
 	k := &baking{b: Baking{Cover: func(mapfile.Cell) uint8 { return 2 }}, step: 0.05}
 	s := p.Surface(world, nil)
-	kinds, err := k.covering(p, groups, nil).kinds(s)
+	kinds, err := k.covering(p, groups, nil).kinds(s, world)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -447,6 +448,143 @@ func TestAFaceDownAStepAsHighAsAManIsACliffsWhereOneIsTold(t *testing.T) {
 	} {
 		if k, ok := cliffOf(c.p, c.cliff); k != c.want || ok != c.ok {
 			t.Errorf("%s: drawn as %d, %v; want %d, %v", c.name, k, ok, c.want, c.ok)
+		}
+	}
+}
+
+// handRun is a run of points along a row of a plane laid by hand, 2 m apart from from up to to,
+// h high: cells of the game's, or the picture's own where drawn
+type handRun struct {
+	y, h, from, to float32
+	drawn          bool
+}
+
+// TestLandStandingApartInACellOfTheSeasIsAnIslets lays by hand a shore, the land running out
+// into a cell of the sea's, and beyond it a rock amid the sea, then a reef across the whole
+// view: the rock is drawn as the islet's cover where one is told and as the land beside its
+// cell where none is, the land running out and the reef, whose ends the view cuts, as the
+// land beside either way.
+func TestLandStandingApartInACellOfTheSeasIsAnIslets(t *testing.T) {
+	world := geom.NewAABB(geom.NewVec(0, 0), geom.NewVec(100, 140))
+	whole := func(y, h float32, drawn bool) handRun { return handRun{y, h, 1, 100, drawn} }
+	// the land's cells reach to 23, the sea's from there to 88, mostly sea: the land runs out
+	// into them at 26, the rock stands in them at 62 and the reef at 82
+	rows := []handRun{
+		whole(2, 10, false), whole(6, 10, false), whole(40, 0, false), whole(136, 0, false),
+		{62, 0, 1, 43, true}, {62, 3, 43, 59, true}, {62, 0, 59, 100, true},
+	}
+	for y := float32(10); y <= 130; y += 4 {
+		switch {
+		case y <= 26:
+			rows = append(rows, whole(y, 5, true))
+		case y == 82:
+			rows = append(rows, whole(y, 3, true))
+		case y != 62:
+			rows = append(rows, whole(y, 0, true))
+		}
+	}
+	second, islet := Kinds+1, Kinds+2
+	for _, c := range []struct {
+		name string
+		b    Baking
+		rock Kind
+	}{
+		{"an islet's cover told", Baking{Islet: 3}, islet},
+		{"none told", Baking{}, second},
+	} {
+		p := plane.New(world, bucket, fullUpTo)
+		p.Show(world, DefaultTolerances[lod.L3])
+		for i, r := range rows {
+			var pts []plane.Point
+			for x := r.from; x < r.to; x += 2 {
+				pts = append(pts, plane.Point{At: geom.NewVec(x, r.y), Height: r.h,
+					Keep: float32(math.Inf(1)), Drawn: r.drawn})
+			}
+			p.Put(plane.TerrainPart(uint64(i+1)<<kindBits), pts...)
+		}
+		updated(p)
+		c.b.Cover = func(mapfile.Cell) uint8 { return 2 }
+		k := &baking{b: c.b, step: 0.05}
+		s := p.Surface(world, nil)
+		kinds, err := k.covering(p, map[uid.UID64]plane.Group{}, nil).kinds(s, world)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := map[float32][]Kind{}
+		for i, at := range pointsOf(s) {
+			h := max(s.Positions[9*i+2], s.Positions[9*i+5], s.Positions[9*i+8])
+			if at.X > 45 && at.X < 57 && h > 0 && !slices.Contains(got[at.Y], kinds[i]) {
+				got[at.Y] = append(got[at.Y], kinds[i])
+			}
+		}
+		for y, want := range map[float32][]Kind{
+			6: {second}, 26: {second}, 62: {c.rock}, 82: {second},
+		} {
+			if !slices.Equal(got[y], want) {
+				t.Errorf("%s: the land of the row at %g is drawn as %v, want %v", c.name, y,
+					got[y], want)
+			}
+		}
+	}
+}
+
+// TestTheGroundFromAfarWhosePointLiesOutAtSeaIsDrawnAsTheShoreItReaches draws by hand two fans
+// of the ground told from afar over a cell of the sea's and a cell of the land's: the fan whose
+// point lies in the sea's is drawn as the land's where a triangle of it rises to the land, as
+// the sea where it lies at zero, the fan of the land's as its own cell.
+func TestTheGroundFromAfarWhosePointLiesOutAtSeaIsDrawnAsTheShoreItReaches(t *testing.T) {
+	square := func(x float32, kind uint8) *mapfile.Cell {
+		ring := []mapfile.Corner{{At: geom.NewVec(x, 0)}, {At: geom.NewVec(x+10, 0)},
+			{At: geom.NewVec(x+10, 10)}, {At: geom.NewVec(x, 10)}}
+		return &mapfile.Cell{Kind: kind, Rings: [][]mapfile.Corner{ring},
+			Box: geom.NewAABB(geom.NewVec(x, 0), geom.NewVec(x+10, 10))}
+	}
+	second, islet := CoverCell+1, CoverCell+2
+	a := &coveredAfar{
+		cells: []*mapfile.Cell{square(0, SeaCell), square(10, second)},
+		drawn: []uint8{islet, second},
+		by:    map[[2]int32][]int32{{0, 0}: {0, 1}},
+	}
+	s := lib.Mesh{
+		Positions: []float32{
+			5, 5, 0, 15, 2, 6, 15, 8, 6,
+			5, 5, 0, 8, 1, 0, 9, 5, 0,
+			5, 5, 0, 3, 9, 2, 1, 5, 0,
+			15, 5, 6, 19, 2, 6, 19, 8, 6,
+		},
+		Tags: make([]uint64, 4),
+	}
+	want := []Kind{surfaceOf(second), Sea, surfaceOf(islet), surfaceOf(second)}
+	if got := a.kinds(s, 0.05); !slices.Equal(got, want) {
+		t.Errorf("drawn as %v, want %v", got, want)
+	}
+}
+
+func TestTheLandOfACellOfTheSeasBesideABoardAloneIsNoIsletFromAfar(t *testing.T) {
+	k := &baking{b: Baking{Islet: 3}}
+	byID := map[uint32]*mapfile.Cell{
+		1: {ID: 1, Kind: SeaCell},
+		2: {ID: 2, Kind: uint8(site.Lane)},
+		3: {ID: 3, Kind: CoverCell + 1},
+	}
+	beside := func(ids ...uint32) *mapfile.Cell {
+		c := &mapfile.Cell{Kind: SeaCell}
+		for _, id := range ids {
+			c.Neighbours = append(c.Neighbours, mapfile.Neighbour{ID: id})
+		}
+		return c
+	}
+	for _, c := range []struct {
+		name string
+		cell *mapfile.Cell
+		want uint8
+	}{
+		{"the sea alone beside it", beside(1), CoverCell + 2},
+		{"a board's cell beside it", beside(1, 2), GroundCell},
+		{"the ground's own beside it too", beside(1, 2, 3), CoverCell + 1},
+	} {
+		if got := k.landAfar(c.cell, byID); got != c.want {
+			t.Errorf("%s: drawn as %d, want %d", c.name, got, c.want)
 		}
 	}
 }
