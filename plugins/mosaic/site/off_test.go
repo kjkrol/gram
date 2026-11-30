@@ -353,3 +353,30 @@ func TestACutsLoweringIsNothingByTheJunctionItsRoadEndsAt(t *testing.T) {
 			rising(v(205, 300))-got, c.Depth)
 	}
 }
+
+func TestTheGroundBesideADeckInAHillSlopesUpFromItsHold(t *testing.T) {
+	// a hill either side of the bridge north of the road under it, the bridge in a cutting
+	hill := func(at geom.Vec) float32 {
+		if at.Y > 310 && at.Y < 345 && f32.Abs(at.X-200) > 3 {
+			return rising(at) + 10
+		}
+		return rising(at)
+	}
+	o := site.OffGround(levels(t), hill)
+	v := geom.NewVec
+	// the tertiary's cross-section 5.5 m either side, held a metre past
+	edge := float32(5.5 + 1)
+	for _, c := range []struct {
+		at   geom.Vec
+		want float32
+	}{
+		{v(204, 330), rising(v(204, 330)) - 2},
+		{v(200+edge+3, 330), rising(v(200, 330)) - 2 + 3},
+		{v(200-edge-3, 330), rising(v(200, 330)) - 2 + 3},
+		{v(200+edge+12, 330), hill(v(200+edge+12, 330))},
+	} {
+		if got := o.Held(c.at, hill(c.at)); f32.Abs(got-c.want) > 0.02 {
+			t.Errorf("at %v the ground is held at %g, want %g", c.at, got, c.want)
+		}
+	}
+}

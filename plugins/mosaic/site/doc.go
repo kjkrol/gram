@@ -101,11 +101,12 @@
 // height its arms' at their end lines, between them the more the nearer. The ground under a
 // deck stands its clearance under it, growing from where the deck leaves the ground, and behind
 // a tube's portal its room and cover, falling off to the ground's own 40 m in, within its
-// cross-section or its outline and a metre; a road of the ground passing under a deck is
-// lowered along its own corridor to keep its room there, its own evening kept, the lowering
-// falling off along it ([Cut]) ([Off.Held]); a board laid with them
-// ([Config.Off]) grades its roads by the ground and holds them so, and tells what became of
-// every stretch and junction off the ground ([Report]'s Told).
+// cross-section or its outline and a metre, a deck's side sloping up from there a metre a
+// metre as far as 10 m out but on a road of the ground; a road of the ground passing under a
+// deck is lowered along its own corridor to keep its room there, its own evening kept, the
+// lowering falling off along it ([Cut]) ([Off.Held]); a board laid with them ([Config.Off])
+// grades its roads by the ground and holds them so, and tells what became of every stretch
+// and junction off the ground ([Report]'s Told).
 //
 // A [Board] is plain values: its [Point]s, its [Cell]s with their lines and its masks are
 // written and read back as they are, and kept in a level's tiles as board/mapfile keeps a
