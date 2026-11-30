@@ -682,7 +682,7 @@ func (st *storeying) cut(ei int, out []sPiece) []sPiece {
 			run[0].ends[0] = pEnd{kind: endLanding, head: true}
 		case e.ends[0].kind == endGround:
 			run[0].ends[0] = st.landing(toldLandWithin, e.point(0), true)
-		case e.ends[0].kind == endJoint && st.pendingIn(e.ends[0].node, run[0].cell):
+		case e.ends[0].kind == endJoint && st.pendingIn(e.ends[0].node, run[0].cell, len(out)):
 			p := st.pending[e.ends[0].node]
 			delete(st.pending, e.ends[0].node)
 			run[0].ends[0] = st.endOf(e.ends[0], e.point(0))
@@ -717,7 +717,7 @@ func (st *storeying) cut(ei int, out []sPiece) []sPiece {
 			run[0].ends[1] = pEnd{kind: endLanding, head: true}
 		case e.ends[1].kind == endGround:
 			run[last].ends[1] = st.landing(toldLandWithin, e.point(e.total()), true)
-		case e.ends[1].kind == endJoint && st.pendingIn(e.ends[1].node, run[last].cell):
+		case e.ends[1].kind == endJoint && st.pendingIn(e.ends[1].node, run[last].cell, len(out)):
 			p := st.pending[e.ends[1].node]
 			delete(st.pending, e.ends[1].node)
 			run[last].ends[1] = st.endOf(e.ends[1], e.point(e.total()))
@@ -760,10 +760,11 @@ type pendingHead struct {
 // alone reports whether an edge's end joins one other edge alone
 func (st *storeying) alone(e sEnd) bool { return e.kind == endJoint && st.degree[e.node] == 2 }
 
-// pendingIn reports whether a way within its head's cell waits at a node lying in a cell
-func (st *storeying) pendingIn(node int, c int32) bool {
+// pendingIn reports whether a way within its head's cell waits at a node lying in a cell, an
+// edge's but for the one whose pieces begin at from
+func (st *storeying) pendingIn(node int, c int32, from int) bool {
 	p, ok := st.pending[node]
-	return ok && p.head == c
+	return ok && p.head == c && p.pieces[0] < from
 }
 
 // relabel gives a way that lay within its head's cell to the cell beyond, the way it goes on

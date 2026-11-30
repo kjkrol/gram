@@ -468,3 +468,23 @@ func TestAWayLeavesItsHeadsCellsForTheCellsBeyond(t *testing.T) {
 			ps[0].ends)
 	}
 }
+
+func TestAWayWithinItsHeadsCellGoesOnThroughANodeOfTwo(t *testing.T) {
+	v := geom.NewVec
+	joint := sEnd{kind: endJoint}
+	st := squaresOf(2, 1, 2, [2]sEnd{{kind: endGround, junction: -1}, joint}, v(20, 50),
+		v(60, 50))
+	on := squaresOf(2, 1, 2, [2]sEnd{joint, {kind: endDead}}, v(60, 50), v(160, 50))
+	st.edges = append(st.edges, on.edges[0])
+	st.indexCells()
+	st.nodes, st.held = []geom.Vec{v(60, 50)}, []int32{0}
+	st.degree, st.pending = map[int]int{0: 2}, map[int]pendingHead{}
+	ps := st.cut(0, nil)
+	ps = st.cut(1, ps)
+	if !slices.Equal(pieceCells(ps), []int32{1, 1}) || len(st.pending) != 0 ||
+		ps[0].ends[0] != (pEnd{kind: endGround, cell: 0}) || ps[0].ends[1].kind != endJoint ||
+		ps[1].ends[0].kind != endJoint || ps[1].s0 != 0 || ps[1].s1 != 100 {
+		t.Errorf("a ramp within its head's cell going on into a leg is %v, its ends %v and %v",
+			pieceCells(ps), ps[0].ends, ps[1].ends)
+	}
+}
