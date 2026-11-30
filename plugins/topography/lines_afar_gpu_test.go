@@ -269,7 +269,8 @@ func (s twoSteps) Observers(each func(camera.Camera)) { each(s) }
 
 // TestTwoStepsFromAfarMeetWithNoHole draws a level from afar from above, its west half in the
 // finer step and its east in the coarser, each step's ground over its half alone: every pixel
-// along a row across where they meet is the ground's.
+// along a row across where they meet is the ground's, the finer step drawn joined as it was
+// drawn of its tile's own mesh.
 func TestTwoStepsFromAfarMeetWithNoHole(t *testing.T) {
 	gputest.Need(t)
 	const width, height = 512, 256
@@ -277,8 +278,13 @@ func TestTwoStepsFromAfarMeetWithNoHole(t *testing.T) {
 	cam := cameratest.NewFromSpace(space, space, 0,
 		geom.NewAABB(geom.NewVec(0, 0), geom.NewVec(width, height)))
 	cam.ZoomOut(2, 0, 0)
-	pix := meshPicturesOver(t, steppedFarLevel(t), [2]int{space, space}, width, height,
-		twoSteps{near{cam}, 512}, 1, func(*topography.Plugin) {}, 1, 0)[0]
+	// the finer step drawn of its tile's own mesh first, joined once it has stood 30 frames
+	pictures := meshPicturesOver(t, steppedFarLevel(t), [2]int{space, space}, width, height,
+		twoSteps{near{cam}, 512}, 1, func(*topography.Plugin) {}, 40, 0)
+	pix := pictures[0]
+	if !slices.Equal(pix, pictures[len(pictures)-1]) {
+		t.Error("the finer step drawn joined otherwise than of its tile's own mesh")
+	}
 	at := func(x, y int) [4]int {
 		i := 4 * (y*width + x)
 		return [4]int{int(pix[i]), int(pix[i+1]), int(pix[i+2]), int(pix[i+3])}
