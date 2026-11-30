@@ -4,6 +4,7 @@ import (
 	"embed"
 	"image"
 	"image/color"
+	"slices"
 	"sync"
 
 	"github.com/kjkrol/aabbworld/geom"
@@ -93,29 +94,32 @@ type Renderer struct {
 	wrote   []bool
 	counts  [lod.Levels]int
 	ranges  []render.IndexRange
-	shading painter.Shading
-	sea     painter.Sea
-	opts    render.DrawMeshOptions
-	own     map[string]any
-	proj    []float32
-	eye     []float32
-	bend    []float32
-	seeing  []float32
-	hazeUp  []float32
-	way     []float32
-	tile    []float32
-	word    []float32
-	tint    []float32
-	warmth  []float32
-	bands   []float32
-	detail  []float32
-	pixel   []float32
-	water   []float32
-	persp   []float32
-	reach   []float32
-	shoal   []float32
-	shallow []float32
-	depths  []float32
+	// a finer step's parts taken by the ranges its join holds them in, and the rest
+	joinedIn []int
+	loose    []*part
+	shading  painter.Shading
+	sea      painter.Sea
+	opts     render.DrawMeshOptions
+	own      map[string]any
+	proj     []float32
+	eye      []float32
+	bend     []float32
+	seeing   []float32
+	hazeUp   []float32
+	way      []float32
+	tile     []float32
+	word     []float32
+	tint     []float32
+	warmth   []float32
+	bands    []float32
+	detail   []float32
+	pixel    []float32
+	water    []float32
+	persp    []float32
+	reach    []float32
+	shoal    []float32
+	shallow  []float32
+	depths   []float32
 	// the level's sea's depths, made at the first draw; nil where it tells none
 	deep     *render.Image
 	deepMade bool
@@ -236,6 +240,7 @@ func (r *Renderer) Compose(f *render.Frame, cam camera.Camera) {
 	s.side = b.BottomRight.X - b.TopLeft.X
 	s.fresh(grid.Len(), len(r.ground.steps))
 	s.top = grid.Ladder().Scales[lod.L4]
+	r.ground.joinSteps(r.frame)
 	_, _, lined := r.lined()
 	r.takeLines()
 	s.strategic, s.coarse = r.ground.strategic()
@@ -542,9 +547,7 @@ func (r *Renderer) Draw(t render.Target, cam camera.Camera, u render.Uniforms) {
 		}
 		r.opts.Images[1] = r.band(s, k)
 		if k < n {
-			for _, p := range s.stepParts[k-1] {
-				r.draw(t, tr, p, w, h, hole, holed)
-			}
+			r.drawStep(t, tr, s, k, w, h, hole, holed)
 		} else if j := r.ground.afar; j != nil {
 			r.drawJoined(t, tr, j, w, h, hole, holed)
 		} else {
@@ -559,6 +562,42 @@ func (r *Renderer) Draw(t render.Target, cam camera.Camera, u render.Uniforms) {
 // band is the image of s's sectors' word b: 0 that of them all, k that of the k-th step from afar
 func (r *Renderer) band(s *sight, b int) *render.Image {
 	return r.sectors.SubImage(image.Rect(0, b*s.rows, s.cols, (b+1)*s.rows))
+}
+
+// drawStep draws the finer step k's parts s took: those its join holds in one draw of the ranges
+// cam shows, the rest each of its own
+func (r *Renderer) drawStep(t render.Target, tr camera.Transform, s *sight, k int, w, h float32,
+	hole camera.Window, holed bool) {
+	j := &r.ground.joins[k]
+	var loose []*part
+	r.joinedIn, loose = j.pieces(s.stepParts[k-1], r.joinedIn[:0], r.loose[:0])
+	r.loose = loose
+	for _, p := range loose {
+		r.draw(t, tr, p, w, h, hole, holed)
+	}
+	if len(r.joinedIn) == 0 {
+		return
+	}
+	slices.Sort(r.joinedIn)
+	r.ranges = r.ranges[:0]
+	for _, i := range r.joinedIn {
+		g := j.joined.ranges[i]
+		if g.count == 0 || !tr.Shows(g.reach, 0, g.low-1, g.high+1, w, h, hole, holed) {
+			continue
+		}
+		if n := len(r.ranges); n > 0 && r.ranges[n-1].First+r.ranges[n-1].Count == g.first {
+			r.ranges[n-1].Count += g.count
+			continue
+		}
+		r.ranges = append(r.ranges, render.IndexRange{First: g.first, Count: g.count})
+	}
+	if len(r.ranges) == 0 {
+		return
+	}
+	copy(r.tile, j.joined.tile[:])
+	r.opts.Mesh, r.opts.Ranges = j.joined.vertices, r.ranges
+	t.Screen.DrawMesh(j.joined.drawn, groundShader, &r.opts)
+	r.opts.Ranges = nil
 }
 
 // drawJoined draws the ranges of j cam shows, in one draw

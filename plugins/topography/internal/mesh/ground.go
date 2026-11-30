@@ -1,10 +1,12 @@
 package mesh
 
 import (
+	"cmp"
 	"fmt"
 	"log"
 	"math"
 	"runtime"
+	"slices"
 	"sync"
 	"sync/atomic"
 
@@ -29,6 +31,9 @@ type Ground struct {
 	strays []float32
 	stray  float32
 	far    []*part
+	// by finer step, from 1: how many times its tiles read changed, and its tiles read joined
+	changes []uint64
+	joins   []stepJoin
 	// the ground from afar in one mesh, drawn by the ranges of its tiles; nil where its
 	// vertices cannot be told from one corner and base
 	afar      *joined
@@ -114,6 +119,7 @@ func New(level *mapfile.File) (*Ground, error) {
 		rows: int(f32.Ceil(level.Height / side)), read: map[unit]*meshes{},
 		asked: map[unit]bool{}, broken: map[unit]bool{}, jobs: make(chan unit, 4096),
 		steps: level.AfarTiers(), strays: level.AfarTolerances()}
+	g.changes, g.joins = make([]uint64, len(g.steps)), make([]stepJoin, len(g.steps))
 	for _, t := range g.strays[min(1, len(g.strays)):] {
 		g.stray = max(g.stray, t+g.strays[0])
 	}
@@ -354,8 +360,83 @@ func (g *Ground) forget(frame uint64) {
 			}
 			delete(g.read, u)
 			g.reading++
+			if u.afar > 0 && u.afar < len(g.steps) {
+				g.changes[u.afar]++
+			}
 		}
 	}
+}
+
+// joinEvery is how many frames a finer step's join stands at the least before it is made anew
+const joinEvery = 30
+
+// stepJoin is a finer step's tiles read as one mesh: the step's changes it was made of, the frame
+// it was made in, each part's range in it and the bytes it keeps on the GPU; none where its
+// vertices cannot be told from one corner and base
+type stepJoin struct {
+	joined  *joined
+	ranges  map[*part]int
+	changes uint64
+	made    uint64
+	bytes   int
+}
+
+// joinSteps makes anew the join of each finer step whose tiles read changed since it was made,
+// once it has stood joinEvery frames, its parts' own GPU buffers and the old join's let go
+func (g *Ground) joinSteps(frame uint64) {
+	corner := geom.NewVec(f32.Round(g.level.Width/2), f32.Round(g.level.Height/2))
+	for k := 1; k < len(g.steps); k++ {
+		j := &g.joins[k]
+		g.mu.Lock()
+		changes := g.changes[k]
+		if changes == j.changes || frame < j.made+joinEvery {
+			g.mu.Unlock()
+			continue
+		}
+		var parts []*part
+		for u, m := range g.read {
+			if u.afar == k {
+				parts = append(parts, m.parts...)
+			}
+		}
+		g.mu.Unlock()
+		slices.SortFunc(parts, func(a, b *part) int {
+			return cmp.Or(cmp.Compare(a.square.TopLeft.Y, b.square.TopLeft.Y),
+				cmp.Compare(a.square.TopLeft.X, b.square.TopLeft.X))
+		})
+		j.release()
+		*j = stepJoin{changes: changes, made: frame}
+		if j.joined = join(parts, corner); j.joined == nil {
+			continue
+		}
+		j.ranges = make(map[*part]int, len(parts))
+		for i, p := range parts {
+			j.ranges[p] = i
+			p.release()
+		}
+		j.bytes = 4 * (j.joined.words + j.joined.indices)
+	}
+}
+
+// release lets go of j's GPU buffers
+func (j *stepJoin) release() {
+	if j.joined != nil {
+		j.joined.vertices.Release()
+		j.joined.drawn.Release()
+		j.joined = nil
+	}
+}
+
+// pieces are, of the parts taken, the ranges of j's mesh of those it joins and those it does not
+func (j *stepJoin) pieces(taken []*part, in []int, loose []*part) ([]int, []*part) {
+	for _, p := range taken {
+		if i, ok := j.ranges[p]; ok && j.joined != nil {
+			in = append(in, i)
+		} else {
+			loose = append(loose, p)
+		}
+	}
+	return in, loose
 }
 
 // count is how many units of meshes are read and asked for
@@ -388,6 +469,9 @@ func (g *Ground) work() {
 		} else {
 			g.read[u] = &meshes{parts: parts}
 			g.reading++
+			if u.afar > 0 && u.afar < len(g.steps) {
+				g.changes[u.afar]++
+			}
 		}
 		g.mu.Unlock()
 	}
@@ -578,6 +662,8 @@ type joined struct {
 	vertices *render.Vertices
 	drawn    *render.Indices
 	ranges   []joinedRange
+	// how many words and indices it keeps
+	words, indices int
 }
 
 // joinedRange is a mesh's indices in a joined one, and what its triangles cover
@@ -594,6 +680,7 @@ func join(parts []*part, corner geom.Vec) *joined {
 	j, words, indices := joinWords(parts, corner)
 	if j != nil {
 		j.vertices, j.drawn = render.NewVertices(words), render.NewIndices(indices)
+		j.words, j.indices = len(words), len(indices)
 	}
 	return j
 }

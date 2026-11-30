@@ -336,6 +336,8 @@ func meshPicturesOver(t *testing.T, level *mapfile.File, space [2]int, width, he
 			}
 			time.Sleep(apart)
 		}
+		// a frame drawn on a clear screen: nothing left of the one before
+		screen.Clear()
 		composer.DrawWorld(screen, cam)
 		pix := make([]byte, 4*width*height)
 		screen.ReadPixels(pix)

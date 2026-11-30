@@ -353,14 +353,13 @@ func TestASectorFromAfarIsDrawnInTheStepItsScaleAsksFor(t *testing.T) {
 		r.neighbours(s)
 		return s
 	}
-	for _, scales := range [][2]float32{{0.31, 0.29}, {0.8, 0.1}, {0.55, 0}} {
-		s := see(scales)
-		if s.step != nil && (s.step[0] != 2 || s.step[1] != 2 || len(s.stepParts[0]) != 0) {
-			t.Errorf("at %v unread, the sectors drawn in the steps %v", scales, s.step)
-		}
+	// the worker may read the tile as soon as it is asked for: the first look alone is unread
+	if s := see([2]float32{0.31, 0.29}); s.step[0] != 2 || s.step[1] != 2 ||
+		len(s.stepParts[0]) != 0 {
+		t.Errorf("unread, the sectors drawn in the steps %v", s.step)
 	}
-	if _, asked := g.count(); asked != 1 {
-		t.Errorf("the finer step's tile asked for %d times, want once", asked)
+	if read, asked := g.count(); read+asked != 1 {
+		t.Errorf("the finer step's tile read %d times and asked for %d, want once", read, asked)
 	}
 	read(t, g, unit{0, 0, false, 1})
 	for _, c := range []struct {
@@ -393,6 +392,45 @@ func TestASectorFromAfarIsDrawnInTheStepItsScaleAsksFor(t *testing.T) {
 	}
 	if got := g.HeightAt(geom.NewVec(100, 101)); !near(got, finer(100, 101)) {
 		t.Errorf("the finer step read, the ground at 100 101 %v, want %v", got, finer(100, 101))
+	}
+}
+
+// TestAFinerStepsTilesReadAreJoinedAsTheyChange reads the finer step's tile and has the join
+// made: not before it has stood joinEvery frames, then holding the tile, its own GPU buffers let
+// go, a part taken from it drawn by its range and one it does not hold of its own; the tile
+// forgotten, the next making holds none.
+func TestAFinerStepsTilesReadAreJoinedAsTheyChange(t *testing.T) {
+	g, err := New(steppedLevel(t, plane(3), plane(4)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	read(t, g, unit{0, 0, false, 1})
+	parts, _ := g.meshesRead(unit{0, 0, false, 1}, 1)
+	if len(parts) != 1 {
+		t.Fatalf("the finer step's tile read as %d parts", len(parts))
+	}
+	p := parts[0]
+	p.gpu()
+	if g.joinSteps(joinEvery - 1); g.joins[1].joined != nil {
+		t.Error("the join made before it stood joinEvery frames")
+	}
+	g.joinSteps(joinEvery)
+	j := &g.joins[1]
+	if _, in := j.ranges[p]; j.joined == nil || !in || p.vertices != nil || j.bytes == 0 {
+		t.Fatalf("the join made of %d parts, the tile's in it: %v, its own buffers kept: %v",
+			len(j.ranges), in, p.vertices != nil)
+	}
+	stray := &part{}
+	in, loose := j.pieces([]*part{p, stray}, nil, nil)
+	if len(in) != 1 || in[0] != j.ranges[p] || len(loose) != 1 || loose[0] != stray {
+		t.Errorf("of the parts taken, %v joined and %d drawn of their own", in, len(loose))
+	}
+	g.forget(2 * joinEvery)
+	if g.joinSteps(2*joinEvery - 1); g.joins[1].joined == nil {
+		t.Error("the join made anew before it stood joinEvery frames")
+	}
+	if g.joinSteps(2 * joinEvery); g.joins[1].joined != nil || len(g.joins[1].ranges) != 0 {
+		t.Errorf("its tile forgotten, the join holds %d parts", len(g.joins[1].ranges))
 	}
 }
 
