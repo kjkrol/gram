@@ -90,7 +90,7 @@ func tiledLevel(t *testing.T) *mapfile.File {
 		t.Fatal(err)
 	}
 	manifest := "size: [768, 256]\ntiles: {side: 256, tiers: [0, 3], board: {rules: 7}, " +
-		"ground: {format: 3, tolerances: {L2: 0.25, L4: 2, L5: 4}}}\n"
+		"ground: {format: 4, tolerances: {L2: 0.25, L4: 2, L5: 4}, afar: [3]}}\n"
 	if err := os.WriteFile(filepath.Join(dir, "level.yaml"), []byte(manifest), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -465,7 +465,7 @@ func trianglesLevel(t *testing.T, vertices []mapfile.GroundVertex, sea *image.Gr
 		t.Fatal(err)
 	}
 	manifest := "size: [256, 256]\ntiles: {side: 256, tiers: [0, 3], board: {rules: 7}, " +
-		"ground: {format: 3, tolerances: {L2: 0.25, L4: 2, L5: 4}}}\n"
+		"ground: {format: 4, tolerances: {L2: 0.25, L4: 2, L5: 4}, afar: [3]}}\n"
 	if sea != nil {
 		manifest += "sea: {file: sea.png, pixel: 64, step: 0.5}\n"
 		var b bytes.Buffer
@@ -602,7 +602,7 @@ func slopeLevel(t *testing.T) *mapfile.File {
 		t.Fatal(err)
 	}
 	manifest := "size: [512, 256]\ntiles: {side: 256, tiers: [0, 3], board: {rules: 7}, " +
-		"ground: {format: 3, tolerances: {L2: 0.25, L4: 2, L5: 4}}}\n"
+		"ground: {format: 4, tolerances: {L2: 0.25, L4: 2, L5: 4}, afar: [3]}}\n"
 	if err := os.WriteFile(filepath.Join(dir, "level.yaml"), []byte(manifest), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -733,7 +733,8 @@ func wayLevelFrom(t *testing.T, from int, tiles []wayTile) *mapfile.File {
 		}
 	}
 	manifest := fmt.Sprintf("size: [%d, 256]\ntiles: {side: 256, tiers: [0, 3], "+
-		"board: {rules: 7}, ground: {format: 3, tolerances: {L2: 0.25, L4: 2, L5: 4}}}\n",
+		"board: {rules: 7}, ground: {format: 4, tolerances: {L2: 0.25, L4: 2, L5: 4}, "+
+		"afar: [3]}}\n",
 		256*(from+len(tiles)))
 	if err := os.WriteFile(filepath.Join(dir, "level.yaml"), []byte(manifest), 0o644); err != nil {
 		t.Fatal(err)

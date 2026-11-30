@@ -84,7 +84,7 @@ func linedLevel(t *testing.T) *mapfile.File {
 		t.Fatal(err)
 	}
 	manifest := "size: [512, 256]\ntiles: {side: 256, tiers: [0, 3], board: {rules: 7}, " +
-		"ground: {format: 3, tolerances: {L2: 0.25, L4: 2, L5: 4}}}\n"
+		"ground: {format: 4, tolerances: {L2: 0.25, L4: 2, L5: 4}, afar: [3]}}\n"
 	if err := os.WriteFile(filepath.Join(dir, "level.yaml"), []byte(manifest), 0o644); err != nil {
 		t.Fatal(err)
 	}

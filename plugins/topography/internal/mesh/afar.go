@@ -204,8 +204,7 @@ func (r *Renderer) drawAfar(t render.Target, cam camera.Camera, u render.Uniform
 	r.setAfar("ViewSize", w, h)
 	r.setAfar("ViewAt", float32(at.X), float32(at.Y))
 	r.setAfar("LinePixel", pixelOf(field, w, h))
-	b := r.sectors.Bounds()
-	r.setAfar("MeshSectors", float32(b.Dx()), float32(b.Dy()), s.side, 1)
+	r.setAfar("MeshSectors", float32(s.cols), float32(s.rows), s.side, 1)
 	var seeing, up float32
 	var way [3]float32
 	if r.cfg.Air != nil {
@@ -232,7 +231,7 @@ func (r *Renderer) drawAfar(t render.Target, cam camera.Camera, u render.Uniform
 	r.setAfar("LineFloor", floor[:]...)
 	r.setAfar("LineHeld", held[:]...)
 	r.setAfar("LineGone", gone[:]...)
-	r.afarOpts.Images = [4]*render.Image{kinds, r.sectors}
+	r.afarOpts.Images = [4]*render.Image{kinds, r.band(s, 0)}
 	r.afarOpts.Depth, r.afarOpts.ReadDepth = t.Depth, t.Ground
 	r.afarOpts.Kept, r.afarOpts.Spans = l.kept, r.afarSpans
 	t.Screen.DrawMesh(nil, afarShader, &r.afarOpts)

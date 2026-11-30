@@ -92,7 +92,7 @@ func keptIn(t *testing.T, lean bool) string {
 		t.Fatal(err)
 	}
 	manifest := "size: [512, 256]\ntiles: {side: 256, tiers: [0, 3], " +
-		"ground: {format: 3, tolerances: {L2: 0.25, L4: 2, L5: 4}}}\n"
+		"ground: {format: 4, tolerances: {L2: 0.25, L4: 2, L5: 4}, afar: [3]}}\n"
 	if err := os.WriteFile(filepath.Join(dir, "level.yaml"), []byte(manifest), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -134,11 +134,11 @@ func TestTheGroundIsReadThroughTheFinestMeshReadThere(t *testing.T) {
 		}
 	}
 	check("from afar", afar)
-	read(t, g, unit{0, 0, true})
-	read(t, g, unit{1, 0, true})
+	read(t, g, unit{0, 0, true, 0})
+	read(t, g, unit{1, 0, true, 0})
 	check("at the strategic scale", coarse)
-	read(t, g, unit{0, 0, false})
-	read(t, g, unit{1, 0, false})
+	read(t, g, unit{0, 0, false, 0})
+	read(t, g, unit{1, 0, false, 0})
 	check("at the standard scale", fine)
 	g.forget(2)
 	check("its meshes let go", afar)
@@ -155,8 +155,8 @@ func TestAMeshDrawnAtBothScalesIsReadWithEither(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		read(t, g, unit{0, 0, coarser})
-		read(t, g, unit{1, 0, coarser})
+		read(t, g, unit{0, 0, coarser, 0})
+		read(t, g, unit{1, 0, coarser, 0})
 		want := fine
 		if coarser {
 			want = coarse
@@ -203,9 +203,9 @@ func TestTheGroundFromAfarJoinedTellsEveryVertexWhereItsOwnMeshDoes(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	read(t, g, unit{0, 0, false})
-	read(t, g, unit{1, 0, false})
-	parts := append(g.meshesOf(unit{0, 0, false}, 1), g.meshesOf(unit{1, 0, false}, 1)...)
+	read(t, g, unit{0, 0, false, 0})
+	read(t, g, unit{1, 0, false, 0})
+	parts := append(g.meshesOf(unit{0, 0, false, 0}, 1), g.meshesOf(unit{1, 0, false, 0}, 1)...)
 	j, words, indices := joinWords(parts, geom.NewVec(300, 100))
 	if j == nil || len(j.ranges) != len(parts) {
 		t.Fatalf("joined %v", j)
@@ -258,7 +258,7 @@ func TestACellsLevelIsTheMapsWhateverMeshIsRead(t *testing.T) {
 		}
 	}
 	manifest := "size: [512, 256]\ntiles: {side: 256, tiers: [0, 3], board: {rules: 7}, " +
-		"ground: {format: 3, tolerances: {L2: 0.25, L4: 2, L5: 4}}}\n"
+		"ground: {format: 4, tolerances: {L2: 0.25, L4: 2, L5: 4}, afar: [3]}}\n"
 	if err := os.WriteFile(filepath.Join(dir, "level.yaml"), []byte(manifest), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -285,17 +285,115 @@ func TestACellsLevelIsTheMapsWhateverMeshIsRead(t *testing.T) {
 		}
 	}
 	check("the ground from afar alone")
-	read(t, g, unit{0, 0, true})
-	read(t, g, unit{1, 0, true})
+	read(t, g, unit{0, 0, true, 0})
+	read(t, g, unit{1, 0, true, 0})
 	check("the strategic meshes read")
-	read(t, g, unit{0, 0, false})
-	read(t, g, unit{1, 0, false})
+	read(t, g, unit{0, 0, false, 0})
+	read(t, g, unit{1, 0, false, 0})
 	if h := g.HeightAt(geom.NewVec(128, 128)); !near(h, fine(128, 128)) {
 		t.Fatalf("the finest mesh not read: the ground %v at the first cell's middle", h)
 	}
 	check("the finest read")
 	g.forget(2)
 	check("its meshes let go")
+}
+
+// steppedLevel is keptIn's level told from afar in two steps, tiers 1 and 2, lying as finer
+// and coarser say
+func steppedLevel(t *testing.T, finer, coarser func(x, y float32) float32) *mapfile.File {
+	t.Helper()
+	dir := keptIn(t, false)
+	whole := geom.NewAABB(geom.NewVec(0, 0), geom.NewVec(512, 256))
+	for tier, at := range map[int]func(x, y float32) float32{1: finer, 2: coarser} {
+		g := &mapfile.Ground{Step: step, Meshes: []mapfile.GroundMesh{
+			square(whole, geom.Vec{}, at, 5, 5)}}
+		if err := mapfile.KeepGround(dir, tier, 0, 0, g); err != nil {
+			t.Fatal(err)
+		}
+	}
+	manifest := "size: [512, 256]\ntiles: {side: 256, tiers: [0, 3], " +
+		"ground: {format: 4, tolerances: {L2: 0.25, L4: 2, L5: 4}, afar: [1, 2]}}\n"
+	if err := os.WriteFile(filepath.Join(dir, "level.yaml"), []byte(manifest), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	level, err := mapfile.Load(os.DirFS(dir), "level.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return level
+}
+
+// TestASectorFromAfarIsDrawnInTheStepItsScaleAsksFor sees the level's two sectors at L5 at
+// scales asking for either step, a world unit spanning under half of L4's threshold and over
+// it, or past it: the coarsest step stands in and the finer is asked for till it is read, then
+// drawn; each step's word of the sectors leaves it its own sector and a band into the other's;
+// the ground is told through the finer step once it is read.
+func TestASectorFromAfarIsDrawnInTheStepItsScaleAsksFor(t *testing.T) {
+	finer, coarser := plane(3), plane(4)
+	g, err := New(steppedLevel(t, finer, coarser))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(g.steps) != 2 || !near(g.HeightAt(geom.NewVec(100, 100)), coarser(100, 100)) {
+		t.Fatalf("the steps %v, the ground at 100 100 %v; want the coarser's", g.steps,
+			g.HeightAt(geom.NewVec(100, 100)))
+	}
+	r := NewRenderer(g, Config{})
+	sector := func(i int) geom.AABB {
+		return geom.NewAABB(geom.NewVec(float32(256*i), 0), geom.NewVec(float32(256*i+256), 256))
+	}
+	see := func(scales [2]float32) *sight {
+		r.frame++
+		s := &sight{cols: 2, rows: 1, side: 256, top: 0.6}
+		s.fresh(2, len(g.steps))
+		for i := range 2 {
+			r.sector(s, i, sector(i), lod.L5, scales[i], false, false)
+		}
+		r.stepWords(s)
+		r.neighbours(s)
+		return s
+	}
+	for _, scales := range [][2]float32{{0.31, 0.29}, {0.8, 0.1}, {0.55, 0}} {
+		s := see(scales)
+		if s.step != nil && (s.step[0] != 2 || s.step[1] != 2 || len(s.stepParts[0]) != 0) {
+			t.Errorf("at %v unread, the sectors drawn in the steps %v", scales, s.step)
+		}
+	}
+	if _, asked := g.count(); asked != 1 {
+		t.Errorf("the finer step's tile asked for %d times, want once", asked)
+	}
+	read(t, g, unit{0, 0, false, 1})
+	for _, c := range []struct {
+		scales [2]float32
+		steps  [2]int
+	}{
+		{[2]float32{0.31, 0.29}, [2]int{1, 2}},
+		{[2]float32{0.8, 0.1}, [2]int{1, 2}},
+		{[2]float32{0.55, 0}, [2]int{1, 2}},
+		{[2]float32{0.2, 0.4}, [2]int{2, 1}},
+	} {
+		s := see(c.scales)
+		if [2]int(s.step) != c.steps || len(s.stepParts[0]) != 1 || !s.stepped[1] ||
+			!s.stepped[2] || !s.afar {
+			t.Errorf("at %v the sectors drawn in the steps %v, the finer's meshes %d, want %v",
+				c.scales, s.step, len(s.stepParts[0]), c.steps)
+		}
+		for k := 1; k <= 2; k++ {
+			band := s.word[8*k : 8*k+8]
+			own, other := 4*(k-1), 4*(2-k)
+			if c.steps[0] != 1 {
+				own, other = other, own
+			}
+			// its own sector left to it, the other drawn otherwise with it a band into it
+			if band[own] != 0 || band[own+1] != 255 || band[other] != 255 ||
+				band[other+1] != 255 || band[other+2]&3 == 0 {
+				t.Errorf("at %v the word of step %d %v", c.scales, k, band)
+			}
+		}
+	}
+	if got := g.HeightAt(geom.NewVec(100, 101)); !near(got, finer(100, 101)) {
+		t.Errorf("the finer step read, the ground at 100 101 %v, want %v", got, finer(100, 101))
+	}
 }
 
 // the level's two tiles as a world's two sectors, each at the level the world sees it at
@@ -320,8 +418,8 @@ func TestASectorAtL5ByTheShiftAloneIsToldSoByTheViewsCopy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	read(t, g, unit{0, 0, true})
-	read(t, g, unit{1, 0, true})
+	read(t, g, unit{0, 0, true, 0})
+	read(t, g, unit{1, 0, true, 0})
 	space, err := aabbworld.NewSpace(aabbworld.Config{Width: 512, Height: 256, BucketSize: 64})
 	if err != nil {
 		t.Fatal(err)
@@ -335,7 +433,8 @@ func TestASectorAtL5ByTheShiftAloneIsToldSoByTheViewsCopy(t *testing.T) {
 	views[0].CopyInto(&drawn)
 	r := NewRenderer(g, Config{})
 	r.frame++
-	s := &sight{word: make([]byte, 8), cols: 2, rows: 1, side: 256}
+	s := &sight{cols: 2, rows: 1, side: 256}
+	s.fresh(2, len(g.steps))
 	s.strategic, s.coarse = g.strategic()
 	r.see(s, &drawn, false)
 	if s.counts[lod.L5] != 2 || len(s.parts) != 1 || s.word[0] != 255 || s.word[4] != 0 ||
@@ -360,10 +459,11 @@ func TestASectorShiftedToL5IsDrawnInItsStrategicMeshOnceRead(t *testing.T) {
 	}
 	see := func(near bool) *sight {
 		r.frame++
-		s := &sight{word: make([]byte, 8), cols: 2, rows: 1, side: 256}
+		s := &sight{cols: 2, rows: 1, side: 256}
+		s.fresh(2, len(g.steps))
 		s.strategic, s.coarse = g.strategic()
 		for i := range 2 {
-			r.sector(s, i, sector(i), lod.L5, near, false)
+			r.sector(s, i, sector(i), lod.L5, 0, near, false)
 		}
 		return s
 	}
@@ -376,7 +476,7 @@ func TestASectorShiftedToL5IsDrawnInItsStrategicMeshOnceRead(t *testing.T) {
 		t.Errorf("unread, a sector at L5 has %d units read and %d asked for, want none", read,
 			asked)
 	}
-	read(t, g, unit{0, 0, true})
+	read(t, g, unit{0, 0, true, 0})
 	s = see(true)
 	if len(s.parts) != 1 || s.word[0] != 255 || s.word[4] != 0 || !s.afar {
 		t.Fatalf("its strategic mesh read, the sectors drawn of their own %v, %d meshes, "+
@@ -424,7 +524,7 @@ func TestTheGroundPastACoastlineIsTheSeasWhereOnlyTheGroundFromAfarTellsIt(t *te
 	if h := g.HeightAt(sea); h != 0 {
 		t.Fatalf("the ground past the coastline %.2f m high from afar, want the sea's 0", h)
 	}
-	read(t, g, unit{1, 0, false})
+	read(t, g, unit{1, 0, false, 0})
 	if h := g.HeightAt(sea); !near(h, fine(sea.X, sea.Y)) {
 		t.Fatalf("a mesh read tells %.2f m there, want its own %.2f", h, fine(sea.X, sea.Y))
 	}

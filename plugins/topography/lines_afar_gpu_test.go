@@ -93,7 +93,7 @@ func linedFarLevel(t *testing.T) *mapfile.File {
 		t.Fatal(err)
 	}
 	manifest := "size: [1024, 512]\ntiles: {side: 256, tiers: [0, 3], board: {rules: 7}, " +
-		"ground: {format: 3, tolerances: {L2: 0.25, L4: 2, L5: 4}}}\n"
+		"ground: {format: 4, tolerances: {L2: 0.25, L4: 2, L5: 4}, afar: [3]}}\n"
 	if err := os.WriteFile(filepath.Join(dir, "level.yaml"), []byte(manifest), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -168,6 +168,114 @@ func TestAMappedRoadIsDrawnFromAfarNoThinnerThanItsRanksFloor(t *testing.T) {
 		if d := apart(at(pix, c.west[0], c.west[1]), westGround); d > 3 {
 			t.Errorf("at %g px a metre a road drawn over a sector drawn of its own: %v, the "+
 				"ground %v", c.zoom, at(pix, c.west[0], c.west[1]), westGround)
+		}
+	}
+}
+
+// steppedFarLevel is a level of 1024 x 512 m in tiles of 256, a cell each, drawn from afar
+// alone in two steps, tiers 1 and 2: the finer's ground 10 m high over its west tile and the
+// band past it alone, the coarser's 30 m high over the east half and the band before it alone
+func steppedFarLevel(t *testing.T) *mapfile.File {
+	t.Helper()
+	dir := t.TempDir()
+	square := func(b geom.AABB, height float32) mapfile.GroundMesh {
+		m := mapfile.GroundMesh{Square: b, Finest: 5, Coarsest: 5}
+		for _, c := range [4]geom.Vec{b.TopLeft, geom.NewVec(b.BottomRight.X, b.TopLeft.Y),
+			geom.NewVec(b.TopLeft.X, b.BottomRight.Y), b.BottomRight} {
+			w, ok := mapfile.PackVertex(mapfile.GroundVertex{At: c, Height: height,
+				Up: [3]float32{0, 0, 1}, Kind: 1}, geom.Vec{}, 0, heightStep)
+			if !ok {
+				t.Fatal("a corner the mesh cannot tell")
+			}
+			m.Vertices = append(m.Vertices, w[:]...)
+		}
+		m.Indices = []uint32{0, 1, 2, 1, 3, 2}
+		return m
+	}
+	for row := range 2 {
+		for col := range 4 {
+			x, y := float32(256*col), float32(256*row)
+			b := geom.NewAABB(geom.NewVec(x, y), geom.NewVec(x+256, y+256))
+			ring := []mapfile.Corner{{At: b.TopLeft}, {At: geom.NewVec(x+256, y)},
+				{At: b.BottomRight}, {At: geom.NewVec(x, y+256)}}
+			cells := []mapfile.Cell{{ID: uint32(row*4 + col), Kind: 17,
+				Anchor: geom.NewVec(x+1, y+1), Middle: geom.NewVec(x+128, y+128), Height: 10,
+				Box: b, Rings: [][]mapfile.Corner{ring}}}
+			if err := mapfile.KeepCells(dir, col, row, 7, cells); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	fine := square(geom.NewAABB(geom.NewVec(0, 0), geom.NewVec(528, 512)), 10)
+	fine.Square = geom.NewAABB(geom.NewVec(0, 0), geom.NewVec(512, 512))
+	g := &mapfile.Ground{Step: heightStep, Meshes: []mapfile.GroundMesh{fine}}
+	if err := mapfile.KeepGround(dir, 1, 0, 0, g); err != nil {
+		t.Fatal(err)
+	}
+	coarse := &mapfile.Ground{Step: heightStep, Meshes: []mapfile.GroundMesh{
+		square(geom.NewAABB(geom.NewVec(496, 0), geom.NewVec(1024, 512)), 30)}}
+	if err := mapfile.KeepGround(dir, 2, 0, 0, coarse); err != nil {
+		t.Fatal(err)
+	}
+	manifest := "size: [1024, 512]\ntiles: {side: 256, tiers: [0], board: {rules: 7}, " +
+		"ground: {format: 4, tolerances: {L2: 0.25, L4: 2, L5: 4}, afar: [1, 2]}}\n"
+	if err := os.WriteFile(filepath.Join(dir, "level.yaml"), []byte(manifest), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	level, err := mapfile.Load(os.DirFS(dir), "level.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return level
+}
+
+// a camera from above seeing the sectors west of x at a scale asking for the first step from
+// afar and the rest at one asking for the second
+type twoSteps struct {
+	near
+	x float32
+}
+
+func (s twoSteps) ScaleAt(x, _, _ float32) float32 {
+	if x < s.x {
+		return 0.04
+	}
+	return 0.02
+}
+
+func (s twoSteps) Observers(each func(camera.Camera)) { each(s) }
+
+// TestTwoStepsFromAfarMeetWithNoHole draws a level from afar from above, its west half in the
+// finer step and its east in the coarser, each step's ground over its half alone: every pixel
+// along a row across where they meet is the ground's.
+func TestTwoStepsFromAfarMeetWithNoHole(t *testing.T) {
+	gputest.Need(t)
+	const width, height = 512, 256
+	const space = 40960
+	cam := cameratest.NewFromSpace(space, space, 0,
+		geom.NewAABB(geom.NewVec(0, 0), geom.NewVec(width, height)))
+	cam.ZoomOut(2, 0, 0)
+	pix := meshPicturesOver(t, steppedFarLevel(t), [2]int{space, space}, width, height,
+		twoSteps{near{cam}, 512}, 1, func(*topography.Plugin) {}, 1, 0)[0]
+	at := func(x, y int) [4]int {
+		i := 4 * (y*width + x)
+		return [4]int{int(pix[i]), int(pix[i+1]), int(pix[i+2]), int(pix[i+3])}
+	}
+	like := func(a, b [4]int) bool {
+		for k := range 4 {
+			if d := a[k] - b[k]; d > 6 || d < -6 {
+				return false
+			}
+		}
+		return true
+	}
+	west, east := at(100, 128), at(400, 128)
+	if !like(west, east) || west[3] != 255 {
+		t.Fatalf("the finer step %v west, the coarser %v east", west, east)
+	}
+	for x := 160; x < 360; x++ {
+		if got := at(x, 128); !like(got, west) {
+			t.Fatalf("the pixel at %d 128 %v, the ground's %v", x, got, west)
 		}
 	}
 }

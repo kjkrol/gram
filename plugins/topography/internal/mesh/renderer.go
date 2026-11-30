@@ -4,6 +4,7 @@ import (
 	"embed"
 	"image"
 	"image/color"
+	"math"
 	"sync"
 
 	"github.com/kjkrol/aabbworld/geom"
@@ -78,7 +79,8 @@ type Config struct {
 const forgetAfter = 600
 
 // Renderer draws a Ground: each sector a camera sees at its level, in its own mesh where it is
-// read, else in its coarser one, else in the ground from afar, so no frame lacks ground.
+// read, else in its coarser one, else in the step of the ground from afar its scale asks for,
+// a coarser one till that is read, so no frame lacks ground.
 type Renderer struct {
 	ground *Ground
 	cfg    Config
@@ -134,7 +136,9 @@ type Renderer struct {
 
 // sight is what a camera's Compose found: the meshes to draw and whether the water in each is
 // alive, its sectors' word to the ground from afar and its grid of them, and whether any sector
-// seen is left to the ground from afar
+// seen is left to the ground from afar; by sector the step from afar drawing it, from 1, and by
+// step the meshes of its finer steps to draw and whether it draws any sector, the threshold
+// its first step's scales are told from
 type sight struct {
 	parts      []*part
 	alive      []bool
@@ -143,10 +147,31 @@ type sight struct {
 	cols, rows int
 	side       float32
 	afar       bool
+	step       []int
+	stepParts  [][]*part
+	stepped    []bool
+	top        float32
 	counts     [lod.Levels]int
 	// the tiles whose strategic meshes are read, and whether any is
 	strategic [4]int
 	coarse    bool
+}
+
+// fresh has s find nothing yet over cells sectors and steps steps from afar
+func (s *sight) fresh(cells, steps int) {
+	if n := 4 * cells * (1 + steps); len(s.word) != n {
+		s.word = make([]byte, n)
+		s.step = make([]int, cells)
+		s.stepParts, s.stepped = make([][]*part, steps), make([]bool, steps+1)
+	}
+	clear(s.word)
+	clear(s.step)
+	clear(s.stepped)
+	for k := range s.stepParts {
+		s.stepParts[k] = s.stepParts[k][:0]
+	}
+	s.parts, s.alive, s.lines = s.parts[:0], s.alive[:0], s.lines[:0]
+	s.afar, s.counts = false, [lod.Levels]int{}
 }
 
 var _ render.Direct = (*Renderer)(nil)
@@ -191,16 +216,13 @@ func (r *Renderer) Compose(f *render.Frame, cam camera.Camera) {
 	s.rows = grid.Len() / s.cols
 	b := grid.Box(0)
 	s.side = b.BottomRight.X - b.TopLeft.X
-	if n := 4 * grid.Len(); len(s.word) != n {
-		s.word = make([]byte, n)
-	}
-	clear(s.word)
-	s.parts, s.alive, s.lines = s.parts[:0], s.alive[:0], s.lines[:0]
-	s.afar, s.counts = false, [lod.Levels]int{}
+	s.fresh(grid.Len(), len(r.ground.steps))
+	s.top = grid.Ladder().Scales[lod.L4]
 	_, _, lined := r.lined()
 	r.takeLines()
 	s.strategic, s.coarse = r.ground.strategic()
 	r.see(s, v, lined)
+	r.stepWords(s)
 	r.neighbours(s)
 	r.counts = s.counts
 	if r.frame%60 == 0 && r.frame > forgetAfter {
@@ -219,16 +241,17 @@ func (r *Renderer) see(s *sight, v *view.View, lined bool) {
 	v.Sectors(func(i int, box geom.AABB, level lod.Level) {
 		// at L5 by the frame budget's shift alone: the world sees it finer
 		near := level == lod.L5 && r.strategic(s, box) && v.Unshifted(i) < lod.L5
-		r.sector(s, i, box, level, near, lined)
+		r.sector(s, i, box, level, v.Scale(i), near, lined)
 	})
 }
 
-// sector has s draw the sector i, box, seen at level: in its own mesh where that is read, the
-// strategic one in its place till the standard one is, and at L5 where the world sees it near
-// (shifted coarser by the frame budget), never asked for there; else in the ground from afar.
-// Its cells' lines are laid where lined at L2 and closer; its water is alive short of L5, as
-// the lattice's is.
-func (r *Renderer) sector(s *sight, i int, box geom.AABB, level lod.Level, near, lined bool) {
+// sector has s draw the sector i, box, seen at level from scale: in its own mesh where that is
+// read, the strategic one in its place till the standard one is, and at L5 where the world sees
+// it near (shifted coarser by the frame budget), never asked for there; else in the ground from
+// afar. Its cells' lines are laid where lined at L2 and closer; its water is alive short of L5,
+// as the lattice's is.
+func (r *Renderer) sector(s *sight, i int, box geom.AABB, level lod.Level, scale float32, near,
+	lined bool) {
 	s.word[4*i+1] = 255
 	s.counts[level]++
 	if level >= lod.L5 {
@@ -238,7 +261,7 @@ func (r *Renderer) sector(s *sight, i int, box geom.AABB, level lod.Level, near,
 			s.word[4*i] = 255
 			return
 		}
-		s.afar = true
+		r.fromAfar(s, i, box, scale)
 		return
 	}
 	if r.take(box, level >= lod.L4, true, true, s) {
@@ -255,7 +278,84 @@ func (r *Renderer) sector(s *sight, i int, box geom.AABB, level lod.Level, near,
 		}
 		return
 	}
+	r.fromAfar(s, i, box, scale)
+}
+
+// fromAfar has s draw the sector i, box, in the ground from afar: in the step its scale asks
+// for, the k-th where a world unit spans from s.top/2^k pixels up to twice that, the first over
+// it and the coarsest under it, once that step's tiles there are read and asked for till they
+// are; in the next coarser step read meanwhile, the coarsest always read
+func (r *Renderer) fromAfar(s *sight, i int, box geom.AABB, scale float32) {
 	s.afar = true
+	n := len(r.ground.steps)
+	if n == 0 {
+		return
+	}
+	want := n
+	if s.top > 0 && scale > 0 {
+		want = min(max(int(math.Ceil(math.Log2(float64(s.top/scale)))), 1), n)
+	}
+	k := want
+	for ; k < n && !r.takeAfar(s, k, box, k == want); k++ {
+	}
+	s.step[i], s.stepped[k] = k, true
+}
+
+// takeAfar adds the meshes of the finer step k of the tiles box meets to s's, those whose squares
+// meet box, once every one of them is read; where asking, it asks for those not read
+func (r *Renderer) takeAfar(s *sight, k int, box geom.AABB, asking bool) bool {
+	g := r.ground
+	const hair = 1e-3
+	side := g.side * float32(int(1)<<g.steps[k-1])
+	x0, y0 := int((box.TopLeft.X+hair)/side), int((box.TopLeft.Y+hair)/side)
+	x1, y1 := int((box.BottomRight.X-hair)/side), int((box.BottomRight.Y-hair)/side)
+	all := true
+	for y := y0; y <= y1; y++ {
+		for x := x0; x <= x1; x++ {
+			if u := (unit{x, y, false, k}); g.meshesOf(u, r.frame) == nil {
+				if asking {
+					g.ask(u)
+				}
+				all = false
+			}
+		}
+	}
+	if !all {
+		return false
+	}
+	for y := y0; y <= y1; y++ {
+		for x := x0; x <= x1; x++ {
+			for _, p := range g.meshesOf(unit{x, y, false, k}, r.frame) {
+				if meets(p.square, box) && p.taken != r.frame {
+					p.taken = r.frame
+					s.stepParts[k-1] = append(s.stepParts[k-1], p)
+				}
+			}
+		}
+	}
+	return true
+}
+
+// stepWords lays a word of the sectors for each step from afar after the word of them all: a
+// sector seen and drawn in that step as drawn of no mesh of its own, every other one seen as
+// drawn of its own, so each step's ground stands in its sectors and a band into their neighbours
+func (r *Renderer) stepWords(s *sight) {
+	cells := s.cols * s.rows
+	for k := 1; k < len(s.stepped); k++ {
+		if !s.stepped[k] {
+			continue
+		}
+		band := s.word[4*cells*k : 4*cells*(k+1)]
+		for i := range cells {
+			if s.word[4*i+1] == 0 {
+				continue
+			}
+			band[4*i+1] = 255
+			if s.step[i] != k {
+				band[4*i] = 255
+			}
+		}
+	}
 }
 
 // strategic says whether the tiles box meets lie within those whose strategic meshes are read
@@ -276,7 +376,7 @@ func (r *Renderer) take(box geom.AABB, coarse, asking, alive bool, s *sight) boo
 	all := true
 	for y := y0; y <= y1; y++ {
 		for x := x0; x <= x1; x++ {
-			if u := (unit{x, y, coarse}); g.meshesOf(u, r.frame) == nil {
+			if u := (unit{x, y, coarse, 0}); g.meshesOf(u, r.frame) == nil {
 				if !asking {
 					return false
 				}
@@ -290,7 +390,7 @@ func (r *Renderer) take(box geom.AABB, coarse, asking, alive bool, s *sight) boo
 	}
 	for y := y0; y <= y1; y++ {
 		for x := x0; x <= x1; x++ {
-			for _, p := range g.meshesOf(unit{x, y, coarse}, r.frame) {
+			for _, p := range g.meshesOf(unit{x, y, coarse, 0}, r.frame) {
 				if meets(p.square, box) && p.taken != r.frame {
 					p.taken = r.frame
 					s.parts = append(s.parts, p)
@@ -307,25 +407,29 @@ func meets(a, b geom.AABB) bool {
 		a.TopLeft.Y < b.BottomRight.Y && a.BottomRight.Y > b.TopLeft.Y
 }
 
-// neighbours tells each sector which of its eight neighbours are drawn of their own, those off
-// the world as though they were
+// neighbours tells each sector in each word which of its eight neighbours are drawn of their
+// own there, those off the world as though they were
 func (r *Renderer) neighbours(s *sight) {
 	ways := [8][2]int{{-1, 0}, {1, 0}, {0, -1}, {0, 1}, {-1, -1}, {1, -1}, {-1, 1}, {1, 1}}
-	for y := range s.rows {
-		for x := range s.cols {
-			i := y*s.cols + x
-			if s.word[4*i] == 0 || s.word[4*i+1] == 0 {
-				continue
-			}
-			var bits byte
-			for k, d := range ways {
-				nx, ny := x+d[0], y+d[1]
-				if nx < 0 || ny < 0 || nx >= s.cols || ny >= s.rows ||
-					s.word[4*(ny*s.cols+nx)] != 0 {
-					bits |= 1 << k
+	cells := s.cols * s.rows
+	for b := range len(s.word) / (4 * cells) {
+		word := s.word[4*cells*b : 4*cells*(b+1)]
+		for y := range s.rows {
+			for x := range s.cols {
+				i := y*s.cols + x
+				if word[4*i] == 0 || word[4*i+1] == 0 {
+					continue
 				}
+				var bits byte
+				for k, d := range ways {
+					nx, ny := x+d[0], y+d[1]
+					if nx < 0 || ny < 0 || nx >= s.cols || ny >= s.rows ||
+						word[4*(ny*s.cols+nx)] != 0 {
+						bits |= 1 << k
+					}
+				}
+				word[4*i+2] = bits
 			}
-			s.word[4*i+2] = bits
 		}
 	}
 }
@@ -389,15 +493,30 @@ func (r *Renderer) Draw(t render.Target, cam camera.Camera, u render.Uniforms) {
 	r.water[0] = 0
 	r.write(s)
 	r.word[0], r.word[1], r.word[2], r.word[3] = float32(s.cols), float32(s.rows), s.side, 1
-	r.opts.Images[1] = r.sectors
-	if j := r.ground.afar; j != nil {
-		r.drawJoined(t, tr, j, w, h, hole, holed)
-	} else {
-		for _, p := range r.ground.far {
-			r.draw(t, tr, p, w, h, hole, holed)
+	n := len(r.ground.steps)
+	for k := 1; k <= n; k++ {
+		if !s.stepped[k] {
+			continue
+		}
+		r.opts.Images[1] = r.band(s, k)
+		if k < n {
+			for _, p := range s.stepParts[k-1] {
+				r.draw(t, tr, p, w, h, hole, holed)
+			}
+		} else if j := r.ground.afar; j != nil {
+			r.drawJoined(t, tr, j, w, h, hole, holed)
+		} else {
+			for _, p := range r.ground.far {
+				r.draw(t, tr, p, w, h, hole, holed)
+			}
 		}
 	}
 	r.opts.Images[1] = nil
+}
+
+// band is the image of s's sectors' word b: 0 that of them all, k that of the k-th step from afar
+func (r *Renderer) band(s *sight, b int) *render.Image {
+	return r.sectors.SubImage(image.Rect(0, b*s.rows, s.cols, (b+1)*s.rows))
 }
 
 // drawJoined draws the ranges of j cam shows, in one draw
@@ -434,21 +553,23 @@ func (r *Renderer) draw(t render.Target, tr camera.Transform, p *part, w, h floa
 	t.Screen.DrawMesh(indices, groundShader, &r.opts)
 }
 
-// write lays s's sectors' word in the image the ground from afar reads, where it changed
+// write lays s's sectors' words in the image the ground from afar reads, each below the one
+// before, where they changed
 func (r *Renderer) write(s *sight) {
+	rows := len(s.word) / (4 * s.cols)
 	if r.sectors != nil {
 		b := r.sectors.Bounds()
-		if b.Dx() != s.cols || b.Dy() != s.rows {
+		if b.Dx() != s.cols || b.Dy() != rows {
 			r.sectors, r.written = nil, nil
 		}
 	}
 	if r.sectors == nil {
-		r.sectors = render.NewImage(s.cols, s.rows)
+		r.sectors = render.NewImage(s.cols, rows)
 	}
 	if string(r.written) == string(s.word) {
 		return
 	}
-	r.sectors.SubImage(image.Rect(0, 0, s.cols, s.rows)).WritePixels(s.word)
+	r.sectors.SubImage(image.Rect(0, 0, s.cols, rows)).WritePixels(s.word)
 	r.written = append(r.written[:0], s.word...)
 }
 
