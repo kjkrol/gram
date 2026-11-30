@@ -21,12 +21,14 @@ type View struct {
 	bounds func() geom.AABB
 	add    func(uid.UID64) // In.Add, bound once
 
-	// a camera seeing a world cut into sectors: each sector's level and the one before the frame
-	// budget's shift, how far it sees, the fog before it and from where
+	// a camera seeing a world cut into sectors: each sector's level, the one before the frame
+	// budget's shift and the scale it was found from, how far it sees, the fog before it and
+	// from where
 	cam       camera.Camera
 	sectors   Sectors
 	levels    []lod.Level
 	unshifted []lod.Level
+	scales    []float32
 	sight     float32
 	fog       float32
 	from      geom.Vec
@@ -54,6 +56,7 @@ func (v *View) CopyInto(dst *View) {
 	dst.sight, dst.fog = v.sight, v.fog
 	dst.levels = append(dst.levels[:0], v.levels...)
 	dst.unshifted = append(dst.unshifted[:0], v.unshifted...)
+	dst.scales = append(dst.scales[:0], v.scales...)
 }
 
 func (v *View) refresh(space *aabbworld.Space, worldArea float32) {

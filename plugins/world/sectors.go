@@ -40,6 +40,8 @@ type sectors struct {
 	// distance, and the band of scales over which it stands
 	until  [][]float64
 	lo, hi [][]float32
+	// by row and sector, the scale its level was last held at
+	scales [][]float32
 	// the scales at which a level may change, the ladder's thresholds and each over Hysteresis
 	cuts []float32
 	// the sectors graded finer than their raw levels at the last pass, over every observer
@@ -356,6 +358,7 @@ func (s *sectors) observe() {
 		s.until = append(s.until, make([]float64, s.grid.Len()))
 		s.lo = append(s.lo, make([]float32, s.grid.Len()))
 		s.hi = append(s.hi, make([]float32, s.grid.Len()))
+		s.scales = append(s.scales, make([]float32, s.grid.Len()))
 	}
 	s.lifts = 0
 	s.finest = s.unobserved
@@ -401,6 +404,7 @@ func (s *sectors) take(j int, cam camera.Camera) {
 		s.until[j], s.until[k] = s.until[k], s.until[j]
 		s.lo[j], s.lo[k] = s.lo[k], s.lo[j]
 		s.hi[j], s.hi[k] = s.hi[k], s.hi[j]
+		s.scales[j], s.scales[k] = s.scales[k], s.scales[j]
 		return
 	}
 	s.owners[j] = cam
@@ -541,6 +545,7 @@ func (s *sectors) rehold(j int, cam camera.Camera) bool {
 				scale = cam.Zoom() / res
 			}
 			if !used && scale >= lo[i] && scale < hi[i] {
+				s.scales[j][i] = scale
 				continue
 			}
 		}
@@ -557,6 +562,7 @@ func (s *sectors) rehold(j int, cam camera.Camera) bool {
 // decides it, and the band of scales over which it stands
 func (s *sectors) at(hd *rowHold, j, i int, from lod.Level, scale, dist float32) lod.Level {
 	level := hd.ladder.Hold(from, scale, dist, hd.margin)
+	s.scales[j][i] = scale
 	reach := float32(math.Inf(1))
 	for _, d := range hd.dists {
 		// a margin for the rounding of the distances worked out and compared
@@ -697,6 +703,21 @@ func (s *sectors) seenBy(cam camera.Camera, i int) lod.Level {
 	return s.graded[k][i]
 }
 
+// the scale cam's level of sector i was held at as an observer, a copy of one as it; for a
+// camera that is none, the scale it shows at the sector's middle
+func (s *sectors) scaleBy(cam camera.Camera, i int) float32 {
+	cam, cams := camera.OriginOf(cam), s.cams
+	k := int(s.last.Load())
+	if k >= len(cams) || cams[k] != cam {
+		if k = slices.Index(cams, cam); k < 0 {
+			box := s.grid.Box(i)
+			return camera.ScaleShown(cam, (box.TopLeft.X+box.BottomRight.X)/2,
+				(box.TopLeft.Y+box.BottomRight.Y)/2, 0)
+		}
+	}
+	return s.scales[k][i]
+}
+
 // lays every entity marked Omitted in the sector it sleeps in, as a game begins or after a load
 func (s *sectors) lull() {
 	for i := range s.sleep {
@@ -789,7 +810,10 @@ func (s *sectors) move(cb *goke.CmdBuf, id uid.UID64, from, to mark, at int) {
 // the sectors as a camera's view sees them
 type seenSectors struct{ s *sectors }
 
-var _ view.Sectors = seenSectors{}
+var (
+	_ view.Sectors = seenSectors{}
+	_ view.Scaled  = seenSectors{}
+)
 
 func (s seenSectors) Len() int            { return s.s.grid.Len() }
 func (s seenSectors) Cols() int           { return s.s.grid.Cols() }
@@ -798,6 +822,8 @@ func (s seenSectors) Of(x, y float32) int { return s.s.grid.Of(x, y) }
 func (s seenSectors) Ladder() lod.Ladder  { return s.s.ladder }
 
 func (s seenSectors) Level(cam camera.Camera, i int) lod.Level { return s.s.seenBy(cam, i) }
+
+func (s seenSectors) Scale(cam camera.Camera, i int) float32 { return s.s.scaleBy(cam, i) }
 
 type seenReport struct{ w *module }
 

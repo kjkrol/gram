@@ -27,11 +27,17 @@ type Sectors interface {
 	Level(cam camera.Camera, i int) lod.Level
 }
 
+// Scaled is Sectors telling for a camera how many shown pixels a world unit spans at each
+// sector, the number its level is found from before the frame budget's shift.
+type Scaled interface {
+	Scale(cam camera.Camera, i int) float32
+}
+
 // NewSeen is a View of what cam shows of a world cut into sectors: the sectors its picture
 // covers within its sight, each at its level, and the entities in them.
 func NewSeen(cam camera.Camera, sectors Sectors) *View {
 	v := &View{cam: cam, sectors: sectors, levels: make([]lod.Level, sectors.Len()),
-		unshifted: make([]lod.Level, sectors.Len())}
+		unshifted: make([]lod.Level, sectors.Len()), scales: make([]float32, sectors.Len())}
 	v.add = v.In.Add
 	return v
 }
@@ -60,6 +66,11 @@ func (v *View) Sectors(each func(i int, box geom.AABB, level lod.Level)) {
 // Unshifted is the level the camera sees the sector i at before its LevelShift (camera.Shifted),
 // lod.Omitted where the View does not see it.
 func (v *View) Unshifted(i int) lod.Level { return v.unshifted[i] }
+
+// Scale is how many shown pixels a world unit spans at the sector i through the camera, the
+// number its level was found from before the frame budget's shift; 0 where the View does not
+// see it.
+func (v *View) Scale(i int) float32 { return v.scales[i] }
 
 // Grid is the world's sectors the View sees, nil in a world of none.
 func (v *View) Grid() Grid { return v.sectors }
@@ -106,6 +117,7 @@ func (v *View) see(space *aabbworld.Space) {
 	for i := range v.levels {
 		v.levels[i] = lod.Omitted
 		v.unshifted[i] = lod.Omitted
+		v.scales[i] = 0
 	}
 	// the frame budget's shift is the picture's alone, the tick's marks unshifted; it hides
 	// nothing, hiding being the ladder's, and leaves what is seen at Standard or finer full
@@ -203,6 +215,12 @@ func (v *View) take(space *aabbworld.Space, i int, shift lod.Level, ask bool) {
 	}
 	v.levels[i] = level
 	v.unshifted[i] = seen
+	if scaled, ok := v.sectors.(Scaled); ok {
+		v.scales[i] = scaled.Scale(v.cam, i)
+	} else {
+		v.scales[i] = camera.ScaleShown(v.cam, (box.TopLeft.X+box.BottomRight.X)/2,
+			(box.TopLeft.Y+box.BottomRight.Y)/2, 0)
+	}
 	// on a torus the bounds may run past the world's edge: their copies a world away meet the
 	// sectors across the seam
 	cfg := space.Config
