@@ -56,9 +56,9 @@ type Baking struct {
 	// a cell of CoverCell+n-1 whose ground is drawn as the surface Kinds+n-1, the ground at
 	// zero or under as Sea; nil, none.
 	Cover func(c mapfile.Cell) uint8
-	// Islet is the cover the land of a cell of the sea's is drawn as where no cell of the
-	// ground's own lies beside it or it stands apart from the land: an islet; 0, the ground's
-	// own.
+	// Islet is the cover an islet is drawn as: the land of a cell of the sea's where no cell of
+	// the ground's own lies beside it, and the ground's own standing apart from the land, a
+	// rock off a shore; 0, the ground's own.
 	Islet uint8
 	// Cliff is the cover a face down a step of the ground's own or of a road's bank is drawn
 	// as where it stands a man's height: a cliff, a cutting's wall; 0, the ground's own.

@@ -459,28 +459,28 @@ type handRun struct {
 	drawn          bool
 }
 
-// TestLandStandingApartInACellOfTheSeasIsAnIslets lays by hand a shore, the land running out
-// into a cell of the sea's, and beyond it a rock amid the sea, then a reef across the whole
-// view: the rock is drawn as the islet's cover where one is told and as the land beside its
-// cell where none is, the land running out and the reef, whose ends the view cuts, as the
-// land beside either way.
-func TestLandStandingApartInACellOfTheSeasIsAnIslets(t *testing.T) {
-	world := geom.NewAABB(geom.NewVec(0, 0), geom.NewVec(100, 140))
-	whole := func(y, h float32, drawn bool) handRun { return handRun{y, h, 1, 100, drawn} }
-	// the land's cells reach to 23, the sea's from there to 88, mostly sea: the land runs out
-	// into them at 26, the rock stands in them at 62 and the reef at 82
-	rows := []handRun{
-		whole(2, 10, false), whole(6, 10, false), whole(40, 0, false), whole(136, 0, false),
-		{62, 0, 1, 43, true}, {62, 3, 43, 59, true}, {62, 0, 59, 100, true},
+// TestLandStandingApartFromTheLandIsAnIslets lays by hand a shore, the land running out into
+// cells of the sea's, and in them a rock amid the sea, a reef longer than an islet and a reef
+// the view cuts: the rock is drawn as the islet's cover where one is told and as the land
+// beside its cell where none is, the land running out and both reefs as the land beside
+// either way.
+func TestLandStandingApartFromTheLandIsAnIslets(t *testing.T) {
+	world := geom.NewAABB(geom.NewVec(0, 0), geom.NewVec(300, 140))
+	whole := func(y, h float32, drawn bool) []handRun { return []handRun{{y, h, 1, 300, drawn}} }
+	amid := func(y, h, from, to float32) []handRun {
+		return []handRun{{y, 0, 1, from, true}, {y, h, from, to, true}, {y, 0, to, 300, true}}
 	}
+	// the land's cells reach to 23, the sea's from there to 88, mostly sea: the land runs out
+	// into them at 26, the reef the view cuts stands in them at 46, the rock at 62 and the
+	// long reef at 82
+	rows := slices.Concat(whole(2, 10, false), whole(6, 10, false), whole(40, 0, false),
+		whole(136, 0, false), amid(46, 3, 281, 300), amid(62, 3, 143, 159), amid(82, 3, 21, 281))
 	for y := float32(10); y <= 130; y += 4 {
 		switch {
 		case y <= 26:
-			rows = append(rows, whole(y, 5, true))
-		case y == 82:
-			rows = append(rows, whole(y, 3, true))
-		case y != 62:
-			rows = append(rows, whole(y, 0, true))
+			rows = append(rows, whole(y, 5, true)...)
+		case y != 46 && y != 62 && y != 82:
+			rows = append(rows, whole(y, 0, true)...)
 		}
 	}
 	second, islet := Kinds+1, Kinds+2
@@ -510,51 +510,71 @@ func TestLandStandingApartInACellOfTheSeasIsAnIslets(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		got := map[float32][]Kind{}
-		for i, at := range pointsOf(s) {
-			h := max(s.Positions[9*i+2], s.Positions[9*i+5], s.Positions[9*i+8])
-			if at.X > 45 && at.X < 57 && h > 0 && !slices.Contains(got[at.Y], kinds[i]) {
-				got[at.Y] = append(got[at.Y], kinds[i])
-			}
-		}
-		for y, want := range map[float32][]Kind{
-			6: {second}, 26: {second}, 62: {c.rock}, 82: {second},
+		points := pointsOf(s)
+		for _, w := range []struct {
+			what      string
+			y, x0, x1 float32
+			want      Kind
+		}{
+			{"the land", 6, 145, 157, second},
+			{"the land running out", 26, 145, 157, second},
+			{"the reef the view cuts", 46, 285, 297, second},
+			{"the rock", 62, 145, 157, c.rock},
+			{"the long reef", 82, 145, 157, second},
 		} {
-			if !slices.Equal(got[y], want) {
-				t.Errorf("%s: the land of the row at %g is drawn as %v, want %v", c.name, y,
-					got[y], want)
+			var got []Kind
+			for i, at := range points {
+				h := max(s.Positions[9*i+2], s.Positions[9*i+5], s.Positions[9*i+8])
+				if at.Y == w.y && at.X > w.x0 && at.X < w.x1 && h > 0 &&
+					!slices.Contains(got, kinds[i]) {
+					got = append(got, kinds[i])
+				}
+			}
+			if !slices.Equal(got, []Kind{w.want}) {
+				t.Errorf("%s: %s is drawn as %v, want %d", c.name, w.what, got, w.want)
 			}
 		}
 	}
 }
 
-// TestTheGroundFromAfarWhosePointLiesOutAtSeaIsDrawnAsTheShoreItReaches draws by hand two fans
-// of the ground told from afar over a cell of the sea's and a cell of the land's: the fan whose
-// point lies in the sea's is drawn as the land's where a triangle of it rises to the land, as
-// the sea where it lies at zero, the fan of the land's as its own cell.
-func TestTheGroundFromAfarWhosePointLiesOutAtSeaIsDrawnAsTheShoreItReaches(t *testing.T) {
-	square := func(x float32, kind uint8) *mapfile.Cell {
-		ring := []mapfile.Corner{{At: geom.NewVec(x, 0)}, {At: geom.NewVec(x+10, 0)},
-			{At: geom.NewVec(x+10, 10)}, {At: geom.NewVec(x, 10)}}
-		return &mapfile.Cell{Kind: kind, Rings: [][]mapfile.Corner{ring},
-			Box: geom.NewAABB(geom.NewVec(x, 0), geom.NewVec(x+10, 10))}
-	}
+// TestTheGroundFromAfarWhosePointLiesOutAtSeaIsDrawnAsTheLandItReaches draws by hand fans of the
+// ground told from afar over cells of the sea's and one of the land's: of the fan whose point
+// lies in the sea's, a triangle rising to the land is drawn as the land's, one rising over a
+// cell of the sea's as the land on past it, one with the sea alone on past it as its corner's
+// cell, the islet's, one at zero as the sea; the fan of the land's as its own cell.
+func TestTheGroundFromAfarWhosePointLiesOutAtSeaIsDrawnAsTheLandItReaches(t *testing.T) {
 	second, islet := CoverCell+1, CoverCell+2
-	a := &coveredAfar{
-		cells: []*mapfile.Cell{square(0, SeaCell), square(10, second)},
-		drawn: []uint8{islet, second},
-		by:    map[[2]int32][]int32{{0, 0}: {0, 1}},
+	a := &coveredAfar{by: map[[2]int32][]int32{}}
+	for _, c := range []struct {
+		x0, x1 float32
+		kind   uint8
+		drawn  uint8
+	}{
+		{-200, 0, SeaCell, islet}, {0, 10, SeaCell, islet}, {10, 20, SeaCell, islet},
+		{20, 60, second, second},
+	} {
+		ring := []mapfile.Corner{{At: geom.NewVec(c.x0, 0)}, {At: geom.NewVec(c.x1, 0)},
+			{At: geom.NewVec(c.x1, 10)}, {At: geom.NewVec(c.x0, 10)}}
+		cell := &mapfile.Cell{Kind: c.kind, Rings: [][]mapfile.Corner{ring},
+			Box: geom.NewAABB(geom.NewVec(c.x0, 0), geom.NewVec(c.x1, 10))}
+		n := int32(len(a.cells))
+		a.cells, a.drawn = append(a.cells, cell), append(a.drawn, c.drawn)
+		lo, hi := squareOf(cell.Box.TopLeft), squareOf(cell.Box.BottomRight)
+		for x := lo[0]; x <= hi[0]; x++ {
+			a.by[[2]int32{x, 0}] = append(a.by[[2]int32{x, 0}], n)
+		}
 	}
 	s := lib.Mesh{
 		Positions: []float32{
-			5, 5, 0, 15, 2, 6, 15, 8, 6,
+			5, 5, 0, 25, 2, 6, 25, 8, 6,
 			5, 5, 0, 8, 1, 0, 9, 5, 0,
-			5, 5, 0, 3, 9, 2, 1, 5, 0,
-			15, 5, 6, 19, 2, 6, 19, 8, 6,
+			5, 5, 0, 15, 5, 1, 12, 8, 0,
+			5, 5, 0, 1, 5, 2, 3, 9, 0,
+			40, 5, 6, 45, 2, 6, 45, 8, 6,
 		},
-		Tags: make([]uint64, 4),
+		Tags: make([]uint64, 5),
 	}
-	want := []Kind{surfaceOf(second), Sea, surfaceOf(islet), surfaceOf(second)}
+	want := []Kind{surfaceOf(second), Sea, surfaceOf(second), surfaceOf(islet), surfaceOf(second)}
 	if got := a.kinds(s, 0.05); !slices.Equal(got, want) {
 		t.Errorf("drawn as %v, want %v", got, want)
 	}
