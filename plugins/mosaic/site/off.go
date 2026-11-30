@@ -21,6 +21,10 @@ const (
 	cutFall    = 0.12
 	// the steepest a lowering may fall off to nothing by its road's end where 12 % would not
 	cutSteepest = 0.40
+	// how far apart along a road of the ground its line is read for where it runs under a deck,
+	// and its ends there
+	cutStep = 0.25
+	cutFine = 0.05
 	// how far over a tube's floor the ground stands at the least behind its portal, its room and
 	// its cover: level so far past the portal, the raise growing to its full over so far more
 	// and falling off to nothing so far along it, never more than its room and cover, nor on a
@@ -78,13 +82,14 @@ type Off struct {
 }
 
 // Cut is a road of the ground lowered where it passes under a deck: the stretch, where it
-// crosses, how deep, the room it keeps under the deck, the steepest its lowering falls off
+// passes, how long along its line it runs under the deck, how deep, the room it keeps under it, the steepest its lowering falls off
 // either way, and whether 12 % would not have brought it to nothing by a junction's end line.
 // The lowering is nothing at the stretch's ends but where it ends dead, none at all where the
 // deck stands over the end.
 type Cut struct {
 	Stretch  int
 	At       geom.Vec
+	Under    float32
 	Depth    float32
 	Room     float32
 	Ramp     float32
@@ -291,33 +296,66 @@ func (o *Off) onRoad(p xy, key [2]int) bool {
 	return false
 }
 
-// cutUnder lowers every road of the ground a deck passes over, but those meeting it at its
-// places, along its own corridor so its road has the room under it at the crossing, the
-// road's own evening kept
+// cutUnder lowers every road of the ground running under a deck, across it or along, but
+// those meeting it at its places, along its own corridor so its road has the room under it
+// wherever the deck stands over its line, the road's own evening kept
 func (o *Off) cutUnder(n *roads.Network, di int, g func(xy) float32) {
 	d := &o.Decks[di]
 	width := d.reach - holdBeyond
-	done := map[int]bool{}
+	seen := map[int]bool{}
+	var near []int
 	for k := 1; k < len(d.line.pts); k++ {
 		a, b := d.line.pts[k-1], d.line.pts[k]
 		cell := func(v float64) int { return int(math.Floor(v / offCell)) }
-		for gx := cell(math.Min(a.x, b.x)); gx <= cell(math.Max(a.x, b.x)); gx++ {
-			for gy := cell(math.Min(a.y, b.y)); gy <= cell(math.Max(a.y, b.y)); gy++ {
+		for gx := cell(math.Min(a.x, b.x) - width); gx <= cell(math.Max(a.x, b.x)+width); gx++ {
+			for gy := cell(math.Min(a.y, b.y) - width); gy <= cell(math.Max(a.y, b.y)+width); gy++ {
 				for _, pc := range o.under[[2]int{gx, gy}] {
-					if done[pc.of] || slices.Contains(d.shared, pc.of) {
-						continue
+					if !seen[pc.of] && !slices.Contains(d.shared, pc.of) {
+						seen[pc.of] = true
+						near = append(near, pc.of)
 					}
-					r := o.roads[pc.of]
-					c, e := r.line.pts[pc.k-1], r.line.pts[pc.k]
-					x, ok := crossing(a, b, c, e)
-					if !ok {
-						continue
-					}
-					done[pc.of] = true
-					sx, _ := d.line.foot(x)
-					ux := r.line.at[pc.k-1] + x.sub(c).len()
-					o.cut(n, pc.of, r, ux, d.Height(float32(sx), 0), width, d, g)
 				}
+			}
+		}
+	}
+	slices.Sort(near)
+	for _, si := range near {
+		r := o.roads[si]
+		// where the road's line runs under the deck, and the room the deck leaves it there
+		at := func(u float64) (float32, bool) {
+			p := r.line.point(u)
+			s, off := d.line.foot(p)
+			if s < 0 || s > d.line.total || math.Abs(off) > width {
+				return 0, false
+			}
+			return g(p) - (d.Height(float32(s), 0) - roadClear), true
+		}
+		from, want, in := 0.0, float32(0), false
+		for u := 0.0; ; u = math.Min(r.line.total, u+cutStep) {
+			w, ok := at(u)
+			if ok && !in {
+				from, want, in = u, w, true
+			}
+			if ok {
+				want = max(want, w)
+			}
+			if in && (!ok || u >= r.line.total) {
+				to := u
+				if !ok {
+					to = u - cutStep
+				}
+				// the ends read finer, as a deck's edge crossing the line lies between two reads
+				for _, ok := at(from - cutFine); ok && from > 0; _, ok = at(from - cutFine) {
+					from -= cutFine
+				}
+				for _, ok := at(to + cutFine); ok && to < r.line.total; _, ok = at(to + cutFine) {
+					to += cutFine
+				}
+				o.cut(n, si, r, from, to, want)
+				in = false
+			}
+			if u >= r.line.total {
+				break
 			}
 		}
 	}
@@ -337,23 +375,12 @@ func crossing(a, b, c, d xy) (xy, bool) {
 	return a.add(r.mul(t)), true
 }
 
-// cut lowers a road of the ground crossing under a deck at ux along its line, where the deck
-// stands at a height
-func (o *Off) cut(n *roads.Network, si int, r corridorOf, ux float64, deck float32,
-	width float64, d *Deck, g func(xy) float32) {
-	under := func(u float64) bool {
-		_, off := d.line.foot(r.line.point(u))
-		return math.Abs(off) <= width
-	}
-	c := Cut{Stretch: si, At: r.line.point(ux).vec(), from: ux, to: ux, half: r.half + cutBeyond}
-	for c.from > 0 && under(c.from-0.05) {
-		c.from -= 0.05
-	}
-	for c.to < r.line.total && under(c.to+0.05) {
-		c.to += 0.05
-	}
-	want := max(0, g(r.line.point(ux))-(deck-roadClear))
-	if want == 0 {
+// cut lowers a road of the ground running under a deck from from to to along its line, as
+// much as its room asks there at the most
+func (o *Off) cut(n *roads.Network, si int, r corridorOf, from, to float64, want float32) {
+	c := Cut{Stretch: si, At: r.line.point((from + to) / 2).vec(), Under: float32(to - from),
+		from: from, to: to, half: r.half + cutBeyond}
+	if want <= 0 {
 		return
 	}
 	// the room each side leaves the lowering to fall off in by the stretch's end, its junction's
