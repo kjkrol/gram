@@ -188,7 +188,10 @@
 // what the planner refuses the unit never walks. The board is the ground the other plugins
 // meet: [Read.Heights], [Read.Footing], [Read.Cover] for sight, and its Solid cells the
 // solid ground collision pushes colliders out of ([Plugin.WithCollision]); a map's own cells,
-// no lattice, are none: collision does not stand on them. Its cell.Occupancy
+// no lattice, are none: collision does not stand on them, only on their storeys' railings and
+// tubes' walls. Over a map's own cells a storey's floor stands for a storey its level keeps,
+// its height where a unit stands its way's (grid.Mapped.StoreysOn), and a unit on the ground
+// keeps to it while it takes its feet ([BoardRead.LevelHeld]). Its cell.Occupancy
 // tracks who holds each cell; the board has every unit hold the cell it stands on and lets go of
 // the holds of whoever left the world. A unit travelling the abstract graph (sector.Abstract)
 // holds none and keeps its whole pace, and an aggregate its parts stand for (world.Unfolded)

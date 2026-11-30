@@ -29,7 +29,9 @@
 // A line of a level's file `{kind: tunnel, from: [x, y], to: [x, y], via: [[x, y]]}` is a tunnel
 // from head to head turning at the cells via, `{kind: cave, from: [x, y], to: [x, y], depth: d}`
 // a chamber under a rectangle of cells: [Write.Spawn] digs every one in the Spawn section and
-// fails with the line of one that may not lie.
+// fails with the line of one that may not lie. On a board of a map's own cells `{kind: tunnel,
+// storeys: true}` lays the map's tubes, the storeys its level keeps, as pieces of that kind, a
+// whole a complex, walled along their ways.
 //
 // # A tunnel in a player's hand
 //

@@ -16,7 +16,8 @@
 // flight. A route is walked as the grid tells it (grid.Grid.Into, Through to the goal's place):
 // straight from middle to middle on a lattice; over a map's own cells into each cell from where
 // the unit stands, along the strips' lines, a waypoint passed as its cell is walked into, a unit
-// standing beside the step it is on walking back onto it. A navigated entity carries a
+// standing beside the step it is on walking back onto it; onto, along and off a storey its map
+// keeps only as the storey's nodes lead, priced and walked along its ways. A navigated entity carries a
 // steering.Steering profile, which navigation asks for a heading and a top speed; a MoveOrder
 // is put on by the MoveTo command, or by the game at spawn. Navigation goes every step at every
 // level of the world's sectors but L6 (lod.Steady).
