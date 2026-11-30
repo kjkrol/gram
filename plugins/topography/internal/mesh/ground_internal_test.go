@@ -373,7 +373,8 @@ func TestASectorFromAfarIsDrawnInTheStepItsScaleAsksFor(t *testing.T) {
 		{[2]float32{0.2, 0.4}, [2]int{2, 1}},
 	} {
 		s := see(c.scales)
-		if [2]int{int(s.step[0]), int(s.step[1])} != c.steps || len(s.stepParts[0]) != 1 || !s.stepped[1] ||
+		got := [2]int{int(s.step[0]), int(s.step[1])}
+		if got != c.steps || len(s.stepParts[0]) != 1 || !s.stepped[1] ||
 			!s.stepped[2] || !s.afar {
 			t.Errorf("at %v the sectors drawn in the steps %v, the finer's meshes %d, want %v",
 				c.scales, s.step, len(s.stepParts[0]), c.steps)
