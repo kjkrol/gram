@@ -1316,13 +1316,13 @@ func (b Baking) steps(m Map) []afarStep {
 	return out
 }
 
-// afar bakes the ground told from afar into its steps' tiles and says their tiers, none
-// where the level has no overview: each step the relief's points of its rungs, standing only
-// where the heights need them at its tolerance, and of its sparsest, the shore's pairs holding
-// its coastlines no farther apart along them than its points, with the map's
+// afar bakes the ground told from afar into its steps' tiles and says each one's tolerance by
+// its tier, none where the level has no overview: each step the relief's points of its rungs,
+// standing only where the heights need them at its tolerance, and of its sparsest, the shore's
+// pairs holding its coastlines no farther apart along them than its points, with the map's
 // heights at the points and the roads Baking.Afar keeps over them, a mesh a tile; laid a window
 // of tiles at a time on the workers, a window as many points as one of the sectors' bake
-func (k *baking) afar(dir string) ([]int, error) {
+func (k *baking) afar(dir string) (map[int]float32, error) {
 	if !k.tiles.Tier(mapfile.Overview) {
 		return nil, nil
 	}
@@ -1333,9 +1333,9 @@ func (k *baking) afar(dir string) ([]int, error) {
 		cols, rows int
 	}
 	var windows []window
-	var tiers []int
+	tiers := map[int]float32{}
 	for _, s := range steps {
-		tiers = append(tiers, s.tier)
+		tiers[s.tier] = s.tolerance
 		side := k.m.Tile * float32(int(1)<<s.tier)
 		n := max(1, int(bakeSide*float32(int(1)<<s.from)/side))
 		cols := int(math.Ceil(float64(k.width / side)))

@@ -350,7 +350,7 @@ are, working none of it out.
 
 ```
 out/
-  level.yaml                      tiles: {..., board: {rules: 14}, ground: {format: 4, tolerances: {...}, afar: [1, 2, 3, 4, 5]}}
+  level.yaml                      tiles: {..., board: {rules: 14}, ground: {format: 4, tolerances: {...}, afar: {1: 2, 2: 4, …}}}
   0/<column>_<row>/cells.bin      the cells of the game's anchored in the tile
   0/<column>_<row>/ground.bin     the tile's ground, a mesh a sector and level
   1/<column>_<row>/ground.bin     the ground told from afar, its finest step
@@ -361,7 +361,8 @@ out/
 
 - `ground.tolerances` says, by a level's name (`L2`…`L5`), how far the meshes drawn at it may lie
   from the map's ground; `ground.afar` the tiers whose tiles keep the ground told from afar, a
-  step each, the finest first, each step's points twice as far apart as the one's before;
+  step each, the finer the lower, each step's points twice as far apart as the one's before,
+  and how far from the map's ground each may lie;
   `ground.format` is the version of what the tiles keep of the ground, `4`, a reader refusing
   another: a level of format `3` keeps a single ground from afar in the overview, and has its
   grounds from afar written anew (`mosaic.KeepAfar`). A level whose tiles keep no ground has no
@@ -369,7 +370,8 @@ out/
 - Every tile of the finest tier has both files, a tile of the sea's too: its folder holds them
   alone, no heights and no features, and is still the sea.
 - `KeepGround` and `KeepCells` write a tile's, `KeepGrounded` the manifest's part;
-  `File.GroundKept`, `File.AfarTiers`, `File.GroundOf` and `File.CellsOf` read them. A tier of
+  `File.GroundKept`, `File.AfarTiers`, `File.AfarTolerances`, `File.GroundOf` and
+  `File.CellsOf` read them. A tier of
   the ground from afar past the tiles' own (`tiles.tiers`) has folders holding `ground.bin`
   alone.
 - A tile of the overview keeping a piece of a line has `lines.bin`, and the manifest says

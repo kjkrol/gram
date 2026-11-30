@@ -371,8 +371,9 @@ func (c *coast) pairs(area, world geom.AABB, apart float32,
 			}
 			for e := range t.a {
 				u, v := t.a[e], t.b[e]
-				if t.cut[e] || max(u.X, v.X) < look.TopLeft.X || min(u.X, v.X) > look.BottomRight.X ||
-					max(u.Y, v.Y) < look.TopLeft.Y || min(u.Y, v.Y) > look.BottomRight.Y {
+				if t.cut[e] || max(u.X, v.X) < look.TopLeft.X ||
+					min(u.X, v.X) > look.BottomRight.X || max(u.Y, v.Y) < look.TopLeft.Y ||
+					min(u.Y, v.Y) > look.BottomRight.Y {
 					continue
 				}
 				d := v.Sub(u)

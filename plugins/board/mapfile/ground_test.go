@@ -50,7 +50,8 @@ func TestATilesGroundIsReadAsItWasKept(t *testing.T) {
 		t.Fatal(err)
 	}
 	tolerances := map[string]float32{"L2": 0.25, "L3": 0.25, "L4": 2}
-	if err := mapfile.KeepGrounded(dir, "level.yaml", tolerances, []int{1, 2}); err != nil {
+	if err := mapfile.KeepGrounded(dir, "level.yaml", tolerances,
+		map[int]float32{1: 2, 2: 4}); err != nil {
 		t.Fatal(err)
 	}
 	l, err := mapfile.Load(os.DirFS(dir), "level.yaml")
@@ -61,8 +62,10 @@ func TestATilesGroundIsReadAsItWasKept(t *testing.T) {
 	if err != nil || !ok || !reflect.DeepEqual(said, tolerances) {
 		t.Fatalf("the manifest says %v (%v, %v) of the ground", said, ok, err)
 	}
-	if afar := l.AfarTiers(); !slices.Equal(afar, []int{1, 2}) {
-		t.Errorf("the ground told from afar kept in the tiers %v", afar)
+	if afar := l.AfarTiers(); !slices.Equal(afar, []int{1, 2}) ||
+		!slices.Equal(l.AfarTolerances(), []float32{2, 4}) {
+		t.Errorf("the ground told from afar kept in the tiers %v to %v", afar,
+			l.AfarTolerances())
 	}
 	read, err := l.GroundOf(0, 1, 0)
 	if err != nil || read == nil {
@@ -143,7 +146,8 @@ func TestTheGroundFromAfarIsToldAnewOverTheTolerancesKept(t *testing.T) {
 		!strings.Contains(err.Error(), "from afar anew") {
 		t.Fatalf("a ground of format 3 read: %v, %v", ok, err)
 	}
-	if err := mapfile.KeepGrounded(dir, "level.yaml", nil, []int{1, 2, 3}); err != nil {
+	afar := map[int]float32{1: 2, 2: 4, 3: 8}
+	if err := mapfile.KeepGrounded(dir, "level.yaml", nil, afar); err != nil {
 		t.Fatal(err)
 	}
 	if l, err = mapfile.Load(os.DirFS(dir), "level.yaml"); err != nil {

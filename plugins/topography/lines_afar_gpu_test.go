@@ -4,6 +4,7 @@ import (
 	"image/color"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/kjkrol/aabbworld/geom"
@@ -93,7 +94,7 @@ func linedFarLevel(t *testing.T) *mapfile.File {
 		t.Fatal(err)
 	}
 	manifest := "size: [1024, 512]\ntiles: {side: 256, tiers: [0, 3], board: {rules: 7}, " +
-		"ground: {format: 4, tolerances: {L2: 0.25, L4: 2, L5: 4}, afar: [3]}}\n"
+		"ground: {format: 4, tolerances: {L2: 0.25, L4: 2, L5: 4}, afar: {3: 4}}}\n"
 	if err := os.WriteFile(filepath.Join(dir, "level.yaml"), []byte(manifest), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -177,7 +178,13 @@ func TestAMappedRoadIsDrawnFromAfarNoThinnerThanItsRanksFloor(t *testing.T) {
 // band past it alone, the coarser's 30 m high over the east half and the band before it alone
 func steppedFarLevel(t *testing.T) *mapfile.File {
 	t.Helper()
-	dir := t.TempDir()
+	return steppedFarLevelIn(t, t.TempDir(), "", nil)
+}
+
+// steppedFarLevelIn is steppedFarLevel kept in dir, its steps' tolerances as afar says, those
+// it says, and its overview keeping lines where any is given
+func steppedFarLevelIn(t *testing.T, dir, afar string, lines []mapfile.LinePiece) *mapfile.File {
+	t.Helper()
 	square := func(b geom.AABB, height float32) mapfile.GroundMesh {
 		m := mapfile.GroundMesh{Square: b, Finest: 5, Coarsest: 5}
 		for _, c := range [4]geom.Vec{b.TopLeft, geom.NewVec(b.BottomRight.X, b.TopLeft.Y),
@@ -217,10 +224,25 @@ func steppedFarLevel(t *testing.T) *mapfile.File {
 	if err := mapfile.KeepGround(dir, 2, 0, 0, coarse); err != nil {
 		t.Fatal(err)
 	}
-	manifest := "size: [1024, 512]\ntiles: {side: 256, tiers: [0], board: {rules: 7}, " +
-		"ground: {format: 4, tolerances: {L2: 0.25, L4: 2, L5: 4}, afar: [1, 2]}}\n"
+	if afar == "" {
+		afar = "{1: 2, 2: 4}"
+	}
+	tiers := "[0]"
+	if lines != nil {
+		tiers = "[0, 3]"
+		if err := mapfile.KeepLines(dir, 3, 0, 0, lines); err != nil {
+			t.Fatal(err)
+		}
+	}
+	manifest := "size: [1024, 512]\ntiles: {side: 256, tiers: " + tiers + ", board: {rules: 7}, " +
+		"ground: {format: 4, tolerances: {L2: 0.25, L4: 2, L5: 4}, afar: " + afar + "}}\n"
 	if err := os.WriteFile(filepath.Join(dir, "level.yaml"), []byte(manifest), 0o644); err != nil {
 		t.Fatal(err)
+	}
+	if lines != nil {
+		if err := mapfile.KeepLined(dir, "level.yaml"); err != nil {
+			t.Fatal(err)
+		}
 	}
 	level, err := mapfile.Load(os.DirFS(dir), "level.yaml")
 	if err != nil {
@@ -276,6 +298,71 @@ func TestTwoStepsFromAfarMeetWithNoHole(t *testing.T) {
 	for x := 160; x < 360; x++ {
 		if got := at(x, 128); !like(got, west) {
 			t.Fatalf("the pixel at %d 128 %v, the ground's %v", x, got, west)
+		}
+	}
+}
+
+// TestALineFromAfarIsDrawnWholeOverACoarserStep draws a road from afar, its heights the finer
+// step's, along a level whose east half is drawn in a coarser step 20 m higher: from above the
+// picture is the same whether the coarser step may lie 27 m off the finer or 4 (no pixel a
+// vertical metre moves, none widened); tilted, and from as low an eye as the camera allows, the
+// road leaves no column of its run undrawn where the coarser step may lie far enough off.
+func TestALineFromAfarIsDrawnWholeOverACoarserStep(t *testing.T) {
+	gputest.Need(t)
+	const width, height = 512, 256
+	const space = 40960
+	white := color.RGBA{R: 255, G: 255, B: 255, A: 255}
+	styled := func(p *topography.Plugin) {
+		p.WithLines(painter.Lines{Road: white, Ranks: painter.DefaultLines.Ranks})
+	}
+	var road []mapfile.LinePiece
+	for x := float32(0); x < 1024; x += 128 {
+		road = append(road, mapfile.LinePiece{From: geom.NewVec(x, 256),
+			To: geom.NewVec(x+128, 256), Heights: [2]float32{10, 10}, Half: 3.5, Rank: 3})
+	}
+	picture := func(afar string, cam camera.Camera) []byte {
+		level := steppedFarLevelIn(t, t.TempDir(), afar, road)
+		return meshPicturesOver(t, level, [2]int{space, space}, width, height,
+			twoSteps{near{cam}, 512}, 1, styled, 1, 0)[0]
+	}
+	above := func() camera.Camera {
+		cam := cameratest.NewFromSpace(space, space, 0,
+			geom.NewAABB(geom.NewVec(0, 0), geom.NewVec(width, height)))
+		cam.ZoomOut(2, 0, 0)
+		return cam
+	}
+	far, near := picture("{1: 2, 2: 25}", above()), picture("{1: 2, 2: 2}", above())
+	if !slices.Equal(far, near) {
+		t.Error("from above, the road drawn otherwise as the coarser step may lie farther off")
+	}
+	tilted := func(angle float32) camera.Camera {
+		cam := cameratest.NewFromAbove(space, space)
+		cam.SetViewport(width, height)
+		cam.CenterOn(512, 256, 10)
+		cam.ZoomOut(2, 512, 256)
+		if !cameratest.Tilt(cam, angle) {
+			t.Fatal("the camera does not tilt")
+		}
+		return cam
+	}
+	for _, angle := range []float32{-0.5, -10} {
+		pix := picture("{1: 2, 2: 25}", tilted(angle))
+		first, last, columns := width, -1, map[int]bool{}
+		for y := range height {
+			for x := range width {
+				if i := 4 * (y*width + x); pix[i] > 150 && pix[i+1] > 150 {
+					first, last, columns[x] = min(first, x), max(last, x), true
+				}
+			}
+		}
+		if last-first < width/2 {
+			t.Fatalf("tilted by %g the road drawn from %d to %d alone", angle, first, last)
+		}
+		for x := first; x <= last; x++ {
+			if !columns[x] {
+				t.Errorf("tilted by %g the road leaves the column %d undrawn", angle, x)
+				break
+			}
 		}
 	}
 }

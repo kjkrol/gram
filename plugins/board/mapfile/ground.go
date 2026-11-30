@@ -351,8 +351,8 @@ func keepTileFile(dir string, tier, col, row int, name string, data []byte) erro
 
 // KeepGrounded has the manifest name of the level in tiles in dir say its tiles keep their
 // ground, drawn at the tolerances by a level's name, nil those it says already, and told from
-// afar in steps by the tiles of the tiers afar, the finest first.
-func KeepGrounded(dir, name string, tolerances map[string]float32, afar []int) error {
+// afar in steps, each kept by the tiles of a tier of afar to its tolerance there.
+func KeepGrounded(dir, name string, tolerances map[string]float32, afar map[int]float32) error {
 	manifest := filepath.Join(dir, filepath.FromSlash(name))
 	raw, err := os.ReadFile(manifest)
 	if err != nil {

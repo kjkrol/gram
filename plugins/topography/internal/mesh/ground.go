@@ -23,10 +23,12 @@ type Ground struct {
 	level      *mapfile.File
 	side       float32
 	cols, rows int
-	// the tiers keeping the ground from afar, a step each, the finest first, and the meshes of
-	// the coarsest
-	steps []int
-	far   []*part
+	// the tiers keeping the ground from afar, a step each, the finest first, how far each lies
+	// off the map at the most and a coarser one off the finest, and the meshes of the coarsest
+	steps  []int
+	strays []float32
+	stray  float32
+	far    []*part
 	// the ground from afar in one mesh, drawn by the ranges of its tiles; nil where its
 	// vertices cannot be told from one corner and base
 	afar      *joined
@@ -111,7 +113,10 @@ func New(level *mapfile.File) (*Ground, error) {
 	g := &Ground{level: level, side: side, cols: int(f32.Ceil(level.Width / side)),
 		rows: int(f32.Ceil(level.Height / side)), read: map[unit]*meshes{},
 		asked: map[unit]bool{}, broken: map[unit]bool{}, jobs: make(chan unit, 4096),
-		steps: level.AfarTiers()}
+		steps: level.AfarTiers(), strays: level.AfarTolerances()}
+	for _, t := range g.strays[min(1, len(g.strays)):] {
+		g.stray = max(g.stray, t+g.strays[0])
+	}
 	var fc, fr, tier int
 	if len(g.steps) > 0 {
 		tier = g.steps[len(g.steps)-1]
@@ -305,6 +310,18 @@ func (g *Ground) meshesOf(u unit, frame uint64) []*part {
 	}
 	m.used = frame
 	return m.parts
+}
+
+// meshesRead is the meshes of u read and whether they are, marked drawn in frame
+func (g *Ground) meshesRead(u unit, frame uint64) ([]*part, bool) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	m := g.read[u]
+	if m == nil {
+		return nil, false
+	}
+	m.used = frame
+	return m.parts, true
 }
 
 // strategic is the box of tiles whose meshes at the strategic scale are read, the least column
