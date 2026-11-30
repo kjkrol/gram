@@ -570,3 +570,162 @@ func walkedAlong(from geom.Vec, places []geom.Vec) float32 {
 	}
 	return l
 }
+
+// a walker's state at a tick: where it stands, how high, the cell and level it holds
+type storeyTick struct {
+	at    geom.Vec
+	z     float32
+	c     cell.ID
+	level cell.Level
+	order bool
+}
+
+// tick ticks sw once and tells each walker's state
+func (sw *storeyWorld) tick() []storeyTick {
+	sw.ecs.Tick(time.Second / 60)
+	out := make([]storeyTick, len(sw.ids))
+	occ := sw.brd.Read(0).Occupancy()
+	for sw.q.All(); sw.q.Next(); {
+		cur := sw.q.Cursor()
+		bases, ats, orders, zs := sw.base.Slice(cur), sw.at.Slice(cur), sw.order.Slice(cur),
+			sw.z.Slice(cur)
+		for i, id := range cur.IDs {
+			for k, w := range sw.ids {
+				if w != id {
+					continue
+				}
+				s := storeyTick{at: bases[i].Pos.Center(), c: ats[i].Cell, order: orders != nil}
+				if zs != nil {
+					s.z = zs[i].Altitude
+				}
+				occ.Holders(s.c, func(e uid.UID64, _ cell.Domain, l cell.Level) {
+					if e == id {
+						s.level = l
+					}
+				})
+				out[k] = s
+			}
+		}
+	}
+	return out
+}
+
+// send orders walker k to the cell under to, at to
+func (sw *storeyWorld) send(k int, to geom.Vec) {
+	c, _ := sw.grid.CellAt(to)
+	sw.nav.moves.Add(command.Issuer(1+k), MoveTo{Cell: c, At: to})
+}
+
+// walk ticks sw till no walker has an order, at most limit, calling each with every tick
+func (sw *storeyWorld) walk(t *testing.T, limit time.Duration, each func([]storeyTick)) {
+	t.Helper()
+	sw.tick()
+	for range int(limit.Seconds() * 60) {
+		ticks := sw.tick()
+		each(ticks)
+		busy := false
+		for _, s := range ticks {
+			busy = busy || s.order
+		}
+		if !busy {
+			return
+		}
+	}
+	t.Fatalf("the walkers have not arrived in %v", limit)
+}
+
+func TestStoreys_AWalkerCrossesTheBridgeOnItsDeckAndOneWalksTheLaneUnderIt(t *testing.T) {
+	g, img := decked(t)
+	sw := newStoreyWorld(t, g, img, []geom.Vec{geom.NewVec(200, 390),
+		geom.NewVec(150, 297)}, cell.Rail{})
+	sw.send(0, geom.NewVec(200, 205))
+	sw.send(1, geom.NewVec(250, 297))
+	var worst, under float32
+	var on, changes int
+	last := cell.OnGround
+	sw.walk(t, 2*time.Minute, func(ticks []storeyTick) {
+		w := ticks[0]
+		if deck, ok := storeyHeight(g, w.at); ok && w.at.Y > 245 && w.at.Y < 347 {
+			want := max(deck, sw.relief.At(w.at))
+			worst = max(worst, f32.Abs(w.z-want))
+			under = max(under, deck-w.z)
+			if w.level != cell.OnGround {
+				on++
+			}
+		}
+		if w.level != last {
+			changes++
+			last = w.level
+		}
+		lane := ticks[1]
+		if d := f32.Abs(lane.z - sw.relief.At(lane.at)); d > 0.05 || lane.level != 0 {
+			t.Fatalf("the walker on the lane at %v stands %.2f m off the ground on level %d",
+				lane.at, d, lane.level)
+		}
+	})
+	end := sw.tick()
+	if f32.Hypot(end[0].at.X-200, end[0].at.Y-205) > 3 || worst > 0.05 || under > 0.05 ||
+		on == 0 {
+		t.Errorf("across the bridge: ends at %v, at most %.2f m off the deck, %.2f m under it, "+
+			"%d ticks on a storey", end[0].at, worst, under, on)
+	}
+	if changes > 2 {
+		t.Errorf("across the bridge its level changed %d times, want onto it and off", changes)
+	}
+}
+
+func TestStoreys_AWalkerGoesThroughTheTubeOnItsFloor(t *testing.T) {
+	g, img := decked(t)
+	sw := newStoreyWorld(t, g, img, []geom.Vec{geom.NewVec(420, 390)}, cell.Rail{})
+	sw.send(0, geom.NewVec(420, 205))
+	var worst float32
+	in := 0
+	sw.walk(t, 2*time.Minute, func(ticks []storeyTick) {
+		w := ticks[0]
+		if w.at.Y < 330 && w.at.Y > 280 {
+			floor, _ := storeyHeight(g, w.at)
+			worst = max(worst, f32.Abs(w.z-floor))
+			in++
+		}
+	})
+	end := sw.tick()
+	if f32.Hypot(end[0].at.X-420, end[0].at.Y-205) > 3 || worst > 0.05 || in == 0 {
+		t.Errorf("through the tube: ends at %v, at most %.2f m off its floor under the ridge "+
+			"over %d ticks", end[0].at, worst, in)
+	}
+}
+
+// railing is a deck's railing keeping walkers on it, a metre high
+var railing = cell.Rail{Keeps: cell.Land, Height: 1}
+
+// sendOn orders walker k to to, on the level whoever stands there at z is on
+func (sw *storeyWorld) sendOn(k int, to geom.Vec, z float32) {
+	c, level, _ := sw.brd.Read(0).Board().LevelFor(to, z, 0.45)
+	sw.nav.moves.Add(command.Issuer(1+k), MoveTo{Cell: c, At: to, Level: On(level)})
+}
+
+func TestStoreys_ARailingKeepsAWalkerOnTheDeckAndWithoutOneItStepsOffAndFalls(t *testing.T) {
+	g, img := decked(t)
+	mid := geom.NewVec(200, 300)
+	side := geom.NewVec(216, 300)
+	deck, _ := storeyHeight(g, mid)
+	for _, rail := range []cell.Rail{railing, {}} {
+		sw := newStoreyWorld(t, g, img, []geom.Vec{geom.NewVec(200, 390)}, rail)
+		sw.sendOn(0, mid, deck)
+		sw.walk(t, 2*time.Minute, func([]storeyTick) {})
+		sw.sendOn(0, side, deck)
+		var w storeyTick
+		for range 10 * 60 {
+			w = sw.tick()[0]
+		}
+		on, off := w.z > deck-0.5, f32.Abs(w.at.X-200)
+		switch {
+		case rail.Keeps != 0 && (!on || off > 6.5+0.3):
+			t.Errorf("railed, told off the deck's side: at %v, %.2f m up, the deck %.2f m",
+				w.at, w.z, deck)
+		case rail.Keeps == 0 && on:
+			t.Errorf("not railed, told off the deck's side: at %v, %.2f m up, the deck %.2f m",
+				w.at, w.z, deck)
+		}
+	}
+}

@@ -80,10 +80,6 @@ type Finder struct {
 
 	// a map's own cells, whose storeys are stepped onto, along and off as their nodes lead
 	mapped grid.Mapped
-	// the level the entity searched for holds a cell on, by a method bound once
-	holding func(uid.UID64, cell.Domain, cell.Level)
-	heldOn  cell.Level
-	heldBy  bool
 }
 
 // Level is which level of its goal cell a route ends on; a goal of one level takes any.
@@ -187,7 +183,6 @@ func New(g grid.Grid, terrain cell.Terrain, pacing Pacing, occupancy cell.Occupa
 	p := &Finder{grid: g, terrain: terrain, occupancy: occupancy, span: g.CellSpan()}
 	p.lattice, _ = grid.LatticeOf(g)
 	p.mapped, _ = grid.MappedOf(g)
-	p.holding = p.isHolding
 	p.paces(pacing)
 	p.ways, _ = terrain.(ways)
 	p.built, _ = terrain.(built)
@@ -1115,19 +1110,21 @@ func (p *Finder) storeyStep(from node, rf, rn *read, level uint8, body Body) (fl
 	return float64(length) / share, true
 }
 
-// held is the level of r's cell the entity searched for holds it on, where a storey of its
-// carries its domain; else its ground
+// held is the level of r's cell the entity searched for holds it on as the board keeps it,
+// where a storey of its carries its domain; else its ground
 func (p *Finder) held(r *read) uint8 {
-	p.heldBy = false
-	p.occupancy.Holders(r.c, p.holding)
-	if !p.heldBy || p.heldOn == cell.OnGround || !p.has(r, uint8(p.heldOn)) {
+	h, ok := p.levels.(heldOn)
+	if !ok {
 		return ground
 	}
-	return uint8(p.heldOn)
+	if on, ok := h.Held(p.entity, r.c); ok && on != cell.OnGround && p.has(r, uint8(on)) {
+		return uint8(on)
+	}
+	return ground
 }
 
-func (p *Finder) isHolding(e uid.UID64, _ cell.Domain, level cell.Level) {
-	if e == p.entity {
-		p.heldBy, p.heldOn = true, level
-	}
+// heldOn tells the level an entity holds a cell on, as the board's occupancy keeps it, whatever
+// occupancy a search reads
+type heldOn interface {
+	Held(entity uid.UID64, c cell.ID) (cell.Level, bool)
 }

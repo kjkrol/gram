@@ -116,6 +116,9 @@ func (s *builtSystem) Update(*goke.CmdBuf, time.Duration) {
 		if b.Rail.Keeps == 0 {
 			continue
 		}
+		if s.cells.mapped != nil {
+			continue // a map's storey is railed along its ways, wherever they lead
+		}
 		if _, through, _ := s.cells.run(b.Floor); !through || !band(b.Floor) {
 			b.Rail = cell.Rail{} // a railing stands along a band carrying someone through alone
 		}

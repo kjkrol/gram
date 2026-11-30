@@ -245,6 +245,37 @@ func inRing(ring []geom.Vec, p geom.Vec) bool {
 	return in
 }
 
+// StoreysIn calls visit with every storey whose ways, half their widths out, or hubs may meet
+// box, each once, till it returns false: its cell and level.
+func (m *Mosaic) StoreysIn(box geom.AABB, visit func(c cell.ID, level uint8) bool) {
+	s := &m.storey
+	if len(s.in) == 0 {
+		return
+	}
+	x0, y0, x1, y1 := m.squaresOf(box)
+	for y := y0; y <= y1; y++ {
+		for x := x0; x <= x1; x++ {
+			i := y*m.cols + x
+			for _, k := range s.in[s.squares[i]:s.squares[i+1]] {
+				b := s.boxes[k]
+				if b.BottomRight.X < box.TopLeft.X || b.TopLeft.X > box.BottomRight.X ||
+					b.BottomRight.Y < box.TopLeft.Y || b.TopLeft.Y > box.BottomRight.Y {
+					continue
+				}
+				// told in the first square both boxes meet in alone
+				bx0, by0, _, _ := m.squaresOf(b)
+				if x != max(x0, bx0) || y != max(y0, by0) {
+					continue
+				}
+				st := &m.storeys[k]
+				if !visit(cell.ID(st.Cell), st.Level) {
+					return
+				}
+			}
+		}
+	}
+}
+
 // storeyOf is c's storey of level as storeys numbers it; false where c has none there
 func (m *Mosaic) storeyOf(c cell.ID, level uint8) (int, bool) {
 	if m.storeyAt == nil || c >= cell.ID(len(m.kinds)) || level == 0 {

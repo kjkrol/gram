@@ -31,6 +31,7 @@ type System struct {
 	Pace       goke.Opt
 	grid       grid.Grid
 	lattice    grid.Lattice // nil for a map's own cells: no step there cuts a corner
+	mapped     grid.Mapped  // a map's own cells, whose storeys are walked along their ways
 	terrain    cell.Terrain
 	occupancy  cell.Occupancy
 	space      *aabbworld.Space
@@ -137,6 +138,7 @@ func NewSystem(
 	s := &System{
 		grid:       grid,
 		lattice:    latticeOf(grid),
+		mapped:     mappedOf(grid),
 		span:       grid.CellSpan(),
 		terrain:    terrain,
 		occupancy:  occupancy,
@@ -151,6 +153,11 @@ func NewSystem(
 func latticeOf(g grid.Grid) grid.Lattice {
 	l, _ := grid.LatticeOf(g)
 	return l
+}
+
+func mappedOf(g grid.Grid) grid.Mapped {
+	m, _ := grid.MappedOf(g)
+	return m
 }
 
 // WithKeeping has k keep the units apart.
