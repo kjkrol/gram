@@ -13,14 +13,16 @@ import (
 	"time"
 
 	"github.com/kjkrol/aabbworld/geom"
-	"github.com/kjkrol/aabbworld/plane"
 	"github.com/kjkrol/ceremony/command"
 	"github.com/kjkrol/ceremony/comp"
 	"github.com/kjkrol/goke/v3"
 	"github.com/kjkrol/gram/entity/kind"
+	"github.com/kjkrol/gram/internal/f32"
 	"github.com/kjkrol/gram/plugins/board"
 	"github.com/kjkrol/gram/plugins/board/cell"
 	"github.com/kjkrol/gram/plugins/board/grid"
+	"github.com/kjkrol/gram/plugins/board/ground"
+	"github.com/kjkrol/gram/plugins/board/look"
 	"github.com/kjkrol/gram/plugins/board/mapfile"
 	"github.com/kjkrol/gram/plugins/board/unit"
 	"github.com/kjkrol/gram/plugins/bridges"
@@ -29,10 +31,8 @@ import (
 	"github.com/kjkrol/gram/plugins/gravity"
 	"github.com/kjkrol/gram/plugins/mosaic"
 	"github.com/kjkrol/gram/plugins/motion"
-	"github.com/kjkrol/gram/plugins/motion/steering"
 	ownerpkg "github.com/kjkrol/gram/plugins/players/owner"
 	"github.com/kjkrol/gram/plugins/selection"
-	"github.com/kjkrol/gram/plugins/topography"
 	"github.com/kjkrol/gram/plugins/underground"
 	"github.com/kjkrol/gram/plugins/world"
 	"github.com/kjkrol/uid"
@@ -41,7 +41,7 @@ import (
 // decked is the mosaic's level of decks baked, its bridge split where a second leaves it east
 // onto a road of its own: a junction off the ground over a lane in a valley, and a tube under a
 // ridge; north up, so its places' y run the other way
-func decked(t testing.TB) grid.Mapped {
+func decked(t testing.TB) (grid.Mapped, *image.Gray16) {
 	t.Helper()
 	over := fstest.MapFS{}
 	for _, f := range []string{"level.yaml", "heights.png", "features.geojson"} {
@@ -78,8 +78,13 @@ func decked(t testing.TB) grid.Mapped {
 		t.Fatal(err)
 	}
 	over["features.geojson"] = &fstest.MapFile{Data: out}
-	over["heights.png"] = &fstest.MapFile{Data: reshaped(t, over["heights.png"].Data)}
-	return bakeDecked(t, over)
+	raw := reshaped(t, over["heights.png"].Data)
+	over["heights.png"] = &fstest.MapFile{Data: raw}
+	img, err := png.Decode(bytes.NewReader(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return bakeDecked(t, over), img.(*image.Gray16)
 }
 
 // reshaped is the level's heights, pixels of 16 m, with a valley 8 m deep along the lane under
@@ -150,12 +155,60 @@ var (
 	underLane = geom.NewVec(420, 296)
 )
 
-// storeyWorld is a world over the decked level as the island's game makes one: gravity and the
-// topography over the board, the bridges and the tunnels laying the map's storeys, walkers
-// each its own player's, selected
+// storeyRelief is the decked level's ground as its heights have it, a metre's hundredths a
+// pixel of 16 m, and no higher than a deck over it: the ground drawn near a camera
+type storeyRelief struct {
+	g   grid.Mapped
+	img *image.Gray16
+}
+
+var _ board.Map = storeyRelief{}
+
+func (storeyRelief) Look() look.Look           { return look.Flat }
+func (r storeyRelief) Heights() ground.Heights { return r }
+func (storeyRelief) Dressing() look.Dressing   { return nil }
+func (storeyRelief) Step() float32             { return 1 }
+
+func (r storeyRelief) Top(c cell.ID, height float32) (corners [4]float32, level float32) {
+	h := r.g.HeightOf(c)
+	return [4]float32{h + height, h + height, h + height, h + height}, h
+}
+
+func (r storeyRelief) At(p geom.Vec) float32 {
+	x, y := p.X/16, p.Y/16
+	x0, y0 := int(x), int(y)
+	fx, fy := x-float32(x0), y-float32(y0)
+	at := func(c, r0 int) float32 {
+		b := r.img.Bounds()
+		c, r0 = min(max(c, 0), b.Dx()-1), min(max(r0, 0), b.Dy()-1)
+		return float32(r.img.Gray16At(c, r0).Y) * 0.01
+	}
+	h := (at(x0, y0)*(1-fx)+at(x0+1, y0)*fx)*(1-fy) + (at(x0, y0+1)*(1-fx)+at(x0+1, y0+1)*fx)*fy
+	r.g.StoreysOn(p, func(c cell.ID, level uint8, height, _ float32) bool {
+		if top, _ := r.g.StoreyTop(c, level); top > r.g.HeightOf(c) {
+			h = min(h, height)
+		}
+		return true
+	})
+	return h
+}
+
+func (r storeyRelief) Rise(from, to cell.ID) float64 {
+	run := r.g.Distance(from, to)
+	if run <= 0 {
+		return 0
+	}
+	return float64(r.g.HeightOf(to)-r.g.HeightOf(from)) / run
+}
+
+// storeyWorld is a world over the decked level as the island's game makes one: walkers under
+// gravity over the board, the bridges and the tunnels laying the map's storeys, each walker its
+// own player's, selected
 type storeyWorld struct {
 	*mappedWorld
-	z goke.OptComp[world.Z]
+	w      *world.Plugin
+	relief storeyRelief
+	z      goke.OptComp[world.Z]
 	// the pieces standing on the cells and the wholes
 	pieces, wholes *goke.Query
 	floor          goke.Comp[cell.Floor]
@@ -164,18 +217,15 @@ type storeyWorld struct {
 	wbase          goke.Comp[world.Base]
 }
 
-// a walker of storeyWorld: where it starts and how high
-type storeyWalker struct {
-	At       geom.Vec
-	Altitude float32
-}
+// a walker of storeyWorld, where it starts
+type storeyWalker struct{ At geom.Vec }
 
-// storeyRail is the rail of the bridges' kind: none keeps no one on its decks
-func newStoreyWorld(t testing.TB, g grid.Mapped, starts []storeyWalker,
+// newStoreyWorld is a storeyWorld of walkers starting at starts, the bridges' kind keeping rail
+func newStoreyWorld(t testing.TB, g grid.Mapped, img *image.Gray16, starts []geom.Vec,
 	rail cell.Rail) *storeyWorld {
 	t.Helper()
 	mw := &mappedWorld{grid: g}
-	sw := &storeyWorld{mappedWorld: mw}
+	sw := &storeyWorld{mappedWorld: mw, relief: storeyRelief{g, img}}
 	width, height := g.(interface{ Size() (float32, float32) }).Size()
 	w := world.NewPlugin(world.Config{
 		Space:    world.SpaceCfg{Width: uint32(width), Height: uint32(height)},
@@ -183,12 +233,12 @@ func newStoreyWorld(t testing.TB, g grid.Mapped, starts []storeyWalker,
 		Heights:  true,
 		Scale:    world.Scale{Metres: 1},
 	})
+	sw.w = w
 	m := motion.NewPlugin(w)
 	c := collision.NewPlugin(w, m)
 	brd := board.NewPlugin(g, &cell.MultipleOccupancy{}, w).
-		WithMotion(m, cell.DefaultHiking).WithCollision(c)
+		WithMotion(m, cell.DefaultHiking).WithCollision(c).WithMap(sw.relief)
 	grav := gravity.NewPlugin(w, m, gravity.Config{}).WithSurfaces(brd.Read(0).Footing)
-	topo := topography.NewPlugin(w, brd, nil, topography.Config{})
 	brs := bridges.NewPlugin(w, brd, bridges.Config{})
 	under := underground.NewPlugin(w, brd, underground.Config{})
 	sel := selection.NewPlugin(w)
@@ -202,15 +252,13 @@ func newStoreyWorld(t testing.TB, g grid.Mapped, starts []storeyWalker,
 		Pace: 1, Rail: rail})
 	under.Types().Define("tunnel", underground.Spec{Allows: cell.Land, Width: 8, Clear: 5,
 		Pace: 1})
-	for _, mk := range mappedKinds {
+	file := "geography:\n  board: {"
+	for k, mk := range mappedKinds {
 		allows := cell.Land
 		if mk.name == "sea" {
 			allows = cell.Water
 		}
 		brd.Read(0).CellKinds().Define(mk.name, cell.Kind{Pace: mk.pace, Allows: allows})
-	}
-	file := "geography:\n  board: {"
-	for k, mk := range mappedKinds {
 		file += fmt.Sprintf("%d: %s, ", k, mk.name)
 	}
 	file += "}\nboard:\n  entities:\n    - {kind: bridge, storeys: true}\n" +
@@ -232,7 +280,7 @@ func newStoreyWorld(t testing.TB, g grid.Mapped, starts []storeyWalker,
 	for _, install := range []func() error{
 		func() error { return w.Install(ctx) }, func() error { return m.Install(ctx) },
 		func() error { return c.Install(ctx) }, func() error { return brd.Install(ctx) },
-		func() error { return grav.Install(ctx) }, func() error { return topo.Install(ctx) },
+		func() error { return grav.Install(ctx) },
 		func() error { return brs.Install(ctx) }, func() error { return under.Install(ctx) },
 		func() error { return sel.Install(ctx) },
 		func() error { return mw.nav.Install(ctx) }, func() error { return drv.Install(ctx) },
@@ -242,35 +290,17 @@ func newStoreyWorld(t testing.TB, g grid.Mapped, starts []storeyWalker,
 		}
 	}
 	kinds := make([]kind.ID, len(starts))
-	for i, s := range starts {
-		owner := command.Issuer(1 + i)
-		spec := kind.Spec{
-			comp.Load(func(s storeyWalker) world.Position {
-				return world.Position{AABB: plane.NewAABB(geom.NewVec(s.At.X-walkerSide/2,
-					s.At.Y-walkerSide/2), walkerSide, walkerSide)}
-			}),
-			comp.Const(world.Velocity{}),
-			comp.Load(func(s storeyWalker) world.Z {
-				return world.Z{Altitude: s.Altitude, Height: 1.8}
-			}),
-			comp.Const(bodysWalk),
-			comp.Load(func(s storeyWalker) unit.At {
-				c, _ := g.CellAt(s.At)
-				return unit.At{Cell: c}
-			}),
-			comp.Const(collision.Collider{}),
-			comp.Const(world.Layers(cell.Land)),
-			comp.Const(collision.Physics{}),
-			comp.Const(unit.Mover{Domain: cell.Land}),
-			comp.Const(steering.Pace{Share: 1}),
-			comp.Tagged(sel.Tags().Selectable, sel.Tags().Selected),
-			comp.Tagged(ownerpkg.Of(owner)),
-		}
+	for i, at := range starts {
 		name := fmt.Sprintf("walker%d", i)
-		kind.Define[storeyWalker](w.Kinds(), name, spec)
-		k := kind.Named[storeyWalker](w.Kinds(), name)
+		units := board.NewUnits(brd, board.Shape{Size: walkerSide, Height: 1.8},
+			func(r storeyWalker) geom.Vec { return r.At })
+		units.Define(name, unit.Mover{Domain: cell.Land}, bodysWalk,
+			comp.Const(gravity.Body{}),
+			comp.Tagged(sel.Tags().Selectable, sel.Tags().Selected),
+			comp.Tagged(ownerpkg.Of(command.Issuer(1+i))))
+		k := units.Named(name)
 		kinds[i] = k.ID()
-		w.Write().Seed(k.Entry(s))
+		w.Write().Seed(k.Entry(storeyWalker{at}))
 	}
 	if err := w.Populate(); err != nil {
 		t.Fatal(err)
@@ -279,7 +309,7 @@ func newStoreyWorld(t testing.TB, g grid.Mapped, starts []storeyWalker,
 	for _, produce := range ctx.pending {
 		systems = append(systems, produce()...)
 	}
-	systems = append(systems, asKinds(mw.nav), goke.SystemFn{OnInit: func(si *goke.SysInit) {
+	systems = append(systems, goke.SystemFn{OnInit: func(si *goke.SysInit) {
 		mw.q = si.NewQueryBuilder(&mw.base, &mw.at).Optional(&mw.order).Optional(&sw.z).
 			Build()
 		sw.pieces = si.NewQueryBuilder(&sw.floor, &sw.on).Optional(&sw.of).Build()
@@ -292,7 +322,6 @@ func newStoreyWorld(t testing.TB, g grid.Mapped, starts []storeyWalker,
 		c.RunPlan(rc, d)
 		brd.RunPlan(rc, d)
 		grav.RunPlan(rc, d)
-		topo.RunPlan(rc, d)
 		brs.RunPlan(rc, d)
 		under.RunPlan(rc, d)
 		mw.nav.RunPlan(rc, d)
@@ -327,8 +356,8 @@ func storeyAt(g grid.Mapped, c cell.ID, level uint8) (mapfile.Storey, bool) {
 }
 
 func TestStoreys_TheMapsDecksAndTubesStandAsPiecesOfTheBridgesAndTheTunnels(t *testing.T) {
-	g := decked(t)
-	sw := newStoreyWorld(t, g, nil, cell.Rail{})
+	g, img := decked(t)
+	sw := newStoreyWorld(t, g, img, nil, cell.Rail{})
 	sw.ecs.Tick(50 * time.Millisecond)
 	read := sw.brd.Read(0).Board()
 	var floors, wholes, pieces, decks, tubes int
@@ -387,5 +416,68 @@ func TestStoreys_TheMapsDecksAndTubesStandAsPiecesOfTheBridgesAndTheTunnels(t *t
 	if wholes != len(complexes) || len(byWhole) != wholes {
 		t.Errorf("%d wholes, %d holding pieces, of %d complexes", wholes, len(byWhole),
 			len(complexes))
+	}
+}
+
+// storeyHeight is the height of the map's storeys at p, the highest
+func storeyHeight(g grid.Mapped, p geom.Vec) (float32, bool) {
+	h, ok := float32(0), false
+	g.StoreysOn(p, func(_ cell.ID, _ uint8, height, _ float32) bool {
+		if !ok || height > h {
+			h, ok = height, true
+		}
+		return true
+	})
+	return h, ok
+}
+
+func TestStoreys_WhoeverIsOnAStoreyStandsAtItsWaysHeightAndWhoeverIsUnderItOnTheGround(
+	t *testing.T) {
+	g, img := decked(t)
+	sw := newStoreyWorld(t, g, img, nil, cell.Rail{})
+	sw.ecs.Tick(50 * time.Millisecond)
+	read := sw.brd.Read(0)
+	surfaces, brd := read.Footing(), read.Board()
+	heights := read.Heights()
+	for _, p := range []geom.Vec{
+		geom.NewVec(200, 330), overLane, geom.NewVec(203, 299), geom.NewVec(200, 260),
+		geom.NewVec(240, 258),
+	} {
+		deck, ok := storeyHeight(g, p)
+		if !ok {
+			t.Fatalf("no storey over %v", p)
+		}
+		floor, _ := surfaces.Surface(p, cell.Land, deck, 0.45)
+		if f32.Abs(floor-deck) > 0.01 {
+			t.Errorf("on the deck at %v: stands at %.2f m, the deck at %.2f m", p, floor, deck)
+		}
+		c, level, _ := brd.LevelFor(p, deck, 0.45)
+		if level == cell.OnGround {
+			t.Errorf("on the deck at %v: on %d's ground", p, c)
+		} else if _, ok := storeyAt(g, c, uint8(level)); !ok {
+			t.Errorf("on the deck at %v: on %d's level %d, which the map has not", p, c, level)
+		}
+	}
+	under := heights.At(overLane)
+	deck, _ := storeyHeight(g, overLane)
+	floor, ceiling := surfaces.Surface(overLane, cell.Land, under, 0.45)
+	if f32.Abs(floor-under) > 0.01 || f32.Abs(ceiling-(deck-1.2)) > 0.01 {
+		t.Errorf("on the lane under the bridge: floor %.2f, ceiling %.2f; the ground %.2f, the "+
+			"deck %.2f", floor, ceiling, under, deck)
+	}
+	if c, level, _ := brd.LevelFor(overLane, under, 0.45); level != cell.OnGround {
+		t.Errorf("on the lane under the bridge: on %d's level %d", c, level)
+	}
+	tube, _ := storeyHeight(g, underLane)
+	floor, _ = surfaces.Surface(underLane, cell.Land, tube, 0.45)
+	if f32.Abs(floor-tube) > 0.01 {
+		t.Errorf("in the tube under the lane: stands at %.2f m, its floor at %.2f m", floor, tube)
+	}
+	if _, level, _ := brd.LevelFor(underLane, tube, 0.45); level == cell.OnGround {
+		t.Error("in the tube under the lane: on the ground")
+	}
+	over := heights.At(underLane)
+	if floor, _ = surfaces.Surface(underLane, cell.Land, over, 0.45); f32.Abs(floor-over) > 0.01 {
+		t.Errorf("on the ridge over the tube: stands at %.2f m, the ground at %.2f", floor, over)
 	}
 }

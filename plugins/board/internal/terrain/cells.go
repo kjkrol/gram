@@ -183,7 +183,7 @@ func (r *Read) KindOn(c cell.ID, p geom.Vec, feet, reach float32,
 	}
 	r.DecksOver(c, p, func(d Deck) bool {
 		f := d.Built.Floor
-		h, ok := r.stoodOn(f, d.Cell, feet, reach, ground)
+		h, ok := r.stoodOn(d, feet, reach, ground)
 		if !ok || h <= top {
 			return true
 		}
@@ -210,15 +210,39 @@ func (r *Read) CellFor(p geom.Vec, feet, reach float32,
 // LevelFor is CellFor and the level whoever stands there stands on.
 func (r *Read) LevelFor(p geom.Vec, feet, reach float32,
 	ground func(cell.ID) float32) (cell.ID, cell.Level, bool) {
+	return r.LevelHeld(p, feet, reach, ground, Held{})
+}
+
+// Held is the cell and the level whoever is asked about holds, and how high the ground under it
+// lies, where it is known: on a map's own cells it keeps to the ground while the ground and a
+// storey there both take its feet.
+type Held struct {
+	Cell   cell.ID
+	Level  cell.Level
+	Ground float32
+	Known  bool
+}
+
+// LevelHeld is LevelFor for whoever holds held: on a map's own cells, of the storeys taking its
+// feet within a step of the highest, the one whose way it stands nearest, but the ground it
+// holds while that takes its feet too.
+func (r *Read) LevelHeld(p geom.Vec, feet, reach float32, ground func(cell.ID) float32,
+	held Held) (cell.ID, cell.Level, bool) {
 	t := r.t
 	c, ok := t.grid.CellAt(p)
 	if !ok || t.built == 0 || r.store == nil {
 		return c, cell.OnGround, ok
 	}
+	if t.mapped != nil {
+		if held.Known && held.Level == cell.OnGround && f32.Abs(feet-held.Ground) <= reach {
+			return c, cell.OnGround, true
+		}
+		return r.mappedLevel(c, p, feet, reach, ground)
+	}
 	best, top, on := c, f32.Inf(-1), cell.OnGround
 	r.DecksOver(c, p, func(d Deck) bool {
 		f := d.Built.Floor
-		if h, ok := r.stoodOn(f, d.Cell, feet, reach, ground); ok && h > top {
+		if h, ok := r.stoodOn(d, feet, reach, ground); ok && h > top {
 			best, top, on = d.Cell, h, levelOf(f)
 		}
 		return true
@@ -226,27 +250,62 @@ func (r *Read) LevelFor(p geom.Vec, feet, reach float32,
 	return best, on, true
 }
 
-// stoodOn is how high f, built on c, lies and whether whoever has its feet at feet and steps
-// reach high stands on it: a floor with a room where its feet are in the room, a pick from above
-// in a room standing on the ground alone, a raised floor within its reach, as low as it runs at
-// its edges, a floor lying on the ground whatever its feet
-func (r *Read) stoodOn(f cell.Floor, c cell.ID, feet, reach float32,
+// mappedLevel is the level whoever stands at p in c is on over a map's own cells: of the floors
+// taking its feet, those within a step of the highest, the one whose way it stands nearest
+func (r *Read) mappedLevel(c cell.ID, p geom.Vec, feet, reach float32,
+	ground func(cell.ID) float32) (cell.ID, cell.Level, bool) {
+	var found [cell.Levels * 4]Deck
+	var tops [cell.Levels * 4]float32
+	n, top := 0, f32.Inf(-1)
+	r.DecksOver(c, p, func(d Deck) bool {
+		if h, ok := r.stoodOn(d, feet, reach, ground); ok && n < len(found) {
+			found[n], tops[n] = d, h
+			n++
+			top = max(top, h)
+		}
+		return true
+	})
+	best, near, on := c, f32.Inf(1), cell.OnGround
+	for k := range n {
+		d := found[k]
+		off := d.Near
+		if !d.Told {
+			off = 0 // a floor of its own cell's whole
+		}
+		if tops[k] >= top-reach && off < near {
+			best, near, on = d.Cell, off, levelOf(d.Built.Floor)
+		}
+	}
+	return best, on, true
+}
+
+// stoodOn is how high d's floor lies and whether whoever has its feet at feet and steps reach
+// high stands on it: a floor with a room where its feet are in the room, a pick from above in a
+// room standing on the ground alone, a raised floor within its reach, as low as it runs at its
+// edges, a floor lying on the ground whatever its feet; a map's storey at its way's height
+func (r *Read) stoodOn(d Deck, feet, reach float32,
 	ground func(cell.ID) float32) (h float32, ok bool) {
+	f, c := d.Built.Floor, d.Cell
 	h = f.Height
 	if ground != nil {
 		h += ground(c)
+	}
+	if d.Told {
+		h = d.Top
 	}
 	switch {
 	case f.Room() && f32.IsInf(feet, 1):
 		return h, f.Standing
 	case f.Room():
 		dip := float32(0)
-		if ground != nil {
+		if ground != nil && !d.Told {
 			dip = r.Dip(f, c, ground)
 		}
 		return h, feet >= h-reach-dip && feet < h+f.Clear
 	case ground == nil:
 		return h, !f.Sunk()
+	case f.Height > 0 && d.Told:
+		return h, feet >= h-reach
 	case f.Height > 0:
 		return h, feet >= h-reach || feet >= h-reach-r.Dip(f, c, ground)
 	}
@@ -269,7 +328,8 @@ func closed(k cell.Kind) cell.Kind {
 // the way to each neighbour its links name it runs to the mean of the two floors, or to the
 // ground it comes out on. ground gives a cell's level.
 func (r *Read) Dip(f cell.Floor, c cell.ID, ground func(cell.ID) float32) float32 {
-	if f.Height == 0 || f.Width <= 0 || f.Links == 0 {
+	// a map's storey is told its height where it is asked
+	if f.Height == 0 || f.Width <= 0 || f.Links == 0 || r.t.mapped != nil {
 		return 0
 	}
 	g := r.t.grid

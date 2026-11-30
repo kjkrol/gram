@@ -122,9 +122,15 @@ func (r *BoardRead) LevelFor(p geom.Vec, feet, reach float32) (c cell.ID, level 
 	return r.cells.LevelFor(p, feet, reach, r.altitude)
 }
 
-func (r *BoardRead) footing(p geom.Vec, feet, reach float32) (c cell.ID, level cell.Level,
-	raised, ok bool) {
-	if c, level, ok = r.LevelFor(p, feet, reach); !ok {
+func (r *BoardRead) footing(p geom.Vec, feet, reach float32, held cell.ID, on cell.Level,
+	holding bool) (c cell.ID, level cell.Level, raised, ok bool) {
+	h := terrain.Held{Cell: held, Level: on, Known: holding}
+	if heights := r.b.mapping.Heights(); holding && heights != nil {
+		h.Ground = heights.At(p)
+	} else {
+		h.Known = false
+	}
+	if c, level, ok = r.cells.LevelHeld(p, feet, reach, r.altitude, h); !ok {
 		return c, cell.OnGround, false, false
 	}
 	return c, level, r.built(c).Levelled(), true
@@ -400,15 +406,23 @@ func (s surfaces) Surface(p geom.Vec, d cell.Domain, feet, step float32) (floor,
 		d = cell.Land
 	}
 	room := f32.Inf(-1)
-	s.r.DecksOver(p, func(c cell.ID, f cell.Floor) {
-		deck := s.graded(c, f, p, s.r.altitude(c)+f.Height)
+	c, ok := s.r.CellAt(p)
+	if !ok {
+		return floor, ceiling
+	}
+	s.r.cells.DecksOver(c, p, func(dk terrain.Deck) bool {
+		c, f := dk.Cell, dk.Built.Floor
+		deck := dk.Top
+		if !dk.Told {
+			deck = s.graded(c, f, p, s.r.altitude(c)+f.Height)
+		}
 		if f.Room() {
 			// whoever has its feet in a room stands on its floor, whatever the ground does
 			if roof := deck + f.Clear; f.Allows&d != 0 && deck <= feet+step && feet < roof &&
 				deck > room {
 				room, ceiling = deck, min(ceiling, roof)
 			}
-			return
+			return true
 		}
 		if f.Allows&d != 0 && deck <= feet+step {
 			floor = max(floor, deck)
@@ -416,6 +430,7 @@ func (s surfaces) Surface(p geom.Vec, d cell.Domain, feet, step float32) (floor,
 		if under := deck - f.Thickness; f.Thickness > 0 && under > feet {
 			ceiling = min(ceiling, under)
 		}
+		return true
 	})
 	if !f32.IsInf(room, -1) {
 		floor = room

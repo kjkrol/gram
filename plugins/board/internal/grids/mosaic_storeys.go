@@ -155,8 +155,8 @@ func boxOf(st *mapfile.Storey) geom.AABB {
 }
 
 // StoreysOn calls visit with every storey p lies on, within half a way's width or a hub's
-// outline, till it returns false: its cell and level, its height at p and how far p lies off
-// its way's line.
+// outline and short of a way's end crossing out of its cell, till it returns false: its cell
+// and level, its height at p and how far p lies off its way's line.
 func (m *Mosaic) StoreysOn(p geom.Vec, visit func(c cell.ID, level uint8, height,
 	off float32) bool) {
 	s := &m.storey
@@ -171,7 +171,7 @@ func (m *Mosaic) StoreysOn(p geom.Vec, visit func(c cell.ID, level uint8, height
 			continue
 		}
 		st := &m.storeys[k]
-		if h, off, on := st.At(p); on && !visit(cell.ID(st.Cell), st.Level, h, f32.Abs(off)) {
+		if h, off, on := storeyAt(st, p); on && !visit(cell.ID(st.Cell), st.Level, h, off) {
 			return
 		}
 	}
@@ -185,6 +185,64 @@ func (m *Mosaic) StoreyTop(c cell.ID, level uint8) (float32, bool) {
 		return 0, false
 	}
 	return m.storey.tops[s], true
+}
+
+// storeyAt is st at p as its At tells it, how far p lies off its way unsigned, but for a place
+// past a way's end crossing into a neighbour's storey or ground, which holds it there: the
+// height of a piece's end held on past it lay off the next piece's by the deck's slope
+func storeyAt(st *mapfile.Storey, p geom.Vec) (height, off float32, on bool) {
+	for k := range st.Hubs {
+		if inRing(st.Hubs[k].Outline, p) {
+			return st.Hubs[k].Height(p), 0, true
+		}
+	}
+	best := math.Inf(1)
+	for _, w := range st.Ways {
+		last := len(w.Stations) - 1
+		for i := 1; i <= last; i++ {
+			a, b := w.Stations[i-1], w.Stations[i]
+			dx, dy := float64(b.At.X-a.At.X), float64(b.At.Y-a.At.Y)
+			px, py := float64(p.X-a.At.X), float64(p.Y-a.At.Y)
+			t := 0.0
+			if l2 := dx*dx + dy*dy; l2 > 0 {
+				t = (px*dx + py*dy) / l2
+			}
+			if t < 0 && i == 1 && crosses(st, int(w.From)) ||
+				t > 1 && i == last && crosses(st, int(w.To)) {
+				continue
+			}
+			t = min(max(t, 0), 1)
+			o := math.Hypot(px-t*dx, py-t*dy)
+			if beyond := o - float64(w.Half); beyond < best {
+				best = beyond
+				side := float32(o)
+				if dx*py-dy*px < 0 {
+					side = -side
+				}
+				tilt := a.Tilt + (b.Tilt-a.Tilt)*float32(t)
+				height = a.Height + (b.Height-a.Height)*float32(t) + tilt*side
+				off = float32(o)
+			}
+		}
+	}
+	return height, off, best <= 0
+}
+
+// crosses reports whether st's node k crosses out of its cell, onto a storey or a ground
+func crosses(st *mapfile.Storey, k int) bool {
+	return k < len(st.Nodes) && st.Nodes[k].Kind == mapfile.NodeCrossing
+}
+
+// inRing reports whether p lies within a ring, crossed by a ray towards +x
+func inRing(ring []geom.Vec, p geom.Vec) bool {
+	in := false
+	for i, j := 0, len(ring)-1; i < len(ring); j, i = i, i+1 {
+		a, b := ring[i], ring[j]
+		if (a.Y > p.Y) != (b.Y > p.Y) && p.X < a.X+(p.Y-a.Y)*(b.X-a.X)/(b.Y-a.Y) {
+			in = !in
+		}
+	}
+	return in
 }
 
 // storeyOf is c's storey of level as storeys numbers it; false where c has none there

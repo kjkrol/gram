@@ -60,8 +60,8 @@ type Mapped interface {
 	// from; false where c has none there.
 	StoreyTop(c cell.ID, level uint8) (float32, bool)
 	// StoreysOn calls visit with every storey p lies on, within half a way's width or a hub's
-	// outline, till it returns false: its cell and level, its height at p and how far p lies
-	// off its way's line.
+	// outline and short of a way's end crossing out of its cell, till it returns false: its
+	// cell and level, its height at p and how far p lies off its way's line.
 	StoreysOn(p geom.Vec, visit func(c cell.ID, level uint8, height, off float32) bool)
 	// StoreyLeg is the step from c on level, 0 its ground, into its i-th neighbour on onto,
 	// where a storey's node leads one: its walk's length from middle to middle, its rise over

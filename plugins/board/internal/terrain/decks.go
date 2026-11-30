@@ -11,11 +11,15 @@ import (
 )
 
 // Deck is a floor over a point: the cell it is built on, what is built there, and that cell's
-// middle seen from the middle of the cell asked about.
+// middle seen from the middle of the cell asked about. Where Told, the floor is a storey of a
+// map's own cells: Top is its height at the point and Near how far the point lies off its way.
 type Deck struct {
 	Cell  cell.ID
 	Built cell.Built
 	Off   geom.Vec
+	Told  bool
+	Top   float32
+	Near  float32
 }
 
 // RailHalf is half how thick a railing along a band is on a grid of cells span wide.
@@ -157,11 +161,14 @@ func (r *Read) DecksOver(c cell.ID, p geom.Vec, visit func(Deck) bool) {
 	if b := r.store.builtOf(i); b != nil {
 		for k := range uint8(cell.Storeys) {
 			f := *b.Storey(k)
-			if f.Allows != 0 && (!band(f) || t.inBand(f, q)) &&
+			if f.Allows != 0 && (!band(f) || t.inBand(f, q)) && !t.told(c, k) &&
 				!visit(Deck{Cell: c, Built: of(b, k)}) {
 				return
 			}
 		}
+	}
+	if t.mapped != nil && !r.storeysOn(p, visit) {
+		return
 	}
 	if t.bands == 0 || !t.reached[i] {
 		return
@@ -509,4 +516,43 @@ func (t *Cells) deck(c cell.ID, f cell.Floor) {
 			}
 		}
 	}
+}
+
+// told reports whether c's storey k is a storey of a map's own cells, whose place its ways tell
+func (t *Cells) told(c cell.ID, k uint8) bool {
+	if t.mapped == nil {
+		return false
+	}
+	_, ok := t.mapped.StoreyTop(c, k+1)
+	return ok
+}
+
+// storeysOn calls visit with the floors of the map's storeys p lies on, built on their cells,
+// till it returns false; false where it did
+func (r *Read) storeysOn(p geom.Vec, visit func(Deck) bool) bool {
+	if r.finding == nil {
+		r.finding = r.find
+	}
+	r.found = r.found[:0]
+	r.t.mapped.StoreysOn(p, r.finding)
+	for _, s := range r.found {
+		i, ok := r.t.Ordinal(s.c)
+		if !ok {
+			continue
+		}
+		b := r.store.builtOf(i)
+		if b == nil || b.Storey(s.level-1).Allows == 0 {
+			continue
+		}
+		d := Deck{Cell: s.c, Built: of(b, s.level-1), Told: true, Top: s.height, Near: s.off}
+		if !visit(d) {
+			return false
+		}
+	}
+	return true
+}
+
+func (r *Read) find(c cell.ID, level uint8, height, off float32) bool {
+	r.found = append(r.found, toldStorey{c, level, height, off})
+	return true
 }
