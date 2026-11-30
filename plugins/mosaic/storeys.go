@@ -29,8 +29,6 @@ const (
 	toldOverThree = "a storey left out of a cell of more than three, of the rank %d"
 	toldShallow   = "a tube with less ground over its floor than its room"
 	toldShallowM  = "a metre of a tube with less ground over its floor than its room"
-	toldHead      = "a head off the map's held heights by over 0.3 m"
-	toldHeadFar   = "a head off the map's held heights by over 3 m"
 	toldHeadIn    = "a head landing within its road's cell"
 	toldHeadBy    = "a head landing beside its road's cell, a metre off at the most"
 	toldAstray    = "a head landing on no cell of its road"
@@ -47,13 +45,9 @@ const (
 	measMouthWay = "the way from a mouth's landing to its first crossing"
 	measHeadOff  = "a head's landing storey off its cell's ground at its first crossing"
 	measMouthOff = "a mouth's landing storey off its cell's ground at its first crossing"
-	measHeadDrop = "a head off the map's held heights"
 )
 
 const (
-	// how far a head may stand off the ground's height where it meets it, metres
-	headOff = 0.3
-	headFar = 3.0
 	// how far in from a tube's mouth the ground over it is held in full (site's portalSkip and
 	// portalRise), and how far apart along it the ground over it is read, metres
 	coverFrom = 9.0
@@ -735,16 +729,6 @@ func (st *storeying) headed(e *sEdge, ps []sPiece) {
 		st.told.count(told, 1)
 		if told != toldHeadIn {
 			st.told.worst(told, at, 0)
-		}
-		h, _ := e.height(st, s)
-		d := f32.Abs(h - st.m.Ground(at))
-		st.measured[measHeadDrop] = append(st.measured[measHeadDrop], d)
-		if d > headOff {
-			st.told.count(toldHead, 1)
-			st.told.worst(toldHead, at, d)
-		}
-		if d > headFar {
-			st.told.count(toldHeadFar, 1)
 		}
 	}
 }

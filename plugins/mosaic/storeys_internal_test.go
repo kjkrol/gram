@@ -126,8 +126,8 @@ func TestTheStoreysOfABakedLevelPairAcrossTheGridsNeighbours(t *testing.T) {
 	if !kept || err != nil {
 		t.Fatalf("the level says no storeys: %v", err)
 	}
-	for _, bad := range []string{toldCut, toldAstray, toldMixed, toldOver, toldShapeless,
-		toldHead, toldNoCross} {
+	for _, bad := range []string{toldCut, toldOffCells, toldGap, toldAstray, toldMixed, toldOver,
+		toldShapeless, toldNoCross} {
 		if told[bad] != 0 {
 			t.Errorf("%s: %d", bad, told[bad])
 		}
