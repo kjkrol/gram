@@ -48,6 +48,9 @@ type Baking struct {
 	// Afar says whether a road of a highway lies over the ground told from afar, a ribbon far
 	// narrower than its triangles; nil, none.
 	Afar func(highway string) bool
+	// Ranks is the rank a road of a highway is drawn by over the ground told from afar, a line
+	// never thinner than its rank says (KeepLines); nil, LineRank.
+	Ranks func(highway string) uint8
 	// Cover is the cover a cell of the ground's own lies under, told by its outline, its
 	// corners' heights, its middle and the height there: 0 none, the n-th of the map maker's
 	// a cell of CoverCell+n-1 whose ground is drawn as the surface Kinds+n-1, the ground at
@@ -155,6 +158,9 @@ func Bake(m Map, n *roads.Network, width, height float32, dir, name string, b Ba
 	}
 	k.board = nil
 	if err := k.afar(dir); err != nil {
+		return err
+	}
+	if err := KeepLines(m, n, dir, name, b); err != nil {
 		return err
 	}
 	tolerances := map[string]float32{}

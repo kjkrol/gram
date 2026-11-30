@@ -78,7 +78,10 @@
 // (board/mapfile's Sea), its bed unseen, and a kind whose style runs (painter.Style.Flow) runs
 // lying level, its ripples as wide as its style says: the way its corners' ways up tell where
 // they lean off the upright, never slower than its style's least, else down the slope of the
-// ground's own triangles, level water lying still.
+// ground's own triangles, level water lying still. Over the ground a mapped grid tells from
+// afar the roads and the open water its level keeps lines of (board/mapfile's LinePiece) are
+// drawn as a map draws them, as wide as life where that is wider than their rank's floor of
+// pixels, styled by a painter.Lines ([Plugin.WithLines]).
 //
 // # Drawing and commands
 //
@@ -111,5 +114,6 @@
 //
 // Commands, a player's: [Raise], [Lower], [Level] (the shaping); [Haze]. Settings ([Settings],
 // saved with the game, in [Resources]): the haze. A game's looks: painter.Style and
-// painter.Detail by kind ([Plugin.Style]), painter.Shading ([Plugin.WithShading]).
+// painter.Detail by kind ([Plugin.Style]), painter.Shading ([Plugin.WithShading]),
+// painter.Lines ([Plugin.WithLines]).
 package topography

@@ -25,8 +25,13 @@ func bakedFlat(t *testing.T, b Baking) *mapfile.File {
 
 func bakedFlatOf(t *testing.T, flat fs.FS, b Baking) *mapfile.File {
 	t.Helper()
+	return bakedFlatIn(t, flat, t.TempDir(), b)
+}
+
+// bakedFlatIn is bakedFlatOf baking into dir
+func bakedFlatIn(t *testing.T, flat fs.FS, dir string, b Baking) *mapfile.File {
+	t.Helper()
 	const side = 2048
-	dir := t.TempDir()
 	if err := Cut(flat, "level.yaml", dir, Cutting{Tile: 512}); err != nil {
 		t.Fatal(err)
 	}
