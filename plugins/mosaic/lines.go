@@ -46,8 +46,9 @@ const (
 
 // KeepLines writes into each tile of the overview of the level in dir, its manifest name,
 // baked already, the lines of its roads and open water drawn from afar (mapfile.LinePiece) at
-// the heights of the ground told from afar it keeps: Bake's last step, and the one to write
-// them alone into a level baked before. n is the network the board is of; nil, the level's own.
+// the heights of the finest step of the ground told from afar it keeps: Bake's last step, and
+// the one to write them alone into a level baked before. n is the network the board is of;
+// nil, the level's own.
 func KeepLines(m Map, n *roads.Network, dir, name string, b Baking) error {
 	l := m.level
 	if l == nil {
@@ -58,6 +59,7 @@ func KeepLines(m Map, n *roads.Network, dir, name string, b Baking) error {
 	}
 	m = m.filled()
 	b = b.filled(m)
+	finest := b.steps(m)[0].tier
 	world := geom.NewAABB(geom.NewVec(0, 0), geom.NewVec(l.Width, l.Height))
 	if n == nil {
 		features, err := l.Within(world, mapfile.Overview)
@@ -140,7 +142,7 @@ func KeepLines(m Map, n *roads.Network, dir, name string, b Baking) error {
 	for range runtime.GOMAXPROCS(0) {
 		wg.Go(func() {
 			for i := range next {
-				errs[i] = keepTileLines(l, m, dir, i%cols, i/cols, lines[i])
+				errs[i] = keepTileLines(l, m, finest, dir, i%cols, i/cols, lines[i])
 			}
 		})
 	}
@@ -238,26 +240,32 @@ func tunnelled(tags map[string]string) bool {
 
 // keepTileLines keeps the overview's tile at col and row the pieces of its lines, at the
 // heights its ground told from afar has there
-func keepTileLines(l *mapfile.File, m Map, dir string, col, row int, lines []traced) error {
+func keepTileLines(l *mapfile.File, m Map, finest int, dir string, col, row int,
+	lines []traced) error {
 	if len(lines) == 0 {
 		return mapfile.KeepLines(dir, mapfile.Overview, col, row, nil)
 	}
-	g, err := l.GroundOf(mapfile.Overview, col, row)
-	if err != nil {
-		return err
-	}
-	height := m.Far
-	if g != nil {
-		far, err := farOf(g)
-		if err != nil {
-			return err
+	side, _ := l.Tiled()
+	side *= float32(int(1) << finest)
+	grounds := map[[2]int]*farGround{}
+	var failed error
+	height := func(at geom.Vec) float32 {
+		key := [2]int{int(at.X / side), int(at.Y / side)}
+		far, read := grounds[key]
+		if !read {
+			g, err := l.GroundOf(finest, key[0], key[1])
+			if err == nil && g != nil {
+				far, err = farOf(g)
+			}
+			failed = cmp.Or(failed, err)
+			grounds[key] = far
 		}
-		height = func(at geom.Vec) float32 {
+		if far != nil {
 			if h, ok := far.at(at); ok {
 				return h
 			}
-			return m.Far(at)
 		}
+		return m.Far(at)
 	}
 	var out []mapfile.LinePiece
 	for _, t := range lines {
@@ -270,6 +278,9 @@ func keepTileLines(l *mapfile.File, m Map, dir string, col, row int, lines []tra
 				run += f32.Hypot(d.X, d.Y)
 			}
 		}
+	}
+	if failed != nil {
+		return failed
 	}
 	return mapfile.KeepLines(dir, mapfile.Overview, col, row, out)
 }

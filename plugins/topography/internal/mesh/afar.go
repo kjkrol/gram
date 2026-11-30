@@ -124,9 +124,11 @@ func linesOf(level *mapfile.File, fc, fr int) (*afarLines, error) {
 func (r *Renderer) SetLines(l painter.Lines) { r.afarLook = l }
 
 const (
-	// afarRise is how far the ground from afar strays from a piece between its ends at the
-	// most, metres, and some: the shader's afarRise
-	afarRise = 2
+	// afarRise is how far the finest step of the ground from afar strays from a piece between
+	// its ends at the most, metres, and some: the shader's afarRise; afarStray how far a
+	// coarser step drawn in its place lies off it at the most, metres
+	afarRise  = 2
+	afarStray = 32
 	// what a piece under the ground adds to its instance's rank, water and kind: past the
 	// kinds a byte tells
 	afarUnder = 4096
@@ -171,7 +173,8 @@ func (r *Renderer) drawAfar(t render.Target, cam camera.Camera, u render.Uniform
 	look := r.afarLook
 	r.afarSpans = r.afarSpans[:0]
 	for _, tile := range l.tiles {
-		if !tr.Shows(tile.box, 0, tile.low-afarRise, tile.high+afarRise, w, h, hole, holed) {
+		if !tr.Shows(tile.box, 0, tile.low-afarRise-afarStray, tile.high+afarRise+afarStray, w, h,
+			hole, holed) {
 			continue
 		}
 		// the ranks drawn there, the highest first: none thinned away where the tile is seen

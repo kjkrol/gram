@@ -16,11 +16,14 @@ struct Afar {
     @location(1) @interpolate(flat) look: vec4<f32>,
 }
 
-// how much higher or lower than the line between its ends' heights the ground from afar lies
-// along a piece at the most, metres: the bake splits a piece where it would stray further
-// (mosaic's lineRise), and the pixels it widens a piece's quad by at the most
+// how much higher or lower than the line between its ends' heights the finest step of the
+// ground from afar lies along a piece at the most, metres: the bake splits a piece where it
+// would stray further (mosaic's lineRise), and the pixels it widens a piece's quad by at the
+// most; and the pixels it widens it by for a coarser step drawn in its place, which lies within
+// its tolerance of the map, about 1.2 pixels at the nearest it is drawn, and some
 const afarRise = 2.0;
 const afarRiseMost = 16.0;
+const afarStray = 2.0;
 // a dash of a line under the ground and the gap after it, pixels each at the least and twice
 // that at the most: a power of two of world units, so the dashes stand as the camera draws out
 const afarDash = 5.0;
@@ -81,7 +84,7 @@ fn vs_main(@builtin(vertex_index) vid: u32, @location(0) ends: vec4<f32>,
         way = (b - a) / long;
     }
     let pad = max(look.z * scale, U.LineFloor[rank] * 0.5) + 0.75 +
-        min(afarRise * scale, afarRiseMost);
+        min(afarRise * scale, afarRiseMost) + afarStray;
     let across = vec2<f32>(-way.y, way.x);
     var along = array<f32, 6>(0.0, 1.0, 0.0, 1.0, 1.0, 0.0);
     var side = array<f32, 6>(-1.0, -1.0, 1.0, -1.0, 1.0, 1.0);
