@@ -17,9 +17,10 @@
 // # Mode
 //
 // The panel shows the basics ([Basic]: the frame rate, the ticks a second, where a frame's time
-// goes and the entities) or every line ([Extended]: the game time, the reporters' and the game's
-// own too); [Write.SetMode] and [Read.Mode] set and read it, [Settings] keeps it with the
-// game.
+// goes, the entities and, in a world cut into sectors, the level of detail the first camera
+// draws the place it looks at with the shown pixels a world unit spans there) or every line
+// ([Extended]: the game time, the reporters' and the game's own too); [Write.SetMode] and
+// [Read.Mode] set and read it, [Settings] keeps it with the game.
 //
 // # Vocabulary
 //

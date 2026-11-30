@@ -63,7 +63,8 @@ const (
 )
 
 // NewPlugin makes the panel over worldPlugin's world with the standard lines: the basics, the
-// frame rate, the ticks a second, where a frame's time goes and the entities, and the game time.
+// frame rate, the ticks a second, where a frame's time goes, the entities and the level of
+// detail the camera looks at, and the game time.
 func NewPlugin(worldPlugin *world.Plugin) *Plugin {
 	p := &Plugin{worldPlugin: worldPlugin, every: refreshEvery}
 	p.read.p, p.write.p = p, p
@@ -75,6 +76,7 @@ func NewPlugin(worldPlugin *world.Plugin) *Plugin {
 		{label: "TPS", value: p.ticks, basic: true},
 		{label: "Frame", value: frameTime, basic: true},
 		{label: "Entities", value: p.entities, basic: true},
+		{label: "LOD", value: p.lod, basic: true, sparse: true},
 	}
 	p.With(worldPlugin.Read(0).Clock().Reporter())
 	return p
@@ -135,6 +137,16 @@ func (p *Plugin) ticks() string {
 }
 
 func (p *Plugin) entities() string { return fmt.Sprint(p.worldPlugin.Res.Telemetry.Count) }
+
+// lod is the level the first camera draws the place it looks at and the shown pixels a world
+// unit spans there; nothing in a world no camera sees by sectors
+func (p *Plugin) lod() string {
+	level, scale, ok := p.worldPlugin.Read(0).Looked()
+	if !ok {
+		return ""
+	}
+	return fmt.Sprintf("L%d, %.3g px/unit", level, scale)
+}
 
 func fps() string { return fmt.Sprintf("%0.1f", render.ActualFPS()) }
 

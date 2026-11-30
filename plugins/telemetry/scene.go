@@ -31,12 +31,13 @@ var (
 )
 
 // a line of the panel: the game's own, label and value, or a reporter's; a basic one shown in
-// both modes
+// both modes, a sparse one left out while it says nothing
 type line struct {
 	label    string
 	value    func() string
 	reporter render.Reporter
 	basic    bool
+	sparse   bool
 }
 
 // entry is a label and what stands by it: a one-line value beside it, a value of several
@@ -56,7 +57,11 @@ func (l line) read(dst []said) []said {
 		l.reporter.Report(func(label, value string) { dst = append(dst, said{label, value}) })
 		return dst
 	}
-	return append(dst, said{l.label, l.value()})
+	value := l.value()
+	if l.sparse && value == "" {
+		return dst
+	}
+	return append(dst, said{l.label, value})
 }
 
 // entryOf is s's entry in f

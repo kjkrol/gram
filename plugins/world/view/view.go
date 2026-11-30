@@ -40,6 +40,9 @@ func New(bounds func() geom.AABB) *View {
 	return v
 }
 
+// Camera is the camera whose sectors the View sees; nil for a View of no sectors.
+func (v *View) Camera() camera.Camera { return v.cam }
+
 // Contains reports whether id is in view.
 func (v *View) Contains(id uid.UID64) bool { return !v.Culled || v.In.Has(id) }
 

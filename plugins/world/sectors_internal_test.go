@@ -935,6 +935,24 @@ func (r *sectorRig) travelling() []float32 {
 	return found
 }
 
+// TestRead_LookedIsTheLevelAndTheScaleWhereTheFirstCameraLooks holds what the panel says of
+// the level of detail to the first camera made: a pixel a world unit at (100, 256), L2 by the
+// ladder; nothing before a camera is.
+func TestRead_LookedIsTheLevelAndTheScaleWhereTheFirstCameraLooks(t *testing.T) {
+	r := sectorWorld(t, twoLevels)
+	read := &r.p.read
+	if _, _, ok := read.Looked(); ok {
+		t.Fatal("a world no camera sees tells where one looks")
+	}
+	r.p.write.NewView(r.watch.cams[0])
+	r.run()
+	level, scale, ok := read.Looked()
+	if !ok || level != lod.L2 || scale != 1 {
+		t.Errorf("the first camera looks at %v, %g px a unit, %v: want L2, 1, true", level,
+			scale, ok)
+	}
+}
+
 func TestRead_LevelAtIsTheLevelTicked(t *testing.T) {
 	r := sectorWorld(t, twoLevels)
 	r.p.write.Spawn(r.keens.Entry(keenThing{x: 3500}))

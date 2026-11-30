@@ -3,6 +3,9 @@
 ## Unreleased
 
 **Added**
+- `telemetry`: the panel's basics tell the level of detail the first camera draws the place it
+  looks at and the shown pixels a world unit spans there, in a world cut into sectors
+  (`world.Read.Looked`, `view.View.Camera`).
 - `mosaic.Bake`: the ground's own cells take the covers a map maker tells them by their outline,
   middle and heights (`Baking.Cover`), kept as kinds from `CoverCell` on; a triangle of the
   ground's own, near and from afar, is drawn as the cover of the cell its own point lies in (a

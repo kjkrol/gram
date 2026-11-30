@@ -333,6 +333,26 @@ func (r *Read) Sight(cam camera.Camera) float32 {
 // it sees at each level.
 func (r *Read) Seen() render.Reporter { return seenReport{r.p.module} }
 
+// Looked is the level the first camera made draws the place it looks at, and the shown pixels a
+// world unit spans there; false in a world not cut into sectors or with no camera.
+func (r *Read) Looked() (lod.Level, float32, bool) {
+	views := r.p.module.views
+	if len(views) == 0 || views[0].Camera() == nil {
+		return 0, 0, false
+	}
+	cam := views[0].Camera()
+	x, y, ok := camera.Viewpoint(cam)
+	if f, is := cam.(camera.Focused); is {
+		x, y, _ = f.Focus()
+		ok = true
+	}
+	if !ok {
+		return 0, 0, false
+	}
+	z := r.GroundAt(geom.NewVec(x, y))
+	return views[0].Level(x, y), camera.ScaleShown(cam, x, y, z), true
+}
+
 // Write changes the world's state, on the game's goroutine.
 type Write struct{ p *Plugin }
 
