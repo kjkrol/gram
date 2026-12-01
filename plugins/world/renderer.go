@@ -258,9 +258,9 @@ func (s *renderer) of(id render.SpriteID) spriteFlag {
 	return 0
 }
 
-// turnOf is how a body is turned about its foot, radians: the way its entity is headed, or,
-// standing with no heading, each its own way by where it stands, the same every time
-func turnOf(dir, mid geom.Vec) float32 {
+// TurnOf is how a body is turned about its foot, radians: the way dir its entity is headed, or,
+// standing with no heading, each its own way by mid, where it stands, the same every time.
+func TurnOf(dir, mid geom.Vec) float32 {
 	if dir.X != 0 || dir.Y != 0 {
 		return f32.Atan2(dir.Y, dir.X)
 	}
@@ -439,7 +439,7 @@ func (s *renderer) Compose(f *render.Frame, cam camera.Camera) {
 				}
 			}
 			if bodied && fl&flagBodied != 0 {
-				bodies.Body(f, cam, box, z, s.atlas, s.bodyOf[id], turnOf(e.dir, mid),
+				bodies.Body(f, cam, box, z, s.atlas, s.bodyOf[id], TurnOf(e.dir, mid),
 					level <= figs.reach, a, lit)
 				continue
 			}
@@ -449,7 +449,7 @@ func (s *renderer) Compose(f *render.Frame, cam camera.Camera) {
 			if !sorts && fl&flagBodied != 0 && !wide {
 				b := s.bodyOf[id]
 				a.SpriteID = b.Above
-				a.Angle = -turnOf(e.dir, mid) * 180 / math.Pi
+				a.Angle = -TurnOf(e.dir, mid) * 180 / math.Pi
 				if b.Shines {
 					glows = b
 				}

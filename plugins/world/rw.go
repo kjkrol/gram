@@ -282,6 +282,23 @@ func (r *Read) Unfolding(stretch uid.UID64) (Unfolding, bool) {
 	return Unfolding{}, false
 }
 
+// FieldParts appends to dst the parts of the field f standing over b as the world cuts it, one
+// a sector it covers, each what an Unfold there tells of (Unfold.Sector, Unfold.Box).
+func (r *Read) FieldParts(b *Base, f Field, dst []sector.Part) []sector.Part {
+	return r.p.module.sectors.cover(fieldOver(b, f), dst)
+}
+
+// Unfolded reports whether the stretch of the aggregate whole in sector stood unfolded as the
+// last step began, its parts spawned, and has not folded.
+func (r *Read) Unfolded(whole uid.UID64, sector int) bool {
+	s := r.p.module.wholes
+	lo, hi := s.holdingOf(whole)
+	if k := s.holdingIn(lo, hi, sector); k >= 0 {
+		return !s.holding[k].folded
+	}
+	return false
+}
+
 // SectorSide is the side of the world's square sectors, in world units; 0 in a world of no
 // sectors.
 func (r *Read) SectorSide() float32 {

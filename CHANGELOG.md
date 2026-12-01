@@ -3,6 +3,15 @@
 ## Unreleased
 
 **Added**
+- `forest`: a forest far off stands of its trees where no sheet of the world stands in for
+  them (a level's meshes): the trees its stands plant, the same places, kinds and turns, kept
+  by sector on the GPU and drawn as cards of their bodies in the cutout pass (in their
+  photographs' mean colour where a card is a few pixels), lit by the frame's light and the shade
+  over their feet, hazed as the ground (`Plugin.WithAir`); every
+  one at L4, at L3 where the forest is not unfolded yet, at L5 a share drawn larger to cover
+  as much, none under a quarter of L4's threshold (`NewPluginWith`, `Config`, `Far`).
+- `world`: `Read.FieldParts`, `Read.Unfolded`, `TurnOf` and `Bodied.Steep`, for a plugin
+  drawing a field's parts where they do not stand.
 - `telemetry`: the panel's basics tell the level of detail the first camera draws the place it
   looks at and the shown pixels a world unit spans there, in a world cut into sectors
   (`world.Read.Looked`, `view.View.Camera`).

@@ -218,7 +218,10 @@
 // camera sees its part there: its look at the level of that sector stretched over the part,
 // from L4 in the sector's sheet where it declares none, nothing where it declares nothing; a
 // sector it is unfolded in has its parts drawn alone, till they have gone the step after its
-// Fold. Drawn so, it lies on the ground, under the figures standing over it.
+// Fold. Drawn so, it lies on the ground, under the figures standing over it. [Read.FieldParts]
+// cuts a field by sector as its Unfolds are told, [Read.Unfolded] says whether a stretch's parts
+// stand, and [TurnOf] is how the world turns a body that stands: for a plugin drawing the parts
+// a field would hold where they do not stand.
 //
 // A field's stretch a sheet draws, of a kind declaring no look of its own at L4, with none of its
 // parts kept (never unfolded, or not since the game was loaded), is previewed before its sector

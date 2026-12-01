@@ -576,7 +576,7 @@ func TestRenderer_Compose_ABodyIsTurnedTheWayItsEntityIsHeadedOrItsOwnWay(t *tes
 		t.Errorf("standing with no heading it is turned %v, then %v; want one turn within a "+
 			"whole one, the same every time", first, again)
 	}
-	if elsewhere := turnOf(geom.Vec{}, geom.NewVec(431, 77)); elsewhere == first[0] {
+	if elsewhere := TurnOf(geom.Vec{}, geom.NewVec(431, 77)); elsewhere == first[0] {
 		t.Errorf("standing elsewhere it is turned %v too, want its own way", elsewhere)
 	}
 }

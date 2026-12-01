@@ -8,6 +8,7 @@ import (
 	"github.com/kjkrol/aabbworld/geom"
 	"github.com/kjkrol/ceremony/act"
 	"github.com/kjkrol/ceremony/cond"
+	"github.com/kjkrol/ceremony/tag"
 	"github.com/kjkrol/gram/entity/kind"
 	"github.com/kjkrol/gram/internal/f32"
 	"github.com/kjkrol/gram/lod"
@@ -69,6 +70,7 @@ type Stands struct {
 // plays to plant its trees as stand says in each sector of it come down to L3.
 func (s *Stands) Define(name string, stand Stand, rules ...act.Rule) {
 	pl := s.planting(name, stand)
+	pl.when = stand.When != nil
 	s.made = append(s.made, pl)
 	all := make([]act.Rule, 0, len(pl.plots)+len(rules))
 	for k := range pl.plots {
@@ -79,6 +81,7 @@ func (s *Stands) Define(name string, stand Stand, rules ...act.Rule) {
 		})
 	}
 	s.p.worldPlugin.Roles().Define(name, append(all, rules...)...)
+	pl.role = s.p.worldPlugin.Roles().Named(name).Tag()
 }
 
 // Felled is the word of a stretch of a forest folding with fewer trees than stand plants there:
@@ -114,6 +117,9 @@ type planting struct {
 	mix    []Share
 	banded bool
 	crown  float32 // the widest crown of the mix, read once the kinds are defined
+	// the role planting so, and whether it plants only while an effect of the forest's holds
+	role tag.Tag[cond.Roles]
+	when bool
 }
 
 func (s *Stands) planting(name string, stand Stand) *planting {
