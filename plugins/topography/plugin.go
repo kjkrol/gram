@@ -363,6 +363,14 @@ func (p *Plugin) surfaceKinds() (kinds, copies *render.Image) {
 	}
 	if p.kinds == nil {
 		p.kinds = render.NewImage(256, 4)
+		// a kind of none opaque black, a kind's own as its look is, clear where it is clear
+		none := make([]byte, 4*256)
+		for k := range 256 {
+			if _, ok := b.Surface(uint8(k)); !ok {
+				none[4*k+3] = 255
+			}
+		}
+		p.kinds.SubImage(image.Rect(0, 0, 256, 1)).WritePixels(none)
 		for k := range 256 {
 			name, ok := b.Surface(uint8(k))
 			if !ok {
