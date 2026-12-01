@@ -176,6 +176,15 @@ func (g *grove) SetupSystems() []goke.System {
 // newGrove is the grove of the forest f, its board's cells laid as lay says (all land where nil)
 func newGrove(t *testing.T, f woods, lay func(b *board.Plugin)) *grove {
 	t.Helper()
+	return newGroveOver(t, f, lay, lod.Ladder{
+		Scales: [lod.Levels - 1]float32{0, 0, 0.8, 0.4},
+		Fold:   float32(foldAfter.Seconds()),
+	})
+}
+
+// newGroveOver is newGrove on the ladder of levels ladder
+func newGroveOver(t *testing.T, f woods, lay func(b *board.Plugin), ladder lod.Ladder) *grove {
+	t.Helper()
 	g := &grove{t: t}
 	for _, tr := range f.trees {
 		g.kinds = append(g.kinds, tr.name)
@@ -190,10 +199,7 @@ func newGrove(t *testing.T, f woods, lay func(b *board.Plugin)) *grove {
 			Entities: world.EntitiesCfg{MaxCount: 8192, MinSize: 1, MaxSize: cellSize},
 			Heights:  true,
 			Sectors:  world.SectorsCfg{Buckets: 8},
-			LOD: lod.Ladder{
-				Scales: [lod.Levels - 1]float32{0, 0, 0.8, 0.4},
-				Fold:   float32(foldAfter.Seconds()),
-			},
+			LOD:      ladder,
 		}).
 		Plugins(func(w *world.Plugin) {
 			g.w = w
