@@ -280,6 +280,10 @@
   storey's at its ways'.
 
 **Fixed**
+- `topography`: a level's ground far off is no flat colour: where a kind's detail is too
+  small to see whole, its tile is laid eight times wider, up to three times over, the wider
+  octave giving way as the finer comes whole; a mountainside kilometres off before a walker
+  was one tone a kind.
 - `topography`: the cage held the room over a map's storey at the storey's middle's height
   along its whole length, and to its full room under ground lying lower: an eye riding a walker
   in a tunnel climbing or falling away from the middle, or in a shallow one, was put over the

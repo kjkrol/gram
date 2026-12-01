@@ -100,6 +100,13 @@ fn vs_main(@location(0) w: vec3<u32>) -> Piece {
     let look = round(textureLoad(image0, vec2<i32>(D.rect0.xy + kind + vec2<f32>(0.0, 1.0)), 0)
         * 255.0);
     s.look = vec3<f32>(look.r, (look.g + 256.0 * look.b) / meshSideStep, look.a / 255.0);
+    // where its tile is too small to see whole there, the tile is laid meshNear times wider,
+    // meshRungs times over at the most: its side told below zero then, and nothing swaying
+    let rung = clamp(ceil(log2(detailNear * detailWhole * max(s.seen, 1e-6)
+        / max(s.look.y, 1e-6)) / meshNearBits), 0.0, meshRungs);
+    if rung > 0.0 {
+        s.look = vec3<f32>(s.look.x, -s.look.y * exp2(meshNearBits * rung), 0.0);
+    }
     let water = textureLoad(image0, vec2<i32>(D.rect0.xy + kind + vec2<f32>(0.0, 2.0)), 0);
     s.water = vec3<f32>(water.rg, water.b * meshFlowSpan);
     if water.g > 0.0 || water.b > 0.0 {
@@ -303,6 +310,11 @@ const meshSideStep: f32 = 10.0;
 // how many times finer a detail's near octave is than its far one (painter.Detail)
 const meshNear: f32 = 8.0;
 
+// meshNear's binary logarithm, and how many times over a tile is laid meshNear times wider
+// where it is too small to see whole
+const meshNearBits: f32 = 3.0;
+const meshRungs: f32 = 3.0;
+
 // of an octave's tile, how far its grain shifts at a full lean; how much lighter what sways
 // wholly is under a gust's middle in a full wind; the gust a band of the light begins at
 const meshSwayShift: f32 = 0.05;
@@ -318,15 +330,20 @@ const meshSwayBand: f32 = 0.15;
 // finely as its span over the ground in drawn pixels lets it; the near one, a meshNear of the
 // far one's side, laid over the far one round its half, so the far one keeps the near one's
 // tile from repeating; where what stands sways, the grain leans with the wind and lightens under
-// its gusts, in bands as the light is. 1 where neither octave is seen.
+// its gusts, in bands as the light is. A side told below zero is of a tile laid wider than its
+// own, where its own is too small to see whole (vs_main): the pair is then the wider and the
+// one before it, the wider giving way as the finer comes whole, so the ground far off is no
+// flat colour. 1 where neither octave is seen.
 fn meshGrain(p: vec2<f32>, look: vec3<f32>, seen: f32, pixel: f32) -> vec3<f32> {
-    let side = look.y;
+    let side = abs(look.y);
     let spans = side / max(seen, 1e-6);
-    let far = smoothstep(detailFar * detailWhole, detailNear * detailWhole, spans);
-    if far <= 0.0 {
+    let near = smoothstep(detailFar * detailWhole, detailNear * detailWhole, spans / meshNear);
+    // an octave wider than the tile's own gives way as the finer one comes whole
+    let far = smoothstep(detailFar * detailWhole, detailNear * detailWhole, spans)
+        * (1.0 - near * step(look.y, -1e-6));
+    if far + near <= 0.0 {
         return vec3<f32>(1.0);
     }
-    let near = smoothstep(detailFar * detailWhole, detailNear * detailWhole, spans / meshNear);
     let over = side / max(pixel, 1e-6);
     var lean = vec2<f32>(0.0);
     var sheen = 0.0;
@@ -338,13 +355,14 @@ fn meshGrain(p: vec2<f32>, look: vec3<f32>, seen: f32, pixel: f32) -> vec3<f32> 
             sheen = step(meshSwayBand, gust * windStrength()) * look.z * meshSwaySheen;
         }
     }
-    var tone = meshOctave(look.x - 1.0, (p + lean * side) / side, over) * 2.0;
+    var tone = mix(vec3<f32>(1.0),
+        meshOctave(look.x - 1.0, (p + lean * side) / side, over) * 2.0 * (1.0 + sheen), far);
     if near > 0.0 {
         let small = side / meshNear;
         let fine = meshOctave(look.x - 1.0, (p + lean * small) / small, over / meshNear) * 2.0;
         tone *= mix(vec3<f32>(1.0), fine, near);
     }
-    return mix(vec3<f32>(1.0), tone * (1.0 + sheen), far);
+    return tone;
 }
 
 // the cell of a tile's copies in image2 and the levels it holds (painter.CopiesWidth,
