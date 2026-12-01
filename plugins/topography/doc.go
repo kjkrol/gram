@@ -43,7 +43,8 @@
 // [Read.Span] is the lowest and the highest the ground reaches, [Read.Grain] how finely a line
 // of sight steps near a deck. The ground over the mouth of a floor sunk under it, lower than its
 // roof, is not drawn, nor the ground rising into a room standing on its cell over its floor and
-// under its roof.
+// under its roof; over a mapped grid a surface whose kind's look is clear is not drawn (a
+// tunnel's mouth on its portal, where a game paints it so).
 //
 // # Light and shadows
 //

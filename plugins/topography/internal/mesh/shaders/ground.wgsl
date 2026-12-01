@@ -10,7 +10,8 @@
 // U.MeshViewProj as the relief's mesh is (camera.Transform, sunk by U.MeshBend·d² off
 // U.MeshEye), in the frame's light and air; the ground from afar (U.MeshSectors.w) only where
 // no sector is drawn of its own (meshDrawn). How deep the sea lies is the level's image3
-// (meshDepthAt), the vertices at zero.
+// (meshDepthAt), the vertices at zero. A surface whose kind's colour is clear, its alpha under a
+// half, is left out, what lies behind it showing.
 
 struct Piece {
     @builtin(position) clip: vec4<f32>,
@@ -42,6 +43,10 @@ const meshShines: u32 = 128u;
 // the bit a step's face rides with in the float of the shade it takes, past a render.Taking's
 // and the library's givesWay
 const meshWall: u32 = 512u;
+
+// the bit a surface whose kind's colour is clear rides with in the float of the shade it takes,
+// past meshWall
+const meshClear: u32 = 1024u;
 
 // the bit of a vertex's shade telling it stands on the shore (board/mapfile's Shore), one a
 // render.Taking leaves free
@@ -90,7 +95,8 @@ fn vs_main(@location(0) w: vec3<u32>) -> Piece {
     s.world = p;
     s.normal = normalize(n + vec3<f32>(0.0, 0.0, 1e-6));
     let kind = vec2<f32>(f32(w.x >> 24u), 0.0);
-    s.paint = textureLoad(image0, vec2<i32>(D.rect0.xy + kind), 0).rgb;
+    let colour = textureLoad(image0, vec2<i32>(D.rect0.xy + kind), 0);
+    s.paint = colour.rgb;
     let look = round(textureLoad(image0, vec2<i32>(D.rect0.xy + kind + vec2<f32>(0.0, 1.0)), 0)
         * 255.0);
     s.look = vec3<f32>(look.r, (look.g + 256.0 * look.b) / meshSideStep, look.a / 255.0);
@@ -111,6 +117,9 @@ fn vs_main(@location(0) w: vec3<u32>) -> Piece {
         s.look.z = 0.0;
     }
     s.normal = meshUpright(s.normal);
+    if colour.a < 0.5 {
+        t |= meshClear;
+    }
     s.taken = f32(t);
     s.shore = f32(((w.y >> 24u) & meshShore) / meshShore);
     return s;
@@ -140,7 +149,7 @@ fn fs_main(s: Piece) -> @location(0) vec4<f32> {
     if wall {
         pixel = max(length(dx), length(dy));
     }
-    if U.MeshSectors.w > 0.5 && !meshDrawn(s.world.xy) {
+    if takes(s.taken, meshClear) || U.MeshSectors.w > 0.5 && !meshDrawn(s.world.xy) {
         discard;
     }
     // what the water's shading takes (custom: the shore from the sea, how fast running water
