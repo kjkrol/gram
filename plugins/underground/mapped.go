@@ -564,7 +564,7 @@ func (r *tubes) way(ways []tubeWay, meetings []meeting, pieces []storeyPiece, w,
 		} else if o, l, ok := other(ways, end, 2*w+1-e); ok {
 			atB = limit(joint(geom.NewVec(-d.X, -d.Y), o, tw.half), min(run, l))
 		}
-		faces := float32(wallLeft|wallRight) + p.look
+		faces := float32(wallLeft|wallRight|outer) + p.look
 		if k == 0 && len(start.ends) == 1 && start.kind == mapfile.NodeDead {
 			faces += wallBegin
 		}

@@ -6,8 +6,10 @@
 // which of the four walls stand, a bit each, and past them whether it is the frame round a
 // mouth, in the light of the day, whether it is a chamber's wall across a way in at a, drawn in
 // four pieces round the doorway of the tunnel coming in, past that the look of its kind, an
-// index into U.TubeLooks, and past that how far its roof sinks under its room at a and at b, each
-// in sinkSteps of it. Where a stretch turns into another at b its left wall ends
+// index into U.TubeLooks, past that how far its roof sinks under its room at a and at b, each
+// in sinkSteps of it, and past that whether a face of it seen from outside, where the ground lies
+// lower than its roof, is drawn as its frame is. Where a stretch turns into another at b its left
+// wall ends
 // c.z short of b and its right wall as far past it, and where one turns into it at a its left
 // wall begins c.w past a and its right wall as far before it, so the two meet on the plane
 // between them.
@@ -34,6 +36,7 @@ const lookBits = 7u;
 const sinkShift = 9u;
 const sinkWidth = 7u;
 const sinkSteps = 127u;
+const outerBit = 8388608u;
 
 @vertex
 fn vs_main(
@@ -127,6 +130,37 @@ fn vs_main(
     t.at = at;
     t.room = vec2<f32>(2.0 * half, clear);
     t.frame = f32((faces & framedBit) / framedBit);
+    if (faces & outerBit) != 0u && stands {
+        // the camera on the face's outer side: its eye, or in a parallel projection (no w row)
+        // the way the depth grows
+        var out = vec3<f32>(0.0, 0.0, -1.0);
+        switch shade {
+            case 1u: {
+                out = vec3<f32>(0.0, 0.0, 1.0);
+            }
+            case 2u: {
+                out = vec3<f32>(n, 0.0);
+            }
+            case 3u: {
+                out = vec3<f32>(-n, 0.0);
+            }
+            case 4u: {
+                out = vec3<f32>(-d, 0.0);
+            }
+            case 5u: {
+                out = vec3<f32>(d, 0.0);
+            }
+            default: {}
+        }
+        let m = U.TubeViewProj;
+        var toward = U.TubeEye - p;
+        if abs(m[0].w) + abs(m[1].w) + abs(m[2].w) < 1e-9 {
+            toward = vec3<f32>(m[0].z, m[1].z, m[2].z);
+        }
+        if dot(out, toward) > 0.0 {
+            t.frame = 1.0;
+        }
+    }
     t.look = (faces >> lookShift) & lookBits;
     return t;
 }

@@ -84,6 +84,10 @@ const (
 	sinkSteps = 1<<sinkWidth - 1
 )
 
+// the bit of a map's stretch past its roof's sinks: a face of it seen from outside, where the
+// ground drawn lies lower than its roof, is drawn as its frame is
+const outer = 1 << (sinkShift + 2*sinkWidth)
+
 // how many looks the shader's table holds, the road's first, and the floats of each: its
 // walls, its floor, its roof, its frame and its lines, each a vec4
 const (
