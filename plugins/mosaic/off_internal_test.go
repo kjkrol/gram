@@ -389,6 +389,43 @@ func TestATubesRoomIsClearedAsHighAsItsRoofIsDrawn(t *testing.T) {
 	}
 }
 
+// TestATubesRoomIsClearedFarFromTheMapsCorner cuts a small triangle of ground lying whole in a
+// tube's room tens of kilometres from the map's corner: it goes, where its area told in the
+// map's own places came to nothing and it stayed.
+func TestATubesRoomIsClearedFarFromTheMapsCorner(t *testing.T) {
+	r := tubeRoom{
+		outline: [4]geom.Vec{
+			geom.NewVec(22563.447, 27596.47),
+			geom.NewVec(22571.732, 27595.387),
+			geom.NewVec(22572.682, 27602.625),
+			geom.NewVec(22564.396, 27603.709),
+		},
+		from:  geom.NewVec(22563.922, 27600.09),
+		along: geom.NewVec(0.9915526, -0.12970525),
+		long:  7.8,
+		floor: [2]float32{26.657778, 26.694292},
+		high:  [2]float32{mouthHigh + tubeOver, mouthHigh + tubeOver},
+		lo:    geom.NewVec(22563.447, 27595.387),
+		hi:    geom.NewVec(22572.682, 27603.709),
+	}
+	rs := &tubesRooms{rooms: []tubeRoom{r}, by: map[[2]int32][]int32{}}
+	a, b := underSquare(r.lo.X, r.lo.Y), underSquare(r.hi.X, r.hi.Y)
+	for x := a[0]; x <= b[0]; x++ {
+		for y := a[1]; y <= b[1]; y++ {
+			rs.by[[2]int32{x, y}] = []int32{0}
+		}
+	}
+	pieces, cut := rs.cleared([3]clearVertex{
+		{22568.8, 27598.9, 27.9},
+		{22569.3, 27600.9, 28.1},
+		{22566.4, 27599.8, 27.6},
+	})
+	if !cut || len(pieces) != 0 {
+		t.Errorf("a triangle whole in the room: cut %v, %d pieces left, want it gone", cut,
+			len(pieces))
+	}
+}
+
 // TestATubesRoomIsClearedWholeBehindAMouth asks how high a tube's room is cleared along it:
 // whole as far in from a mouth as the ground over it is shaped, 40 m, and beyond as high as its
 // roof stands at the least.

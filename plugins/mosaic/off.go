@@ -271,10 +271,11 @@ func tubeRooms(o *site.Off, box geom.AABB) []tubeRoom {
 				a.Sub(mul(la, half)).Sub(mul(dir, back)), b.Sub(mul(lb, half)).Add(mul(dir, on)),
 				b.Add(mul(lb, half)).Add(mul(dir, on)), a.Add(mul(la, half)).Sub(mul(dir, back)),
 			}
-			// the way round that turns left as the plane lies: its area positive
+			// the way round that turns left as the plane lies: its area, told from its first
+			// corner, positive
 			area := float32(0)
-			for q := range r.outline {
-				u, v := r.outline[q], r.outline[(q+1)%4]
+			for q := 1; q < 3; q++ {
+				u, v := r.outline[q].Sub(r.outline[0]), r.outline[q+1].Sub(r.outline[0])
 				area += u.X*v.Y - v.X*u.Y
 			}
 			if area < 0 {
@@ -327,12 +328,14 @@ func partedBy(piece []clearVertex, a, b geom.Vec) (left, right []clearVertex) {
 	})
 }
 
-// spread is how much of the ground's plane a piece covers
+// spread is how much of the ground's plane a piece covers, told from its first corner: a map's
+// places are too large for their products to hold a small piece's area
 func spread(piece []clearVertex) float32 {
 	var a float32
-	for i, v := range piece {
-		w := piece[(i+1)%len(piece)]
-		a += v[0]*w[1] - w[0]*v[1]
+	o := piece[0]
+	for i := 1; i+1 < len(piece); i++ {
+		v, w := piece[i], piece[i+1]
+		a += (v[0]-o[0])*(w[1]-o[1]) - (w[0]-o[0])*(v[1]-o[1])
 	}
 	return f32.Abs(a) / 2
 }
