@@ -284,3 +284,50 @@ func TestAHubIsDrawnAtItsHeightsItsIslandOverItByItsKerb(t *testing.T) {
 		}
 	}
 }
+
+// The map's ground stood in a tube's room behind its mouths, and all along one running no
+// deeper than its room: seen through the mouth, it hid the tube drawn from inside.
+func TestNoGroundOfItsOwnIsDrawnInATubesRoom(t *testing.T) {
+	m, dir := bakedDecks(t, true)
+	var tube *site.Deck
+	for i := range m.off.Decks {
+		if d := &m.off.Decks[i]; d.Tube {
+			tube = d
+		}
+	}
+	if tube == nil {
+		t.Fatal("the level has no tube")
+	}
+	south := tube.Path[0].Y < tube.Path[len(tube.Path)-1].Y
+	along := func(y float32) float32 {
+		if south {
+			return y - tube.Path[0].Y
+		}
+		return tube.Path[0].Y - y
+	}
+	for _, at := range []lod.Level{lod.L2, lod.L4} {
+		beside := 0
+		for _, tr := range bakedTriangles(t, dir, at) {
+			if tr.kind != Ground && tr.kind != Roadside && tr.kind < Kinds {
+				continue
+			}
+			mid := tr.mid()
+			s := along(mid.Y)
+			if s < 1 || s > tube.Length()-1 {
+				continue
+			}
+			z := (tr.z[0] + tr.z[1] + tr.z[2]) / 3
+			floor := tube.Height(s, 0)
+			switch off := f32.Abs(mid.X - tube.Path[0].X); {
+			case off < tube.Half-0.2 && z > floor-0.2 && z < floor+mouthHigh+0.2:
+				t.Errorf("L%d: the ground at %v, %.2f high, stands in the tube's room over its "+
+					"floor at %.2f", at, mid, z, floor)
+			case off > tube.Half+1 && off < tube.Half+12:
+				beside++
+			}
+		}
+		if beside == 0 {
+			t.Errorf("L%d: no ground left beside the tube", at)
+		}
+	}
+}

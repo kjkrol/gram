@@ -108,6 +108,7 @@ func (k *baking) offGround(s lib.Mesh, kinds []Kind, core geom.AABB,
 		return s, kinds
 	}
 	box := grown(core, deckReach)
+	s, kinds = clearTubes(o, s, kinds, box)
 	var add offMesh
 	var under func(geom.Vec) (float32, bool)
 	for i := range o.Decks {
@@ -198,6 +199,283 @@ func surfaceOver(s lib.Mesh, box geom.AABB) func(geom.Vec) (float32, bool) {
 		}
 		return top, found
 	}
+}
+
+// A tube's room cleared of the ground's own, metres: how far past its cross-section either
+// side, how far under its floor and over its roof, and how far past a cross-section along it
+// two stretches of it overlap, so none of the ground is left in a turn.
+const (
+	tubeBeside float32 = 0.15
+	tubeUnder  float32 = 0.3
+	tubeOver   float32 = 0.3
+	tubeLap    float32 = 0.6
+	// the least of the ground's plane a piece cut covers to count, square metres
+	tubeLeast float32 = 0.0005
+)
+
+// tubeRoom is a stretch of a tube's room over the ground's plane: its outline, the way round
+// that turns left, its floor at its two ends and the line they are told along
+type tubeRoom struct {
+	outline [4]geom.Vec
+	from    geom.Vec
+	along   geom.Vec
+	long    float32
+	floor   [2]float32
+	lo, hi  geom.Vec
+}
+
+// tubeRooms are the rooms of the tubes reaching a box, a stretch between two cross-sections
+// each, lapping over the next along the tube but never out past a mouth
+func tubeRooms(o *site.Off, box geom.AABB) []tubeRoom {
+	var out []tubeRoom
+	for i := range o.Decks {
+		d := &o.Decks[i]
+		if !d.Tube || !boxReaches(d.Path, box) {
+			continue
+		}
+		half := d.Half + tubeBeside
+		ss := deckStations(d, deckApart)
+		for j := 1; j < len(ss); j++ {
+			a, la := d.Along(ss[j-1])
+			b, lb := d.Along(ss[j])
+			run := b.Sub(a)
+			long := f32.Hypot(run.X, run.Y)
+			if long == 0 {
+				continue
+			}
+			dir := mul(run, 1/long)
+			back, on := tubeLap, tubeLap
+			if j == 1 && d.Mouths[0] {
+				back = 0
+			}
+			if j == len(ss)-1 && d.Mouths[1] {
+				on = 0
+			}
+			r := tubeRoom{from: a, along: dir, long: long,
+				floor: [2]float32{d.Height(ss[j-1], 0), d.Height(ss[j], 0)}}
+			r.outline = [4]geom.Vec{
+				a.Sub(mul(la, half)).Sub(mul(dir, back)), b.Sub(mul(lb, half)).Add(mul(dir, on)),
+				b.Add(mul(lb, half)).Add(mul(dir, on)), a.Add(mul(la, half)).Sub(mul(dir, back)),
+			}
+			// the way round that turns left as the plane lies: its area positive
+			area := float32(0)
+			for q := range r.outline {
+				u, v := r.outline[q], r.outline[(q+1)%4]
+				area += u.X*v.Y - v.X*u.Y
+			}
+			if area < 0 {
+				r.outline[1], r.outline[3] = r.outline[3], r.outline[1]
+			}
+			r.lo, r.hi = r.outline[0], r.outline[0]
+			for _, c := range r.outline[1:] {
+				r.lo = geom.NewVec(min(r.lo.X, c.X), min(r.lo.Y, c.Y))
+				r.hi = geom.NewVec(max(r.hi.X, c.X), max(r.hi.Y, c.Y))
+			}
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// clearVertex is a corner of a surface's triangle as it is cut: its place and height, the way
+// up and the colour there
+type clearVertex [9]float32
+
+// parted parts a convex piece where a measure of its corners, a plane's over it, turns from
+// positive to negative: what of it measures no less than nothing, and what no more
+func parted(piece []clearVertex, measure func(clearVertex) float32) (over, under []clearVertex) {
+	for i, v := range piece {
+		w := piece[(i+1)%len(piece)]
+		mv, mw := measure(v), measure(w)
+		if mv >= 0 {
+			over = append(over, v)
+		}
+		if mv <= 0 {
+			under = append(under, v)
+		}
+		if mv > 0 && mw < 0 || mv < 0 && mw > 0 {
+			t := mv / (mv - mw)
+			var c clearVertex
+			for q := range c {
+				c[q] = v[q] + (w[q]-v[q])*t
+			}
+			over, under = append(over, c), append(under, c)
+		}
+	}
+	return over, under
+}
+
+// partedBy parts a convex piece by the line from a to b: what lies on its left and what on its
+// right
+func partedBy(piece []clearVertex, a, b geom.Vec) (left, right []clearVertex) {
+	return parted(piece, func(v clearVertex) float32 {
+		return (b.X-a.X)*(v[1]-a.Y) - (b.Y-a.Y)*(v[0]-a.X)
+	})
+}
+
+// spread is how much of the ground's plane a piece covers
+func spread(piece []clearVertex) float32 {
+	var a float32
+	for i, v := range piece {
+		w := piece[(i+1)%len(piece)]
+		a += v[0]*w[1] - w[0]*v[1]
+	}
+	return f32.Abs(a) / 2
+}
+
+// tubesRooms are the rooms of the tubes reaching a box, found by place
+type tubesRooms struct {
+	rooms []tubeRoom
+	by    map[[2]int32][]int32
+	seen  []int32
+}
+
+func underSquare(x, y float32) [2]int32 {
+	return [2]int32{int32(math.Floor(float64(x / underSide))),
+		int32(math.Floor(float64(y / underSide)))}
+}
+
+// roomsOf are the rooms of the tubes reaching a box, nil where none does
+func roomsOf(o *site.Off, box geom.AABB) *tubesRooms {
+	rooms := tubeRooms(o, box)
+	if len(rooms) == 0 {
+		return nil
+	}
+	rs := &tubesRooms{rooms: rooms, by: map[[2]int32][]int32{}}
+	for i, r := range rooms {
+		a, b := underSquare(r.lo.X, r.lo.Y), underSquare(r.hi.X, r.hi.Y)
+		for x := a[0]; x <= b[0]; x++ {
+			for y := a[1]; y <= b[1]; y++ {
+				rs.by[[2]int32{x, y}] = append(rs.by[[2]int32{x, y}], int32(i))
+			}
+		}
+	}
+	return rs
+}
+
+// cleared is what is left of a triangle of the ground's own once the rooms are cut out of
+// it, convex pieces, and whether any of it lay in one
+func (rs *tubesRooms) cleared(tri [3]clearVertex) ([][]clearVertex, bool) {
+	lo := geom.NewVec(min(tri[0][0], tri[1][0], tri[2][0]), min(tri[0][1], tri[1][1], tri[2][1]))
+	hi := geom.NewVec(max(tri[0][0], tri[1][0], tri[2][0]), max(tri[0][1], tri[1][1], tri[2][1]))
+	rs.seen = rs.seen[:0]
+	a, b := underSquare(lo.X, lo.Y), underSquare(hi.X, hi.Y)
+	for x := a[0]; x <= b[0]; x++ {
+		for y := a[1]; y <= b[1]; y++ {
+			for _, i := range rs.by[[2]int32{x, y}] {
+				r := &rs.rooms[i]
+				if r.hi.X >= lo.X && r.lo.X <= hi.X && r.hi.Y >= lo.Y && r.lo.Y <= hi.Y &&
+					!slices.Contains(rs.seen, i) {
+					rs.seen = append(rs.seen, i)
+				}
+			}
+		}
+	}
+	pieces := [][]clearVertex{tri[:]}
+	cut := false
+	for _, i := range rs.seen {
+		r := &rs.rooms[i]
+		var next [][]clearVertex
+		for _, piece := range pieces {
+			within := piece
+			var outside [][]clearVertex
+			for q := range r.outline {
+				var past []clearVertex
+				within, past = partedBy(within, r.outline[q], r.outline[(q+1)%4])
+				if len(past) >= 3 {
+					outside = append(outside, past)
+				}
+				if len(within) < 3 {
+					break
+				}
+			}
+			// what of it lies over the roof and under the floor stays, the rest is the room's
+			over, under := parted(within, func(v clearVertex) float32 {
+				return v[2] - r.floorAt(v) - mouthHigh - tubeOver
+			})
+			below, in := parted(under, func(v clearVertex) float32 {
+				return r.floorAt(v) - tubeUnder - v[2]
+			})
+			if len(in) < 3 || spread(in) < tubeLeast {
+				// nothing of it in the room: the piece stays whole
+				next = append(next, piece)
+				continue
+			}
+			cut = true
+			for _, left := range append(outside, over, below) {
+				if len(left) >= 3 && spread(left) >= tubeLeast {
+					next = append(next, left)
+				}
+			}
+		}
+		pieces = next
+	}
+	return pieces, cut
+}
+
+// clearable reports whether a surface of a kind is the ground's own, which a tube's room is
+// cut out of: the land, a road's bank and a cover, never a board's cell
+func clearable(k Kind) bool { return k == Ground || k == Roadside || k >= Kinds }
+
+// clearTubes cuts away what of the ground's own lies in a tube's room, between its floor and
+// its roof over its cross-section: behind a mouth, and wherever the map's ground stands lower
+// than the tube running through it. There the tube is drawn as it stands; a board's road
+// passing over it is left.
+func clearTubes(o *site.Off, s lib.Mesh, kinds []Kind, box geom.AABB) (lib.Mesh, []Kind) {
+	rooms := roomsOf(o, box)
+	if rooms == nil {
+		return s, kinds
+	}
+	normals, colours := len(s.Normals) == len(s.Positions), len(s.Colors) == len(s.Positions)
+	out := lib.Mesh{}
+	var kept []Kind
+	for t := range s.Triangles() {
+		kind := kindOf(s.Tags[t])
+		if kinds != nil {
+			kind = kinds[t]
+		}
+		var tri [3]clearVertex
+		for v := range 3 {
+			copy(tri[v][:3], s.Positions[9*t+3*v:9*t+3*v+3])
+			if normals {
+				copy(tri[v][3:6], s.Normals[9*t+3*v:9*t+3*v+3])
+			}
+			if colours {
+				copy(tri[v][6:9], s.Colors[9*t+3*v:9*t+3*v+3])
+			}
+		}
+		pieces := [][]clearVertex{tri[:]}
+		if clearable(kind) && plane.Origin(s.Tags[t])&laidOff == 0 {
+			pieces, _ = rooms.cleared(tri)
+		}
+		for _, piece := range pieces {
+			for q := 2; q < len(piece); q++ {
+				for _, v := range [3]clearVertex{piece[0], piece[q-1], piece[q]} {
+					out.Positions = append(out.Positions, v[0], v[1], v[2])
+					if normals {
+						out.Normals = append(out.Normals, v[3], v[4], v[5])
+					}
+					if colours {
+						out.Colors = append(out.Colors, v[6], v[7], v[8])
+					}
+				}
+				out.Tags = append(out.Tags, s.Tags[t])
+				if kinds != nil {
+					kept = append(kept, kinds[t])
+				}
+			}
+		}
+	}
+	if kinds == nil {
+		kept = nil
+	}
+	return out, kept
+}
+
+// floorAt is the room's floor under a corner, told along its stretch and on past its ends
+func (r *tubeRoom) floorAt(v clearVertex) float32 {
+	t := ((v[0]-r.from.X)*r.along.X + (v[1]-r.from.Y)*r.along.Y) / r.long
+	return r.floor[0] + (r.floor[1]-r.floor[0])*t
 }
 
 // boxReaches reports whether a path's box grown by a structure's widest reaches a box
