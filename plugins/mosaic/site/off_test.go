@@ -172,21 +172,85 @@ func TestTheGroundIsHeldUnderADeckAndBehindATubesPortals(t *testing.T) {
 		{v(200, 241), rising(v(200, 241)) - 1},
 		// past the deck's cross-section and its metre, held nowhere
 		{v(200+d.Half+5, 330), rising(v(200+d.Half+5, 330))},
-		// behind the tube's portal level for 3 m, then its floor, its room and its cover over
-		// 6 m more, the raise falling off to nothing 40 m along it; past that the ground as the
-		// map has it; never on the road going on from the portal
+		// the tube sunk 5.5 m under the road over it, 1.5 m over its floor of the ground it
+		// began on: behind its portal the ground level for 3 m, then raised to its floor, its
+		// room and its cover over 6 m more and all along it; never on the road over it
 		{v(600+tube.Half-0.5, 241.5), rising(v(600+tube.Half-0.5, 241.5))},
-		{v(600+tube.Half-0.5, 246), rising(v(600+tube.Half-0.5, 246)) + 7*0.5},
-		{v(600, 255), rising(v(600, 255)) + 7*0.625},
-		{v(600, 340), rising(v(600, 340)) + 7*0.5},
+		{v(600+tube.Half-0.5, 246), rising(v(600+tube.Half-0.5, 246)) + 1.5*0.5},
+		{v(600, 255), rising(v(600, 255)) + 1.5},
+		{v(600, 340), rising(v(600, 340)) + 1.5},
 		{v(600, 300), rising(v(600, 300))},
 		{v(600+tube.Half+5, 340), rising(v(600+tube.Half+5, 340))},
-		// past its portal the ground's own
-		{v(600, 239.9), rising(v(600, 239.9))},
+		// the road going on from its portal lowered to it, 12 % along it
+		{v(600, 239.9), rising(v(600, 239.9)) - (5.5 - 0.12*0.1)},
+		{v(600, 215), rising(v(600, 215)) - (5.5 - 0.12*25)},
+		{v(600, 185), rising(v(600, 185))},
 	} {
 		if got := o.Held(c.at, rising(c.at)); f32.Abs(got-c.want) > 0.02 {
 			t.Errorf("at %v the ground is held at %g, want %g", c.at, got, c.want)
 		}
+	}
+}
+
+func TestATubeIsSunkUnderTheRoadOverItAndTheRoadsGoingOnAreLoweredToItsMouths(t *testing.T) {
+	n := levels(t)
+	o := site.OffGround(n, rising)
+	v := geom.NewVec
+	tube := deckAt(t, o, v(600, 240))
+	// the residential road crosses it halfway, at its floor's height as the ground lies: both
+	// mouths sink till the floor lies 5.5 m under the road
+	if f32.Abs(tube.Sunk[0]-5.5) > 0.06 || f32.Abs(tube.Sunk[1]-5.5) > 0.06 || tube.Short != 0 {
+		t.Errorf("the tube's mouths sunk %v, short %g; want 5.5 m each, short of nothing",
+			tube.Sunk, tube.Short)
+	}
+	for e, at := range []geom.Vec{v(600, 240), v(600, 360)} {
+		if want := rising(at) - tube.Sunk[first(tube, at)]; f32.Abs(tube.Ends[first(tube, at)]-want) >
+			0.01 {
+			t.Errorf("its end %d stands at %g, want %g", e, tube.Ends[first(tube, at)], want)
+		}
+	}
+	if under := rising(v(600, 300)) - tube.Height(60, 0); under < 5.49 {
+		t.Errorf("its floor lies %g under the road over it, want 5.5", under)
+	}
+	lowered := 0
+	for _, c := range o.Cuts {
+		if !c.Mouth || f32.Abs(c.At.X-600) > 0.01 {
+			continue
+		}
+		lowered++
+		if f32.Abs(c.Depth-5.5) > 0.06 || c.Ramp > 0.121 || c.Under != 0 {
+			t.Errorf("the road lowered to the mouth at %v: %+v", c.At, c)
+		}
+	}
+	if lowered != 2 {
+		t.Errorf("%d roads lowered to the tube's mouths, want the two going on from them",
+			lowered)
+	}
+	// the lanes of the road going on stand at the lowered heights
+	b := site.Lay(n, site.Config{Ground: rising, Off: o})
+	rows := 0
+	for _, p := range b.Points {
+		if p.Drawn || f32.Abs(p.At.X-600) > 3 || p.At.Y < 150 || p.At.Y > 238 ||
+			b.Cells[p.Group-1].Kind != site.Lane {
+			continue
+		}
+		rows++
+		want := rising(v(600, p.At.Y)) - max(0, tube.Sunk[first(tube, v(600, 240))]-
+			0.12*(240-p.At.Y))
+		if f32.Abs(p.Height-want) > 0.05 {
+			t.Errorf("the lane's row at %v stands at %g, want %g", p.At, p.Height, want)
+		}
+	}
+	if rows == 0 {
+		t.Error("no row of the road going on to the mouth found")
+	}
+	// the tunnel going on to a bridge sinks at its mouth on the ground alone, as deep as it
+	// may, and tells what room it still lacks under the road
+	on := deckAt(t, o, v(1100, 200))
+	g, br := first(on, v(1100, 200)), first(on, v(1100, 420))
+	if f32.Abs(on.Sunk[g]-5.5) > 0.01 || on.Sunk[br] != 0 || on.Short <= 0 {
+		t.Errorf("the tunnel going on to a bridge: sunk %v, short %g; want 5.5 m at its mouth "+
+			"on the ground alone and room lacking", on.Sunk, on.Short)
 	}
 }
 

@@ -98,13 +98,16 @@
 // going on from it laid at it, those within a structure as far between as the stretches run;
 // its strips across are [Band]s, and a tube opens where it meets the ground, a bridge or a dead
 // end. A junction off the ground is a [Hub], its middle and its islands cut into triangles, its
-// height its arms' at their end lines, between them the more the nearer. The ground under a
-// deck stands its clearance under it, growing from where the deck leaves the ground, and behind
-// a tube's portal its room and cover, falling off to the ground's own 40 m in, within its
-// cross-section or its outline and a metre, a deck's side sloping up from there a metre a
-// metre as far as 10 m out but on a road of the ground; a road of the ground passing under a
-// deck is lowered along its own corridor to keep its room there, its own evening kept, the
-// lowering falling off along it ([Cut]) ([Off.Held]); a board laid with them ([Config.Off])
+// height its arms' at their end lines, between them the more the nearer. A tube is sunk under
+// the roads of the ground passing over it, its mouths as deep as the roads going on from them
+// can be lowered to them ([Deck.Sunk], what room it still lacks [Deck.Short]). The ground under
+// a deck stands its clearance under it, growing from where the deck leaves the ground, and over
+// a tube its room and cover, from behind its portal all along it, within its cross-section or
+// its outline and a metre, a deck's side sloping up from there a metre a metre as far as 10 m
+// out but on a road of the ground; a road of the ground passing under a deck is lowered along
+// its own corridor to keep its room there, its own evening kept, and one going on to a sunk
+// mouth to that mouth, the lowering falling off along it ([Cut]) ([Off.Held]); a board laid
+// with them ([Config.Off])
 // grades its roads by the ground and holds them so, and tells what became of every stretch
 // and junction off the ground ([Report]'s Told).
 //

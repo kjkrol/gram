@@ -25,15 +25,24 @@ const (
 	// and its ends there
 	cutStep = 0.25
 	cutFine = 0.05
-	// how far over a tube's floor the ground stands at the least behind its portal, its room and
-	// its cover: level so far past the portal, the raise growing to its full over so far more
-	// and falling off to nothing so far along it, never more than its room and cover, nor on a
-	// road of the ground or a junction's ground; past that the ground lies as the map has it,
-	// where the tube's chord runs over it as much as anywhere
+	// how far over a tube's floor the ground of its own stands at the least, its room and its
+	// cover: behind a portal level so far past it, the raise growing to its full over so far
+	// more, never more than its room and cover, nor on a road of the ground or a junction's
+	// ground, which the tube is sunk under; a portal's ground is shaped so far along the tube
 	tubeHeld   = 7.0
 	portalSkip = 3.0
 	portalRise = 6.0
 	portalHeld = 40.0
+	// how far under a road of the ground passing over it a tube's floor lies at the least, its
+	// room and the road's bed: its mouths are sunk till it does, each as deep as the road going
+	// on from it may be cut down to it, and no deeper than this; and how far under its floor
+	// the ground may lie for the tube to be covered there, a tube standing higher over it open
+	tubeUnder = 5.5
+	tubeAloft = 1.0
+	// how far apart along a tube the roads over it are read, and how finely its mouths' sinks
+	// are told
+	sinkStep = 1.0
+	sinkFine = 0.05
 	// how far past a structure's cross-section either side the ground is held, and past that how
 	// far its side slopes up from the hold a metre a metre, a road of the ground's left as it is
 	holdBeyond = 1.0
@@ -94,6 +103,9 @@ type Cut struct {
 	Room     float32
 	Ramp     float32
 	Junction bool
+	// Mouth says the road is lowered to a tube's mouth sunk under the roads over the tube, as
+	// deep at its end there; Under is nothing then.
+	Mouth bool
 	// along the stretch's line where the deck stands over it, how steep the lowering falls off
 	// towards its start and its end, and how far either side of the line it reaches
 	from, to float64
@@ -131,6 +143,10 @@ type Deck struct {
 	Ends    [2]float32
 	Tilts   [2]float32
 	Mouths  [2]bool
+	// Sunk is how far each end of a tube was sunk under the roads of the ground passing over
+	// it, and Short how much room under them it still lacks where its mouths may sink no deeper.
+	Sunk  [2]float32
+	Short float32
 	// at which ends it leaves the ground, its clearance growing from nothing there, and the
 	// ground's roads it never passes over, those meeting it at its places
 	leaves [2]bool
@@ -262,7 +278,9 @@ func OffGround(n *roads.Network, ground func(geom.Vec) float32) *Off {
 		}
 	}
 	for i := range o.Decks {
-		if !o.Decks[i].Tube {
+		if o.Decks[i].Tube {
+			o.sinkUnder(n, i, g)
+		} else {
 			o.cutUnder(n, i, g)
 		}
 	}
@@ -364,6 +382,179 @@ func (o *Off) cutUnder(n *roads.Network, di int, g func(xy) float32) {
 			if u >= r.line.total {
 				break
 			}
+		}
+	}
+}
+
+// sinkUnder sinks a tube's mouths till its floor lies tubeUnder below every road of the ground
+// passing over it, those meeting it at its places apart, the least that does: a mouth no
+// deeper than the road going on from it on the ground may be cut down to it, none where a
+// junction of the ground stands at it or the tube goes on off the ground there. Each road
+// going on is lowered to its mouth, the lowering falling off along it.
+func (o *Off) sinkUnder(n *roads.Network, di int, g func(xy) float32) {
+	d := &o.Decks[di]
+	s := n.Stretches[d.Stretch]
+	var deep [2]float64
+	var onward [2][]roads.End
+	// the junctions of the ground the tube opens onto, which lie at its mouths, not over it
+	var met []int
+	for e := range 2 {
+		if !d.Mouths[e] {
+			continue
+		}
+		deep[e] = tubeUnder
+		for _, q := range n.Places[s.Places[e]].Onward {
+			op := n.Places[q]
+			if op.Level != 0 {
+				continue
+			}
+			if op.Junction >= 0 {
+				met = append(met, op.Junction)
+				deep[e] = 0
+				break
+			}
+			for _, oe := range op.Ends {
+				r, ok := o.roads[oe.Stretch]
+				if !ok {
+					deep[e] = 0
+					break
+				}
+				os := n.Stretches[oe.Stretch]
+				room := r.line.total - float64(os.Set[0]) - float64(os.Set[1])
+				far := os.Places[1]
+				if !oe.First {
+					far = os.Places[0]
+				}
+				if k := n.Places[far].Kind; k == roads.DeadEnd || k == roads.Edge {
+					room = math.Inf(1)
+				}
+				deep[e] = math.Min(deep[e], cutSteepest*math.Max(room, 0))
+				onward[e] = append(onward[e], oe)
+			}
+		}
+		if len(onward[e]) == 0 {
+			deep[e] = 0
+		}
+	}
+	// a road over the tube's line and over its floor: one lying under the floor passes under
+	// the tube as under a deck, one beside a mouth runs along it
+	type lack struct{ t, need float64 }
+	var lacks []lack
+	for at := 0.0; ; at = math.Min(d.line.total, at+sinkStep) {
+		q := d.line.point(at)
+		key := [2]int{int(math.Floor(q.x / offCell)), int(math.Floor(q.y / offCell))}
+		// what lies by a mouth, as far in as its portal stands level, lies beside it
+		by := d.Mouths[0] && at < portalSkip || d.Mouths[1] && d.line.total-at < portalSkip
+		if !by && o.roadOver(q, key, d.shared, met) {
+			need := float64(d.Height(float32(at), 0)) + tubeUnder - float64(g(q))
+			if need > 0 && need <= tubeUnder {
+				lacks = append(lacks, lack{at / d.line.total, need})
+			}
+		}
+		if at >= d.line.total {
+			break
+		}
+	}
+	if len(lacks) == 0 {
+		return
+	}
+	// what the roads over the tube still lack with its mouths sunk so
+	short := func(c0, c1 float64) float64 {
+		worst := 0.0
+		for _, l := range lacks {
+			worst = math.Max(worst, l.need-c0*(1-l.t)-c1*l.t)
+		}
+		return worst
+	}
+	best := [2]float64{deep[0], deep[1]}
+	least, left := math.Inf(1), short(deep[0], deep[1])
+	if left <= 1e-6 {
+		left = 0
+		for c0 := 0.0; ; c0 = math.Min(deep[0], c0+sinkFine) {
+			// the least the other mouth sinks with this one sunk so
+			c1 := 0.0
+			for _, l := range lacks {
+				if l.t > 0 {
+					c1 = math.Max(c1, (l.need-c0*(1-l.t))/l.t)
+				}
+			}
+			if c1 <= deep[1] && short(c0, c1) <= 1e-6 && c0+c1 < least {
+				least, best = c0+c1, [2]float64{c0, c1}
+			}
+			if c0 >= deep[0] {
+				break
+			}
+		}
+	}
+	d.Short = float32(left)
+	for e := range 2 {
+		if best[e] <= 0 {
+			continue
+		}
+		d.Sunk[e] = float32(best[e])
+		d.Ends[e] -= d.Sunk[e]
+		for _, oe := range onward[e] {
+			o.lower(n, oe, best[e])
+		}
+	}
+}
+
+// roadOver reports whether a place lies on a road of the ground, within its corridor, but for
+// the stretches apart, or within the outline of a junction of the ground, but for those met
+func (o *Off) roadOver(p xy, key [2]int, apart, met []int) bool {
+	for _, pc := range o.under[key] {
+		if slices.Contains(apart, pc.of) {
+			continue
+		}
+		r := o.roads[pc.of]
+		if _, _, dist := pieceFoot(r.line, pc.k, p, false); dist <= r.half {
+			return true
+		}
+	}
+	for _, ji := range o.ground[key] {
+		if !slices.Contains(met, ji) && o.rings[ji] != nil && inside(o.rings[ji], p) {
+			return true
+		}
+	}
+	return false
+}
+
+// lower lowers a road of the ground to a tube's mouth sunk at its end, so deep there, the
+// lowering falling off along it at cutFall, or as steeply as brings it to nothing by the
+// junction's end line at its far end
+func (o *Off) lower(n *roads.Network, end roads.End, depth float64) {
+	r := o.roads[end.Stretch]
+	s := n.Stretches[end.Stretch]
+	at := r.line.total
+	if end.First {
+		at = 0
+	}
+	room := r.line.total - float64(s.Set[0]) - float64(s.Set[1])
+	fall := cutFall
+	if room > 0 {
+		fall = math.Max(cutFall, depth/room)
+	}
+	c := Cut{Stretch: end.Stretch, At: r.line.point(at).vec(), Depth: float32(depth),
+		Room: tubeUnder, Ramp: float32(fall), Mouth: true, from: at, to: at,
+		falls: [2]float64{fall, fall}, half: r.half}
+	ci := len(o.Cuts)
+	o.Cuts = append(o.Cuts, c)
+	lo := math.Max(0, at-depth/fall)
+	hi := math.Min(r.line.total, at+depth/fall)
+	cell := func(v float64) int { return int(math.Floor(v / offCell)) }
+	seen := map[[2]int]bool{}
+	for u := lo; ; u = math.Min(hi, u+offCell/2) {
+		p := r.line.point(u)
+		for gx := cell(p.x - c.half); gx <= cell(p.x+c.half); gx++ {
+			for gy := cell(p.y - c.half); gy <= cell(p.y+c.half); gy++ {
+				if key := [2]int{gx, gy}; !seen[key] {
+					seen[key] = true
+					o.cuts[key] = append(o.cuts[key], ci)
+				}
+			}
+		}
+		if u >= hi {
+			break
 		}
 	}
 }
@@ -646,8 +837,8 @@ func pieceFoot(l *line, k int, p xy, open bool) (s, off, dist float64) {
 }
 
 // Held is a height at a place as the roads off the ground hold the ground there: no higher
-// than a deck over it less its clearance, behind a tube's portal raised towards its floor and
-// its room and cover, each within the structure's cross-section and a metre.
+// than a deck over it less its clearance, over a tube raised towards its floor and its room
+// and cover, each within the structure's cross-section and a metre.
 func (o *Off) Held(at geom.Vec, h float32) float32 {
 	if o == nil {
 		return h
@@ -685,15 +876,21 @@ func (o *Off) Held(at geom.Vec, h float32) float32 {
 		}
 		lo, hi := 0.0, d.line.total
 		if d.Tube {
-			for e, from := range [2]float64{b.s, d.line.total - b.s} {
-				if !d.Mouths[e] || from <= portalSkip || from >= portalHeld || o.onRoad(p, key) {
-					continue
-				}
-				want := d.Height(float32(b.s), float32(b.off)) + tubeHeld
-				grow := math.Min((from-portalSkip)/portalRise, 1-from/portalHeld)
-				raise := min(max(want-h, 0), tubeHeld) * float32(grow)
-				highest = max(highest, h+raise)
+			if b.s < 0 || b.s > d.line.total || o.onRoad(p, key) {
+				continue
 			}
+			grow := 1.0
+			for e, from := range [2]float64{b.s, d.line.total - b.s} {
+				if d.Mouths[e] {
+					grow = math.Min(grow, math.Max(from-portalSkip, 0)/portalRise)
+				}
+			}
+			want := d.Height(float32(b.s), float32(b.off)) + tubeHeld
+			if want-h > tubeHeld+tubeAloft {
+				continue
+			}
+			raise := min(max(want-h, 0), tubeHeld) * float32(grow)
+			highest = max(highest, h+raise)
 			continue
 		}
 		if b.s < lo || b.s > hi {

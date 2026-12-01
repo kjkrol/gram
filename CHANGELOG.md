@@ -289,6 +289,13 @@
   storey's at its ways'.
 
 **Fixed**
+- `mosaic/site`: a tube whose room a road of the ground lay in, where the ground rises too
+  little over it, is sunk under that road, its mouths as deep as the roads going on from them
+  can be lowered to them, each in a cutting falling off at 12 % (`Deck.Sunk`, `Deck.Short`,
+  `Cut.Mouth`); the ground of its own is raised over its room all along it, where it was behind
+  a portal alone and falling off 40 m in, and left as it lies where the tube stands over it.
+  Whoever walked such a road was stopped by the tube's walls, and the tube showed through the
+  ground. No cell of the game's moved.
 - `navigation`: a route climbed through a hierarchy told some of its steps on upper storeys, the
   levels a route found before had: each step's level is its own.
 - `mosaic/site`: a road told plainly, as a level's ground draws it where a metre spans under
