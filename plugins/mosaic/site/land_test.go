@@ -262,3 +262,27 @@ func TestNothingOfTheGroundStandsWithinASquare(t *testing.T) {
 		t.Errorf("%d places within the square the ground's or another's", holes)
 	}
 }
+
+// Told plainly, a square is pairs across its outline and a sparse filling, as from 2.5 pixels a
+// metre down the board's own points stand no more: it vanished there.
+func TestASquareLaidIsToldPlainlyWithinItsOutline(t *testing.T) {
+	_, b, _ := boardOf(t, plaza(200, 200, 260, 260),
+		line{"pedestrian", nil, []geom.Vec{vec(100, 230), vec(210, 230)}}.feature())
+	within, banks := 0, 0
+	for _, p := range b.Plain {
+		in := p.At.X > 200 && p.At.X < 260 && p.At.Y > 200 && p.At.Y < 260
+		switch {
+		case p.Kind == site.Square && !in && p.At.X > 215:
+			t.Errorf("a point of the square told plainly at %v, past its outline", p.At)
+		case p.Kind == site.Square && in:
+			within++
+		case p.Kind == site.Bank && in:
+			t.Errorf("a bank told plainly at %v, within the square", p.At)
+		case p.Kind == site.Bank && p.At.X > 215:
+			banks++
+		}
+	}
+	if within < 20 || banks < 8 {
+		t.Errorf("the square told plainly: %d points within, %d banks round it", within, banks)
+	}
+}

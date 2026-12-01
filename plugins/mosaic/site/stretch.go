@@ -83,7 +83,8 @@ func (b *builder) layRoad(r *road) {
 			}
 			l := plane.Line{
 				Path: vecs(r.path.between(bounds[q], bounds[q+1])), Spacing: float32(r.spacing[k]),
-				Fine: fineApart, Within: strays, Smooth: smooth, Reach: reach, Head: head,
+				Fine: b.fineOf(r, bounds[q], bounds[q+1]), Within: strays, Smooth: smooth,
+				Reach: reach, Head: head,
 				Tail: tail, Height: b.heightOn(b.ground), Keep: b.cfg.Keep, Detail: b.cfg.Detail,
 			}
 			for _, st := range b.stationsOf(l) {
@@ -114,6 +115,25 @@ func (b *builder) layRoad(r *road) {
 	}
 	b.tellPlainly(r, plain, []float32{-r.rows.half / 2, r.rows.half / 2},
 		[]float32{-1.5 * r.rows.half, 1.5 * r.rows.half})
+}
+
+// fineOf is how far apart the view's own stations stand along a road from one place of its
+// path to another: fineBeside where its rows come within BesideReach of a line of the Config's
+// Beside, whose points will stand nearer its edge than fineApart holds
+func (b *builder) fineOf(r *road, from, to float64) float32 {
+	if len(b.cfg.Beside) == 0 {
+		return fineApart
+	}
+	reach := BesideReach + float64(r.rows.reach())
+	for s := from; ; s += fineSampled {
+		at, _ := r.path.frame(math.Min(s, to))
+		if b.beside(at, reach) {
+			return fineBeside
+		}
+		if s >= to {
+			return fineApart
+		}
+	}
 }
 
 // station lays a road's rows across it at a station s along its path: its carriageway's, and

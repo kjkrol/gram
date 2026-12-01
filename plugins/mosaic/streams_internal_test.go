@@ -763,3 +763,68 @@ func TestAStreamsBankIsDrawnAsItsGroundBesideARoadsVerge(t *testing.T) {
 			wrong)
 	}
 }
+
+// A bed's points stand 3 m from the strip, the road's stations 12 m apart elsewhere: without
+// the road's own stations standing beside the stream, each took a tooth of the pavement.
+func TestARoadsStripsKeepTheirEdgesBesideAStreamsBed(t *testing.T) {
+	road := func(x float64) float64 { return 438 - (x-1000)*90/1008 }
+	for _, d := range []float64{11, 13} {
+		line := [][2]float64{{1250, road(1250) + d}, {1560, road(1560) + d}}
+		read := bakedFlatOf(t, flatStreamed(t, line), Baking{Water: Water{Stone: 2}})
+		var pavements [][]geom.Vec
+		for row := range 4 {
+			for col := range 4 {
+				cs, err := read.CellsOf(col, row, site.Rules)
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, c := range cs {
+					if c.Kind != uint8(site.Pavement) {
+						continue
+					}
+					for _, r := range c.Rings {
+						var ring []geom.Vec
+						for _, corner := range r {
+							ring = append(ring, corner.At)
+						}
+						pavements = append(pavements, ring)
+					}
+				}
+			}
+		}
+		var wrong, whole float32
+		for row := range 4 {
+			for col := range 4 {
+				g, err := read.GroundOf(0, col, row)
+				if err != nil {
+					t.Fatal(err)
+				}
+				for i, ms := range keptTriangles(t, g) {
+					mesh := &g.Meshes[i]
+					if mesh.Finest > 2 || mesh.Coarsest < 2 {
+						continue
+					}
+					for _, tr := range ms {
+						u, v, w := tr.at[0], tr.at[1], tr.at[2]
+						mid := geom.NewVec((u.X+v.X+w.X)/3, (u.Y+v.Y+w.Y)/3)
+						if !inSquare(mid, mesh.Square) || mid.X < 1270 || mid.X > 1540 ||
+							!inRings(pavements, mid) {
+							continue
+						}
+						area := f32.Abs((v.X-u.X)*(w.Y-u.Y)-(w.X-u.X)*(v.Y-u.Y)) / 2
+						whole += area
+						if tr.kind != Pavement {
+							wrong += area
+						}
+					}
+				}
+			}
+		}
+		t.Logf("a stream %g m off the road: %.1f of %.1f m² of the pavements drawn as another's",
+			d, wrong, whole)
+		if whole < 1000 || wrong > 0.01*whole {
+			t.Errorf("a stream %g m off the road: %.1f of %.1f m² of the pavements drawn as "+
+				"another's", d, wrong, whole)
+		}
+	}
+}

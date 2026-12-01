@@ -515,3 +515,64 @@ func TestABanksSlopeCarriesARowAmidItGivingWayAsItsFootDoes(t *testing.T) {
 		t.Errorf("%d points amid a slope whose foot gave way", in)
 	}
 }
+
+// A bank told plainly is drawn as the land: on the other carriageway of two running side by
+// side it tore that road to pieces wherever a metre spans under 2.5 pixels.
+func TestAPlainRoadsBanksGiveWayOnAnotherRoadsRows(t *testing.T) {
+	_, b, _ := board(t,
+		line{"tertiary", nil, []geom.Vec{geom.NewVec(0, 100), geom.NewVec(300, 100)}},
+		line{"tertiary", nil, []geom.Vec{geom.NewVec(0, 108), geom.NewVec(300, 108)}},
+	)
+	lanes, outer := 0, 0
+	for _, p := range b.Plain {
+		if p.At.X < 5 || p.At.X > 295 {
+			continue
+		}
+		switch {
+		case p.Kind == site.Lane:
+			lanes++
+		case p.Kind == site.Bank && p.At.Y > 95 && p.At.Y < 113:
+			t.Errorf("a bank told plainly at %v, on the roads' own rows", p.At)
+		case p.Kind == site.Bank:
+			outer++
+		}
+	}
+	if lanes == 0 || outer == 0 {
+		t.Errorf("the roads told plainly: %d lanes' points, %d banks' beyond them", lanes, outer)
+	}
+}
+
+// A stream's bed is laid in the picture after the board, its points nearer a road's edge than
+// its stations 12 m apart hold: beside its line the road's own stations between them stand.
+func TestARoadsOwnStationsStandBesideALineOfThePicturesToCome(t *testing.T) {
+	n, err := roads.NewNetwork([]mapfile.Feature{
+		line{"residential", nil, []geom.Vec{geom.NewVec(0, 100), geom.NewVec(600, 100)}}.feature(),
+	}, table)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stream := []geom.Vec{geom.NewVec(0, 112), geom.NewVec(300, 112)}
+	held := func(b *site.Board, from, to float32) int {
+		count := 0
+		for _, p := range b.Points {
+			if p.Drawn && p.Keep == 0.25 && p.At.X > from && p.At.X < to &&
+				p.At.Y > 97 && p.At.Y < 103 {
+				count++
+			}
+		}
+		return count
+	}
+	plain := site.Lay(n, site.Config{})
+	beside := site.Lay(n, site.Config{Beside: [][]geom.Vec{stream}})
+	if a, b := held(plain, 30, 270), held(beside, 30, 270); b < a+60 {
+		t.Errorf("beside the line %d of the lanes' own points stand at every tolerance of the "+
+			"standard scale, %d with no line", b, a)
+	}
+	if a, b := held(plain, 350, 570), held(beside, 350, 570); a != b {
+		t.Errorf("past the line's end %d of the lanes' own points stand, %d with no line", b, a)
+	}
+	if len(plain.Cells) != len(beside.Cells) {
+		t.Errorf("the line moved the cells: %d, %d with none", len(beside.Cells),
+			len(plain.Cells))
+	}
+}

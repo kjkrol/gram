@@ -140,6 +140,10 @@ type Config struct {
 	// Off is the network's roads off the ground's level, which hold the heights Ground and Far
 	// tell under and over them; nil, none.
 	Off *Off
+	// Beside are the lines the picture's own points will stand along once the board is laid,
+	// a stream's bed's: within BesideReach of one a road's own stations all stand at Detail,
+	// the bed's points lying nearer its edge than its stations stand apart elsewhere.
+	Beside [][]geom.Vec
 	// Keep is the tolerance the board's points stand to, the game's; Detail the coarsest the
 	// view's own points between them stand at, each only as far as the drawing needs it; Plain
 	// the tolerance the plain roads stand from.
@@ -195,8 +199,11 @@ func Lay(n *roads.Network, cfg Config) *Board {
 		}
 	}
 	b.layPassages()
+	b.clearRibbons()
 	b.holdRibbons()
+	b.clearRibbons()
 	b.accept()
+	b.plainSquares()
 	b.mirrors()
 	b.settle()
 	b.compact()

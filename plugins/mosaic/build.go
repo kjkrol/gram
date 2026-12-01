@@ -94,6 +94,26 @@ var (
 	layOf = site.Lay
 )
 
+// beside are the lines of the level's open streams and channels, whose beds the bake lays in
+// the picture beside the board's roads; none of a map of no tiles
+func (m Map) beside(width, height float32) [][]geom.Vec {
+	if m.tiles == nil {
+		return nil
+	}
+	all, err := m.tiles.Within(geom.NewAABB(geom.NewVec(0, 0), geom.NewVec(width, height)), 0)
+	if err != nil {
+		return nil
+	}
+	var out [][]geom.Vec
+	for _, f := range all {
+		if k := f.Kind(); (k == mapfile.Stream || k == mapfile.Channel) && !underground(f.Tags) &&
+			len(f.Path) > 1 {
+			out = append(out, f.Path)
+		}
+	}
+	return out
+}
+
 // Lay is the board the map's roads are laid as over a ground width by height, a block at a
 // time where the ground is wider than one (the board laid whole, but telling no Report): what
 // a map maker keeps in the level's tiles, and the census lays where they keep none. A map of
@@ -138,6 +158,7 @@ func (m Map) Lay(width, height float32) *site.Board {
 			return r.points
 		},
 		Area:   geom.NewAABB(geom.NewVec(0, 0), geom.NewVec(width, height)),
+		Beside: m.beside(width, height),
 		Keep:   fullUpTo,
 		Detail: detailed,
 		Plain:  plainly,

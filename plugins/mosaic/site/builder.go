@@ -22,8 +22,10 @@ const (
 	strays        = 0.5
 	smooth        = 0.05
 	// how far apart the view's own points stand between the game's along a road: two between
-	// two of them, as a lane's width apart
-	fineApart = spacing / 3
+	// two of them, as a lane's width apart; beside a line of the Config's Beside half as far
+	fineApart   = spacing / 3
+	fineBeside  = fineApart / 2
+	fineSampled = 6.0
 	// the longest a strip's cell is along its road
 	longest = 400.0
 	// a road that ends inside another is cut back at the most so far, leaving at least so
@@ -166,6 +168,8 @@ type cand struct {
 	slope bool
 	amid  bool
 	toe   float32
+	// gone marks a point told plainly let go of before it is laid
+	gone bool
 }
 
 // The turns things are laid in: what is laid first keeps its place where another's would
@@ -230,6 +234,10 @@ type builder struct {
 	laid map[[2]int][]laidPoint
 	// the roads told plainly
 	ribbons []ribbon
+	// the squares and the car parks a point of the game's is laid of
+	areaLaid map[*square]bool
+	// the Config's Beside lines' stretches by the squares they pass, made as first asked
+	besides map[[2]int][][2]xy
 }
 
 // the side of the squares the roads are found by place in
@@ -245,6 +253,7 @@ func newBuilder(n *roads.Network, cfg Config) *builder {
 		roads: make([]*road, len(n.Stretches)), juncs: make([]*junc, len(n.Junctions)),
 		segs: map[[2]int][]int{}, reaches: map[roads.Kerb][]int{}, numbers: map[numbered]int{},
 		counts: map[Kind]int{}, footSegs: map[[2]int][]int{}, breaks: map[int][]float64{},
+		areaLaid: map[*square]bool{},
 	}
 }
 
@@ -664,7 +673,9 @@ func (b *builder) accept() {
 			continue
 		}
 		if c.plain {
-			b.board.Plain = append(b.board.Plain, Point{Point: c.p, Kind: c.kind})
+			if !c.gone {
+				b.board.Plain = append(b.board.Plain, Point{Point: c.p, Kind: c.kind})
+			}
 			continue
 		}
 		if c.test == Verge && c.thing >= 0 && c.foot == 0 && c.square == 0 {
@@ -703,6 +714,12 @@ func (b *builder) accept() {
 			continue
 		}
 		grid[s] = append(grid[s], laidPoint{at, g, c.thing})
+		switch {
+		case c.kind == Square && c.square > 0:
+			b.areaLaid[b.squares[c.square-1]] = true
+		case c.kind == CarPark && c.park > 0:
+			b.areaLaid[b.parks[c.park-1]] = true
+		}
 		c.p.Group = g
 		b.board.Points = append(b.board.Points, Point{Point: c.p, Kind: c.kind,
 			station: c.station, laid: c.laid, off: c.off})

@@ -676,6 +676,58 @@ func needs(sts []station, l plane.Line) {
 	}
 }
 
+// BesideReach is how far from a line of Config.Beside a road's stations of the view's own all
+// stand, metres: as far as a stream's bed's points lie from its line, and a road's rows from
+// them.
+const BesideReach = 18.0
+
+// the side of the squares the Config's Beside lines are found by place in
+const besideSide = 2 * BesideReach
+
+func besideSquare(p xy) [2]int {
+	return [2]int{int(math.Floor(p.x / besideSide)), int(math.Floor(p.y / besideSide))}
+}
+
+// beside reports whether a place lies within reach of a line of the Config's Beside
+func (b *builder) beside(at xy, reach float64) bool {
+	if len(b.cfg.Beside) == 0 {
+		return false
+	}
+	if b.besides == nil {
+		b.besides = map[[2]int][][2]xy{}
+		for _, l := range b.cfg.Beside {
+			for i := 1; i < len(l); i++ {
+				a, c := xyOf(l[i-1]), xyOf(l[i])
+				lo := besideSquare(xy{math.Min(a.x, c.x) - besideSide, math.Min(a.y, c.y) - besideSide})
+				hi := besideSquare(xy{math.Max(a.x, c.x) + besideSide, math.Max(a.y, c.y) + besideSide})
+				for x := lo[0]; x <= hi[0]; x++ {
+					for y := lo[1]; y <= hi[1]; y++ {
+						b.besides[[2]int{x, y}] = append(b.besides[[2]int{x, y}], [2]xy{a, c})
+					}
+				}
+			}
+		}
+	}
+	for _, s := range b.besides[besideSquare(at)] {
+		if segDist(at, s[0], s[1]) < reach {
+			return true
+		}
+	}
+	return false
+}
+
+// heldBeside are the stations of the view's own a point of which lies within BesideReach of a
+// line of the Config's Beside
+func (b *builder) heldBeside() map[int32]bool {
+	hold := map[int32]bool{}
+	for _, p := range b.board.Points {
+		if p.station != 0 && !hold[p.station] && b.beside(xyOf(p.At), BesideReach) {
+			hold[p.station] = true
+		}
+	}
+	return hold
+}
+
 // the reach round a point of a station of the view's own within which the nearest point
 // standing at every tolerance is looked for, metres: one farther off leaves the station standing
 const holdReach = 16.0
@@ -695,7 +747,7 @@ func (b *builder) holdEdges() {
 			grid[sq(p.At)] = append(grid[sq(p.At)], i)
 		}
 	}
-	hold := map[int32]bool{}
+	hold := b.heldBeside()
 	for _, p := range b.board.Points {
 		if p.station == 0 || hold[p.station] {
 			continue

@@ -268,6 +268,22 @@
   bank is drawn as where it stands a man's height.
 
 **Fixed**
+- `mosaic/site`: a road told plainly, as a level's ground draws it where a metre spans under
+  2.5 pixels, keeps no bank on another road's rows: of two carriageways side by side each
+  one's bank was drawn as the land on the other's lanes, and a dual carriageway lay in shreds
+  there. A bank told plainly within another road's rows, on a junction's ground or within a
+  square is let go.
+- `mosaic/site`: a track and a pedestrian street are told plainly in their own kind, where
+  they turned to a carriageway from afar; a square and a car park laid are told plainly too,
+  pairs across the outline and a sparse filling, where they vanished there.
+- `mosaic`: a deck told plainly stands clear of the coarse ground under it, as much higher at
+  each cross-section as the stretches either side need: a bridge's ends lay hidden under the
+  ground of the strategic scale.
+- `mosaic/site`: beside a line the picture's own points will stand along (`Config.Beside`,
+  within `BesideReach`), a road's stations of the view's own stand 2 m apart, all of them at
+  the standard scale;
+  `mosaic.Map.Lay` gives the level's open streams and channels. A bed's points, laid when the
+  ground is baked, toothed a road's kerb between its stations 12 m apart.
 - `topography`: a height asked of a level's ground past a coastline, where only the ground
   from afar was read, lay metres over the sea, and a forest planted trees on the water: such a
   place is the sea's, at zero.

@@ -197,3 +197,19 @@ func TestAGreenStripGoesOnAlongTheFootwayItFacesOnTheStreetsLeft(t *testing.T) {
 			before, after)
 	}
 }
+
+func TestATrackToldPlainlyIsOfItsOwnKind(t *testing.T) {
+	_, b, _ := footBoard(t, line{"track", nil, vecs(0, 100, 300, 100)}.feature())
+	tracks := 0
+	for _, p := range b.Plain {
+		switch p.Kind {
+		case site.Track:
+			tracks++
+		case site.Lane:
+			t.Fatalf("a track told plainly as a lane at %v", p.At)
+		}
+	}
+	if tracks == 0 {
+		t.Error("no point of a track told plainly")
+	}
+}

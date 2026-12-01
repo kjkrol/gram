@@ -1,6 +1,7 @@
 package site
 
 import (
+	"github.com/kjkrol/mosaic/plane"
 	"math"
 	"slices"
 
@@ -476,5 +477,84 @@ func (b *builder) laySquares() {
 			put(sq.inmost, b.areaCell(sq, sq.inmost), 1.0)
 		}
 		b.board.Masks = append(b.board.Masks, vecs(sq.poly))
+	}
+}
+
+// how far either side of a square's outline its pairs told plainly stand, metres
+const plainPair = 3.0
+
+// plainSquares tells the squares and the car parks laid plainly: pairs across each one's
+// outline, its own within and the land's bank past it, and its inside filled sparsely; and
+// lets go of the banks told plainly that stand within one
+func (b *builder) plainSquares() {
+	var told []*square
+	for _, sq := range slices.Concat(b.squares, b.parks) {
+		if sq != nil && b.areaLaid[sq] {
+			told = append(told, sq)
+		}
+	}
+	if len(told) == 0 {
+		return
+	}
+	within := func(p xy) *square {
+		for _, sq := range told {
+			if sq.holds(p) {
+				return sq
+			}
+		}
+		return nil
+	}
+	kept := b.board.Plain[:0]
+	for _, p := range b.board.Plain {
+		if p.Kind != Bank || within(xyOf(p.At)) == nil {
+			kept = append(kept, p)
+		}
+	}
+	b.board.Plain = kept
+	widest := 0.0
+	for _, rb := range b.ribbons {
+		widest = math.Max(widest, rb.edge)
+	}
+	put := func(at xy, k Kind) {
+		b.board.Plain = append(b.board.Plain, Point{Kind: k, Point: plane.Point{At: at.placed(),
+			Height: b.far(at), From: b.cfg.Plain, Keep: float32(math.Inf(1)), Drawn: true}})
+	}
+	for _, sq := range told {
+		kind := Square
+		off := func(p xy) bool { return b.onRoad(p, plainPair) }
+		if sq.park {
+			kind = CarPark
+			off = func(p xy) bool { return b.parkGives(p) != "" }
+		}
+		n := len(sq.poly)
+		for i := range sq.poly {
+			a, c := sq.poly[i], sq.poly[(i+1)%n]
+			length := c.sub(a).len()
+			if length < 0.05 {
+				continue
+			}
+			in := c.sub(a).unit().left()
+			steps := max(1, int(math.Round(length/(plainApart/2))))
+			for q := range steps {
+				k := a.add(c.sub(a).mul((float64(q) + 0.5) / float64(steps)))
+				inner, outer := k.add(in.mul(plainPair)), k.sub(in.mul(plainPair))
+				if !sq.holds(inner) || off(inner) || !b.inArea(inner) {
+					continue
+				}
+				put(inner, kind)
+				if within(outer) == nil && !b.onRows(outer, -1, widest) && b.inArea(outer) {
+					put(outer, Bank)
+				}
+			}
+		}
+		for x := sq.lo.x; x <= sq.hi.x; x += plainFill {
+			for y := sq.lo.y; y <= sq.hi.y; y += plainFill {
+				p := xy{x + 0.41, y + 0.57}
+				if sq.holds(p) && edgeDist(sq.poly, p) >= plainPair+1.5 && !off(p) &&
+					b.inArea(p) {
+					put(p, kind)
+				}
+			}
+		}
 	}
 }

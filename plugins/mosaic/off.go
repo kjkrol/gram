@@ -109,13 +109,17 @@ func (k *baking) offGround(s lib.Mesh, kinds []Kind, core geom.AABB,
 	}
 	box := grown(core, deckReach)
 	var add offMesh
+	var under func(geom.Vec) (float32, bool)
 	for i := range o.Decks {
 		d := &o.Decks[i]
 		if !boxReaches(d.Path, box) {
 			continue
 		}
 		if !d.Tube {
-			add.deck(d, lv[0] < lod.L4)
+			if lv[0] >= lod.L4 && under == nil {
+				under = surfaceOver(s, box)
+			}
+			add.deck(d, lv[0] < lod.L4, under)
 		}
 		for e := range 2 {
 			if d.Mouths[e] {
@@ -145,6 +149,55 @@ func (k *baking) offGround(s lib.Mesh, kinds []Kind, core geom.AABB,
 		kinds = append(slices.Clip(kinds[:tris]), add.kinds...)
 	}
 	return s, kinds
+}
+
+// how far over the surface under it a deck told plainly stands at the least, metres, and the
+// side of the squares that surface's triangles are found by
+const (
+	plainOver         = 0.4
+	underSide float32 = 16
+)
+
+// surfaceOver tells the height of a surface's top at a place within a box, false where no
+// triangle of it lies there
+func surfaceOver(s lib.Mesh, box geom.AABB) func(geom.Vec) (float32, bool) {
+	sq := func(x, y float32) [2]int32 {
+		return [2]int32{int32(math.Floor(float64(x / underSide))),
+			int32(math.Floor(float64(y / underSide)))}
+	}
+	by := map[[2]int32][]int32{}
+	for t := range s.Triangles() {
+		p := s.Positions[9*t : 9*t+9]
+		lo := geom.NewVec(min(p[0], p[3], p[6]), min(p[1], p[4], p[7]))
+		hi := geom.NewVec(max(p[0], p[3], p[6]), max(p[1], p[4], p[7]))
+		if hi.X < box.TopLeft.X || lo.X > box.BottomRight.X || hi.Y < box.TopLeft.Y ||
+			lo.Y > box.BottomRight.Y {
+			continue
+		}
+		a, b := sq(lo.X, lo.Y), sq(hi.X, hi.Y)
+		for x := a[0]; x <= b[0]; x++ {
+			for y := a[1]; y <= b[1]; y++ {
+				by[[2]int32{x, y}] = append(by[[2]int32{x, y}], int32(t))
+			}
+		}
+	}
+	return func(at geom.Vec) (float32, bool) {
+		top, found := float32(math.Inf(-1)), false
+		for _, t := range by[sq(at.X, at.Y)] {
+			p := s.Positions[9*t : 9*t+9]
+			d := float64(p[4]-p[7])*float64(p[0]-p[6]) + float64(p[6]-p[3])*float64(p[1]-p[7])
+			if d == 0 {
+				continue
+			}
+			u := (float64(p[4]-p[7])*float64(at.X-p[6]) + float64(p[6]-p[3])*float64(at.Y-p[7])) / d
+			v := (float64(p[7]-p[1])*float64(at.X-p[6]) + float64(p[0]-p[6])*float64(at.Y-p[7])) / d
+			if w := 1 - u - v; u >= 0 && v >= 0 && w >= 0 {
+				top = max(top, float32(u)*p[2]+float32(v)*p[5]+float32(w)*p[8])
+				found = true
+			}
+		}
+		return top, found
+	}
 }
 
 // boxReaches reports whether a path's box grown by a structure's widest reaches a box
@@ -236,17 +289,41 @@ func edges(d *site.Deck) []float32 {
 
 // deck adds a deck's surfaces, each band of its kind, and its faces: up where a band stands
 // over the next, down its two edges; told plainly, its carriageway's surface alone
-func (m *offMesh) deck(d *site.Deck, full bool) {
+func (m *offMesh) deck(d *site.Deck, full bool, under func(geom.Vec) (float32, bool)) {
 	if !full {
+		// told plainly it stands clear of the surface under it, which a coarse tolerance
+		// draws over a deck near its ends: each cross-section as much higher as the stretches
+		// either side of it need
 		ss := deckStations(d, plainApart)
-		for i := 1; i < len(ss); i++ {
-			a, la := d.Along(ss[i-1])
-			b, lb := d.Along(ss[i])
-			at := func(p, left geom.Vec, s, o float32) corner3 {
-				return cornerAt(p.Add(mul(left, o)), d.Height(s, o))
+		ends := make([][2]corner3, len(ss))
+		for i, s := range ss {
+			p, left := d.Along(s)
+			ends[i] = [2]corner3{cornerAt(p.Add(mul(left, -d.Half)), d.Height(s, -d.Half)),
+				cornerAt(p.Add(mul(left, d.Half)), d.Height(s, d.Half))}
+		}
+		lift := make([]float32, len(ss))
+		for i := 1; i < len(ss) && under != nil; i++ {
+			need := float32(0)
+			for _, u := range [...]float32{0, 0.5, 1} {
+				for _, v := range [...]float32{0, 0.5, 1} {
+					var c corner3
+					for q := range 3 {
+						a := ends[i-1][0][q] + (ends[i-1][1][q]-ends[i-1][0][q])*v
+						b := ends[i][0][q] + (ends[i][1][q]-ends[i][0][q])*v
+						c[q] = a + (b-a)*u
+					}
+					if g, ok := under(geom.NewVec(c[0], c[1])); ok {
+						need = max(need, g+plainOver-c[2])
+					}
+				}
 			}
-			m.quad(Carriageway, nil, at(a, la, ss[i-1], -d.Half), at(b, lb, ss[i], -d.Half),
-				at(b, lb, ss[i], d.Half), at(a, la, ss[i-1], d.Half))
+			lift[i-1], lift[i] = max(lift[i-1], need), max(lift[i], need)
+		}
+		for i := 1; i < len(ss); i++ {
+			a, b := ends[i-1], ends[i]
+			a[0][2], a[1][2] = a[0][2]+lift[i-1], a[1][2]+lift[i-1]
+			b[0][2], b[1][2] = b[0][2]+lift[i], b[1][2]+lift[i]
+			m.quad(Carriageway, nil, a[0], b[0], b[1], a[1])
 		}
 		return
 	}
