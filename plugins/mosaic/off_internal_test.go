@@ -12,6 +12,7 @@ import (
 	"github.com/kjkrol/gram/plugins/board/mapfile"
 	"github.com/kjkrol/gram/plugins/mosaic/site"
 	roads "github.com/kjkrol/gram/plugins/roads/site"
+	usite "github.com/kjkrol/gram/plugins/underground/site"
 )
 
 const decksSide = 592
@@ -319,7 +320,7 @@ func TestNoGroundOfItsOwnIsDrawnInATubesRoom(t *testing.T) {
 			z := (tr.z[0] + tr.z[1] + tr.z[2]) / 3
 			floor := tube.Height(s, 0)
 			switch off := f32.Abs(mid.X - tube.Path[0].X); {
-			case off < tube.Half-0.2 && z > floor-0.2 && z < floor+mouthHigh+0.2:
+			case off < tube.Half-0.2 && z > floor-0.2 && z < floor+roomHigh(tube, s)-0.1:
 				t.Errorf("L%d: the ground at %v, %.2f high, stands in the tube's room over its "+
 					"floor at %.2f", at, mid, z, floor)
 			case off > tube.Half+1 && off < tube.Half+12:
@@ -329,5 +330,94 @@ func TestNoGroundOfItsOwnIsDrawnInATubesRoom(t *testing.T) {
 		if beside == 0 {
 			t.Errorf("L%d: no ground left beside the tube", at)
 		}
+	}
+}
+
+// TestATubesRoomIsClearedAsHighAsItsRoofIsDrawn cuts ground lying 3.5 m and 1 m over a tube's
+// floor out of a stretch of its room cleared whole and out of one cleared as high as its roof
+// stands at the least: under the whole roof both go, under the low one the higher stays, the
+// roof drawn under it.
+func TestATubesRoomIsClearedAsHighAsItsRoofIsDrawn(t *testing.T) {
+	room := func(high float32) *tubesRooms {
+		r := tubeRoom{
+			outline: [4]geom.Vec{
+				geom.NewVec(0, -4),
+				geom.NewVec(10, -4),
+				geom.NewVec(10, 4),
+				geom.NewVec(0, 4),
+			},
+			from:  geom.NewVec(0, 0),
+			along: geom.NewVec(1, 0),
+			long:  10,
+			high:  [2]float32{high, high},
+			lo:    geom.NewVec(0, -4),
+			hi:    geom.NewVec(10, 4),
+		}
+		return &tubesRooms{rooms: []tubeRoom{r}, by: map[[2]int32][]int32{
+			underSquare(0, -4):  {0},
+			underSquare(10, -4): {0},
+			underSquare(0, 4):   {0},
+			underSquare(10, 4):  {0},
+		}}
+	}
+	ground := func(z float32) [3]clearVertex {
+		return [3]clearVertex{
+			{2, -2, z},
+			{8, -2, z},
+			{5, 2, z},
+		}
+	}
+	whole := mouthHigh + tubeOver
+	for _, c := range []struct {
+		high, z float32
+		cut     bool
+	}{
+		{whole, 3.5, true},
+		{whole, 1, true},
+		{usite.RoofLeast, 3.5, false},
+		{usite.RoofLeast, 1, true},
+	} {
+		pieces, cut := room(c.high).cleared(ground(c.z))
+		if cut != c.cut {
+			t.Errorf("ground %.1f over the floor of a room cleared %.1f high: cut %v, want %v",
+				c.z, c.high, cut, c.cut)
+		}
+		if c.cut && len(pieces) != 0 {
+			t.Errorf("ground %.1f over the floor of a room cleared %.1f high: %d pieces left "+
+				"of a triangle wholly within it", c.z, c.high, len(pieces))
+		}
+	}
+}
+
+// TestATubesRoomIsClearedWholeBehindAMouth asks how high a tube's room is cleared along it:
+// whole as far in from a mouth as the ground over it is shaped, 40 m, and beyond as high as its
+// roof stands at the least.
+func TestATubesRoomIsClearedWholeBehindAMouth(t *testing.T) {
+	m, _ := bakedDecks(t, true)
+	const reach = 40
+	for i := range m.off.Decks {
+		d := &m.off.Decks[i]
+		if !d.Tube {
+			continue
+		}
+		long := d.Length()
+		for _, s := range []float32{0, 1, long / 4, long / 2, long - 1, long} {
+			near := float32(math.Inf(1))
+			if d.Mouths[0] {
+				near = s
+			}
+			if d.Mouths[1] {
+				near = min(near, long-s)
+			}
+			want := float32(usite.RoofLeast)
+			if near < reach {
+				want = mouthHigh + tubeOver
+			}
+			if got := roomHigh(d, s); got != want {
+				t.Errorf("a tube %.0f m long, mouths %v, cleared %.2f high %.0f m along, "+
+					"want %.2f", long, d.Mouths, got, s, want)
+			}
+		}
+		t.Logf("a tube %.0f m long, mouths %v", long, d.Mouths)
 	}
 }

@@ -305,11 +305,12 @@
   the standard scale; `mosaic.Map.Lay` gives the level's open streams and channels. A bed's
   points, laid when the ground is baked, toothed a road's kerb between its stations 12 m
   apart.
-- `mosaic`: the ground's own is cut clear of a tube's room: behind a mouth, and wherever the
-  map's ground stands lower than a tube running through it, its triangles are parted along the
-  tube's cross-section, its floor and its roof, and what lies in the room is not drawn; a
-  board's road over a shallow tube stays. Seen through its mouth, a tube showed the
-  hillside's grass.
+- `mosaic`: the ground's own is cut clear of a tube's room as it is drawn: its triangles are
+  parted along the tube's cross-section, its floor and its roof, whole as far in from a mouth
+  as the ground is shaped over it (`site.Deck.Portal`) and as high as its roof stands at the
+  least beyond (`underground/site.RoofLeast`, which the tube's drawing keeps to too), and what
+  lies in the room is not drawn; a board's road over a shallow tube stays. Seen through its
+  mouth, a tube showed the hillside's grass.
 - `mosaic`: a road's line from afar runs at its bridge's deck's height, where it dipped to the
   ground under the bridge.
 - `topography`: a level's ground far off is no flat colour: where a kind's detail is too

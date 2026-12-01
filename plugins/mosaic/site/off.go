@@ -187,6 +187,13 @@ type piece struct{ of, k int }
 // Length is how long the deck is along its path.
 func (d *Deck) Length() float32 { return float32(d.line.total) }
 
+// Portal reports whether s along a tube lies behind one of its mouths, as far in as the ground
+// over it is shaped there.
+func (d *Deck) Portal(s float32) bool {
+	return d.Mouths[0] && float64(s) < portalHeld ||
+		d.Mouths[1] && d.line.total-float64(s) < portalHeld
+}
+
 // Along is the place s along the deck's path and the way to its left there.
 func (d *Deck) Along(s float32) (at, left geom.Vec) {
 	p, dir := d.line.frame(float64(s))

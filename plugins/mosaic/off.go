@@ -9,6 +9,7 @@ import (
 	"github.com/kjkrol/gram/lod"
 	"github.com/kjkrol/gram/plugins/mosaic/site"
 	roads "github.com/kjkrol/gram/plugins/roads/site"
+	usite "github.com/kjkrol/gram/plugins/underground/site"
 	lib "github.com/kjkrol/mosaic"
 	"github.com/kjkrol/mosaic/plane"
 )
@@ -214,14 +215,26 @@ const (
 )
 
 // tubeRoom is a stretch of a tube's room over the ground's plane: its outline, the way round
-// that turns left, its floor at its two ends and the line they are told along
+// that turns left, its floor and its roof over it at its two ends and the line they are told
+// along
 type tubeRoom struct {
 	outline [4]geom.Vec
 	from    geom.Vec
 	along   geom.Vec
 	long    float32
 	floor   [2]float32
+	high    [2]float32
 	lo, hi  geom.Vec
+}
+
+// roomHigh is how high over its floor a tube's room is cleared at s along it: whole, and a
+// little over its roof, behind a mouth; beyond, where the tube is drawn with its roof under
+// the ground over it, as high as that roof stands at the least
+func roomHigh(d *site.Deck, s float32) float32 {
+	if d.Portal(s) {
+		return mouthHigh + tubeOver
+	}
+	return usite.RoofLeast
 }
 
 // tubeRooms are the rooms of the tubes reaching a box, a stretch between two cross-sections
@@ -252,7 +265,8 @@ func tubeRooms(o *site.Off, box geom.AABB) []tubeRoom {
 				on = 0
 			}
 			r := tubeRoom{from: a, along: dir, long: long,
-				floor: [2]float32{d.Height(ss[j-1], 0), d.Height(ss[j], 0)}}
+				floor: [2]float32{d.Height(ss[j-1], 0), d.Height(ss[j], 0)},
+				high:  [2]float32{roomHigh(d, ss[j-1]), roomHigh(d, ss[j])}}
 			r.outline = [4]geom.Vec{
 				a.Sub(mul(la, half)).Sub(mul(dir, back)), b.Sub(mul(lb, half)).Add(mul(dir, on)),
 				b.Add(mul(lb, half)).Add(mul(dir, on)), a.Add(mul(la, half)).Sub(mul(dir, back)),
@@ -391,7 +405,7 @@ func (rs *tubesRooms) cleared(tri [3]clearVertex) ([][]clearVertex, bool) {
 			}
 			// what of it lies over the roof and under the floor stays, the rest is the room's
 			over, under := parted(within, func(v clearVertex) float32 {
-				return v[2] - r.floorAt(v) - mouthHigh - tubeOver
+				return v[2] - r.floorAt(v) - r.highAt(v)
 			})
 			below, in := parted(under, func(v clearVertex) float32 {
 				return r.floorAt(v) - tubeUnder - v[2]
@@ -417,10 +431,10 @@ func (rs *tubesRooms) cleared(tri [3]clearVertex) ([][]clearVertex, bool) {
 // cut out of: the land, a road's bank and a cover, never a board's cell
 func clearable(k Kind) bool { return k == Ground || k == Roadside || k >= Kinds }
 
-// clearTubes cuts away what of the ground's own lies in a tube's room, between its floor and
-// its roof over its cross-section: behind a mouth, and wherever the map's ground stands lower
-// than the tube running through it. There the tube is drawn as it stands; a board's road
-// passing over it is left.
+// clearTubes cuts away what of the ground's own lies in a tube's room as it is drawn, over its
+// cross-section: behind a mouth between its floor and its roof, and beyond wherever the map's
+// ground stands lower over its floor than its roof may sink. A board's road passing over it is
+// left.
 func clearTubes(o *site.Off, s lib.Mesh, kinds []Kind, box geom.AABB) (lib.Mesh, []Kind) {
 	rooms := roomsOf(o, box)
 	if rooms == nil {
@@ -476,6 +490,12 @@ func clearTubes(o *site.Off, s lib.Mesh, kinds []Kind, box geom.AABB) (lib.Mesh,
 func (r *tubeRoom) floorAt(v clearVertex) float32 {
 	t := ((v[0]-r.from.X)*r.along.X + (v[1]-r.from.Y)*r.along.Y) / r.long
 	return r.floor[0] + (r.floor[1]-r.floor[0])*t
+}
+
+// highAt is how high over its floor the room is cleared at a corner, told along its stretch
+func (r *tubeRoom) highAt(v clearVertex) float32 {
+	t := ((v[0]-r.from.X)*r.along.X + (v[1]-r.from.Y)*r.along.Y) / r.long
+	return r.high[0] + (r.high[1]-r.high[0])*min(max(t, 0), 1)
 }
 
 // boxReaches reports whether a path's box grown by a structure's widest reaches a box

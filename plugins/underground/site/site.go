@@ -389,6 +389,11 @@ func (r *Refusal) Error() string {
 	return fmt.Sprintf("the structure at [%d, %d] %s", x, y, r.Why())
 }
 
+// RoofLeast is how high over its floor the roof of a tube of a map's storeys is drawn at the
+// least where the ground lies low over it, metres; its map's maker cuts the ground clear of
+// its room by it.
+const RoofLeast = 2.4
+
 // offLattice is the refusal of a structure over a map's own cells, which lie in no lines
 const offLattice = "lies under a map's own cells: a structure is dug under a lattice alone"
 

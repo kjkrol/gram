@@ -12,14 +12,12 @@ import (
 	"github.com/kjkrol/gram/plugins/board/grid"
 	"github.com/kjkrol/gram/plugins/board/ground"
 	"github.com/kjkrol/gram/plugins/board/mapfile"
+	"github.com/kjkrol/gram/plugins/underground/site"
 )
 
 // how much ground a tube of a map's storeys keeps over its roof at the least where the ground
-// drawn lies low over it, and how high its roof stands over its floor at the least, metres
-const (
-	roofCover = 0.3
-	roofLeast = 2.4
-)
+// drawn lies low over it, metres
+const roofCover = 0.3
 
 // how far apart a tube's stations stand at the least as its stretches are laid, metres
 const stationApart = 0.5
@@ -193,7 +191,7 @@ func finest(levelAt func(x, y float32) lod.Level, places []geom.Vec) lod.Level {
 func (r *tubes) fit(c complexDrawn, level lod.Level, heights ground.Heights) bool {
 	s := &r.storeys
 	scale := r.p.worldPlugin.Read(0).Scale()
-	cover, least := scale.Units(roofCover)+s.tolerance[level], scale.Units(roofLeast)
+	cover, least := scale.Units(roofCover)+s.tolerance[level], scale.Units(site.RoofLeast)
 	changed := false
 	for i := c.stretches; i < c.end; i++ {
 		st := s.stretches[i]
