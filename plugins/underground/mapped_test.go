@@ -198,8 +198,9 @@ func TestStoreys_ThroughAMouthTheTubeIsSeenAndAWalkerInItTakesNoSun(t *testing.T
 		screen.ReadPixels(pix)
 		return pix
 	}
-	// just under the mouth's top, a metre in, the tube's roof
-	x, y := cam.Project(420, 355, 47.15+4.7)
+	// under the mouth's top, a metre in, the tube's roof; lower than a dash of the tunnel's own
+	// line told from afar lies on it, drawn on whatever the frame's depth holds under it
+	x, y := cam.Project(420, 355, 47.15+4.3)
 	at := 4 * (int(y)*width + int(x))
 	whole, tube := picture(), picture(d.tube)
 	if whole[at+3] != 255 || tube[at+3] != 255 {
