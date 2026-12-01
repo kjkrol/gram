@@ -56,8 +56,8 @@
 // Floor's Walls ([BoardRead.Rooms], [BoardRead.Dug],
 // [BoardRead.Housed]) ([BoardRead.KindAt], [BoardRead.KindFor],
 // [BoardRead.CellFor], [BoardRead.LevelFor]); one with a Width and Links is a
-// band ([BoardRead.DecksOver], [BoardRead.Reaches]), its railings never stepped across
-// ([BoardRead.Fenced]); a step along it takes a body no wider than its [BoardRead.Lane].
+// band ([BoardRead.DecksOver], [BoardRead.DecksAt], [BoardRead.Reaches]), its railings never
+// stepped across ([BoardRead.Fenced]); a step along it takes a body no wider than its [BoardRead.Lane].
 // [BoardRead.Limits] is what a cell limits a body by beyond its kind, a floor's load and a wall's
 // gap ([BoardRead.Limited]). A unit's box past a cell takes a footprint of cells a side
 // (unit.Footprint), up to [DefaultFootprint] unless [Plugin.WithFootprint] sets another

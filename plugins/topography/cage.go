@@ -12,8 +12,7 @@ func (r *Read) Free(x, y, z float32) bool {
 	at := geom.NewVec(x, y)
 	under := z < r.topAt(at)
 	free := !under
-	r.board().DecksOver(at, func(c cell.ID, f cell.Floor) {
-		deck := r.p.relief.Altitude(c) + f.Height
+	r.board().DecksAt(at, func(_ cell.ID, f cell.Floor, deck float32) {
 		switch {
 		case f.Dug():
 			if under && z >= deck && z < deck+f.Clear {
