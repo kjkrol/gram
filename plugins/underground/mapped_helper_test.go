@@ -43,11 +43,13 @@ const deckedSide = 592
 // decked is the mosaic's level of decks baked (mosaic's testdata), a ridge 12 m high raised over
 // the middle of its tube, the heads and the portals on the plane, its features as features says
 func decked(t testing.TB, features func(string) string) grid.Mapped {
-	return deckedOver(t, features, 17, 20)
+	return deckedOver(t, features, 17, 20, 1200)
 }
 
-// deckedOver is decked, its ridge over the rows of 16 m from first to last
-func deckedOver(t testing.TB, features func(string) string, first, last int) grid.Mapped {
+// deckedOver is decked, its ridge over the rows of 16 m from first to last, rise hundredths of a
+// metre high
+func deckedOver(t testing.TB, features func(string) string, first, last int,
+	rise uint16) grid.Mapped {
 	t.Helper()
 	over := fstest.MapFS{}
 	for _, f := range []string{"level.yaml", "heights.png", "features.geojson"} {
@@ -60,7 +62,7 @@ func deckedOver(t testing.TB, features func(string) string, first, last int) gri
 	if features != nil {
 		over["features.geojson"].Data = []byte(features(string(over["features.geojson"].Data)))
 	}
-	over["heights.png"].Data = ridged(t, over["heights.png"].Data, first, last)
+	over["heights.png"].Data = ridged(t, over["heights.png"].Data, first, last, rise)
 	dir := t.TempDir()
 	if err := mosaic.Cut(over, "level.yaml", dir, mosaic.Cutting{Tile: 256}); err != nil {
 		t.Fatal(err)
@@ -101,9 +103,9 @@ func bent(features string) string {
 		`"coordinates":[[450,356],[450,552]]`, 1)
 }
 
-// ridged is the level's heights, pixels of 16 m, with a ridge 12 m high over the tube from the
-// row first to last
-func ridged(t testing.TB, raw []byte, first, last int) []byte {
+// ridged is the level's heights, pixels of 16 m, with a ridge rise hundredths of a metre high
+// over the tube from the row first to last
+func ridged(t testing.TB, raw []byte, first, last int, rise uint16) []byte {
 	t.Helper()
 	img, err := png.Decode(bytes.NewReader(raw))
 	if err != nil {
@@ -116,7 +118,7 @@ func ridged(t testing.TB, raw []byte, first, last int) []byte {
 	for row := first; row <= last; row++ {
 		for col := 23; col <= 29; col++ {
 			px := g.Gray16At(col, row)
-			px.Y += 1200
+			px.Y += rise
 			g.SetGray16(col, row, px)
 		}
 	}

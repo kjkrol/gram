@@ -248,3 +248,35 @@ func storeyHeight(g grid.Mapped, p geom.Vec) (float32, bool) {
 	})
 	return h, ok
 }
+
+func TestCage_KeepsAShallowTubesRoomUnderTheGroundDrawnOverIt(t *testing.T) {
+	g := deckedOver(t, nil, 15, 21, 350)
+	d := newMapped(t, g, geom.NewVec(100, 100))
+	heights := d.board.Read(0).Heights()
+	cage := d.topo.Read(0)
+	found := false
+	for y := float32(250); y <= 340 && !found; y++ {
+		at := geom.NewVec(420, y)
+		floor, ok := storeyHeight(g, at)
+		top := heights.At(at)
+		if !ok || top-floor < 1.5 || top-floor > 4.5 {
+			continue
+		}
+		found = true
+		if !cage.Free(at.X, at.Y, top-0.8) {
+			t.Errorf("at %v, the ground %v over the floor at %v: not free under the cover", at,
+				top, floor)
+		}
+		if cage.Free(at.X, at.Y, top-0.3) {
+			t.Errorf("at %v, the ground %v over the floor at %v: free in its cover, an eye "+
+				"passing out of the tube there", at, top, floor)
+		}
+		if _, thin := cage.Grain(at.X, at.Y); thin <= 0 || thin > 0.6 {
+			t.Errorf("at %v a line of sight steps through things %v thin, want its cover", at,
+				thin)
+		}
+	}
+	if !found {
+		t.Fatal("no place in the tube where the ground lies low over it")
+	}
+}
