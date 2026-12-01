@@ -548,7 +548,7 @@ func (p *Finder) Climb(h *Hierarchy, entity uid.UID64, domain cell.Domain, body 
 	if !ok || !h.h.Ready() {
 		return 0, false
 	}
-	p.decks, p.entity = 0, entity
+	p.decks, p.storeys, p.entity = 0, 0, entity
 	if p.grid.Distance(from, to) < h.near() {
 		return 0, false
 	}

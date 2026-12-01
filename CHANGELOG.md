@@ -289,6 +289,8 @@
   storey's at its ways'.
 
 **Fixed**
+- `navigation`: a route climbed through a hierarchy told some of its steps on upper storeys, the
+  levels a route found before had: each step's level is its own.
 - `mosaic/site`: a road told plainly, as a level's ground draws it where a metre spans under
   2.5 pixels, keeps no bank on another road's rows: of two carriageways side by side each
   one's bank was drawn as the land on the other's lanes, and a dual carriageway lay in shreds

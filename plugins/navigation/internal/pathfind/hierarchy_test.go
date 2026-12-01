@@ -586,6 +586,23 @@ func TestHierarchy_AClimbCrossesADeck(t *testing.T) {
 	}
 }
 
+func TestHierarchy_AClimbTellsTheLevelsOfItsOwnStepsAlone(t *testing.T) {
+	v := newGorge()
+	at := func(x, y uint32) cell.ID { return v.g.At(x, y) }
+	f := New(v.g, v.terrain, nil, &cell.MultipleOccupancy{}).WithLevels(v)
+	h := builtWhole(t, f, land, 8, Body{Step: 1, Height: 2})
+	rim := Body{Feet: 10, Step: 1, Height: 2}
+	var climbed [64]cell.ID
+	// what a route found before left of its steps' levels
+	f.decks, f.storeys = 1<<3, 1<<5|1<<40
+	if _, ok := f.Climb(h, 1, cell.Land, rim, at(2, 6), at(45, 6), Either, climbed[:]); !ok {
+		t.Fatal("no climb over the deck")
+	}
+	if _, hi := f.Levels(); hi != 0 {
+		t.Errorf("a climb over the ground and a deck tells steps on upper storeys, %b", hi)
+	}
+}
+
 func TestHierarchy_AClimbFillsDstLazily(t *testing.T) {
 	g := grid.DefaultGrids{}.Square(terrainSide, terrainSide, terrainCell)
 	terrain := openTerrain()
