@@ -42,10 +42,12 @@ const (
 
 var tubeLamp = [3]float32{1, 0.86, 0.62}
 
-// a stretch's floats and its vertices: a floor, a roof and four walls, two triangles each
+// a stretch's floats and its vertices: a floor, a roof and four walls, two triangles each; and a
+// mouth's frame's floats, two jambs and a lintel
 const (
 	tubeFloats   = 12
 	tubeVertices = 36
+	frameFloats  = 3 * tubeFloats
 )
 
 // a mouth's frame by its tube's height: how thick it is and how far it stands out of the ground;
@@ -72,6 +74,19 @@ const (
 	lookShift = iota
 	faceBits  = 1<<lookShift - 1
 )
+
+// how far a stretch's roof sinks under its room at its beginning and at its end, each in
+// sinkSteps of the room, sinkWidth bits past its look's place in the faces' float: a map's tube
+// under ground lying low over it
+const (
+	sinkShift = lookShift + 3
+	sinkWidth = 7
+	sinkSteps = 1<<sinkWidth - 1
+)
+
+// the bit of a map's stretch past its roof's sinks: a face of it seen from outside, where the
+// ground drawn lies lower than its roof, is drawn as its frame is
+const outer = 1 << (sinkShift + 2*sinkWidth)
 
 // how many looks the shader's table holds, the road's first, and the floats of each: its
 // walls, its floor, its roof, its frame and its lines, each a vec4
@@ -106,6 +121,7 @@ type tubes struct {
 	floor goke.Comp[cell.Floor]
 	on    goke.Comp[cell.On]
 	base  goke.OptComp[world.Base]
+	found []storeyPiece
 
 	// the looks of the kinds of structure, the road's first, as the shader's table holds them,
 	// and each kind's pieces' index into it, shifted into place
@@ -113,11 +129,16 @@ type tubes struct {
 	table  [maxLooks * lookFloats]float32
 	lookOf map[kind.ID]float32
 
-	// the stretches drawn and those written next, and one more than the board's changes each
-	// holds
+	// the stretches drawn and those written next, what each laid of a map's storeys, and one
+	// more than the board's changes each holds, or over a map's storeys the version laid
 	bufs    [2][]float32
+	laid    [2]storeyed
 	ats     [2]uint64
 	front   int
+	storeys storeysLaid
+	framing []float32
+	// by camera, the stretches of a map's storeys its view draws
+	gathers map[camera.Camera]*gathered
 	opts    render.DrawMeshOptions
 	own     map[string][]float32
 	boxed   map[string]any
@@ -203,7 +224,12 @@ func (r *tubes) Publish() {
 		return
 	}
 	back := 1 - r.front
-	if v := r.p.board.Read(0).Board().Changes() + 1; r.ats[back] != v {
+	brd := r.p.board.Read(0).Board()
+	if m, ok := brd.Mapped(); ok {
+		r.publishStoreys(m, back)
+		return
+	}
+	if v := brd.Changes() + 1; r.ats[back] != v {
 		r.ats[back] = v
 		r.bufs[back] = r.lay(r.bufs[back][:0])
 	}
@@ -504,8 +530,16 @@ func doorwayOf(dst []float32, edge, u geom.Vec, half, z float32, f, nf cell.Floo
 		nf.Width/2, low, low+nf.Clear)
 }
 
-func (r *tubes) Compose(f *render.Frame, _ camera.Camera) {
-	if len(r.bufs[r.front]) > 0 {
+// Compose asks for the opaque pass where there is anything to draw: every stretch, or of a map's
+// storeys those of the complexes with a stretch in a sector cam's view draws at L4 or finer.
+func (r *tubes) Compose(f *render.Frame, cam camera.Camera) {
+	if !r.laid[r.front].mapped {
+		if len(r.bufs[r.front]) > 0 {
+			f.DrawOpaque()
+		}
+		return
+	}
+	if r.gather(cam) {
 		f.DrawOpaque()
 	}
 }
@@ -513,6 +547,13 @@ func (r *tubes) Compose(f *render.Frame, _ camera.Camera) {
 // Draw draws the stretches into the target through cam under the frame's uniforms u.
 func (r *tubes) Draw(t render.Target, cam camera.Camera, u render.Uniforms) {
 	instances := r.bufs[r.front]
+	if r.laid[r.front].mapped {
+		g := r.gathers[camera.OriginOf(cam)]
+		if g == nil {
+			return
+		}
+		instances = g.instances
+	}
 	if t.Screen == nil || t.Depth == nil || len(instances) == 0 {
 		return
 	}

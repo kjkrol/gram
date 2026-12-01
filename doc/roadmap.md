@@ -264,7 +264,12 @@ What is left to do. Take an item out when it lands.
   sheet; its lamps are the shader's own, no `light.Source`; on a hex board no mouth is cut and no
   chamber walled (`topography.mouths`, `tubes.room` read a square grid); `cell.Built` grew by two
   floors a cell (to measure against a component apart for the storeys past the first); the mouths
-  were looked at from outside on shots of every one, the ride through (V) by the user alone.
+  were looked at from outside on shots of every one, the ride through (V) by the user alone. Over
+  a map's own cells: the level's ground lies in a tube's room for the first metres behind its
+  portal, the map holding it only further in, so the mouth shows that ground; a landing (a tube
+  ending on the ground within its own cell) stands open; a hub's floor under the ground is not
+  drawn, its legs alone; a roof poking out of ground lower than a man's height over its floor
+  stays; the far points (a tree's, a walker's) show through a tube's roof.
 - **Winter without the slowdown** — snow and ice on Madeira (`weathering`) slow the game down
   badly; a lead: `weathering` asks `air.FallsAt` of every cell once a second of game time, and
   since the clouds came in two layers it works out both layers' noise on the CPU.

@@ -95,7 +95,10 @@ func (r *marker) Publish() {
 	brd := r.p.board.Read(0).Board()
 	heights := r.p.board.Read(0).Heights()
 	b.shown = !r.p.Res.Settings.HideCourses && heights != nil
-	if v := brd.Changes() + 1; b.shown && b.at != v {
+	// over a map's own cells its lines tell the courses from afar
+	if _, mapped := brd.Mapped(); mapped {
+		b.courses = b.courses[:0]
+	} else if v := brd.Changes() + 1; b.shown && b.at != v {
 		b.at = v
 		b.courses = b.courses[:0]
 		r.p.tubes.Publish()

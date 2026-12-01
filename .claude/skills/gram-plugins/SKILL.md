@@ -1281,7 +1281,26 @@ Madeira at 100 m a cell, gram's own examples till v0.22.0.
   tunnels from reading them.
 - The cameras needed no change: the cage is free in the room over a sunk floor
   (`topography.Read.Free`), so the eye inside a unit is the unit's and the arm behind it
-  shortens before the walls.
+  shortens before the walls. Over a map's storeys the room is at the storey's height at the
+  point (`BoardRead.DecksAt`): at its middle's, the eye of a walker riding a long climbing tube
+  stood over the ground or in the rock (2026-12-01). It ends `sunkCover` under the ground drawn
+  and `Grain` tells that cover as thin there: else the arm behind a walker in a shallow tube
+  stepped over the cover (a quarter of a cell a step) and stood in the air over the ground.
+- **A map's tubes are drawn as a lattice's** (`mapped.go`, 2026-12-01): a stretch a pair of a
+  way's stations (closer than `stationApart` merged: a mitre longer than a tiny stretch left its
+  walls apart), the ways walked from a head on, so the lamps count on across ways and storeys;
+  a crossing into a neighbour's storey is one meeting with its partner, mitred where two ways
+  meet; a head framed (`sloped`, following the floor's climb: the lattice's level `frame` run in
+  far hung its lintel into a climbing tube), a dead end walled, a landing open. Laid once on the
+  game's goroutine by board version and gathered a frame by complex for each camera whose view
+  draws one of its sectors at L4 or finer; the lattice keeps its own lay, pinned
+  (`testdata/lattice-stretches.txt`). The roofs and frames are fitted to the ground drawn
+  (`board.Heights`, the meshes read) as a complex comes into view and as its finest ticked level
+  changes, and once `fitAfter` publishes later, the finer meshes read meanwhile; never a frame:
+  the level's height image is the ground before the map holds it behind a portal, and clamped
+  by it every roof dipped right behind its mouth. At L4 the margin grows by the L4 meshes'
+  tolerance (the level's manifest). A roof's sink rides in the faces' float, 7 bits an end past
+  the look's place, so a lattice's instance is unchanged.
 
 ## interiors
 

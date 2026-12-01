@@ -178,6 +178,23 @@ func (r *BoardRead) DecksOver(p geom.Vec, visit func(c cell.ID, f cell.Floor)) {
 	})
 }
 
+// DecksAt is DecksOver telling each floor's height at p too: a storey of a map's own cells at
+// its ways' there, any other floor at its cell's level and its Height over it.
+func (r *BoardRead) DecksAt(p geom.Vec, visit func(c cell.ID, f cell.Floor, height float32)) {
+	c, ok := r.CellAt(p)
+	if !ok {
+		return
+	}
+	r.cells.DecksOver(c, p, func(d terrain.Deck) bool {
+		height := d.Top
+		if !d.Told {
+			height = r.altitude(d.Cell) + d.Built.Floor.Height
+		}
+		visit(d.Cell, d.Built.Floor, height)
+		return true
+	})
+}
+
 // FloorDip is how far under its middle the band f of c, raised or sunk, lies at its lowest
 // edge: it climbs evenly on to the floors and the ground its links name.
 func (r *BoardRead) FloorDip(c cell.ID, f cell.Floor) float32 {

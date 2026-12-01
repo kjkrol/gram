@@ -266,6 +266,18 @@
 - `board/mapfile`: `Land`, the land within a level's coastlines (`File.Land`, `Land.Holds`).
 - `mosaic`: `Baking.Cliff`, the cover a face down a step of the ground's own or of a road's
   bank is drawn as where it stands a man's height.
+- `underground`: the tubes of a map's storeys are drawn from inside as a lattice's, by the same
+  shader: a stretch from a station of a way to the next, its walls mitred to the next's, its
+  lamps counted on along the tube, a frame at each head on the ground running in as far as the
+  ground drawn lies under the roof, a wall across a dead end; a roof sunk under ground lying low
+  over it, to 2.4 m over the floor at the least, fitted as its complex comes into view and as
+  the level it is drawn at changes, what stands over the ground still drawn from outside as
+  plain concrete in the light the ground takes; a complex drawn while a camera draws one of its sectors at L4 or finer. Over a map's
+  own cells no courses are marked from above.
+- `topography`: over a mapped grid a surface whose kind's look is clear is left out, what lies
+  behind it showing: a tunnel's mouth on its portal, where a game paints it so.
+- `board`: `BoardRead.DecksAt`, the floors over a place with their heights there, a map's
+  storey's at its ways'.
 
 **Fixed**
 - `mosaic/site`: a road told plainly, as a level's ground draws it where a metre spans under
@@ -281,9 +293,9 @@
   ground of the strategic scale.
 - `mosaic/site`: beside a line the picture's own points will stand along (`Config.Beside`,
   within `BesideReach`), a road's stations of the view's own stand 2 m apart, all of them at
-  the standard scale;
-  `mosaic.Map.Lay` gives the level's open streams and channels. A bed's points, laid when the
-  ground is baked, toothed a road's kerb between its stations 12 m apart.
+  the standard scale; `mosaic.Map.Lay` gives the level's open streams and channels. A bed's
+  points, laid when the ground is baked, toothed a road's kerb between its stations 12 m
+  apart.
 - `mosaic`: the ground's own is cut clear of a tube's room: behind a mouth, and wherever the
   map's ground stands lower than a tube running through it, its triangles are parted along the
   tube's cross-section, its floor and its roof, and what lies in the room is not drawn; a
@@ -291,6 +303,15 @@
   hillside's grass.
 - `mosaic`: a road's line from afar runs at its bridge's deck's height, where it dipped to the
   ground under the bridge.
+- `topography`: a level's ground far off is no flat colour: where a kind's detail is too
+  small to see whole, its tile is laid eight times wider, up to three times over, the wider
+  octave giving way as the finer comes whole; a mountainside kilometres off before a walker
+  was one tone a kind.
+- `topography`: the cage held the room over a map's storey at the storey's middle's height
+  along its whole length, and to its full room under ground lying lower: an eye riding a walker
+  in a tunnel climbing or falling away from the middle, or in a shallow one, was put over the
+  ground or into the rock. The room ends 0.6 m under the ground drawn, and a line of sight
+  steps through that cover finely enough to stop in it.
 - `topography`: a height asked of a level's ground past a coastline, where only the ground
   from afar was read, lay metres over the sea, and a forest planted trees on the water: such a
   place is the sea's, at zero.

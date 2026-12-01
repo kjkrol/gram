@@ -13,3 +13,6 @@ func (p *Plugin) Stretches() [][]float32 {
 	}
 	return out
 }
+
+// Framed is the bit of a stretch's faces telling it is a piece of a mouth's frame.
+const Framed = framed
