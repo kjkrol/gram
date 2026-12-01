@@ -57,12 +57,14 @@ const (
 
 // how many plots the board is asked of a publish at most, as the sectors' trees are laid, the
 // nearest first, a sector begun laid whole; how many publishes after its ground is drawn finer a
-// sector's trees are set on it again, its finer meshes read by then; and how many sectors' trees
-// are kept laid at most, those wanted least lately let go past it
+// sector's trees are set on it again, its finer meshes read by then; how many sectors' trees
+// are kept laid at most, those wanted least lately let go past it; and every how many publishes
+// the trees kept are counted for the panel
 const (
-	farPlots = 16384
-	farFeet  = 60
-	farKept  = 8192
+	farPlots   = 16384
+	farFeet    = 60
+	farKept    = 8192
+	farCounted = 32
 )
 
 // how finely a sector's share of its trees is told: steps of an eighth of a halving, so a camera
@@ -91,13 +93,19 @@ type far struct {
 	field  goke.Comp[world.Field]
 	roles  goke.OptComp[tag.Tags[cond.Roles]]
 	// the fields' parts by sector, and the fields they were cut of: how many, their ids mixed
-	parts   map[int][]farPart
+	parts   [][]farPart
 	nFields int
 	idsMix  uint64
 	cover   []sector.Part
 
-	// the sectors' trees laid, a count of those laid and of the publishes
-	laid    map[int]*farLaid
+	// by sector the share and the growth of its trees a scale thins them to, as last worked out
+	thin []farThin
+
+	// the sectors' trees laid, by sector, how many sectors' are and how many trees they hold as
+	// last counted, a count of those laid and of the publishes
+	laid    []*farLaid
+	kept    int
+	counted int
 	gens    uint64
 	publish uint64
 	ranks   []rankedTree
@@ -126,6 +134,9 @@ type far struct {
 	boxed   map[string]any
 }
 
+// farThin is what thinned made of a scale, thinning from from on
+type farThin struct{ scale, from, share, grow float32 }
+
 // farWant is a sector a camera draws far trees of: its share of them, how many times their size
 // they are drawn, which of its parts' trees (a bit a part, all where it is zero), and the scale it
 // is seen at
@@ -153,7 +164,7 @@ type farDrawn struct {
 }
 
 func newFar(p *Plugin) *far {
-	return &far{p: p, parts: map[int][]farPart{}, laid: map[int]*farLaid{},
+	return &far{p: p,
 		next: map[camera.Camera]*farDrawn{}, shown: map[camera.Camera]*farDrawn{},
 		own: map[string][]float32{}, boxed: map[string]any{}}
 }
@@ -199,6 +210,7 @@ func (r *far) Publish() {
 			l = r.newLaid(r.parts[w.sector])
 			l.level, l.again = w.level, r.publish+farFeet
 			r.laid[w.sector] = l
+			r.kept++
 		}
 		l.used = r.publish
 		worked += r.lay(w.sector, r.parts[w.sector], l, w.upto())
@@ -223,12 +235,19 @@ func (r *far) Publish() {
 		}
 	}
 	r.forget()
-	r.counts.kept = len(r.laid)
-	for _, l := range r.laid {
-		for _, part := range l.parts {
-			r.counts.trees += len(part.trees)
+	// the trees kept are counted now and then: the panel alone reads them
+	if r.publish%farCounted == 1 {
+		r.counted = 0
+		for _, l := range r.laid {
+			if l == nil {
+				continue
+			}
+			for _, part := range l.parts {
+				r.counted += len(part.trees)
+			}
 		}
 	}
+	r.counts.kept, r.counts.trees = r.kept, r.counted
 }
 
 // Report is the far trees' part of the telemetry panel: what the first camera made draws, and
@@ -328,6 +347,7 @@ func (r *far) refield() {
 	r.nFields, r.idsMix = n, mix
 	clear(r.parts)
 	clear(r.laid)
+	r.kept = 0
 	for r.fields.All(); r.fields.Next(); {
 		cur := r.fields.Cursor()
 		bases, fields := r.base.Slice(cur), r.field.Slice(cur)
@@ -342,10 +362,19 @@ func (r *far) refield() {
 			}
 			r.cover = read.FieldParts(&bases[i], fields[i], r.cover[:0])
 			for _, pt := range r.cover {
+				if pt.Sector >= len(r.parts) {
+					r.parts = append(r.parts, make([][]farPart, pt.Sector+1-len(r.parts))...)
+				}
 				r.parts[pt.Sector] = append(r.parts[pt.Sector], farPart{whole: id, box: pt.Box,
 					roles: plays})
 			}
 		}
+	}
+	if len(r.laid) < len(r.parts) {
+		r.laid = append(r.laid, make([]*farLaid, len(r.parts)-len(r.laid))...)
+	}
+	if len(r.thin) < len(r.parts) {
+		r.thin = append(r.thin, make([]farThin, len(r.parts)-len(r.thin))...)
 	}
 }
 
@@ -365,10 +394,10 @@ func (r *far) want(v *view.View, dst []farWant) []farWant {
 		least = 0.25
 	}
 	v.Sectors(func(i int, _ geom.AABB, level lod.Level) {
-		parts := r.parts[i]
-		if len(parts) == 0 {
+		if i >= len(r.parts) || len(r.parts[i]) == 0 {
 			return
 		}
+		parts := r.parts[i]
 		w := farWant{sector: i, share: 1, grow: 1, scale: v.Scale(i), level: level}
 		switch {
 		case level < lod.Strategic:
@@ -382,7 +411,13 @@ func (r *far) want(v *view.View, dst []farWant) []farWant {
 				return
 			}
 		case level == lod.L5 && from > 0 && w.scale < from:
-			if w.share, w.grow = thinned(w.scale, from, least); w.share == 0 {
+			// worked out anew only as the scale it is seen at moves: every sector, every publish
+			t := &r.thin[i]
+			if t.scale != w.scale || t.from != from {
+				*t = farThin{scale: w.scale, from: from}
+				t.share, t.grow = thinned(w.scale, from, least)
+			}
+			if w.share, w.grow = t.share, t.grow; w.share == 0 {
 				return
 			}
 		}
@@ -419,14 +454,7 @@ func thinned(scale, from, least float32) (share, grow float32) {
 func (l *farLaid) due(now uint64) bool { return l.again != 0 && now >= l.again }
 
 // short reports whether some part of l is laid short of the rank upto
-func (l *farLaid) short(upto uint32) bool {
-	for k := range l.parts {
-		if l.parts[k].upto < upto {
-			return true
-		}
-	}
-	return false
-}
+func (l *farLaid) short(upto uint32) bool { return l.least < upto }
 
 func cmpScale(a, b float32) int {
 	switch {
@@ -486,18 +514,21 @@ func (r *far) gathered(wants []farWant) []float32 {
 
 // forget lets go of the trees laid of the sectors wanted least lately past farKept
 func (r *far) forget() {
-	if len(r.laid) <= farKept+farKept/8 {
+	if r.kept <= farKept+farKept/8 {
 		return
 	}
-	used := make([]uint64, 0, len(r.laid))
+	used := make([]uint64, 0, r.kept)
 	for _, l := range r.laid {
-		used = append(used, l.used)
+		if l != nil {
+			used = append(used, l.used)
+		}
 	}
 	slices.Sort(used)
 	last := used[len(used)-farKept]
 	for i, l := range r.laid {
-		if l.used < last {
-			delete(r.laid, i)
+		if l != nil && l.used < last {
+			r.laid[i] = nil
+			r.kept--
 		}
 	}
 }

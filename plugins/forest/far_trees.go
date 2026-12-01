@@ -33,13 +33,15 @@ const ranks = 1 << 24
 // the forest's seed, laid as far down the ranks as a share asked of them needed: a smaller share
 // of them is a prefix of a larger one. Gen tells it from one laid or footed before, used the
 // publish it was last wanted at, level the finest the trees' feet were set at, again the publish
-// they are set again at once the ground there is read finer (0, none).
+// they are set again at once the ground there is read finer (0, none), least the rank every part
+// of it is laid down to.
 type farLaid struct {
 	parts []farList
 	gen   uint64
 	used  uint64
 	level lod.Level
 	again uint64
+	least uint32
 }
 
 // farList is a part's trees laid, ranked, down to the rank upto
@@ -160,6 +162,10 @@ func (r *far) lay(i int, parts []farPart, l *farLaid, upto uint32) int {
 	if grew {
 		r.gens++
 		l.gen = r.gens
+	}
+	l.least = math.MaxUint32
+	for n := range l.parts {
+		l.least = min(l.least, l.parts[n].upto)
 	}
 	return worked
 }

@@ -54,7 +54,7 @@ func TestFar_ASmallerShareDrawsTheFirstOfTheTreesALargerOneDraws(t *testing.T) {
 		trees = append(trees, rankedTree{key: uint64(k*ranks/40) << 40,
 			tree: [treeFloats]float32{float32(k)}})
 	}
-	r := &far{laid: map[int]*farLaid{3: {parts: []farList{{trees: trees, upto: ranks}}}}}
+	r := &far{laid: []*farLaid{3: {parts: []farList{{trees: trees, upto: ranks}}}}}
 	var was []float32
 	for _, share := range []float32{1, 0.7, 0.4, 0.1} {
 		data := r.gathered([]farWant{{sector: 3, share: share, grow: 1 / f32.Sqrt(share)}})
@@ -73,14 +73,14 @@ func TestFar_ASmallerShareDrawsTheFirstOfTheTreesALargerOneDraws(t *testing.T) {
 }
 
 func TestFar_KeepsTheTreesOfAtMostSoManySectorsLaid(t *testing.T) {
-	r := &far{laid: map[int]*farLaid{}}
 	n := farKept + farKept/8 + 1
+	r := &far{laid: make([]*farLaid, n), kept: n}
 	for i := range n {
 		r.laid[i] = &farLaid{used: uint64(i)}
 	}
 	r.forget()
-	if len(r.laid) > farKept {
-		t.Fatalf("%d sectors' trees kept, want %d at the most", len(r.laid), farKept)
+	if r.kept > farKept {
+		t.Fatalf("%d sectors' trees kept, want %d at the most", r.kept, farKept)
 	}
 	for i := n - farKept; i < n; i++ {
 		if r.laid[i] == nil {

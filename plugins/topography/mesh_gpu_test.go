@@ -118,9 +118,9 @@ func stripes() image.Image {
 
 // TestAMappedGroundIsGrainedByItsKindsDetailsAsAPixelLetsThem draws three tiles of a mapped
 // level from above, a pixel a metre, each of a kind whose detail is the same stripes laid every
-// 32 m (a tile of 32 px, too small to see whole: laid eight times wider it is), every 0.1 m
-// (too small however wide it is laid) and every 8192 m (its near octave of 1024 m whole):
-// stripes grain the first and the third, the second is its kind's colour alone.
+// 256 m (its far octave whole, its near one of 32 px gone), every 32 m (a tile of 32 px: neither
+// octave seen) and every 8192 m (its near octave of 1024 m whole): stripes 32 and 128 px apart
+// grain the first and the third, the second is its kind's colour alone.
 func TestAMappedGroundIsGrainedByItsKindsDetailsAsAPixelLetsThem(t *testing.T) {
 	gputest.Need(t)
 	const width, height = 768, 256
@@ -144,7 +144,7 @@ func TestAMappedGroundIsGrainedByItsKindsDetailsAsAPixelLetsThem(t *testing.T) {
 	}
 	p := topography.NewPlugin(w, b, nil, topography.Config{})
 	tile := stripes()
-	for name, metres := range map[string]float32{"far": 32, "fine": 0.1, "wide": 8192} {
+	for name, metres := range map[string]float32{"far": 256, "fine": 32, "wide": 8192} {
 		p.Style(name, painter.Style{Detail: painter.Detail{Image: tile, Metres: metres}})
 	}
 	a := b.NewAtlas(8)

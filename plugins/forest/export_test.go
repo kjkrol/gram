@@ -24,8 +24,12 @@ func (p *Plugin) FarTrees(sector int) map[uid.UID64][]FarTree {
 	r := p.farTrees
 	r.refield()
 	got := map[uid.UID64][]FarTree{}
-	l := r.newLaid(r.parts[sector])
-	r.lay(sector, r.parts[sector], l, ranks)
+	var parts []farPart
+	if sector < len(r.parts) {
+		parts = r.parts[sector]
+	}
+	l := r.newLaid(parts)
+	r.lay(sector, parts, l, ranks)
 	for _, l := range l.parts {
 		for _, tr := range l.trees {
 			v := tr.tree[:]
@@ -45,8 +49,10 @@ func (p *Plugin) FarTrees(sector int) map[uid.UID64][]FarTree {
 func (p *Plugin) FarSectors() []int {
 	p.farTrees.refield()
 	var got []int
-	for i := range p.farTrees.parts {
-		got = append(got, i)
+	for i, parts := range p.farTrees.parts {
+		if len(parts) > 0 {
+			got = append(got, i)
+		}
 	}
 	return got
 }
@@ -75,7 +81,7 @@ func (p *Plugin) FarWants(v *view.View) []FarWant {
 }
 
 // FarLaid is how many sectors' trees are kept laid.
-func (p *Plugin) FarLaid() int { return len(p.farTrees.laid) }
+func (p *Plugin) FarLaid() int { return p.farTrees.kept }
 
 // FarSource is what draws the trees far off.
 func (p *Plugin) FarSource() render.Source { return p.farTrees }
