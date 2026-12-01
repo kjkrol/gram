@@ -26,7 +26,10 @@ Protokół i pułapki pomiaru: `gram-perf`; jak się rysuje: `gram-render`. Licz
   shaderów (`MESA_SHADER_CACHE_DISABLE=true`, `GRAM_SHADER_CACHE=off`): shader fragmentów
   gruntu ma mieć szerokość SIMD16 bez „SIMD16 FS compile failed”. Sprawdza się to przed
   pomiarem klatek. Nową rzecz niesie się w płaskiej zmiennej, której dany przypadek nie używa
-  (kierunek wzdłuż ściany w `ripple`), albo wkłada w wartość już żywą (`pixel`).
+  (kierunek wzdłuż ściany w `ripple`), albo wkłada w wartość już żywą (`pixel`), albo liczy w
+  etapie wierzchołków: wybór szerszej oktawy ziarna dla dalekiego gruntu trzy razy zrzucił
+  shader do SIMD8, póki liczył go etap fragmentów; policzony w `vs_main` i podany znakiem
+  boku kafla (`look.y` poniżej zera) trzyma SIMD16 (2026-12-01).
 - `Painter_Bake` (`plugins/topography/internal/painter`) i `Composer_Render`
   (`render/internal/compose`) leżą poza `bench/`: `measure.sh` ich nie widzi.
 - Klatki dem i ich GC mierzy `gram-probe`; klatka headless niesie readback (`CLAUDE.md`).
