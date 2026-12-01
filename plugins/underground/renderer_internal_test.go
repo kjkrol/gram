@@ -336,7 +336,7 @@ func TestCoursesOf_RunAlongTheTunnelsFloorsAlone(t *testing.T) {
 	}
 }
 
-func TestTubes_LeaveOutAMapsStretchSeenFromOutside(t *testing.T) {
+func TestTubes_DrawAMapsStretchSeenFromOutsideAsItsCover(t *testing.T) {
 	gputest.Need(t)
 	u := render.UniformsOf(map[string]any{"Ambience": []float32{0.5, 0.5, 0.5}})
 	above := func(faces float32) []byte {
@@ -351,14 +351,16 @@ func TestTubes_LeaveOutAMapsStretchSeenFromOutside(t *testing.T) {
 		screen.ReadPixels(pix)
 		return pix[4*(31*64+30):][:4]
 	}
-	// from above a lattice's stretch shows its roof; a map's, its roof left out, its floor
-	roof, floor := above(wallLeft|wallRight), above(wallLeft|wallRight|outer)
-	if floor[3] == 0 {
-		t.Errorf("a map's stretch from above %v, want its floor under the roof left out", floor)
+	// from above a map's stretch shows its cover, the frame's concrete in the ambient light with
+	// no lamp's; a lattice's its roof as from inside
+	want := float32(portal.R) / 255 * 0.5 * 255
+	cover := above(wallLeft | wallRight | outer)
+	if f32.Abs(float32(cover[0])-want) > 3 {
+		t.Errorf("a map's stretch from above %v, want its cover's concrete, red %v", cover, want)
 	}
-	if slices.Equal(roof[:3], floor[:3]) {
-		t.Errorf("a map's stretch from above %v as a lattice's: its roof is drawn from outside",
-			floor)
+	roof := above(wallLeft | wallRight)
+	if f32.Abs(float32(roof[0])-want) <= 3 {
+		t.Errorf("a lattice's stretch from above %v, want its roof as from inside", roof)
 	}
 	// from inside, looking west along it 10 up, its walls are drawn as a lattice's
 	within := func(faces float32) []byte {

@@ -280,9 +280,9 @@
   lamps counted on along the tube, a frame at each head on the ground running in as far as the
   ground drawn lies under the roof, a wall across a dead end; a roof sunk under ground lying low
   over it, to 2.4 m over the floor at the least, fitted as its complex comes into view and as
-  the level it is drawn at changes, none of it drawn from outside, so what stands over the
-  ground still shows open, its road in a cutting; a complex drawn while a camera draws one of
-  its sectors at L4 or finer. Over a map's own cells no courses are marked from above.
+  the level it is drawn at changes, what of it stands over the ground drawn from outside as
+  its cover, concrete in the day's light; a complex drawn while a camera draws one of its
+  sectors at L4 or finer. Over a map's own cells no courses are marked from above.
 - `topography`: over a mapped grid a surface whose kind's look is clear is left out, what lies
   behind it showing: a tunnel's mouth on its portal, where a game paints it so.
 - `board`: `BoardRead.DecksAt`, the floors over a place with their heights there, a map's
