@@ -100,11 +100,12 @@ fn vs_main(@location(0) w: vec3<u32>) -> Piece {
     let look = round(textureLoad(image0, vec2<i32>(D.rect0.xy + kind + vec2<f32>(0.0, 1.0)), 0)
         * 255.0);
     s.look = vec3<f32>(look.r, (look.g + 256.0 * look.b) / meshSideStep, look.a / 255.0);
-    // where its tile is too small to see whole there, the tile is laid meshNear times wider,
-    // meshRungs times over at the most: its side told below zero then, and nothing swaying
+    // through an eye, where its tile is too small to see whole there, the tile is laid meshNear
+    // times wider, meshRungs times over at the most: its side told below zero then, and nothing
+    // swaying. From above the ground far off is its kinds' colours alone, as a map's.
     let rung = clamp(ceil(log2(detailNear * detailWhole * max(s.seen, 1e-6)
         / max(s.look.y, 1e-6)) / meshNearBits), 0.0, meshRungs);
-    if rung > 0.0 {
+    if rung > 0.0 && U.MeshPerspective > 0.5 {
         s.look = vec3<f32>(s.look.x, -s.look.y * exp2(meshNearBits * rung), 0.0);
     }
     let water = textureLoad(image0, vec2<i32>(D.rect0.xy + kind + vec2<f32>(0.0, 2.0)), 0);
@@ -331,9 +332,9 @@ const meshSwayBand: f32 = 0.15;
 // far one's side, laid over the far one round its half, so the far one keeps the near one's
 // tile from repeating; where what stands sways, the grain leans with the wind and lightens under
 // its gusts, in bands as the light is. A side told below zero is of a tile laid wider than its
-// own, where its own is too small to see whole (vs_main): the pair is then the wider and the
-// one before it, the wider giving way as the finer comes whole, so the ground far off is no
-// flat colour. 1 where neither octave is seen.
+// own, where its own is too small to see whole through an eye (vs_main): the pair is then the
+// wider and the one before it, the wider giving way as the finer comes whole, so a mountainside
+// far off before a walker is no flat colour. 1 where neither octave is seen.
 fn meshGrain(p: vec2<f32>, look: vec3<f32>, seen: f32, pixel: f32) -> vec3<f32> {
     let side = abs(look.y);
     let spans = side / max(seen, 1e-6);
