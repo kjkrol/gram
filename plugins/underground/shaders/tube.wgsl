@@ -5,8 +5,9 @@
 // left and on its right going from a to b, and the walls closing it at a and at b; faces says
 // which of the four walls stand, a bit each, and past them whether it is the frame round a
 // mouth, in the light of the day, whether it is a chamber's wall across a way in at a, drawn in
-// four pieces round the doorway of the tunnel coming in, and past that the look of its kind, an
-// index into U.TubeLooks. Where a stretch turns into another at b its left wall ends
+// four pieces round the doorway of the tunnel coming in, past that the look of its kind, an
+// index into U.TubeLooks, and past that how far its roof sinks under its room at a and at b, each
+// in sinkSteps of it. Where a stretch turns into another at b its left wall ends
 // c.z short of b and its right wall as far past it, and where one turns into it at a its left
 // wall begins c.w past a and its right wall as far before it, so the two meet on the plane
 // between them.
@@ -29,6 +30,10 @@ const faceAcross = 4u;
 const framedBit = 16u;
 const doorwayBit = 32u;
 const lookShift = 6u;
+const lookBits = 7u;
+const sinkShift = 9u;
+const sinkWidth = 7u;
+const sinkSteps = 127u;
 
 @vertex
 fn vs_main(
@@ -51,6 +56,10 @@ fn vs_main(
     let half = a.w;
     let clear = b.w;
     let faces = u32(c.x);
+    // the roof's height over the floor at a and at b
+    let sunk = vec2<f32>(f32((faces >> sinkShift) & sinkSteps),
+        f32((faces >> (sinkShift + sinkWidth)) & sinkSteps)) / f32(sinkSteps);
+    let roofs = clear * (vec2<f32>(1.0) - sunk);
     var p = a.xyz;
     var at = vec2<f32>(0.0);
     var stands = true;
@@ -61,20 +70,22 @@ fn vs_main(
             let cut = side * (c.w * (1.0 - u) - c.z * u);
             p = a.xyz + run * u + vec3<f32>(n * side * half + d * cut, 0.0);
             if face == 1u {
-                p.z += clear;
+                p.z += mix(roofs.x, roofs.y, u);
             }
             at = vec2<f32>(c.y + u * length + cut, side * half);
         }
         case 2u, 3u: { // the walls along it
             let side = 5.0 - 2.0 * f32(face); // 1 on its left, -1 on its right
             let cut = side * (c.w * (1.0 - u) - c.z * u);
-            p = a.xyz + run * u + vec3<f32>(n * side * half + d * cut, v * clear);
-            at = vec2<f32>(c.y + u * length + cut, v * clear);
+            let roof = mix(roofs.x, roofs.y, u);
+            p = a.xyz + run * u + vec3<f32>(n * side * half + d * cut, v * roof);
+            at = vec2<f32>(c.y + u * length + cut, v * roof);
             stands = (faces & (1u << (face - 2u))) != 0u;
         }
         default: { // the walls closing it
-            p = a.xyz + run * f32(face - 4u) + vec3<f32>(n * (u * 2.0 - 1.0) * half, v * clear);
-            at = vec2<f32>((u * 2.0 - 1.0) * half, v * clear);
+            let roof = select(roofs.x, roofs.y, face == 5u);
+            p = a.xyz + run * f32(face - 4u) + vec3<f32>(n * (u * 2.0 - 1.0) * half, v * roof);
+            at = vec2<f32>((u * 2.0 - 1.0) * half, v * roof);
             stands = (faces & (1u << (face - 2u))) != 0u;
         }
     }
@@ -116,7 +127,7 @@ fn vs_main(
     t.at = at;
     t.room = vec2<f32>(2.0 * half, clear);
     t.frame = f32((faces & framedBit) / framedBit);
-    t.look = faces >> lookShift;
+    t.look = (faces >> lookShift) & lookBits;
     return t;
 }
 

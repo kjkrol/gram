@@ -31,7 +31,11 @@
 // a chamber under a rectangle of cells: [Write.Spawn] digs every one in the Spawn section and
 // fails with the line of one that may not lie. On a board of a map's own cells `{kind: tunnel,
 // storeys: true}` lays the map's tubes, the storeys its level keeps, as pieces of that kind, a
-// whole a complex, walled along their ways.
+// whole a complex, walled along their ways, and drawn from inside as a lattice's are where a
+// camera draws them at lod.L4 or finer: framed at each head on the ground, walled across at a
+// dead end, a roof kept under the ground drawn over it as far as a man's height lets and a frame
+// running in as far as the ground lies under its roof. A game paints the level's mouth on its
+// portal a clear look, which the topography leaves out.
 //
 // # A tunnel in a player's hand
 //
@@ -46,7 +50,7 @@
 //
 // From over the ground the courses of the tunnels and the units in them are marks over the world,
 // as deep as they lie, where the setting says ([Courses], under the settings' section Game;
-// Settings.HideCourses).
+// Settings.HideCourses); over a map's own cells the courses are its level's lines from afar.
 //
 // # Figures
 //
