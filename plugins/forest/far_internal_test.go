@@ -5,13 +5,16 @@ import (
 	"testing"
 
 	"github.com/kjkrol/gram/internal/f32"
+	"github.com/kjkrol/gram/render"
 	"github.com/kjkrol/gram/render/gputest"
 )
 
 func TestFar_ShaderCompiles(t *testing.T) {
 	gputest.Need(t)
-	if err := farShader.Compile(); err != nil {
-		t.Fatal(err)
+	for _, s := range []*render.Shader{farShader, meanShader} {
+		if err := s.Compile(); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 
@@ -46,11 +49,12 @@ func TestThinned_KeepsTheCoverTheTreesHadAndShrinksThemOverTheLastEighth(t *test
 }
 
 func TestFar_ASmallerShareDrawsTheFirstOfTheTreesALargerOneDraws(t *testing.T) {
-	var trees []float32
+	var trees []rankedTree
 	for k := range 40 {
-		trees = append(trees, float32(k), 0, 0, 0)
+		trees = append(trees, rankedTree{key: uint64(k*ranks/40) << 40,
+			tree: [treeFloats]float32{float32(k)}})
 	}
-	r := &far{laid: map[int]*farLaid{3: {parts: []farList{{trees: trees}}}}}
+	r := &far{laid: map[int]*farLaid{3: {parts: []farList{{trees: trees, upto: ranks}}}}}
 	var was []float32
 	for _, share := range []float32{1, 0.7, 0.4, 0.1} {
 		data := r.gathered([]farWant{{sector: 3, share: share, grow: 1 / f32.Sqrt(share)}})
@@ -58,8 +62,8 @@ func TestFar_ASmallerShareDrawsTheFirstOfTheTreesALargerOneDraws(t *testing.T) {
 		for k := 0; k < len(data); k += drawnFloats {
 			drawn = append(drawn, data[k])
 		}
-		if want := int(f32.Ceil(share * 40)); len(drawn) != want {
-			t.Fatalf("a share %v draws %d trees, want %d", share, len(drawn), want)
+		if want := share * 40; f32.Abs(float32(len(drawn))-want) > 1 {
+			t.Fatalf("a share %v draws %d trees, want %v", share, len(drawn), want)
 		}
 		if was != nil && !slices.Equal(drawn, was[:len(drawn)]) {
 			t.Errorf("a share %v draws %v, not the first of %v", share, drawn, was)

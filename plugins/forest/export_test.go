@@ -24,9 +24,11 @@ func (p *Plugin) FarTrees(sector int) map[uid.UID64][]FarTree {
 	r := p.farTrees
 	r.refield()
 	got := map[uid.UID64][]FarTree{}
-	for _, l := range r.lay(sector, r.parts[sector]).parts {
-		for t := 0; t < len(l.trees); t += treeFloats {
-			v := l.trees[t : t+treeFloats]
+	l := r.newLaid(r.parts[sector])
+	r.lay(sector, r.parts[sector], l, ranks)
+	for _, l := range l.parts {
+		for _, tr := range l.trees {
+			v := tr.tree[:]
 			row := math.Floor(float64(v[3]))
 			got[l.whole] = append(got[l.whole], FarTree{
 				Kind: p.types.names[int(row)],
@@ -112,4 +114,17 @@ func (p *Plugin) FarUnfolded(sector int) bool {
 		}
 	}
 	return len(r.parts[sector]) > 0
+}
+
+// FarLaidTo lays the trees of sector down to share of them alone, reporting how many plots it
+// asked the board of and how many trees it laid.
+func (p *Plugin) FarLaidTo(sector int, share float32) (worked, trees int) {
+	r := p.farTrees
+	r.refield()
+	l := r.newLaid(r.parts[sector])
+	worked = r.lay(sector, r.parts[sector], l, farWant{share: share}.upto())
+	for _, part := range l.parts {
+		trees += len(part.trees)
+	}
+	return worked, trees
 }

@@ -1,13 +1,14 @@
 // The forests' trees far off: an instance a tree — where its foot stands, its kind's row in the
 // kinds' table (image1: its body's width, height, the height its card leans about, how steeply an
 // eye looks down for the one from above, then the rectangles on the world's atlas, image0, of its
-// eight sides and of the one from above) with its turn in whole turns, and how many times its
-// size it is drawn — a card of its body's photograph from the side nearest the eye's way to it
-// (world's Bodied.Card), standing on its foot facing the eye about the upright, leaning back as
-// a body's card leans (shapeRow), or lying over its foot where the eye looks down so steeply that
-// the one from above is truer; in the frame's light and the shade over its foot, its paint toned
-// as the side of a ball facing the eye is on the mean, hazed as the ground is. It does not sway,
-// casts no shadow and gives way to nothing.
+// eight sides and of the one from above, image2 their mean colours) with its turn in whole turns,
+// and how many times its size it is drawn — a card of its body's photograph from the side
+// nearest the eye's way to it (world's Bodied.Card), standing on its foot facing the eye about
+// the upright, leaning back as a body's card leans (shapeRow), or lying over its foot where the
+// eye looks down so steeply that the one from above is truer; in the frame's light and the shade
+// over its foot, its paint toned as the side of a ball facing the eye is on the mean, hazed as the
+// ground is, small on the screen its photograph's mean colour. It does not sway, casts no shadow
+// and gives way to nothing.
 
 struct FarCard {
     @builtin(position) clip: vec4<f32>,
@@ -15,6 +16,25 @@ struct FarCard {
     @location(1) shade: f32,
     // its light toned, and how far it is turned to the Fog
     @location(2) @interpolate(flat) light: vec4<f32>,
+    // its photograph's mean colour, and how much of the photograph itself is drawn
+    @location(3) @interpolate(flat) mean: vec4<f32>,
+}
+
+// how many pixels a card spans on the screen where its photograph's mean colour begins to show,
+// and where it is that colour whole
+const farMeanFrom: f32 = 12.0;
+const farMeanWhole: f32 = 5.0;
+
+// farSpan is how many shown pixels the card standing at feet, tall high and wide across, spans
+// on the screen at the most.
+fn farSpan(feet: vec3<f32>, tall: f32, wide: f32) -> f32 {
+    let a = farProject(feet);
+    let b = farProject(feet + vec3<f32>(0.0, 0.0, tall));
+    let c = farProject(feet + U.FarRight * wide);
+    let na = a.xy / max(a.w, 1e-6);
+    let up = abs(b.y / max(b.w, 1e-6) - na.y) * U.FarViewport.y;
+    let across = abs(c.x / max(c.w, 1e-6) - na.x) * U.FarViewport.x;
+    return 0.5 * max(up, across);
 }
 
 const farWhole: f32 = 6.2831853;
@@ -178,6 +198,8 @@ fn vs_main(
         c.clip = vec4<f32>(0.0, 0.0, -1.0, 1.0); // its foot behind the eye: none of it
     }
     c.uv = mix(rect.xy, rect.zw, vec2<f32>(a, down[vid]));
+    let mean = imageSrc2At(imageSrc2Origin() + vec2<f32>(side + 0.5, row + 0.5)).rgb;
+    c.mean = vec4<f32>(mean, smoothstep(farMeanWhole, farMeanFrom, farSpan(feet, tall, wide)));
     var haze = 0.0;
     if U.FarHaze.x > 0.0 {
         haze = 1.0 - exp(-farHazeDepth(mid) / U.FarHaze.x);
@@ -204,5 +226,7 @@ fn fs_main(c: FarCard) -> @location(0) vec4<f32> {
     if t.a < 0.5 {
         discard;
     }
-    return vec4<f32>(mix(t.rgb * c.light.rgb * c.shade, U.Fog * t.a, c.light.a), t.a);
+    // small, it reads its photograph's mean colour, not its bright specks
+    let rgb = mix(c.mean.rgb * t.a, t.rgb, c.mean.a);
+    return vec4<f32>(mix(rgb * c.light.rgb * c.shade, U.Fog * t.a, c.light.a), t.a);
 }

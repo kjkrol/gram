@@ -28,6 +28,8 @@ type looking struct {
 	ahead     geom.Vec
 	elevation float32
 	at        [3]float32
+	// world units a pixel, 1 where zero
+	per float32
 }
 
 const shotSide = 64
@@ -47,6 +49,10 @@ func (l looking) Rays() (camera.RayField, bool) {
 	right := [3]float32{-l.ahead.Y, l.ahead.X, 0}
 	down := [3]float32{right[1]*dir[2] - right[2]*dir[1], right[2]*dir[0] - right[0]*dir[2],
 		right[0]*dir[1] - right[1]*dir[0]}
+	per := max(l.per, 1)
+	for k := range 3 {
+		right[k], down[k] = right[k]*per, down[k]*per
+	}
 	var o [3]float32
 	for k := range o {
 		o[k] = l.at[k] - (right[k]+down[k])*shotSide/2 - dir[k]*500
@@ -244,5 +250,27 @@ func TestFar_NoTreeFarOffWhileTheWorldsSheetsAreOpen(t *testing.T) {
 	}
 	if got := g.p.FarPublish(); got > 0 {
 		t.Errorf("with the sheets open %d cameras draw trees far off, want none", got)
+	}
+}
+
+func TestFar_ATreeSmallOnTheScreenIsDrawnInItsPhotographsMeanColour(t *testing.T) {
+	gputest.Need(t)
+	at := func(per float32) func() camera.Camera {
+		return func() camera.Camera {
+			l := lookingAt([3]float32{1024, 512, 20}, geom.NewVec(1, 0), math.Pi/6)
+			l.per = per
+			return l
+		}
+	}
+	// some 50 pixels tall, then some 4
+	near, far := drawnOf(farShot(t, at(1), 1, 0)), drawnOf(farShot(t, at(12), 1, 0))
+	if far.n == 0 || far.n > near.n/20 {
+		t.Fatalf("the oak drawn %d pixels near and %d far, want far a few", near.n, far.n)
+	}
+	for k := range 3 {
+		if f32abs(far.mean[k]-near.mean[k]) > 0.15*max(near.mean[k], 20) {
+			t.Fatalf("the oak drawn small in %v, large in %v: want the same tone", far.mean,
+				near.mean)
+		}
 	}
 }

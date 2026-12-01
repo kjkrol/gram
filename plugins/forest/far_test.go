@@ -114,3 +114,14 @@ func TestFar_AtTheStandardScaleOnlyWhereTheTreesAreNotUnfoldedYet(t *testing.T) 
 		t.Errorf("the trees standing: %d sectors draw far trees, want none", got)
 	}
 }
+
+func TestFar_ASmallShareAsksTheBoardOfItsPlotsAlone(t *testing.T) {
+	g := newGrove(t, planting(forest.Stand{Mix: []forest.Share{{Tree: "oak"}}},
+		tree{"oak", oak}), nil)
+	allWorked, all := g.p.FarLaidTo(0, 1)
+	someWorked, some := g.p.FarLaidTo(0, 1.0/16)
+	if all == 0 || some == 0 || some > all/8 || someWorked > allWorked/8 {
+		t.Errorf("a sixteenth of the trees laid %d of %d, asking the board of %d plots of %d; "+
+			"want some 1/16 of each", some, all, someWorked, allWorked)
+	}
+}

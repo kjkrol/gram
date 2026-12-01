@@ -36,7 +36,12 @@ var farShader = render.NewMeshShaderWith("forest far", render.Files(shaders, "sh
 		{Name: "FarHaze", Size: 4},
 		{Name: "FarHazeWay", Size: 3},
 		{Name: "FarSight", Size: 4},
+		{Name: "FarViewport", Size: 2},
 	}).Instanced(2)
+
+// the mean colour of each of the kinds' photographs, a texel each, laid once
+var meanShader = render.NewMeshShaderWith("forest far means",
+	render.Files(shaders, "shaders/mean.wgsl"), nil)
 
 // a tree's instance as drawn: where its foot stands, its kind's row and turn, then how many
 // times its size it is drawn
@@ -50,11 +55,14 @@ const (
 	tableWide  = 4 + 4*tableSides
 )
 
-// how many sectors' trees are laid a publish at most, the nearest first, and how many sectors'
+// how many plots the board is asked of a publish at most, as the sectors' trees are laid, the
+// nearest first, a sector begun laid whole; how many publishes after its ground is drawn finer a
+// sector's trees are set on it again, its finer meshes read by then; and how many sectors' trees
 // are kept laid at most, those wanted least lately let go past it
 const (
-	farLays = 4
-	farKept = 4096
+	farPlots = 16384
+	farFeet  = 60
+	farKept  = 8192
 )
 
 // how finely a sector's share of its trees is told: steps of an eighth of a halving, so a camera
@@ -98,6 +106,7 @@ type far struct {
 	// the world's atlas the cards are read off, the kinds' table and each kind's row by name
 	atlas *world.Atlas
 	table *render.Image
+	means *render.Image
 	rows  map[string]int
 
 	// what each camera draws, as published and as drawn, and the sectors each view wants
@@ -126,11 +135,15 @@ type farWant struct {
 	grow   float32
 	parts  uint64
 	scale  float32
+	level  lod.Level
 }
+
+// upto is the rank the trees of the share w asks of lie under
+func (w farWant) upto() uint32 { return uint32(min(math.Ceil(float64(w.share)*ranks), ranks)) }
 
 // farCounts is how many trees the first camera made draws and of how many sectors, and how
 // many sectors' trees are kept laid and how many trees they hold
-type farCounts struct{ drawn, sectors, kept, trees int }
+type farCounts struct{ drawn, sectors, kept, trees, worked, waiting int }
 
 // farDrawn is the trees a camera draws, kept on the GPU, and what they were gathered of
 type farDrawn struct {
@@ -173,16 +186,33 @@ func (r *far) Publish() {
 		}
 	}
 	slices.SortFunc(r.queue, func(a, b farWant) int { return cmpScale(a.scale, b.scale) })
-	for n, w := range r.queue {
-		if n == farLays {
-			break
+	worked, waiting := 0, 0
+	for _, w := range r.queue {
+		l := r.laid[w.sector]
+		if worked >= farPlots {
+			waiting++
+			continue
 		}
-		if r.laid[w.sector] == nil {
-			r.laid[w.sector] = r.lay(w.sector, r.parts[w.sector])
-			r.laid[w.sector].used = r.publish
+		fresh := l == nil
+		if fresh {
+			// its feet set again once the meshes of the level it is drawn at are read
+			l = r.newLaid(r.parts[w.sector])
+			l.level, l.again = w.level, r.publish+farFeet
+			r.laid[w.sector] = l
+		}
+		l.used = r.publish
+		worked += r.lay(w.sector, r.parts[w.sector], l, w.upto())
+		// the feet set anew where the ground is drawn finer than they were set at, and again
+		// once its finer meshes are read
+		if !fresh && (w.level < l.level || l.due(r.publish)) {
+			worked += r.foot(l)
+			l.again = 0
+			if w.level < l.level {
+				l.level, l.again = w.level, r.publish+farFeet
+			}
 		}
 	}
-	r.counts = farCounts{}
+	r.counts = farCounts{worked: worked, waiting: waiting}
 	for k, v := range views {
 		if cam := v.Camera(); cam != nil && len(r.wants[k]) > 0 {
 			d := r.gather(camera.OriginOf(cam), r.wants[k])
@@ -196,7 +226,7 @@ func (r *far) Publish() {
 	r.counts.kept = len(r.laid)
 	for _, l := range r.laid {
 		for _, part := range l.parts {
-			r.counts.trees += len(part.trees) / treeFloats
+			r.counts.trees += len(part.trees)
 		}
 	}
 }
@@ -205,8 +235,9 @@ func (r *far) Publish() {
 // what is kept laid.
 func (r *far) Report(line func(label, value string)) {
 	c := r.counts
-	line("Far trees", fmt.Sprintf("%d drawn of %d sectors, one draw\n%d sectors kept, %d trees",
-		c.drawn, c.sectors, c.kept, c.trees))
+	line("Far trees", fmt.Sprintf("%d drawn of %d sectors, one draw\n%d sectors kept, %d trees"+
+		"\n%d plots worked, %d sectors waiting", c.drawn, c.sectors, c.kept, c.trees, c.worked,
+		c.waiting))
 }
 
 // ready reports whether the forest draws far trees: stands planting, no sheet of what stands
@@ -230,7 +261,13 @@ func (r *far) looked() bool {
 			return false
 		}
 		r.atlas = wa
-		r.table = r.tableOf(wa)
+		if r.table = r.tableOf(wa); r.table != nil {
+			r.means = render.NewImage(tableSides, len(r.p.types.names))
+			r.means.Defer(func(dst *render.Image) {
+				dst.DrawMesh(nil, meanShader, &render.DrawMeshOptions{Vertices: 6,
+					Images: [4]*render.Image{wa.Atlas(), r.table}, Uniforms: map[string]any{}})
+			})
+		}
 	}
 	return r.table != nil
 }
@@ -332,7 +369,7 @@ func (r *far) want(v *view.View, dst []farWant) []farWant {
 		if len(parts) == 0 {
 			return
 		}
-		w := farWant{sector: i, share: 1, grow: 1, scale: v.Scale(i)}
+		w := farWant{sector: i, share: 1, grow: 1, scale: v.Scale(i), level: level}
 		switch {
 		case level < lod.Strategic:
 			// the entities' but where the parts are not unfolded yet
@@ -349,7 +386,8 @@ func (r *far) want(v *view.View, dst []farWant) []farWant {
 				return
 			}
 		}
-		if l := r.laid[i]; l != nil {
+		if l := r.laid[i]; l != nil && !l.short(w.upto()) && w.level >= l.level &&
+			!l.due(r.publish) {
 			l.used = r.publish
 		} else {
 			r.queue = append(r.queue, w)
@@ -375,6 +413,19 @@ func thinned(scale, from, least float32) (share, grow float32) {
 		grow *= f32.Round(fade*fadeSteps) / fadeSteps
 	}
 	return share, grow
+}
+
+// due reports whether l's feet are to be set again at the publish now
+func (l *farLaid) due(now uint64) bool { return l.again != 0 && now >= l.again }
+
+// short reports whether some part of l is laid short of the rank upto
+func (l *farLaid) short(upto uint32) bool {
+	for k := range l.parts {
+		if l.parts[k].upto < upto {
+			return true
+		}
+	}
+	return false
 }
 
 func cmpScale(a, b float32) int {
@@ -424,12 +475,8 @@ func (r *far) gathered(wants []farWant) []float32 {
 			if w.parts != 0 && w.parts&(1<<k) == 0 {
 				continue
 			}
-			n := len(part.trees) / treeFloats
-			if w.share < 1 {
-				n = int(f32.Ceil(w.share * float32(n)))
-			}
-			for t := range n {
-				data = append(data, part.trees[t*treeFloats:(t+1)*treeFloats]...)
+			for _, t := range part.trees[:part.within(w.upto())] {
+				data = append(data, t.tree[:]...)
 				data = append(data, w.grow, 0, 0, 0)
 			}
 		}
@@ -524,8 +571,9 @@ func (r *far) Draw(t render.Target, cam camera.Camera, u render.Uniforms) {
 		fog = v.Fogging()
 	}
 	r.set("FarSight", fog[:]...)
+	r.set("FarViewport", w, h)
 	r.opts.Depth, r.opts.WriteDepth = t.Depth, true
-	r.opts.Images[0], r.opts.Images[1] = r.atlas.Atlas(), r.table
+	r.opts.Images[0], r.opts.Images[1], r.opts.Images[2] = r.atlas.Atlas(), r.table, r.means
 	r.opts.Kept, r.opts.Vertices = r.drawing.inst, 6
 	t.Screen.DrawMesh(nil, farShader, &r.opts)
 }

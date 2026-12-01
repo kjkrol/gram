@@ -40,8 +40,9 @@
 // Where no sheet of the world stands in for them (a level's meshes lay none), the plugin draws
 // the trees past their entities itself, in the Stage's picture: the trees the stands plant, in
 // the same places, of the same kinds and turned the same, kept by sector, never as entities, as
-// cards of their bodies' photographs facing the eye, lit by the frame's light and hazed by the
-// air of [Plugin.WithAir]'s sky where its ground is. Every tree is drawn at lod.L4, in a sector
+// cards of their bodies' photographs facing the eye, in their photographs' mean colour where a
+// card is a few pixels, lit by the frame's light and hazed by the air of [Plugin.WithAir]'s sky
+// where its ground is. Every tree is drawn at lod.L4, in a sector
 // of lod.L3 or finer while its forest's part there is not unfolded yet, and at lod.L5 a share of
 // them drawn larger to cover as much, thinning as the [Far] of [NewPluginWith]'s [Config] says.
 //

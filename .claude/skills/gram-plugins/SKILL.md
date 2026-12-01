@@ -1379,9 +1379,12 @@ Madeira at 100 m a cell, gram's own examples till v0.22.0.
   (a lattice's board opens them). A sector's list is what `sown`/`drawn` give under the same
   `(whole, sector, box)` an Unfold tells (`Read.FieldParts`, the roles off the field's tags; a
   stand with a `When` is left out, its effect not read), each at the box the spawn lays and
-  `Space.Place` places, `GroundAt` its middle, `world.TurnOf` its turn; laid a few sectors a
-  publish, nearest first, kept by sector (4096, the least lately wanted let go), ranked by the
-  seed's high bits, so a share is a prefix. A camera's draw gathers the sectors its view wants
+  `Space.Place` places, `GroundAt` its middle, `world.TurnOf` its turn; ranked by the seed's high
+  bits (a share is the trees ranked under it, a prefix), a plot's rank and share sown read before
+  the board is asked, so a list is laid only as far down the ranks as a share asks, 16 384 plots
+  a publish, nearest first; kept by sector (8192, the least lately wanted let go); the feet set
+  anew as the view draws a sector finer and once more 60 publishes on (no signal tells a finer
+  mesh read). A camera's draw gathers the sectors its view wants
   into one `render.Instances`, kept while the set and the shares (steps of an eighth of a
   halving) stand. L3 or finer only where `Read.Unfolded` is false (the stretches as the last
   step began: the parts spawn the step after the Unfold), L4 all, L5 `thinned`: (s/From)², grown
@@ -1389,7 +1392,8 @@ Madeira at 100 m a cell, gram's own examples till v0.22.0.
   stage from a table of the kinds' photographs (a texel a float, `pack4x8unorm`), the billboards'
   upright and lying geometry, a ball's mean tone in place of the per-pixel ways, four linear taps
   over the pixel's span of the photograph (one nearest texel a pixel sparkled with the bodies'
-  dots far off). Test: the far list equals the trees an Unfold spawns, tree for tree.
+  dots far off), under 12 px turning to the photograph's mean (`mean.wgsl`, once, on the GPU:
+  minified, the bright dots read as pale green specks on a dark wood). Test: the far list equals the trees an Unfold spawns, tree for tree.
 - The sector's side comes from the world (`Read.SectorSide`). The demos: topography's `woods`
   (`forest.go`: laurel, pine, heather by height; `tree.go` the specs), forest-army's `forest`
   with its felled role and two stands.
