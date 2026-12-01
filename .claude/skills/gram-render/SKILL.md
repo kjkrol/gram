@@ -141,12 +141,13 @@ CLAUDE.md's; what a frame costs is `gram-perf-picture`.
   kind's look is clear (`meshClear` in the shade's float, discarded beside `meshDrawn`; the
   island paints its portals' mouth so), its opaque pass the one it draws in. A stretch's roof
   sinks under its room at either end by 7 bits each in the faces' float (`sinkShift`); past them
-  a map's stretch's bit (`outer`) has a face seen from outside drawn as plain concrete in the
-  sun, the frame's shade and the lamps (no haze: the underground has no air): the eye on the
-  face's outer side, or in a parallel projection the way its depth grows (the clip's z row); the
-  floor's and the roof's ways out lean as they climb and sink, else a sunk roof ahead was taken
-  for seen from outside from within. A roof over ground lying low glowed with its lamps on the
-  island's start view.
+  a map's stretch's bit (`outer`) has a face seen from outside left out (discarded by the flat
+  `frame`, a triangle whole): the eye on the face's outer side, or in a parallel projection the
+  way its depth grows (the clip's z row); the floor's and the roof's ways out lean as they climb
+  and sink, else a sunk roof ahead was taken for seen from outside from within. A roof over
+  ground lying low glowed with its lamps on the island's start view, and drawn as concrete it
+  lay as a grey blade along a shallow tube from afar (2026-12-01): left out, the tube shows
+  open there, its road in a cutting.
 - A stage is readied before its first frame (`render.Prepare`, then a frame drawn and thrown
   away): nothing is compiled or baked in a frame shown.
 

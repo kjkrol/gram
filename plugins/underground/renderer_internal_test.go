@@ -336,10 +336,10 @@ func TestCoursesOf_RunAlongTheTunnelsFloorsAlone(t *testing.T) {
 	}
 }
 
-func TestTubes_DrawAMapsStretchSeenFromOutsideAsPlainConcrete(t *testing.T) {
+func TestTubes_LeaveOutAMapsStretchSeenFromOutside(t *testing.T) {
 	gputest.Need(t)
 	u := render.UniformsOf(map[string]any{"Ambience": []float32{0.5, 0.5, 0.5}})
-	shot := func(faces float32) []byte {
+	above := func(faces float32) []byte {
 		r := &tubes{}
 		r.bufs[0] = []float32{100, 250, 0, 40, 400, 250, 0, 30, faces, 100, 0, 0}
 		screen := render.NewImage(64, 64)
@@ -349,29 +349,36 @@ func TestTubes_DrawAMapsStretchSeenFromOutsideAsPlainConcrete(t *testing.T) {
 			downward{cameratest.NewFromSpace(64, 64, 0)}, u)
 		pix := make([]byte, 4*64*64)
 		screen.ReadPixels(pix)
-		return pix[4*(31*64+30):][:3]
+		return pix[4*(31*64+30):][:4]
 	}
-	// from above its roof is seen from outside: plain concrete in the ambient light, no lamps
-	want := float32(concrete.R) / 255 * 0.5 * 255
-	if p := shot(wallLeft | wallRight | outer); f32.Abs(float32(p[0])-want) > 3 {
-		t.Errorf("a map's stretch's roof from above %v, want its concrete, red %v", p, want)
+	// from above a lattice's stretch shows its roof; a map's, its roof left out, its floor
+	roof, floor := above(wallLeft|wallRight), above(wallLeft|wallRight|outer)
+	if floor[3] == 0 {
+		t.Errorf("a map's stretch from above %v, want its floor under the roof left out", floor)
 	}
-	if p := shot(wallLeft | wallRight); f32.Abs(float32(p[0])-want) <= 3 {
-		t.Errorf("a lattice's stretch's roof from above %v, want it as inside", p)
+	if slices.Equal(roof[:3], floor[:3]) {
+		t.Errorf("a map's stretch from above %v as a lattice's: its roof is drawn from outside",
+			floor)
 	}
-	// from inside, looking west along it 10 up, its walls are seen from inside
-	r := &tubes{}
-	r.bufs[0] = []float32{0, 250, 0, 40, 400, 250, 0, 30, wallLeft | wallRight | outer, 0, 0, 0}
-	screen := render.NewImage(64, 64)
-	depth := render.NewDepth()
-	screen.ClearDepth(depth)
-	r.Draw(render.Target{Screen: screen, Depth: depth}, westward{cameratest.NewFromSpace(64, 64, 0),
-		[3]float32{300, 250, 10}}, u)
-	pix := make([]byte, 4*64*64)
-	screen.ReadPixels(pix)
+	// from inside, looking west along it 10 up, its walls are drawn as a lattice's
+	within := func(faces float32) []byte {
+		r := &tubes{}
+		r.bufs[0] = []float32{0, 250, 0, 40, 400, 250, 0, 30, faces, 0, 0, 0}
+		screen := render.NewImage(64, 64)
+		depth := render.NewDepth()
+		screen.ClearDepth(depth)
+		r.Draw(render.Target{Screen: screen, Depth: depth},
+			westward{cameratest.NewFromSpace(64, 64, 0), [3]float32{300, 250, 10}}, u)
+		pix := make([]byte, 4*64*64)
+		screen.ReadPixels(pix)
+		return pix
+	}
+	lattice, mapped := within(wallLeft|wallRight), within(wallLeft|wallRight|outer)
 	for _, x := range [2]int{1, 62} {
-		if p := pix[4*(32*64+x):][:3]; f32.Abs(float32(p[0])-want) <= 3 {
-			t.Errorf("a wall seen from inside, pixel [%d 32], %v: as from outside", x, p)
+		a, b := lattice[4*(32*64+x):][:4], mapped[4*(32*64+x):][:4]
+		if b[3] == 0 || !slices.Equal(a, b) {
+			t.Errorf("a map's wall seen from inside, pixel [%d 32], %v, want a lattice's %v", x, b,
+				a)
 		}
 	}
 }
