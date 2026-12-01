@@ -34,8 +34,8 @@
 // whole a complex, walled along their ways, and drawn from inside as a lattice's are where a
 // camera draws them at lod.L4 or finer: framed at each head on the ground, walled across at a
 // dead end, a roof kept under the ground drawn over it as far as a man's height lets, what of it
-// stands over lower ground drawn from outside as its frame, and a frame running in as far as the
-// ground lies under its roof. A game paints the level's mouth on its portal a clear look, which
+// stands over lower ground drawn from outside as plain concrete in the day's light, and a frame
+// running in as far as the ground lies under its roof. A game paints the level's mouth on its portal a clear look, which
 // the topography leaves out.
 //
 // # A tunnel in a player's hand

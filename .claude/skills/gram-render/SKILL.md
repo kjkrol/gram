@@ -137,7 +137,16 @@ CLAUDE.md's; what a frame costs is `gram-perf-picture`.
   standing), the faces built in the vertex stage from the vertex index, opaque, lit by a share
   of the air's light, the frame's lamps and its own strips under the roof, none of the sun. The
   ground over a mouth is the terrain's to cut (`mouthed` in `mesh.wgsl`, in `fs_prime` too, so
-  the primed depth has the hole).
+  the primed depth has the hole); over a mapped grid the mesh ground leaves out a surface whose
+  kind's look is clear (`meshClear` in the shade's float, discarded beside `meshDrawn`; the
+  island paints its portals' mouth so), its opaque pass the one it draws in. A stretch's roof
+  sinks under its room at either end by 7 bits each in the faces' float (`sinkShift`); past them
+  a map's stretch's bit (`outer`) has a face seen from outside drawn as plain concrete in the
+  sun, the frame's shade and the lamps (no haze: the underground has no air): the eye on the
+  face's outer side, or in a parallel projection the way its depth grows (the clip's z row); the
+  floor's and the roof's ways out lean as they climb and sink, else a sunk roof ahead was taken
+  for seen from outside from within. A roof over ground lying low glowed with its lamps on the
+  island's start view.
 - A stage is readied before its first frame (`render.Prepare`, then a frame drawn and thrown
   away): nothing is compiled or baked in a frame shown.
 
