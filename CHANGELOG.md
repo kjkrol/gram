@@ -284,6 +284,8 @@
   the standard scale;
   `mosaic.Map.Lay` gives the level's open streams and channels. A bed's points, laid when the
   ground is baked, toothed a road's kerb between its stations 12 m apart.
+- `mosaic`: a road's line from afar runs at its bridge's deck's height, where it dipped to the
+  ground under the bridge.
 - `topography`: a height asked of a level's ground past a coastline, where only the ground
   from afar was read, lay metres over the sea, and a forest planted trees on the water: such a
   place is the sea's, at zero.

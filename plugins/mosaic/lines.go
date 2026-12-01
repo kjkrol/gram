@@ -3,6 +3,7 @@ package mosaic
 import (
 	"cmp"
 	"errors"
+	"math"
 	"runtime"
 	"slices"
 	"strings"
@@ -11,6 +12,7 @@ import (
 	"github.com/kjkrol/aabbworld/geom"
 	"github.com/kjkrol/gram/internal/f32"
 	"github.com/kjkrol/gram/plugins/board/mapfile"
+	"github.com/kjkrol/gram/plugins/mosaic/site"
 	roads "github.com/kjkrol/gram/plugins/roads/site"
 )
 
@@ -95,13 +97,22 @@ func KeepLines(m Map, n *roads.Network, dir, name string, b Baking) error {
 	if rank == nil {
 		rank = LineRank
 	}
-	for _, s := range n.Stretches {
+	// a road on a deck runs at the deck's height, not the ground's under it
+	decks := map[int]*site.Deck{}
+	if off := m.held(n).off; off != nil {
+		for i := range off.Decks {
+			if d := &off.Decks[i]; !d.Tube {
+				decks[d.Stretch] = d
+			}
+		}
+	}
+	for i, s := range n.Stretches {
 		if s.Across.Half() <= 0 {
 			continue
 		}
 		if r := rank(s.Highway); r > 0 {
 			put(s.Path, traced{half: s.Across.Half(), rank: min(r, mapfile.LineRanks-1),
-				kind: Carriageway, under: s.Level < 0 || tunnelled(s.Tags)})
+				kind: Carriageway, under: s.Level < 0 || tunnelled(s.Tags), deck: decks[i]})
 		}
 	}
 	var streams []mapfile.Feature
@@ -230,6 +241,27 @@ type traced struct {
 	kind  Kind
 	// how far along its line the stretch starts, a line under the ground's alone
 	along float32
+	// the deck the road runs on over the ground, nil none: the line runs at its height
+	deck *site.Deck
+}
+
+// deckHeight is a deck's height over the place of its path nearest a place
+func deckHeight(d *site.Deck, at geom.Vec) float32 {
+	best, along, run := float32(math.Inf(1)), float32(0), float32(0)
+	for i := 1; i < len(d.Path); i++ {
+		a, v := d.Path[i-1], d.Path[i].Sub(d.Path[i-1])
+		long := f32.Hypot(v.X, v.Y)
+		if long == 0 {
+			continue
+		}
+		t := min(max(((at.X-a.X)*v.X+(at.Y-a.Y)*v.Y)/(long*long), 0), 1)
+		q := geom.NewVec(a.X+v.X*t, a.Y+v.Y*t)
+		if e := f32.Hypot(q.X-at.X, q.Y-at.Y); e < best {
+			best, along = e, run+long*t
+		}
+		run += long
+	}
+	return d.Height(along, 0)
 }
 
 // tunnelled reports whether a road's tags say it runs in a tunnel, a building's passage aside
@@ -270,6 +302,11 @@ func keepTileLines(l *mapfile.File, m Map, finest int, dir string, col, row int,
 	var out []mapfile.LinePiece
 	for _, t := range lines {
 		run := t.along
+		height := height
+		if d := t.deck; d != nil {
+			ground := height
+			height = func(at geom.Vec) float32 { return max(deckHeight(d, at), ground(at)) }
+		}
 		for i := 1; i < len(t.path); i++ {
 			out = piecesOf(out, t.path[i-1], t.path[i], height, mapfile.LinePiece{Half: t.half,
 				Rank: t.rank, Water: t.water, Under: t.under, Kind: uint8(t.kind), Along: run})

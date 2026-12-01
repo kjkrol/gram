@@ -11,6 +11,7 @@ import (
 	"github.com/kjkrol/aabbworld/geom"
 	"github.com/kjkrol/gram/internal/f32"
 	"github.com/kjkrol/gram/plugins/board/mapfile"
+	"github.com/kjkrol/gram/plugins/mosaic/site"
 )
 
 // linedFlat is testdata/flat with a stream running across its road, a primary road south of
@@ -174,5 +175,52 @@ func TestAStreamsUpstreamIsTheWatercourseRunningDownIntoIt(t *testing.T) {
 	}
 	if a, b := up[4][1], up[5][1]; a > 200.01 || b > 200.01 {
 		t.Errorf("the loop's lines have %g and %g m upstream", a, b)
+	}
+}
+
+// Told at the ground's height, a viaduct's line from afar dipped into the valley under it.
+func TestALineFromAfarRunsAtItsBridgesHeight(t *testing.T) {
+	m, dir := bakedDecks(t, true)
+	held := m.filled().held(m.Roads)
+	var deck *site.Deck
+	for i := range held.off.Decks {
+		if d := &held.off.Decks[i]; !d.Tube {
+			deck = d
+		}
+	}
+	if deck == nil {
+		t.Fatal("the level has no deck")
+	}
+	read, err := mapfile.Load(os.DirFS(dir), "level.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines, err := read.LinesOf(mapfile.Overview, 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// the middle of the bridge, over the road it crosses
+	mid := geom.NewVec(200, 296)
+	want, under := deckHeight(deck, mid), held.Far(mid)
+	if want < under+1 {
+		t.Fatalf("the deck stands %.2f over the ground under it", want-under)
+	}
+	found := false
+	for _, p := range lines {
+		d := p.To.Sub(p.From)
+		long := f32.Hypot(d.X, d.Y)
+		// the bridge runs north, the road under it east
+		if p.Under || long == 0 || f32.Abs(d.X) > 1 || segDist(mid, p.From, p.To) > 0.5 {
+			continue
+		}
+		k := ((mid.X-p.From.X)*d.X + (mid.Y-p.From.Y)*d.Y) / (long * long)
+		found = true
+		if h := p.Heights[0] + (p.Heights[1]-p.Heights[0])*k; h < want-0.3 {
+			t.Errorf("the line over the bridge's middle at %.2f, the deck at %.2f, the ground "+
+				"under it at %.2f", h, want, under)
+		}
+	}
+	if !found {
+		t.Error("no line's piece over the bridge's middle")
 	}
 }
