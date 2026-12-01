@@ -336,7 +336,7 @@ func TestCoursesOf_RunAlongTheTunnelsFloorsAlone(t *testing.T) {
 	}
 }
 
-func TestTubes_DrawAMapsStretchSeenFromOutsideAsItsFrame(t *testing.T) {
+func TestTubes_DrawAMapsStretchSeenFromOutsideAsPlainConcrete(t *testing.T) {
 	gputest.Need(t)
 	u := render.UniformsOf(map[string]any{"Ambience": []float32{0.5, 0.5, 0.5}})
 	shot := func(faces float32) []byte {
@@ -351,10 +351,10 @@ func TestTubes_DrawAMapsStretchSeenFromOutsideAsItsFrame(t *testing.T) {
 		screen.ReadPixels(pix)
 		return pix[4*(31*64+30):][:3]
 	}
-	// from above its roof is seen from outside: lit by the day as its frame, not by its lamps
-	want := float32(portal.R) / 255 * (0.5 + 0.35) * 255
+	// from above its roof is seen from outside: plain concrete in the ambient light, no lamps
+	want := float32(concrete.R) / 255 * 0.5 * 255
 	if p := shot(wallLeft | wallRight | outer); f32.Abs(float32(p[0])-want) > 3 {
-		t.Errorf("a map's stretch's roof from above %v, want its frame's grey, red %v", p, want)
+		t.Errorf("a map's stretch's roof from above %v, want its concrete, red %v", p, want)
 	}
 	if p := shot(wallLeft | wallRight); f32.Abs(float32(p[0])-want) <= 3 {
 		t.Errorf("a lattice's stretch's roof from above %v, want it as inside", p)
@@ -371,7 +371,7 @@ func TestTubes_DrawAMapsStretchSeenFromOutsideAsItsFrame(t *testing.T) {
 	screen.ReadPixels(pix)
 	for _, x := range [2]int{1, 62} {
 		if p := pix[4*(32*64+x):][:3]; f32.Abs(float32(p[0])-want) <= 3 {
-			t.Errorf("a wall seen from inside, pixel [%d 32], %v: its frame's grey", x, p)
+			t.Errorf("a wall seen from inside, pixel [%d 32], %v: as from outside", x, p)
 		}
 	}
 }

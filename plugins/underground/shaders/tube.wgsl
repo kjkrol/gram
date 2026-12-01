@@ -23,6 +23,8 @@ struct Tube {
     @location(3) @interpolate(flat) room: vec2<f32>, // how wide and how high the stretch is
     @location(4) @interpolate(flat) frame: f32,
     @location(5) @interpolate(flat) look: u32,
+    // the way out of its face where it is seen from outside (frame 2)
+    @location(6) @interpolate(flat) away: vec3<f32>,
 }
 
 const faceFloor = 0u;
@@ -130,19 +132,20 @@ fn vs_main(
     t.at = at;
     t.room = vec2<f32>(2.0 * half, clear);
     t.frame = f32((faces & framedBit) / framedBit);
-    if (faces & outerBit) != 0u && stands {
-        // the camera on the face's outer side: its eye, or in a parallel projection (no w row)
-        // the way the depth grows
-        var out = vec3<f32>(0.0, 0.0, -1.0);
+    t.away = vec3<f32>(0.0);
+    if (faces & outerBit) != 0u && stands && t.frame < 0.5 {
+        // the way out of the face, its floor and roof leaning as they climb and sink along it
+        let across = vec3<f32>(n, 0.0);
+        var out = -cross(run, across);
         switch shade {
             case 1u: {
-                out = vec3<f32>(0.0, 0.0, 1.0);
+                out = cross(run + vec3<f32>(0.0, 0.0, roofs.y - roofs.x), across);
             }
             case 2u: {
-                out = vec3<f32>(n, 0.0);
+                out = across;
             }
             case 3u: {
-                out = vec3<f32>(-n, 0.0);
+                out = -across;
             }
             case 4u: {
                 out = vec3<f32>(-d, 0.0);
@@ -152,13 +155,16 @@ fn vs_main(
             }
             default: {}
         }
+        // the camera on its outer side: its eye, or in a parallel projection (no w row) the way
+        // the depth grows
         let m = U.TubeViewProj;
         var toward = U.TubeEye - p;
         if abs(m[0].w) + abs(m[1].w) + abs(m[2].w) < 1e-9 {
             toward = vec3<f32>(m[0].z, m[1].z, m[2].z);
         }
         if dot(out, toward) > 0.0 {
-            t.frame = 1.0;
+            t.frame = 2.0;
+            t.away = normalize(out);
         }
     }
     t.look = (faces >> lookShift) & lookBits;
@@ -175,6 +181,19 @@ const lookVec4s = 5u;
 // how far apart a look's sets stand, in rooms' heights, and how thick each is
 const setEvery = 1.0;
 const setThick = 0.09;
+
+// outside is the light falling on a face of a stretch seen from outside at p, its way out n,
+// as on the ground: the distant light where the frame's shade lets it reach, the ambient light
+// and the lamps'.
+fn outside(p: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
+    let sun = lightWay();
+    var lit = 0.0;
+    if sun.z > 0.0 {
+        lit = groundShadeOf(p.xy).r;
+    }
+    return U.Ambience + U.LightColor * max(dot(n, sun), 0.0) * lit * U.LightStrength +
+        lampLightAt(p);
+}
 
 // rough is how much of the light a face of rock throws back at the point p of the world, its
 // room tall high: blotches a third of that across, and finer grain in them; a wall takes its
@@ -199,6 +218,9 @@ fn fs_main(t: Tube) -> @location(0) vec4<f32> {
     let floorOf = U.TubeLooks[k + 1u];
     let roofOf = U.TubeLooks[k + 2u];
     let sets = roofOf.w > 0.5;
+    if t.frame > 1.5 {
+        return vec4<f32>(wallsOf.rgb * outside(t.world, t.away), 1.0);
+    }
     if t.frame > 0.5 {
         // a mouth's frame in the day's light, its top the lightest
         var shade = 0.75;

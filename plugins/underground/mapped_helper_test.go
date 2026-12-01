@@ -140,6 +140,9 @@ var (
 		10: "track", 11: "crossing", 12: "steps", 13: "car park", 14: "sea", 17: "mouth"}
 )
 
+// clearLooks are the kinds the mapped world's ground is left out where it is of
+var clearLooks = map[string]bool{"mouth": true}
+
 // mapped is a world over a decked level as the island's game makes one: the topography over its
 // meshes, the map's tubes laid by the underground, the interiors keeping who is in them, and a
 // walker
@@ -204,7 +207,7 @@ func newMapped(t *testing.T, g grid.Mapped, walker geom.Vec) *mapped {
 	a := d.board.NewAtlas(8)
 	for _, name := range all {
 		look := color.RGBA{R: 110, G: 150, B: 75, A: 255}
-		if name == "mouth" {
+		if clearLooks[name] {
 			look = color.RGBA{}
 		}
 		a.Add(name, render.Solid(look))
