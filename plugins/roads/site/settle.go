@@ -3,7 +3,10 @@ package site
 import (
 	"maps"
 	"math"
+	"runtime"
 	"slices"
+	"sync"
+	"sync/atomic"
 
 	"github.com/kjkrol/aabbworld/geom"
 	"github.com/kjkrol/gram/plugins/board/mapfile"
@@ -39,12 +42,20 @@ func (n *Network) settle(level int, t Table) {
 		return parent[p]
 	}
 	for changed := true; changed; {
+		var places []int
+		asked := map[int]bool{}
 		for _, si := range mine {
 			for _, pi := range n.Stretches[si].Places {
-				if _, ok := measured[pi]; !ok && n.Places[pi].Kind == Meeting {
-					measured[pi] = n.measure(pi, t)
+				if _, ok := measured[pi]; !ok && !asked[pi] && n.Places[pi].Kind == Meeting {
+					asked[pi] = true
+					places = append(places, pi)
 				}
 			}
+		}
+		found := make([]needs, len(places))
+		each(len(places), func(k int) { found[k] = n.measure(places[k], t) })
+		for k, pi := range places {
+			measured[pi] = found[k]
 		}
 		for _, si := range mine {
 			s := &n.Stretches[si]
@@ -125,8 +136,11 @@ func (n *Network) settle(level int, t Table) {
 				}
 			}
 		}
-		for j := base; j < len(n.Junctions); j++ {
-			n.shape(j, t, fits)
+		// a junction's places meet whatever becomes of the others
+		meet := make([]met, len(n.Junctions)-base)
+		each(len(meet), func(k int) { meet[k] = n.meetings(base+k, t, fits) })
+		for k := range meet {
+			n.shape(base+k, meet[k])
 		}
 		full := false
 		for _, si := range mine {
@@ -199,6 +213,21 @@ func (n *Network) gather(level int, mine []int, inner []bool, sets [][2]float32,
 			n.Junctions[j].Inner = append(n.Junctions[j].Inner, si)
 		}
 	}
+}
+
+// each runs fn for every i under count on every processor: what it works out fn keeps by i
+// alone, and reads nothing another i's writes
+func each(count int, fn func(i int)) {
+	var next atomic.Int64
+	var all sync.WaitGroup
+	for range min(runtime.GOMAXPROCS(0), count) {
+		all.Go(func() {
+			for i := int(next.Add(1)) - 1; i < count; i = int(next.Add(1)) - 1 {
+				fn(i)
+			}
+		})
+	}
+	all.Wait()
 }
 
 // measure is how far a place's corners reach along its ends

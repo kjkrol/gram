@@ -89,13 +89,12 @@ type met struct {
 	lead    map[int]float64
 }
 
-// shape works a junction's shape out: each place's meeting by the mosaic's Meet, its arms
-// ending where their stretches let them, and the meetings composed along the inner roads; a
-// junction whose outline crosses itself so takes in the stretches between two of its places
-// and is composed again, and one crossing itself still is composed with two arms meeting amid
-// them where either reaches into the other, its outline its widest loop
-func (n *Network) shape(j int, t Table, fit map[int]float64) {
-	m := n.meetings(j, t, fit)
+// shape works a junction's shape out of its places' meetings (meetings), each by the mosaic's
+// Meet, its arms ending where their stretches let them: the meetings composed along the inner
+// roads; a junction whose outline crosses itself so takes in the stretches between two of its
+// places and is composed again, and one crossing itself still is composed with two arms meeting
+// amid them where either reaches into the other, its outline its widest loop
+func (n *Network) shape(j int, m met) {
 	n.compose(j, m, false)
 	if n.Junctions[j].Refused != "" && n.swallow(j) {
 		n.compose(j, m, false)

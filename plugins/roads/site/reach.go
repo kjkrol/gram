@@ -188,18 +188,28 @@ func (n *Network) reach(kerbs []*kerbLine) {
 				s1: at[i-1]})
 		}
 	}
-	for _, kl := range kerbs {
+	// what lies across from each kerb is looked for on every processor, the kerbs told in turn
+	faced := make([][]Facing, len(kerbs))
+	narrows := make([][]bool, len(kerbs))
+	each(len(kerbs), func(i int) {
+		kl := kerbs[i]
+		steps := int(math.Floor(kl.path.total / ReachStep))
+		if steps < 1 {
+			return
+		}
+		faced[i], narrows[i] = make([]Facing, steps), make([]bool, steps)
+		for k := range steps {
+			s := (float64(k) + 0.5) * kl.path.total / float64(steps)
+			faced[i][k], narrows[i][k] = n.facing(ix, kl, s)
+		}
+	})
+	for i, kl := range kerbs {
 		total := kl.path.total
-		steps := int(math.Floor(total / ReachStep))
+		steps := len(faced[i])
 		if steps < 1 {
 			continue
 		}
-		across := make([]Facing, steps)
-		narrow := make([]bool, steps)
-		for k := range steps {
-			s := (float64(k) + 0.5) * total / float64(steps)
-			across[k], narrow[k] = n.facing(ix, kl, s)
-		}
+		across, narrow := faced[i], narrows[i]
 		evened(narrow, int(math.Round(narrowLeast/ReachStep)))
 		for k := 0; k < steps; {
 			if !narrow[k] {

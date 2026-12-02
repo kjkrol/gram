@@ -3,6 +3,8 @@ package site_test
 import (
 	"math"
 	"os"
+	"reflect"
+	"runtime"
 	"testing"
 
 	"github.com/kjkrol/gram/plugins/board/mapfile"
@@ -230,4 +232,27 @@ func rings(n *site.Network) int {
 		roots[find(p)] = true
 	}
 	return len(roots)
+}
+
+// TestNetwork_TheSameOnOneProcessorAsOnAll lays the roads of Funchal's stretch on one
+// processor and on four: the meetings, the shapes and what lies across the kerbs, worked out
+// side by side, make the same network.
+func TestNetwork_TheSameOnOneProcessorAsOnAll(t *testing.T) {
+	f, err := mapfile.Load(os.DirFS("testdata/funchal"), "level.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(1))
+	one, err := site.NewNetwork(f.Features, site.TableOf(f))
+	if err != nil {
+		t.Fatal(err)
+	}
+	runtime.GOMAXPROCS(4)
+	all, err := site.NewNetwork(f.Features, site.TableOf(f))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(one, all) {
+		t.Error("the network laid on four processors is another than on one")
+	}
 }
