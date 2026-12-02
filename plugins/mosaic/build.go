@@ -128,6 +128,17 @@ func (m Map) Lay(width, height float32) *site.Board {
 		m.tiles.Hold(0)
 		defer m.tiles.Hold(heldTiles)
 	}
+	cfg := m.laying(width, height)
+	if width <= layBlock && height <= layBlock {
+		return layOf(m.Roads, cfg)
+	}
+	return layBlocks(m.Roads, cfg, width, height)
+}
+
+// laying is what the rules lay the map's roads by over a ground width by height: its heights
+// before its roads off the ground hold them, those roads, and the ground's own points of the
+// game's
+func (m Map) laying(width, height float32) site.Config {
 	m = m.filled().held(m.Roads)
 	ground, far := m.unheld()
 	// the ground's own points of the game's, every rung of them as a part laid in full holds
@@ -135,7 +146,7 @@ func (m Map) Lay(width, height float32) *site.Board {
 	// is worked out once, the blocks round it asking it too.
 	var mu sync.Mutex
 	squares := map[geom.AABB]*reliefOf{}
-	cfg := site.Config{
+	return site.Config{
 		Ground: ground,
 		Far:    far,
 		Off:    m.off,
@@ -163,10 +174,6 @@ func (m Map) Lay(width, height float32) *site.Board {
 		Detail: detailed,
 		Plain:  plainly,
 	}
-	if width <= layBlock && height <= layBlock {
-		return layOf(m.Roads, cfg)
-	}
-	return layBlocks(m.Roads, cfg, width, height)
 }
 
 // reliefOf is a square's ground points of the game's, worked out once
@@ -188,13 +195,7 @@ var (
 // the game's, and a point takes what the block holding its cell's least point made of it, that
 // block having laid the cell with the ground round it
 func layBlocks(n *roads.Network, cfg site.Config, width, height float32) *site.Board {
-	cols, rows := int(math.Ceil(float64(width/layBlock))), int(math.Ceil(float64(height/layBlock)))
-	cores := make([]geom.AABB, cols*rows)
-	for i := range cores {
-		x, y := float32(i%cols)*layBlock, float32(i/cols)*layBlock
-		cores[i] = geom.NewAABB(geom.NewVec(x, y),
-			geom.NewVec(min(x+layBlock, width), min(y+layBlock, height)))
-	}
+	cores, cols, rows := blockCores(width, height)
 	// the blocks are laid on a few goroutines and taken a row at a time once the rows either
 	// side are laid, each let go once the rows that ask it are taken
 	workers := max(1, runtime.GOMAXPROCS(0)/2)
@@ -209,12 +210,7 @@ func layBlocks(n *roads.Network, cfg site.Config, width, height float32) *site.B
 		go func() {
 			for i := int(next.Add(1)) - 1; i < len(cores); i = int(next.Add(1)) - 1 {
 				slots <- struct{}{}
-				c, core := cfg, cores[i]
-				c.Area = geom.NewAABB(
-					geom.NewVec(max(core.TopLeft.X-layReach, 0), max(core.TopLeft.Y-layReach, 0)),
-					geom.NewVec(min(core.BottomRight.X+layReach, width),
-						min(core.BottomRight.Y+layReach, height)))
-				m.blocks[i].b = layOf(n, c)
+				m.blocks[i].b = layOne(n, cfg, cores[i], width, height)
 				close(done[i])
 			}
 		}()
@@ -237,6 +233,64 @@ func layBlocks(n *roads.Network, cfg site.Config, width, height float32) *site.B
 				<-slots
 			}
 		}
+	}
+	return m.out
+}
+
+// blockCores are the blocks a ground width by height is laid by, cols by rows of them
+func blockCores(width, height float32) (cores []geom.AABB, cols, rows int) {
+	cols, rows = int(math.Ceil(float64(width/layBlock))), int(math.Ceil(float64(height/layBlock)))
+	cores = make([]geom.AABB, cols*rows)
+	for i := range cores {
+		x, y := float32(i%cols)*layBlock, float32(i/cols)*layBlock
+		cores[i] = geom.NewAABB(geom.NewVec(x, y),
+			geom.NewVec(min(x+layBlock, width), min(y+layBlock, height)))
+	}
+	return cores, cols, rows
+}
+
+// layOne lays a block of a ground width by height with layReach round it
+func layOne(n *roads.Network, cfg site.Config, core geom.AABB,
+	width, height float32) *site.Board {
+	cfg.Area = geom.NewAABB(
+		geom.NewVec(max(core.TopLeft.X-layReach, 0), max(core.TopLeft.Y-layReach, 0)),
+		geom.NewVec(min(core.BottomRight.X+layReach, width),
+			min(core.BottomRight.Y+layReach, height)))
+	return layOf(n, cfg)
+}
+
+// layRound lays the board of the blocks of a ground width by height that reach a box, each
+// with the blocks round it, which hold the least points of the cells reaching into it: what of
+// the board lies within the box grown by layReach is as the board laid whole has it, its cells
+// numbered as they are met here.
+func layRound(n *roads.Network, cfg site.Config, width, height float32,
+	box geom.AABB) *site.Board {
+	cores, cols, rows := blockCores(width, height)
+	span := func(lo, hi float32, most int) (int, int) {
+		return min(max(int((lo-2*layReach)/layBlock), 0), most-1),
+			min(max(int((hi+2*layReach)/layBlock), 0), most-1)
+	}
+	c0, c1 := span(box.TopLeft.X, box.BottomRight.X, cols)
+	r0, r1 := span(box.TopLeft.Y, box.BottomRight.Y, rows)
+	var want []int
+	for row := r0; row <= r1; row++ {
+		for col := c0; col <= c1; col++ {
+			want = append(want, row*cols+col)
+		}
+	}
+	m := newMerging(cores, layBlock, cols, rows)
+	var all sync.WaitGroup
+	var next atomic.Int64
+	for range max(1, runtime.GOMAXPROCS(0)/2) {
+		all.Go(func() {
+			for k := int(next.Add(1)) - 1; k < len(want); k = int(next.Add(1)) - 1 {
+				m.blocks[want[k]].b = layOne(n, cfg, cores[want[k]], width, height)
+			}
+		})
+	}
+	all.Wait()
+	for _, i := range want {
+		m.take(i)
 	}
 	return m.out
 }
@@ -408,21 +462,40 @@ func maskKey(outline []geom.Vec) string {
 // lie in it and the masks that reach it: a cell may lie in several parts. A board the level's
 // tiles carry is read a part at a time instead.
 func (g *ground) layBoard() {
-	if g.board = g.m.Lay(g.width, g.height); g.board == nil {
-		return
+	if b := g.m.Lay(g.width, g.height); b != nil {
+		g.over(b)
 	}
-	for i, p := range g.board.Points {
+}
+
+// over has the ground lay a board held in memory, whatever the level's tiles carry: each part
+// is given the board's points that lie in it and the masks that reach it
+func (g *ground) over(b *site.Board) {
+	g.board = b
+	for i := range g.parts {
+		g.parts[i].points, g.parts[i].plain, g.parts[i].masks = nil, nil, nil
+	}
+	for i, p := range b.Points {
 		at := &g.parts[g.partAt(p.At)]
 		at.points = append(at.points, i)
 	}
-	for i, p := range g.board.Plain {
+	for i, p := range b.Plain {
 		at := &g.parts[g.partAt(p.At)]
 		at.plain = append(at.plain, i)
 	}
-	for i, outline := range g.board.Masks {
-		for k := range g.parts {
-			if reaches(outline, g.parts[k].box) {
-				g.parts[k].masks = append(g.parts[k].masks, i)
+	for i, outline := range b.Masks {
+		lo, hi := outline[0], outline[0]
+		for _, v := range outline {
+			lo = geom.NewVec(min(lo.X, v.X), min(lo.Y, v.Y))
+			hi = geom.NewVec(max(hi.X, v.X), max(hi.Y, v.Y))
+		}
+		// the parts the outline's box overlaps, and those it may touch along an edge
+		c0, c1 := max(int(lo.X/g.tile)-1, 0), min(int(hi.X/g.tile)+1, g.pcols-1)
+		r0, r1 := max(int(lo.Y/g.tile)-1, 0), min(int(hi.Y/g.tile)+1, g.prows-1)
+		for row := r0; row <= r1; row++ {
+			for col := c0; col <= c1; col++ {
+				if k := row*g.pcols + col; reaches(outline, g.parts[k].box) {
+					g.parts[k].masks = append(g.parts[k].masks, i)
+				}
 			}
 		}
 	}
@@ -450,7 +523,7 @@ type partBoard struct {
 func (g *ground) boardOf(i int) partBoard {
 	p := &g.parts[i]
 	var out partBoard
-	if g.m.level == nil {
+	if g.board != nil || g.m.level == nil {
 		if g.board == nil {
 			return out
 		}

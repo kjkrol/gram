@@ -194,3 +194,60 @@ func TestABoardIsKeptInTilesAlone(t *testing.T) {
 		t.Errorf("a board whose points name a group of no cell kept")
 	}
 }
+
+// TestATilesBoardIsToldItsHeightsAnew tells the points of the tile at 1, 0 other heights and a
+// step: the tile keeps them, its points, groups, mask and cell as they were; points told in
+// another place, of another kind or fewer are refused and the tile's file left as it was, as
+// are the points of a tile that keeps none.
+func TestATilesBoardIsToldItsHeightsAnew(t *testing.T) {
+	l, dir := boarded(t)
+	tile := geom.NewAABB(geom.NewVec(128, 0), geom.NewVec(256, 128))
+	was, err := l.BoardWithin(tile, rules)
+	if err != nil {
+		t.Fatal(err)
+	}
+	anew := slices.Clone(was.Points)
+	for i := range anew {
+		anew[i].Height, anew[i].Step, anew[i].Group = float32(10+i), uint32(i), 0
+	}
+	if err := mapfile.KeepBoardHeights(dir, 1, 0, rules, anew, nil); err != nil {
+		t.Fatal(err)
+	}
+	now, err := l.BoardWithin(tile, rules)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := slices.Clone(was.Points)
+	for i := range want {
+		want[i].Height, want[i].Step = float32(10+i), uint32(i)
+	}
+	if !reflect.DeepEqual(now.Points, want) || !reflect.DeepEqual(now.Masks, was.Masks) ||
+		!reflect.DeepEqual(now.Cells, was.Cells) {
+		t.Errorf("the tile told its heights anew keeps %v, %v, %v; want %v, %v, %v", now.Points,
+			now.Masks, now.Cells, want, was.Masks, was.Cells)
+	}
+	file := filepath.Join(dir, "0", "1_0", "board.bin")
+	kept, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	moved := slices.Clone(anew)
+	moved[1].At.X++
+	kind := slices.Clone(anew)
+	kind[0].Kind = 3
+	for name, points := range map[string][]mapfile.BoardPoint{"moved": moved,
+		"of another kind": kind, "fewer": anew[1:]} {
+		if err := mapfile.KeepBoardHeights(dir, 1, 0, rules, points, nil); err == nil {
+			t.Errorf("points %s told a tile and not refused", name)
+		}
+		if raw, _ := os.ReadFile(file); !slices.Equal(raw, kept) {
+			t.Errorf("points %s refused, and the tile's file is another", name)
+		}
+	}
+	if err := mapfile.KeepBoardHeights(dir, 0, 2, rules, anew, nil); err == nil {
+		t.Error("points told a tile that keeps none and not refused")
+	}
+	if err := mapfile.KeepBoardHeights(dir, 0, 2, rules, nil, nil); err != nil {
+		t.Errorf("no points told a tile that keeps none: %v", err)
+	}
+}

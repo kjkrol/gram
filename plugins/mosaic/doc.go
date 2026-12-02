@@ -65,6 +65,14 @@
 // ([Storeyed]):
 // the bake's last step, and alone over a level baked before ([KeepStoreys]).
 //
+// A level baked before is baked anew an area at a time ([BakeArea]) where the rules have moved
+// its heights and nothing else: the board of the windows the area reaches is laid again with
+// the board round them, and their tiles are told its heights, the ground's meshes and their
+// cells' heights as a bake of the whole would tell them, the cells the level's own under their
+// numbers; a board that differs in anything else is refused and the level baked whole. The
+// network it is laid of is the level's own features' ([RoadsOf]). What is told from afar stays
+// till it is written again ([KeepAfar], [KeepLines]).
+//
 // A level's coastlines end the ground on their line, the sea beyond lying at zero, no cell of
 // the game's moved, and tell the sea's surf how far off the shore it lies as far as 20 m out: a
 // scene asking a longer reach has it stop there.

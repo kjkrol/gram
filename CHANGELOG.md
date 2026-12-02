@@ -3,6 +3,12 @@
 ## Unreleased
 
 **Added**
+- `mosaic.BakeArea`: a level baked before is baked anew an area at a time where the rules
+  moved its heights alone: the board of the windows the area reaches laid again with the board
+  round them, their tiles told the board's heights (`mapfile.KeepBoardHeights`), the ground's
+  meshes and their cells' heights as a bake of the whole tells them, to a byte, the cells the
+  level's own under their numbers; a board that differs in anything else is refused.
+  `mosaic.RoadsOf` is the network a level's own features give.
 - `forest`: a forest far off stands of its trees where no sheet of the world stands in for
   them (a level's meshes): the trees its stands plant, the same places, kinds and turns, kept
   by sector on the GPU and drawn as cards of their bodies in the cutout pass (in their
@@ -289,6 +295,9 @@
   storey's at its ways'.
 
 **Fixed**
+- `board/mapfile`: a part of a level's manifest told again (its ground's, its lines', its
+  storeys') stays where it stood among the others: a level whose storeys are written twice is
+  the same file to a byte.
 - `mosaic/site`: a tube whose room a road of the ground lay in, where the ground rises too
   little over it, is sunk under that road, its mouths as deep as the roads going on from them
   can be lowered to them, each in a cutting falling off at 12 % (`Deck.Sunk`, `Deck.Short`,
@@ -530,6 +539,9 @@
   tiles. `DefaultTolerances` is `Baking`'s.
 
 **Improved**
+- `roads/site.NewNetwork`: the meetings of the places, the junctions' and what lies across
+  each kerb are worked out on every processor, the same network: an island's of 26 000
+  stretches in 1 min 45 s where it took 4 min on eight.
 - `board`: a mapped grid's walk worked out twice as fast, to the same bits: the pieces of an
   outline lying off a place's reach are passed by their boxes.
 - `navigation`: a hierarchy of several classes reads a step through a passage wider than its

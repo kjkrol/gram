@@ -668,8 +668,9 @@ const footShort = 0.001
 
 // pair has each pair of neighbours share the portal the lesser of the two worked out: the other
 // tells its ends the other way round, as long and its kerb the other way up, and each its feet
-// along its own line
-func pair(cells []*baked, byID []*baked) {
+// along its own line. A neighbour byID has none of, a cell found elsewhere, is left as its
+// cell told it.
+func pair(cells []*baked, byID func(uint32) *baked) {
 	for _, b := range cells {
 		c := &b.cell
 		for j := range c.Neighbours {
@@ -677,7 +678,10 @@ func pair(cells []*baked, byID []*baked) {
 			if nb.ID > c.ID {
 				continue
 			}
-			o := byID[nb.ID]
+			o := byID(nb.ID)
+			if o == nil {
+				continue
+			}
 			for jj := range o.cell.Neighbours {
 				if on := o.cell.Neighbours[jj]; on.ID == c.ID {
 					nb.Portal = [2]geom.Vec{on.Portal[1], on.Portal[0]}

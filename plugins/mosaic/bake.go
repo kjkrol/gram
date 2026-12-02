@@ -289,6 +289,13 @@ func newBaking(m Map, n *roads.Network, width, height float32, b Baking) (*bakin
 	if err != nil {
 		return nil, err
 	}
+	return bakingOver(m, n, width, height, b, board), nil
+}
+
+// bakingOver is a level being baked over a board: the whole of it, or what of it the windows
+// to be baked are laid with
+func bakingOver(m Map, n *roads.Network, width, height float32, b Baking,
+	board *site.Board) *baking {
 	k := &baking{m: m, n: n, b: b, width: width, height: height, board: board,
 		tiles: m.level, least: make([]geom.Vec, len(board.Cells)),
 		box: make([]geom.AABB, len(board.Cells)), has: make([]bool, len(board.Cells)),
@@ -351,7 +358,7 @@ func newBaking(m Map, n *roads.Network, width, height float32, b Baking) (*bakin
 		}
 		k.wider[wy*k.cols+wx] = need
 	}
-	return k, nil
+	return k
 }
 
 func (k *baking) windowOf(at geom.Vec) (int, int) {
@@ -1272,7 +1279,7 @@ func (k *baking) keepCells(dir string) error {
 			all = append(all, b)
 		}
 	}
-	pair(all, byID)
+	pair(all, func(id uint32) *baked { return byID[id] })
 	for _, t := range tiles {
 		cs := k.cells[t]
 		out := make([]mapfile.Cell, len(cs))

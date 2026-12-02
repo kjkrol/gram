@@ -277,6 +277,9 @@ and its bake read it a tile at a time and work none of it out. What is kept is t
 points, never its cells' shapes: a reader puts the points on its plane and the plane makes the
 same cells of the same points. `mapfile.CutBoard(dir, "level.yaml", board)` writes one into a level in tiles,
 `File.Boarded(rules)` says whether a level has one, `File.BoardWithin(box, rules)` reads it.
+`mapfile.KeepBoardHeights(dir, col, row, rules, points, plain)` writes a tile's points their
+heights and steps anew where a map maker lays an area of the board again, and refuses points
+that are not the tile's own in place, kind and order.
 
 ```
 out/

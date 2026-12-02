@@ -422,6 +422,60 @@ func CutBoard(dir, name string, b *Board) error {
 	return os.WriteFile(manifest, text, 0o644)
 }
 
+// KeepBoardHeights writes anew the heights and the steps of the points the tile of the finest
+// tier at a column and row keeps of the board of the level in tiles in dir, laid by the rules
+// of the version rules: points and plain are the tile's own in its order, each where it stood
+// and what it was, its group the caller's to tell. A board that differs in anything else is
+// refused and the tile left as it was.
+func KeepBoardHeights(dir string, col, row int, rules uint32, points, plain []BoardPoint) error {
+	file := filepath.Join(dir, "0", fmt.Sprintf("%d_%d", col, row), boardFile)
+	raw, err := os.ReadFile(file)
+	if errors.Is(err, fs.ErrNotExist) {
+		if len(points)+len(plain) == 0 {
+			return nil
+		}
+		return fmt.Errorf("board: %s: %d points told of a tile that keeps none", file,
+			len(points)+len(plain))
+	}
+	if err != nil {
+		return err
+	}
+	b, err := decodeBoard(raw)
+	if err != nil {
+		return fmt.Errorf("board: %s: %w", file, err)
+	}
+	if b.rules != rules {
+		return fmt.Errorf("board: %s: %w", file, rulesRefused(b.rules, rules))
+	}
+	for _, told := range [2]struct {
+		kept, anew []BoardPoint
+	}{{b.points, points}, {b.plain, plain}} {
+		if len(told.kept) != len(told.anew) {
+			return fmt.Errorf("board: %s: %d points told where the tile keeps %d", file,
+				len(told.anew), len(told.kept))
+		}
+		for i := range told.kept {
+			k, p := &told.kept[i], told.anew[i]
+			if k.At != p.At || k.Kind != p.Kind || k.Drawn != p.Drawn || k.Keep != p.Keep ||
+				k.From != p.From {
+				return fmt.Errorf("board: %s: the point at %v is told other than the tile "+
+					"keeps it at %v", file, p.At, k.At)
+			}
+		}
+	}
+	for i := range points {
+		b.points[i].Height, b.points[i].Step = points[i].Height, points[i].Step
+	}
+	for i := range plain {
+		b.plain[i].Height, b.plain[i].Step = plain[i].Height, plain[i].Step
+	}
+	data, err := b.encode()
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(file, data, 0o644)
+}
+
 // boardedManifest is a manifest of a level in tiles saying the rules its board was laid by
 func boardedManifest(raw []byte, rules uint32) ([]byte, error) {
 	return tilesSaying(raw, "board", map[string]uint32{"rules": rules})
@@ -470,13 +524,18 @@ func saying(raw []byte, part, key string, value any) ([]byte, error) {
 		}
 	}
 	flow(&said)
+	at := -1
 	for i := 0; i+1 < len(m.Content); i += 2 {
 		if m.Content[i].Value == key {
-			m.Content = append(m.Content[:i], m.Content[i+2:]...)
+			at = i + 1
 			break
 		}
 	}
-	m.Content = append(m.Content, &yaml.Node{Kind: yaml.ScalarNode, Value: key}, &said)
+	if at < 0 {
+		m.Content = append(m.Content, &yaml.Node{Kind: yaml.ScalarNode, Value: key}, nil)
+		at = len(m.Content) - 1
+	}
+	m.Content[at] = &said
 	var b bytes.Buffer
 	enc := yaml.NewEncoder(&b)
 	enc.SetIndent(2)

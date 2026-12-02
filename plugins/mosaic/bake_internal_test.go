@@ -805,7 +805,8 @@ func TestAPairOfNeighboursSharesThePortalTheLesserWorkedOut(t *testing.T) {
 		Neighbours: []mapfile.Neighbour{{ID: 0, Portal: [2]geom.Vec{v(0, 0.01), v(10, 0)},
 			Width: 9.99, Kerb: -0.12}}},
 		runs: [][]geom.Vec{{v(0, 0.01), v(10, 0)}}}
-	pair([]*baked{b, a}, []*baked{a, b})
+	byID := []*baked{a, b}
+	pair([]*baked{b, a}, func(id uint32) *baked { return byID[id] })
 	want := mapfile.Neighbour{ID: 0, Portal: [2]geom.Vec{v(0, 0), v(10, 0)}, Width: 10,
 		Kerb: -0.1, Feet: [2]float32{5, 15}}
 	if got := b.cell.Neighbours[0]; got != want {
