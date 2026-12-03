@@ -57,7 +57,8 @@ func (m *Mosaic) Through(c cell.ID, from geom.Vec, i int, to geom.Vec,
 // nearest from along it to the stretch's feet where they lie ahead or behind, then across onto
 // the neighbour's line within its own feet, the walk in there; a cell of no line is crossed
 // straight, by its middle where the straight way leaves it and the ways by the middle do not,
-// one is entered at the place of the stretch the walk crosses.
+// one is entered at the place of the stretch the walk crosses, the ground's own under a road a
+// little past it.
 func (m *Mosaic) Into(c cell.ID, from geom.Vec, i int, dst []geom.Vec) []geom.Vec {
 	w := walk{dst: dst, from: len(dst), last: from}
 	at, ok := m.nearAt(c, i)
@@ -99,7 +100,60 @@ func (m *Mosaic) Into(c cell.ID, from geom.Vec, i int, dst []geom.Vec) []geom.Ve
 		}
 		return w.end(y.at)
 	}
+	if m.over[c] && !m.over[n] {
+		// off a road's cell onto the ground's own under it, whose edge the road's cell holds
+		return w.end(m.past(c, s.via(out, out), s))
+	}
 	return w.end(s.via(out, out))
+}
+
+// enterPast is how far past the stretch a walk off a road's cell onto the ground's own ends,
+// metres: a walker standing on the stretch is on the road
+const enterPast = 0.3
+
+// past is a place of the stretch s of c's outline moved enterPast off it, out of c
+func (m *Mosaic) past(c cell.ID, x geom.Vec, s stretch) geom.Vec {
+	// the stretch's piece x lies on, the nearest
+	best, way := f32.Inf(1), geom.Vec{}
+	for k := range s.pieces() {
+		a, b := s.piece(k)
+		ab := b.Sub(a)
+		l := f32.Hypot(ab.X, ab.Y)
+		if l == 0 {
+			continue
+		}
+		if d := offPiece(x, a, b); d < best {
+			best, way = d, geom.NewVec(ab.X/l, ab.Y/l)
+		}
+	}
+	if best == f32.Inf(1) {
+		return x
+	}
+	out := geom.NewVec(-way.Y*enterPast, way.X*enterPast)
+	if m.within(c, geom.NewVec(x.X+out.X/8, x.Y+out.Y/8)) {
+		out = geom.NewVec(-out.X, -out.Y)
+	}
+	return geom.NewVec(x.X+out.X, x.Y+out.Y)
+}
+
+// within reports whether p lies inside c's outline, its rings crossed by a ray towards +x
+func (m *Mosaic) within(c cell.ID, p geom.Vec) bool {
+	in := false
+	first := uint32(0)
+	if r := m.rings[c]; r > 0 {
+		first = m.ends[r-1]
+	}
+	for _, end := range m.ends[m.rings[c]:m.rings[c+1]] {
+		ring := m.corners[first:end]
+		first = end
+		for i, j := 0, len(ring)-1; i < len(ring); j, i = i, i+1 {
+			a, b := ring[i], ring[j]
+			if (a.Y > p.Y) != (b.Y > p.Y) && p.X < (b.X-a.X)*(p.Y-a.Y)/(b.Y-a.Y)+a.X {
+				in = !in
+			}
+		}
+	}
+	return in
 }
 
 // toward is where on next's line within feet a walk from p goes, onto it, else p
@@ -743,4 +797,46 @@ func nearest(line []geom.Vec, p geom.Vec, lo, hi float32) onLine {
 		return onLine{at: line[0]}
 	}
 	return best
+}
+
+// Across is how long a walk across c is from the place at in it to where it goes out: the
+// stretch c shares with its out-th neighbour, at the place Leaves tells, or the place to where
+// out is -1; straight where the way keeps within c, else by its middle.
+func (m *Mosaic) Across(c cell.ID, at geom.Vec, out int, to geom.Vec) float32 {
+	if c >= cell.ID(len(m.kinds)) {
+		return 0
+	}
+	if out >= 0 {
+		a, b := m.Portal(c, out)
+		if q := nearestOnPiece(at, a, b); m.clear(c, at, q) {
+			return f32.Hypot(q.X-at.X, q.Y-at.Y)
+		}
+		to = nearestOnPiece(m.middles[c], a, b)
+	} else if m.clear(c, at, to) {
+		return f32.Hypot(to.X-at.X, to.Y-at.Y)
+	}
+	mid := m.middles[c]
+	return f32.Hypot(mid.X-at.X, mid.Y-at.Y) + f32.Hypot(to.X-mid.X, to.Y-mid.Y)
+}
+
+// Leaves is the place of the stretch c shares with its out-th neighbour a walk from the place
+// at in c leaves it by: the nearest, or the nearest c's middle where the straight way to that
+// leaves c.
+func (m *Mosaic) Leaves(c cell.ID, at geom.Vec, out int) geom.Vec {
+	a, b := m.Portal(c, out)
+	if q := nearestOnPiece(at, a, b); m.clear(c, at, q) {
+		return q
+	}
+	return nearestOnPiece(m.middles[c], a, b)
+}
+
+// nearestOnPiece is the place of the piece from a to b nearest p
+func nearestOnPiece(p, a, b geom.Vec) geom.Vec {
+	d := b.Sub(a)
+	l := d.X*d.X + d.Y*d.Y
+	if l == 0 {
+		return a
+	}
+	t := min(max(((p.X-a.X)*d.X+(p.Y-a.Y)*d.Y)/l, 0), 1)
+	return geom.NewVec(a.X+d.X*t, a.Y+d.Y*t)
 }

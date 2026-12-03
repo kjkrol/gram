@@ -86,6 +86,17 @@ type Mapped interface {
 	// Feet are how far along c's Way from its start the stretch it shares with its i-th
 	// neighbour lies beside it, the least and the greatest; zeros where c has no Way.
 	Feet(c cell.ID, i int) (from, to float32)
+	// Overlaid reports whether the roads' cells lie over the ground's own, a level's roads laid
+	// as bands of their own.
+	Overlaid() bool
+	// Across is how long a walk across c is from the place at in it to where it goes out: the
+	// stretch c shares with its out-th neighbour, at the place Leaves tells, or the place to
+	// where out is -1; straight where the way keeps within c, else by its middle.
+	Across(c cell.ID, at geom.Vec, out int, to geom.Vec) float32
+	// Leaves is the place of the stretch c shares with its out-th neighbour a walk from the
+	// place at in c leaves it by: the nearest, or the nearest c's middle where the straight way
+	// to that leaves c.
+	Leaves(c cell.ID, at geom.Vec, out int) geom.Vec
 	// Rise is how steep the step from from to its neighbour to is at its steeper leg, from
 	// from's middle to where it crosses the stretch the two share or on to to's; 0 for no step.
 	Rise(from, to cell.ID) float32

@@ -314,3 +314,30 @@ func TestAStepIsAsSteepAsItsSteeperLeg(t *testing.T) {
 		}
 	}
 }
+
+func TestACellIsCrossedFromAPlaceStraightOrByItsMiddleWhereTheWayLeavesIt(t *testing.T) {
+	m := hairpin(t)
+	at := geom.NewVec(30, 10)
+	// to the lower arm's start, its 0-th neighbour's stretch, within the arm
+	if got := m.Across(0, at, 0, geom.Vec{}); got != 20 {
+		t.Errorf("across to the lower arm's start: %g, want 20", got)
+	}
+	if got := m.Leaves(0, at, 0); got != geom.NewVec(10, 10) {
+		t.Errorf("leaves to the lower arm's start at %v, want (10,10)", got)
+	}
+	// to the upper arm's start the straight way crosses the gap: round by the bend's middle
+	want := math.Hypot(33, 3) + math.Hypot(53, 1)
+	if got := m.Across(0, at, 1, geom.Vec{}); math.Abs(float64(got)-want) > 0.01 {
+		t.Errorf("across to the upper arm's start: %g, want %g", got, want)
+	}
+	if got := m.Leaves(0, at, 1); got != geom.NewVec(10, 14) {
+		t.Errorf("leaves to the upper arm's start at %v, want (10,14)", got)
+	}
+	if got := m.Across(0, at, -1, geom.NewVec(30, 16)); math.Abs(float64(got)-2*math.Hypot(33,
+		3)) > 0.01 {
+		t.Errorf("across to a place over the gap: %g, want %g", got, 2*math.Hypot(33, 3))
+	}
+	if got := m.Across(0, at, -1, geom.NewVec(50, 10)); got != 20 {
+		t.Errorf("across to a place along the arm: %g, want 20", got)
+	}
+}

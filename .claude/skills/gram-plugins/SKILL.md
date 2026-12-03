@@ -1969,9 +1969,18 @@ a level's board (`Map.Lay`), counts it (`CensusOf`) and bakes its ground into th
     cells run up to 48 m and where room is short those linked are spread evenly along the
     road (first come, a walker went 55 m along a pavement to leave it). A deck's head lands
     in the road's end cell because that cell is a neighbour of the ground's past its end.
-    Open: a route is priced from middle to middle of cells, so over the ground's own, 90 m
-    across, a walker sent into a field may be led round by a road or swing at the edge of
-    two cells.
+    A route over an overlaid level is priced as its cells are crossed (the user's rule,
+    2026-12-03: the entry point, then straight to each other wall, "i tyle"): each cell's entry
+    point is carried in the search's reads (`read.entry`, `entryOf`: where the walk across the
+    cell before leaves it, `Mapped.Leaves`), the first from the unit's place, the last to its
+    goal's (`Finder.Placed`, set by `spacing`'s `find` and the routes' drawing, key of the
+    answers to 2 m). Segment to segment (each wall's nearest points) was tried: the walls of
+    90 m cells let a route slide along them for nothing and it wandered over the fields. A
+    cell with storeys is priced middle to middle as its storey steps are (`storeyed`), a
+    crossed cell to its middle before such a step: priced by crossings the ground under a
+    bridge undercut the deck and the walker crawled along its rail aiming under it. The
+    hierarchies' builds (`Forward(s, s)`, no places) keep the old prices. On the old board
+    (strips cut into the ground) the rule is off: its walks along lines strayed under it.
   - A tunnel's mouth is open in every bake (the user, 2026-12-03, in anger: never a black
     portal, the tube's inside at once, as the square shows it): `mouth` lays the headwall
     alone, as high as the ground behind it. The surface of kind `Mouth` a game had to paint

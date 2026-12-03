@@ -80,6 +80,17 @@ type Finder struct {
 
 	// a map's own cells, whose storeys are stepped onto, along and off as their nodes lead
 	mapped grid.Mapped
+	// on a map's own cells, where a search sets off from and ends at (Placed)
+	placing placing
+}
+
+// placing is where a search on a map's own cells sets off from and ends at, its cells priced as
+// they are crossed (Placed); and the farthest any cell's outline lies from its middle, which the
+// estimate of what is left of a route is lessened by
+type placing struct {
+	on          bool
+	start, goal geom.Vec
+	reach       float64
 }
 
 // Level is which level of its goal cell a route ends on; a goal of one level takes any.
@@ -178,7 +189,8 @@ const (
 )
 
 // New is a Finder over g that respects terrain, its pacing and occupancy. No step costs less
-// than its length, so the grid's Distance never overestimates.
+// than its length, so the grid's Distance never overestimates; on a map's own cells a placed
+// search's estimate (Placed) never does either.
 func New(g grid.Grid, terrain cell.Terrain, pacing Pacing, occupancy cell.Occupancy) *Finder {
 	p := &Finder{grid: g, terrain: terrain, occupancy: occupancy, span: g.CellSpan()}
 	p.lattice, _ = grid.LatticeOf(g)
@@ -193,11 +205,87 @@ func New(g grid.Grid, terrain cell.Terrain, pacing Pacing, occupancy cell.Occupa
 	p.cells, _ = terrain.(cellPassages)
 	p.plain = hpastar.NewSolver(graph.Implicit[cell.ID]{
 		Forward:   p.plainFrom,
-		Heuristic: g.Distance,
+		Heuristic: p.estimate,
 		Index:     p.slot,
 		Size:      g.CellCount() + 1,
 	}).Search()
 	return p
+}
+
+// Placed has the searches on a map's own cells whose roads lie over the ground's (Overlaid),
+// till it is called again, price each cell as it is crossed: from start in the first, to goal
+// in the last (zero, its middle), each other from where the walk came into it, straight where
+// the way keeps within the cell; off, from middle to middle again.
+func (p *Finder) Placed(start, goal geom.Vec, on bool) {
+	p.placing.on = on && p.mapped != nil && p.mapped.Overlaid()
+	p.placing.start, p.placing.goal = start, goal
+	if p.placing.on && p.placing.reach == 0 {
+		p.placing.reach = p.farthest()
+	}
+}
+
+// farthest is how far any cell's outline lies from its middle at the most, a map's own cells'
+func (p *Finder) farthest() float64 {
+	far := float32(0)
+	for o := range p.grid.CellCount() {
+		c := cell.ID(o)
+		mid := p.grid.CellCenter(c)
+		p.mapped.Rings(c, func(ring []geom.Vec) {
+			for _, v := range ring {
+				far = max(far, f32.Hypot(v.X-mid.X, v.Y-mid.Y))
+			}
+		})
+	}
+	return float64(far)
+}
+
+// estimate is what is left of a route from a to b at the least: the distance of their middles,
+// in a placed search from anywhere in a to the goal's place
+func (p *Finder) estimate(a, b cell.ID) float64 {
+	if !p.placing.on {
+		return p.grid.Distance(a, b)
+	}
+	d := p.grid.CellCenter(a).Sub(p.placing.goal)
+	return max(0, float64(f32.Hypot(d.X, d.Y))-p.placing.reach)
+}
+
+// entryOf is where a placed search came into from's cell, reached from prev: the start's place
+// at its start, where the walk across prev's cell leaves it into from's where prev was crossed
+// too, else from's middle; kept for the steps on from from's
+func (p *Finder) entryOf(from, prev node, rf *read) geom.Vec {
+	rf.entry = p.grid.CellCenter(from.c)
+	if from == prev {
+		rf.entry = p.placing.start
+	} else if rp := p.at(prev.c); prev.level == ground && rp.has&hasEntry != 0 &&
+		!p.storeyed(rp) {
+		for i := range p.grid.Degree(prev.c) {
+			if n, ok := p.grid.Toward(prev.c, i); ok && n == from.c {
+				rf.entry = p.mapped.Leaves(prev.c, rp.entry, i)
+				break
+			}
+		}
+	}
+	rf.has |= hasEntry
+	return rf.entry
+}
+
+// crossing is what crossing from's cell on level costs in a placed search, come into it at the
+// place at and left by its out-th neighbour's stretch into to, or to place where out is -1: its
+// kind's rate on the way, or the share the strategy gives a step out of it into to over a
+// relief; false where that refuses it
+func (p *Finder) crossing(from cell.ID, level uint8, at geom.Vec, out int, to cell.ID,
+	place geom.Vec) (float64, bool) {
+	length := float64(p.mapped.Across(from, at, out, place))
+	rf := p.at(from)
+	k := p.stepAt(rf, level)
+	if !p.sloped || k.graded {
+		return length * k.rate, true
+	}
+	share := p.pacing.Pace(from, to, p.kindOn(rf, level, false), cell.Level(level), p.domain)
+	if share <= 0 {
+		return 0, false
+	}
+	return length / share, true
 }
 
 // Reads has p search through terrain, pacing and, made WithLevels, levels from now on: the same
@@ -279,7 +367,7 @@ func (p *Finder) WithLevels(levels Levels) *Finder {
 	p.stepped = p.leveledFrom
 	p.leveled = hpastar.NewSolver(graph.Implicit[node]{
 		Forward:   p.stepped,
-		Heuristic: func(a, b node) float64 { return p.grid.Distance(a.c, b.c) },
+		Heuristic: func(a, b node) float64 { return p.estimate(a.c, b.c) },
 		Index:     p.nodeSlot,
 		Size:      cell.Levels*p.grid.CellCount() + 2,
 	}).Search()
@@ -376,7 +464,11 @@ func (p *Finder) Find(
 	p.decks, p.storeys, p.entity = 0, 0, entity
 	p.begin(domain)
 	p.as(body)
+	if p.placing.on && p.placing.goal == (geom.Vec{}) {
+		p.placing.goal = p.grid.CellCenter(to)
+	}
 	if p.levels == nil {
+		p.goal = to
 		// the start, then as many steps as dst holds
 		if cap(p.path) < len(dst)+1 {
 			p.path = make([]cell.ID, len(dst)+1)
@@ -560,6 +652,10 @@ func (p *Finder) plainFrom(from, prev cell.ID,
 	buf []graph.Transition[cell.ID]) []graph.Transition[cell.ID] {
 	p.expansions++
 	buf = buf[:0]
+	var at geom.Vec
+	if p.placing.on {
+		at = p.entryOf(node{from, ground}, node{prev, ground}, p.at(from))
+	}
 	for i := range p.grid.Degree(from) {
 		n, ok := p.grid.Toward(from, i)
 		if !ok || n == prev || p.fenced(from, n, ground) || !p.fits(from, n, ground, p.body) {
@@ -577,6 +673,15 @@ func (p *Finder) plainFrom(from, prev cell.ID,
 			continue
 		}
 		cost, ok := p.price(from, rn, k, ground, c.diagonal)
+		if ok && p.placing.on {
+			cost, ok = p.crossing(from, ground, at, i, n, geom.Vec{})
+			// the goal's cell crossed to its place from where the walk comes into it
+			if last := 0.0; ok && n == p.goal {
+				last, ok = p.crossing(n, ground, p.mapped.Leaves(from, at, i), -1, n,
+					p.placing.goal)
+				cost += last
+			}
+		}
 		if !ok {
 			continue
 		}
@@ -624,10 +729,25 @@ func (p *Finder) leveledFrom(from, prev node,
 	if from.level == goal {
 		return buf
 	}
-	if from.c == p.goal && p.end.takes(from.level) {
-		buf = append(buf, graph.Transition[node]{To: node{p.goal, goal}})
-	}
 	rf := p.at(from.c)
+	// on a map's own cells a placed search prices a cell of the ground with no storey as it is
+	// crossed from where it was come into; every other step from middle to middle, a crossed
+	// cell to its middle before it
+	crossed := p.placing.on && from.level == ground && !p.storeyed(rf)
+	var at geom.Vec
+	if crossed {
+		at = p.entryOf(from, prev, rf)
+	}
+	if from.c == p.goal && p.end.takes(from.level) {
+		var cost float64
+		ok := true
+		if crossed {
+			cost, ok = p.crossing(from.c, ground, at, -1, from.c, p.placing.goal)
+		}
+		if ok {
+			buf = append(buf, graph.Transition[node]{To: node{p.goal, goal}, Cost: cost})
+		}
+	}
 	for i := range p.grid.Degree(from.c) {
 		n, ok := p.grid.Toward(from.c, i)
 		if !ok || n == prev.c || p.blocked != nil && p.blocked(n) {
@@ -637,13 +757,26 @@ func (p *Finder) leveledFrom(from, prev node,
 		c := p.cornerOf(from.c, n, i)
 		cut := c.diagonal && p.cutOff(c)
 		for _, level := range p.levelsOf(rn) {
-			if cost, ok := p.step(from, rf, rn, level, c, cut); ok {
+			cost, ok := p.step(from, rf, rn, level, c, cut)
+			switch {
+			case !ok || !crossed:
+			case level == ground && !p.storeyed(rn):
+				cost, ok = p.crossing(from.c, ground, at, i, n, geom.Vec{})
+			default:
+				var to float64
+				to, ok = p.crossing(from.c, ground, at, -1, n, p.grid.CellCenter(from.c))
+				cost += to
+			}
+			if ok {
 				buf = append(buf, graph.Transition[node]{To: node{n, level}, Cost: cost})
 			}
 		}
 	}
 	return buf
 }
+
+// storeyed reports whether r's cell has a storey making a level of it beside its ground
+func (p *Finder) storeyed(r *read) bool { return len(p.levelsOf(r)) > 1 }
 
 // step is what the step from from onto rn's cell on level costs, rf from's cell, c the corner
 // it cuts and cut whether that is cut off; false where the step is refused

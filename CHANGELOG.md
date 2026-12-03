@@ -12,6 +12,14 @@
   ground standing as high over its floor as its portal or by a road passing over it; what of
   its line runs before and after is a road in a cutting at the tube's floor, its banks ending
   on a face either side of the portal.
+- `navigation`, `board/grid`: on a level whose roads lie over the ground's cells
+  (`grid.Mapped.Overlaid`) a unit's route is priced as its cells are crossed: from the unit's
+  place in the first, to its goal's place in the last, each other from where the walk came into
+  it straight to the stretch it leaves by, round by the cell's middle where the straight way
+  leaves it (`Mapped.Across`, `Leaves`, `pathfind.Finder.Placed`); a cell with storeys and the
+  steps onto and off them from middle to middle as before. A walk off a road's cell onto the
+  ground under it ends a little past their stretch, and a road's cell is the one a place over
+  both lies in.
 - `mosaic`: the lanes of a road laid as bands are lined at the close and standard scales, on
   the ground and on a bridge: an unbroken line along the middle of an even number of lanes,
   dashes between two others, an unbroken line inside either edge; in the paint a level's

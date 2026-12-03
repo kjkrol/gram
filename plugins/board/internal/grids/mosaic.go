@@ -28,8 +28,10 @@ type Mosaic struct {
 	heights       []float32
 	boxes         []geom.AABB
 	kinds         []uint8
-	// by cell whether it is a road's, which may lie over the ground's own cells
-	over []bool
+	// by cell whether it is a road's lying over the ground's own cells, a level's roads laid as
+	// bands of their own, and whether the level's are
+	over     []bool
+	overlaid bool
 	// by cell the first of its line's places in ways
 	way  []uint32
 	ways []geom.Vec
@@ -265,7 +267,6 @@ func newMosaic(all []*mapfile.Cell, width, height float32) (*Mosaic, error) {
 	m.portals = make([][2]geom.Vec, 0, nears)
 	for i, c := range all {
 		m.anchors[i], m.boxes[i], m.kinds[i] = c.Anchor, c.Box, c.Kind
-		m.over[i] = c.Stretch >= 0 || c.Junction >= 0
 		for _, r := range c.Rings {
 			for _, k := range r {
 				m.corners = append(m.corners, k.At)
@@ -287,8 +288,41 @@ func newMosaic(all []*mapfile.Cell, width, height float32) (*Mosaic, error) {
 	m.ran, m.stretched = make([]atomic.Bool, n), make([]atomic.Bool, n)
 	m.index()
 	m.centre()
+	m.overlay(all)
 	return m, nil
 }
+
+// overlay marks the roads' cells lying over the ground's own: a level's whose first road's cell
+// has its middle within a cell of no road
+func (m *Mosaic) overlay(all []*mapfile.Cell) {
+	road := func(c *mapfile.Cell) bool { return c.Stretch >= 0 || c.Junction >= 0 }
+	first := slices.IndexFunc(all, road)
+	if first < 0 {
+		return
+	}
+	p := all[first].Middle
+	if p.X < 0 || p.Y < 0 || p.X >= m.width || p.Y >= m.height {
+		return
+	}
+	x, y := int(p.X/IndexSide), int(p.Y/IndexSide)
+	i := min(y, m.rows-1)*m.cols + min(x, m.cols-1)
+	for _, c := range m.inSquare[m.squares[i]:m.squares[i+1]] {
+		if !road(all[c]) && holds(m.boxes[c], p) && m.within(cell.ID(c), p) {
+			m.overlaid = true
+			break
+		}
+	}
+	if !m.overlaid {
+		return
+	}
+	for i, c := range all {
+		m.over[i] = road(c)
+	}
+}
+
+// Overlaid reports whether the roads' cells lie over the ground's own, a level's roads laid as
+// bands of their own.
+func (m *Mosaic) Overlaid() bool { return m.overlaid }
 
 // passages keeps what the level tells of the way through each cell: its middle, its line, and
 // how wide each stretch it shares with a neighbour is and where along the line it lies

@@ -589,7 +589,10 @@ func (r *Renderer) plan(m bodies.Member, from cell.ID, o *order.MoveOrder) (n in
 			}
 		}
 	}
+	// as the routing searches it: from the unit's place to its goal's
+	r.Finder.Placed(m.Pos.Center(), o.Spot, true)
 	n, found = r.Finder.Find(m.ID, m.Domain, body, from, o.Target, end, r.steps)
+	r.Finder.Placed(geom.Vec{}, geom.Vec{}, false)
 	return n, found, false
 }
 
