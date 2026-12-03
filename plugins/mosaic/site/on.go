@@ -58,6 +58,8 @@ const (
 	bedEven  = 3
 	bedLeast = 0.5
 	bedGrade = 0.12
+	// how far along a corner's kerb its bands are led from the one arm's to the other's
+	cornerLead = 12.0
 )
 
 // OnGround is what of a network lies on the ground's level, over a ground: a stretch at the
@@ -184,8 +186,23 @@ func cornersOf(j *roads.Junction) ([][]xy, []geom.Vec) {
 	}
 	for ci := range corners {
 		corners[ci] = eased(corners[ci])
+		// a place where the corner's bands begin to be led to the next arm's and one where
+		// they end, the junction's outline's too
+		if l := lineOf(corners[ci]); len(l.pts) >= 2 {
+			from, lead := leadOf(l)
+			corners[ci] = withPlaces(l, from, from+lead)
+		}
 	}
 	return corners, outlineOf(corners)
+}
+
+// leadOf is where along a corner's kerb its bands are led from the one arm's to the other's:
+// from where and how far, round the middle of the kerb's turning and no farther than
+// cornerLead, so round a long corner each arm's bands run as they are up to there, a pavement
+// the other arm lacks not thinning out all along it
+func leadOf(l *line) (from, lead float64) {
+	lead = math.Min(l.total, cornerLead)
+	return math.Max(0, math.Min(turningAt(l)-lead/2, l.total-lead)), lead
 }
 
 // outlineOf is the ring a junction's corners' kerbs make, one after another
@@ -818,8 +835,9 @@ func cornerOf(n *roads.Network, j *roads.Junction, ci int, path []xy, h *Hub) (B
 	if len(l.pts) < 2 {
 		return Bed{}, false
 	}
+	from0, lead := leadOf(l)
 	for i, p := range l.pts {
-		t := l.at[i] / l.total
+		t := math.Max(0, math.Min(1, (l.at[i]-from0)/lead))
 		var dir xy
 		switch i {
 		case 0:
@@ -850,6 +868,36 @@ func cornerOf(n *roads.Network, j *roads.Junction, ci int, path []xy, h *Hub) (B
 	}
 	unfold(&b, l)
 	return b, true
+}
+
+// turningAt is how far along a line the middle of its turning lies: each bend's place by how
+// much the line turns there; halfway along one that turns nowhere
+func turningAt(l *line) float64 {
+	var sum, all float64
+	for i := 1; i+1 < len(l.pts); i++ {
+		t := math.Abs(turned(l.pts[i].sub(l.pts[i-1]), l.pts[i+1].sub(l.pts[i])))
+		sum, all = sum+t*l.at[i], all+t
+	}
+	if all < 1e-6 {
+		return l.total / 2
+	}
+	return sum / all
+}
+
+// withPlaces are a line's places with those so far along it put in where none stands near
+func withPlaces(l *line, along ...float64) []xy {
+	out := slices.Clone(l.pts)
+	at := slices.Clone(l.at)
+	for _, s := range along {
+		k, _ := slices.BinarySearch(at, s)
+		if k < len(at) && at[k]-s < bedLeast/2 || k > 0 && s-at[k-1] < bedLeast/2 {
+			continue
+		}
+		// where a file tells a place: the same wherever it is read from
+		out = slices.Insert(out, k, xyOf(l.point(s).placed()))
+		at = slices.Insert(at, k, s)
+	}
+	return out
 }
 
 // unfold takes the loops out of a corner's bed's edges: where an edge past the kerb crosses
