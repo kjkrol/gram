@@ -41,6 +41,8 @@ type Section struct {
 	Walk  float32 `yaml:"walk"`
 	Kerb  float32 `yaml:"kerb"`
 	Verge float32 `yaml:"verge"`
+	// Green is how wide a strip of green lies between a kerb and its pavement, none for zero.
+	Green float32 `yaml:"green"`
 	// Sidewalk is where a road has its pavements when its tags say nothing, in OpenStreetMap's
 	// words (both, left, right, no); unset, both where Walk is set.
 	Sidewalk string `yaml:"sidewalk"`

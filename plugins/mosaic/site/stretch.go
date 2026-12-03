@@ -24,6 +24,8 @@ func kindOf(k roads.StripKind) Kind {
 		return Footway
 	case roads.Flight:
 		return Steps
+	case roads.Green:
+		return Green
 	}
 	return Verge
 }

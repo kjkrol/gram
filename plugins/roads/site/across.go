@@ -31,7 +31,7 @@ type StripKind uint8
 
 // The strips: a lane, a pavement by the kerb, the verge closing the road either side, a
 // pedestrian street's whole width between its verges, a track's way, a walkway, a footway's
-// whole width, and a flight of steps' whole width.
+// whole width, a flight of steps' whole width, and the green between a kerb and its pavement.
 const (
 	Lane StripKind = iota
 	Pavement
@@ -40,6 +40,7 @@ const (
 	Track
 	Walkway
 	Flight
+	Green
 )
 
 func (k StripKind) String() string {
@@ -56,6 +57,8 @@ func (k StripKind) String() string {
 		return "walkway"
 	case Flight:
 		return "flight"
+	case Green:
+		return "green"
 	}
 	return "verge"
 }
@@ -256,6 +259,11 @@ func (t Table) acrossBy(
 	// the map's right is the world's left, positive: a side's strips outward from the kerb
 	side := func(sign float32, walk bool, width float32) {
 		out := half
+		if walk && s.Green > 0 {
+			a.Strips = append(a.Strips, Strip{Kind: Green, Width: s.Green,
+				Offset: sign * (out + s.Green/2)})
+			out += s.Green
+		}
 		if walk {
 			a.Strips = append(a.Strips, Strip{Kind: Pavement, Width: width,
 				Offset: sign * (out + width/2)})
