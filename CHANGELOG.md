@@ -2,7 +2,20 @@
 
 ## Unreleased
 
+**Changed**
+- `mosaic`: a tunnel's mouth stands open onto its tube in every level: no bake lays a surface
+  over it (the kind `Mouth` stays for levels baked before), so no game paints one clear to see
+  the tube's inside; a headwall stands as high as the ground behind it.
+
 **Added**
+- `mosaic`: in a level whose roads lie as bands a tunnel is one where it is covered alone, by
+  ground standing as high over its floor as its portal or by a road passing over it; what of
+  its line runs before and after is a road in a cutting at the tube's floor, its banks ending
+  on a face either side of the portal.
+- `mosaic`: the lanes of a road laid as bands are lined at the close and standard scales, on
+  the ground and on a bridge: an unbroken line along the middle of an even number of lanes,
+  dashes between two others, an unbroken line inside either edge; in the paint a level's
+  crossings are of (`Crossing`).
 - `mosaic`: a level whose manifest says `mosaic: {roads: bands}` lays its roads of the ground
   as bands of their own over its ground, not as points of its board: the ground's cells are
   the relief's alone, whole under the roads, and a window's bake lays each stretch's bed

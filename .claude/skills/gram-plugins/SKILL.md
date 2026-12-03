@@ -1972,6 +1972,18 @@ a level's board (`Map.Lay`), counts it (`CensusOf`) and bakes its ground into th
     Open: a route is priced from middle to middle of cells, so over the ground's own, 90 m
     across, a walker sent into a field may be led round by a road or swing at the edge of
     two cells.
+  - A tunnel's mouth is open in every bake (the user, 2026-12-03, in anger: never a black
+    portal, the tube's inside at once, as the square shows it): `mouth` lays the headwall
+    alone, as high as the ground behind it. The surface of kind `Mouth` a game had to paint
+    clear is gone; a demo without that line showed a black face.
+  - A tunnel of a bands level is cut where it is covered (`open.go`, `opened` before the
+    network is built: ground 6 m over its floor, or a road passing over it): the map's tunnel
+    began 33 m before the hill covered it and stood as a box over the slope with grass in
+    its mouth. Its open ends are roads of the ground reading the tube's floor for the ground
+    within 20 m of their line (`openGround`, given to `offOf` and `OnGround` alone, the
+    terrain's own heights untouched); a cutting's banks end on a face at the portal
+    (`Bed.Faced`, `wing`). An end lowered to a tube's sunk mouth is not kept at the ground's
+    height (`bedOf`: free where its ceiling is told).
   - A bridge is on a level of its own only where it crosses a road (`levels`), and a road's
     point lying on the bridge's own line is no crossing (`meet` is strict): the demo's track
     bends 8 m off it.

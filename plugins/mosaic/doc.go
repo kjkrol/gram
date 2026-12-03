@@ -51,19 +51,18 @@
 // ground's heights there with its half width and its rank ([LineRank], [Baking]): the bake's
 // last step, and alone over a level baked before ([KeepLines]).
 //
-// The roads off the ground's level are more of the ground's meshes, no cell of the game's
-// moved (mosaic/site's [site.OffGround]): a bridge's stretch a deck, its strips across of the
-// kinds they are drawn as on the ground, a face up each kerb and down either edge, its
-// carriageway alone at the strategic scale; a junction's its middle within its outline and its
-// islands over it by their kerb; a tunnel's its mouths, a headwall across its road where it
-// opens, the mouth on it a surface of its own ([Mouth]). The map's heights are held under the
-// decks and behind the tubes' portals for everything that asks them ([Map.Off]), the ground's
-// own points chosen by the heights as they were. The level keeps how the roads off the ground
-// run through the cells under them: each connected piece of theirs within a cell a storey of it,
-// 1 to 3, its ways at their heights and where they lead, into a neighbour's storey or at its
-// head into the ground of the cell the head lies in; what does not fit is counted and told
-// ([Storeyed]):
-// the bake's last step, and alone over a level baked before ([KeepStoreys]).
+// The roads off the ground's level are more of the ground's meshes, no cell of the game's moved
+// (mosaic/site's [site.OffGround]): a bridge's stretch a deck, its strips across of the kinds they
+// are drawn as on the ground, a face up each kerb and down either edge, its carriageway alone at
+// the strategic scale; a junction's its middle within its outline and its islands over it by their
+// kerb; a tunnel's its mouths, a headwall across its road where it opens, as high as the ground
+// behind it, the mouth in it open onto the tube. The map's heights are held under the decks and
+// behind the tubes' portals for everything that asks them ([Map.Off]), the ground's own points
+// chosen by the heights as they were. The level keeps how the roads off the ground run through the
+// cells under them: each connected piece of theirs within a cell a storey of it, 1 to 3, its ways
+// at their heights and where they lead, into a neighbour's storey or at its head into the ground of
+// the cell the head lies in; what does not fit is counted and told ([Storeyed]): the bake's last
+// step, and alone over a level baked before ([KeepStoreys]).
 //
 // A level whose manifest says so (mosaic: {roads: bands}) lays its roads of the ground as
 // bands of their own, no cell of the ground's moved by them: its board is the ground's alone,
@@ -76,7 +75,11 @@
 // numbered after the ground's and lying over them: a bed's carriageway and each side's
 // pavement cut along it, a junction's ground cut by its arms, each a neighbour of those along
 // and beside it and of the ground's own cells beside it, a road's end and a bridge's head of
-// the ground's past it.
+// the ground's past it. A tunnel of such a level is one where it is covered alone, by ground
+// standing as high over its floor as its portal or by a road passing over it: what of its
+// line runs before and after is a road in a cutting at the tube's floor, its banks ending on
+// a face either side of the portal. The lanes are lined where a line is seen, at the close and
+// standard scales, in the crossings' paint.
 //
 // A level baked before is baked anew an area at a time ([BakeArea]) where the rules have moved
 // its heights and nothing else: the board of the windows the area reaches is laid again with
