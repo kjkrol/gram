@@ -65,6 +65,14 @@
 // ([Storeyed]):
 // the bake's last step, and alone over a level baked before ([KeepStoreys]).
 //
+// A level whose manifest says so (mosaic: {roads: bands}) lays its roads of the ground as
+// bands of their own, no cell of the ground's moved by them: its board is the ground's alone,
+// and the bake lays each stretch's bed and each junction's ground (mosaic/site's
+// [site.OnGround]) into the surface in the ground's place, level across and their edges their
+// lines', a bank from a road's edge out to the ground, under it where it falls and a lip over
+// it where it rises, a wall where it meets none within 12 m; a deck is a bridge's then, on
+// piers, leaving the ground on the road's bank run on under it.
+//
 // A level baked before is baked anew an area at a time ([BakeArea]) where the rules have moved
 // its heights and nothing else: the board of the windows the area reaches is laid again with
 // the board round them, and their tiles are told its heights, the ground's meshes and their

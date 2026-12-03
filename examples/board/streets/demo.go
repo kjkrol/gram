@@ -78,16 +78,16 @@ func main() {
 	}
 	props := game.Props{
 		Title: "gram board streets",
-		Description: "Rolling ground laid as a mosaic, a valley and a hill, and six kinds of road " +
-			"lying on it as bands of their own, level across and smooth along, each on a bank " +
-			"down or up to the ground: a street with pavements, an avenue with a strip of green " +
-			"between each kerb and its pavement, a road of two lanes each way that crosses the " +
-			"valley on a bridge and the hill in a tunnel, a gravel road along the valley under " +
-			"the bridge, an asphalt road with a narrow shoulder over the hill and one with none. " +
-			"The ground's own cells lie whole under the roads (F10 shows the board's grid). A " +
-			"hero walks them on WSAD, over the bridge and through the tunnel; V rides him, " +
-			"behind and then inside. The cursor in a corner turns the camera, = and - draw it " +
-			"in and out; ~ shows the sectors' levels.",
+		Description: "Rolling ground laid as a mosaic, a valley and a hill, and six kinds of " +
+			"road lying on it as bands of their own, level across and smooth along, each on a " +
+			"bank down or up to the ground: a street with pavements, an avenue with a strip of " +
+			"green between each kerb and its pavement, a road of two lanes each way that " +
+			"crosses the valley on a bridge and the hill in a tunnel, a gravel road along the " +
+			"valley under the bridge, an asphalt road with a narrow shoulder over the hill and " +
+			"one with none. The ground's own cells lie whole under the roads (F10 shows the " +
+			"board's grid). A hero walks them on WSAD, over the bridge and through the tunnel; " +
+			"V rides him, behind and then inside. The cursor in a corner turns the camera, = " +
+			"and - draw it in and out; ~ shows the sectors' levels.",
 		ScreenWidth: ScreenWidth, ScreenHeight: ScreenHeight, Resizable: true,
 		TargetTPS: TPS,
 	}

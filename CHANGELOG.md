@@ -3,6 +3,21 @@
 ## Unreleased
 
 **Added**
+- `mosaic`: a level whose manifest says `mosaic: {roads: bands}` lays its roads of the ground
+  as bands of their own over its ground, not as points of its board: the ground's cells are
+  the relief's alone, whole under the roads, and a window's bake lays each stretch's bed
+  (`site.OnGround`, `site.On`, `site.Bed`: its bands across between sections along its line,
+  at a height of its own evened along it, level across) and each junction's ground into the
+  surface, the ground's own cut away under them; a bank runs from a road's edge out to the
+  ground, under it where it falls and a lip over it where it rises, a wall where it meets
+  none; a corner's bands are led by kind from one arm's to the other's; a bridge stands on
+  piers, its edges of stone, and leaves the ground on the road's bank run on under it. A
+  level laid the old way bakes to a byte as before.
+- `roads/site`, `board/mapfile`: a road's section may keep a strip of green between a kerb
+  and its pavement (`Section.Green`, `site.Green`).
+- `examples/board/streets`: rolling ground laid as a mosaic and six kinds of road lying on it
+  as bands, a bridge over a valley, a tunnel through a hill, a hero walking them
+  (`make demo-board-streets`, its level baked by `make level-board-streets`).
 - `mosaic.BakeArea`: a level baked before is baked anew an area at a time where the rules
   moved its heights alone: the board of the windows the area reaches laid again with the board
   round them, their tiles told the board's heights (`mapfile.KeepBoardHeights`), the ground's

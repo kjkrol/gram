@@ -31,7 +31,8 @@
 // [NewNetwork] reads a level's roads (board/mapfile) under its [Table], the level's numbers for
 // each highway or each kind of one ([Table.Section]: a driveway, a track of a grade), into a
 // [Network] in metres: each road's [Across] from its highway and its tags (lanes, width, one
-// way, its sidewalks; a track's way its own [Track]), the [Place]s its lines meet, end or
+// way, its sidewalks, a strip of [Green] behind a kerb where its section keeps one; a track's
+// way its own [Track]), the [Place]s its lines meet, end or
 // change their cross-section at, the [Stretch]es between, and the [Junction]s the places
 // gather into with the stretches too short to stand between them, or that their shapes leave
 // less than a metre of, each shaped: its arms' ends, the kerbs round its corners by the

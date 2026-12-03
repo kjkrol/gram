@@ -206,8 +206,9 @@ func TestTheGroundMeetsRoadsLaidAsBandsLeavingNoHole(t *testing.T) {
 						if d == 0 {
 							continue
 						}
-						u := (float64(b.Y-c.Y)*float64(p.X-c.X) + float64(c.X-b.X)*float64(p.Y-c.Y)) / d
-						v := (float64(c.Y-a.Y)*float64(p.X-c.X) + float64(a.X-c.X)*float64(p.Y-c.Y)) / d
+						px, py := float64(p.X-c.X), float64(p.Y-c.Y)
+						u := (float64(b.Y-c.Y)*px + float64(c.X-b.X)*py) / d
+						v := (float64(c.Y-a.Y)*px + float64(a.X-c.X)*py) / d
 						if u >= 0 && v >= 0 && u+v <= 1 {
 							return true
 						}
@@ -219,8 +220,9 @@ func TestTheGroundMeetsRoadsLaidAsBandsLeavingNoHole(t *testing.T) {
 					mid := geom.NewVec((a.X+b.X)/2, (a.Y+b.Y)/2)
 					l := float32(math.Hypot(float64(b.X-a.X), float64(b.Y-a.Y)))
 					sq := ms.Square
-					if n != 1 || l == 0 || mid.X < sq.TopLeft.X+0.1 || mid.X > sq.BottomRight.X-0.1 ||
-						mid.Y < sq.TopLeft.Y+0.1 || mid.Y > sq.BottomRight.Y-0.1 {
+					if n != 1 || l == 0 || mid.X < sq.TopLeft.X+0.1 ||
+						mid.X > sq.BottomRight.X-0.1 || mid.Y < sq.TopLeft.Y+0.1 ||
+						mid.Y > sq.BottomRight.Y-0.1 {
 						continue
 					}
 					tubed := false
@@ -230,8 +232,13 @@ func TestTheGroundMeetsRoadsLaidAsBandsLeavingNoHole(t *testing.T) {
 					}
 					out := geom.NewVec((b.Y-a.Y)/l*0.03, -(b.X-a.X)/l*0.03)
 					if !tubed && !(covered(mid.Add(out)) && covered(mid.Sub(out))) {
-						t.Fatalf("the ground drawn at L%d to L%d is open along the edge from %v to %v",
-							ms.Finest, ms.Coarsest, a, b)
+						t.Fatalf(
+							"the ground drawn at L%d to L%d is open along the edge from %v to %v",
+							ms.Finest,
+							ms.Coarsest,
+							a,
+							b,
+						)
 					}
 				}
 				ms.Vertices, ms.Indices = nil, nil
@@ -281,8 +288,13 @@ func TestRoadsLaidAsBandsMoveNoCellOfTheGround(t *testing.T) {
 	}
 	for k := range a {
 		if !reflect.DeepEqual(a[k], b[k]) {
-			t.Fatalf("the cell %d at %v is another under roads laid as bands:\n%+v\nwith none:\n%+v",
-				a[k].ID, a[k].Anchor, a[k], b[k])
+			t.Fatalf(
+				"the cell %d at %v is another under roads laid as bands:\n%+v\nwith none:\n%+v",
+				a[k].ID,
+				a[k].Anchor,
+				a[k],
+				b[k],
+			)
 		}
 	}
 }
@@ -306,11 +318,13 @@ func TestABridgeOverRoadsLaidAsBandsStandsOnPiersAndLeavesTheGroundOnABank(t *te
 			top := max(tr.z[0], tr.z[1], tr.z[2])
 			deck := d.Height(float32(along), 0)
 			upright := tr.at[0] == tr.at[1] || tr.at[1] == tr.at[2] || tr.at[0] == tr.at[2]
+			low := min(tr.z[0], tr.z[1], tr.z[2])
+			nearEnd := along < 12 || along > long-12
 			switch {
 			case tr.kind == Pavement && upright && along > 8 && along < long-8 &&
-				math.Abs(float64(top-(deck-deckFace))) < 0.3 && top-min(tr.z[0], tr.z[1], tr.z[2]) > 1:
+				math.Abs(float64(top-(deck-deckFace))) < 0.3 && top-low > 1:
 				piers++
-			case tr.kind == Ground && !upright && (along < 12 || along > long-12) && top > deck+0.03:
+			case tr.kind == Ground && !upright && nearEnd && top > deck+0.03:
 				t.Fatalf("the ground stands %g high under a deck %g high %g m from its end, at %v",
 					top, deck, min(along, long-along), tr.mid())
 			}

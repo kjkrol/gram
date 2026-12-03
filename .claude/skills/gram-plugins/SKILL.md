@@ -1911,6 +1911,41 @@ a level's board (`Map.Lay`), counts it (`CensusOf`) and bakes its ground into th
   the cells read back from a level): a change to it alone needs no write of the island, though
   gramap has no mode for it yet.
 
+- **Roads laid as bands** (2026-12-03, the user's word: the ground a mosaic, the roads a
+  model of their own as in Cities: Skylines, built and razed in the game later; a level's
+  `mosaic: {roads: bands}`): the board's points are the ground's alone, `site.OnGround` tells
+  the beds and the junctions' grounds, and `window` lays them into the surface (`onGround`,
+  before `offGround`). The old way is untouched: `examples/look/ground` bakes to a byte as
+  before. A unit stands on a road with no code of its own: the game reads its height from the
+  mesh. Traps met:
+  - Stitching a bank to the ground's cut edge (one polyline, through the weld and `mended`)
+    was tried and dropped: 250-700 cracks on 8 km. Cut lines nearly parallel meet 4-10 cm off
+    in float32, two cuts leave a corner twice a height step apart, a run of corners lies 2-3 cm
+    off the edge it should be put in. A bank and the ground lie over one another instead: a
+    falling bank runs on 0.3 m under the ground, a rising one a 5 cm lip over it, the ground
+    is cut 12 cm short of the foot, and a foot is told amid two sections wherever the ground
+    bends (a rising bank ending short of where it truly meets the ground left a slit of sky).
+    Holes are counted so: an edge of one triangle with a side nothing covers.
+  - The ground is cut by convex pieces, a bed's cuts across it first (`span`): cut along
+    first, what is left beside one stretch reaches along the next and is cut again by a line
+    nearly its own. No sliver is dropped (`without`): one dropped is a hole and a gap in the
+    run of corners a neighbour's edge is mended by, pinholes along a whole edge. Where roads
+    lie on the ground `mended` takes every corner standing on an edge, in height too.
+  - A road and its bank shade apart from the ground (`laidOn`, the groups of `groundUps`): a
+    bank's lean smeared a dark wedge over a triangle of the ground a hundred metres long.
+  - A corner's bands go by kind and rise or sink along it (`Section.Lifts`): matched by their
+    order an avenue's green met a street's pavement in a notch, and a verge kept kerb-high
+    round to a road with none left a wedge. A verge with no pavement on its side is the road's
+    shoulder, level with its lanes.
+  - A bank's foot is never held out to the bank's least run: at a deck's head the ground lies
+    level and then falls, and a foot clamped out drew a 30 cm lip across the carriageway. A
+    deck told plainly (L4) has no abutment: the ground taken under its whole width lay open
+    beside the carriageway alone.
+  - A bridge is on a level of its own only where it crosses a road (`levels`), and a road's
+    point lying on the bridge's own line is no crossing (`meet` is strict): the demo's track
+    bends 8 m off it.
+  - `Entities.MinSize` is whole units: a walker of a level in metres is a metre across.
+
 ## roads, with site
 
 - Made after the board and the topography (it grades through the topography's `Write`), before

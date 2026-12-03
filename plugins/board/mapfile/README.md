@@ -48,6 +48,7 @@ roads:                  # how a road of each highway lies across
     walk: 2.5           # a pavement's
     kerb: 0.15          # how high the pavement stands
     verge: 1.5          # the verge's past it
+    green: 2            # a strip of green between a kerb and its pavement; none unless set
     sidewalk: both      # where its pavements are when its tags say nothing; unset, both
 ```
 

@@ -88,7 +88,10 @@ func TestAJunctionOnTheGroundMeetsItsArmsBedsWithNoStep(t *testing.T) {
 			}
 			for _, s := range b.Sections {
 				if !slices.Contains(h.Outline, s.At[last]) {
-					t.Fatalf("a corner's kerb at %v is no corner of the junction's outline", s.At[last])
+					t.Fatalf(
+						"a corner's kerb at %v is no corner of the junction's outline",
+						s.At[last],
+					)
 				}
 				if got := h.Height(s.At[last]); got != s.Height {
 					t.Fatalf("a corner's bed at %v stands %g high, the junction's ground %g",
