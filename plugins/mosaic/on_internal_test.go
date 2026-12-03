@@ -2,13 +2,16 @@ package mosaic
 
 import (
 	"bytes"
+	"cmp"
 	"math"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/kjkrol/aabbworld/geom"
+	"github.com/kjkrol/gram/internal/f32"
 	"github.com/kjkrol/gram/lod"
 	"github.com/kjkrol/gram/plugins/board/mapfile"
 	"github.com/kjkrol/gram/plugins/mosaic/site"
@@ -250,41 +253,63 @@ func TestTheGroundMeetsRoadsLaidAsBandsLeavingNoHole(t *testing.T) {
 	}
 }
 
-func TestRoadsLaidAsBandsMoveNoCellOfTheGround(t *testing.T) {
-	cellsOf := func(dir string) []mapfile.Cell {
-		read, err := mapfile.Load(os.DirFS(dir), "level.yaml")
-		if err != nil {
-			t.Fatal(err)
+// cellsKept are the cells a baked level's tiles keep, by their numbers
+func cellsKept(t *testing.T, dir string) []mapfile.Cell {
+	t.Helper()
+	read, err := mapfile.Load(os.DirFS(dir), "level.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []mapfile.Cell
+	for row := range 3 {
+		for col := range 3 {
+			cells, err := read.CellsOf(col, row, site.Rules)
+			if err != nil {
+				t.Fatal(err)
+			}
+			out = append(out, cells...)
 		}
+	}
+	slices.SortFunc(out, func(a, b mapfile.Cell) int { return cmp.Compare(a.ID, b.ID) })
+	return out
+}
+
+func roadsCell(c *mapfile.Cell) bool { return c.Stretch >= 0 || c.Junction >= 0 }
+
+func TestRoadsLaidAsBandsMoveNoCellOfTheGround(t *testing.T) {
+	// the ground's own cells as they lie, their neighbours among themselves: the roads off
+	// the ground hold the heights, the roads' cells come after the ground's
+	ground := func(dir string) []mapfile.Cell {
+		all := cellsKept(t, dir)
 		var out []mapfile.Cell
-		for row := range 3 {
-			for col := range 3 {
-				cells, err := read.CellsOf(col, row, site.Rules)
-				if err != nil {
-					t.Fatal(err)
-				}
-				for _, c := range cells {
-					// the roads off the ground hold the heights, the cells stay where they are
-					c.Height = 0
-					for r := range c.Rings {
-						for k := range c.Rings[r] {
-							c.Rings[r][k].Height = 0
-						}
-					}
-					for k := range c.Neighbours {
-						c.Neighbours[k].Kerb = 0
-					}
-					out = append(out, c)
+		for _, c := range all {
+			if roadsCell(&c) {
+				continue
+			}
+			c.Height = 0
+			for r := range c.Rings {
+				for k := range c.Rings[r] {
+					c.Rings[r][k].Height = 0
 				}
 			}
+			var near []mapfile.Neighbour
+			for _, nb := range c.Neighbours {
+				if !roadsCell(&all[nb.ID]) {
+					nb.Kerb = 0
+					near = append(near, nb)
+				}
+			}
+			c.Neighbours = near
+			out = append(out, c)
 		}
 		return out
 	}
 	_, with := bakedBands(t, false)
 	_, bare := bakedBands(t, true)
-	a, b := cellsOf(with), cellsOf(bare)
+	a, b := ground(with), ground(bare)
 	if len(a) == 0 || len(a) != len(b) {
-		t.Fatalf("%d cells under roads laid as bands, %d with no roads", len(a), len(b))
+		t.Fatalf("%d cells of the ground under roads laid as bands, %d with no roads", len(a),
+			len(b))
 	}
 	for k := range a {
 		if !reflect.DeepEqual(a[k], b[k]) {
@@ -296,6 +321,96 @@ func TestRoadsLaidAsBandsMoveNoCellOfTheGround(t *testing.T) {
 				b[k],
 			)
 		}
+	}
+}
+
+// TestRoadsLaidAsBandsHaveCellsOfTheirOwnOverTheGrounds holds the cells of a level's roads
+// laid as bands: numbered after the ground's, each stretch of the ground's its own, every
+// neighbour told back and within a grid's room, a road walked from end to end through its
+// own cells alone, the ground's own beside it its neighbours too.
+func TestRoadsLaidAsBandsHaveCellsOfTheirOwnOverTheGrounds(t *testing.T) {
+	worked, dir := bakedBands(t, false)
+	cells := cellsKept(t, dir)
+	first := slices.IndexFunc(cells, func(c mapfile.Cell) bool { return roadsCell(&c) })
+	if first <= 0 {
+		t.Fatalf("the first of the roads' cells is the %d-th of %d", first, len(cells))
+	}
+	of := map[int32][]int{}
+	for i := range cells {
+		c := &cells[i]
+		if c.ID != uint32(i) {
+			t.Fatalf("the cell numbered %d lies %d-th", c.ID, i)
+		}
+		if roadsCell(c) != (i >= first) {
+			t.Fatalf("the cell %d of a road's: %v, the roads' cells from %d on", i, roadsCell(c),
+				first)
+		}
+		if len(c.Neighbours) > 32 {
+			t.Fatalf("the cell %d has %d neighbours", i, len(c.Neighbours))
+		}
+		grounds := 0
+		for _, nb := range c.Neighbours {
+			back := slices.IndexFunc(cells[nb.ID].Neighbours, func(o mapfile.Neighbour) bool {
+				return o.ID == c.ID
+			})
+			if back < 0 {
+				t.Fatalf("the cell %d tells %d its neighbour, not told back", i, nb.ID)
+			}
+			if o := cells[nb.ID].Neighbours[back]; o.Portal != [2]geom.Vec{nb.Portal[1],
+				nb.Portal[0]} || o.Kerb != -nb.Kerb {
+				t.Fatalf("the cells %d and %d tell their stretch %v, %g and %v, %g", i, nb.ID,
+					nb.Portal, nb.Kerb, o.Portal, o.Kerb)
+			}
+			if !roadsCell(&cells[nb.ID]) {
+				grounds++
+			}
+		}
+		if c.Stretch >= 0 {
+			of[c.Stretch] = append(of[c.Stretch], i)
+			if c.Kind == uint8(site.Lane) && grounds == 0 && len(c.Way) < 2 {
+				t.Fatalf("the lane's cell %d has no line", i)
+			}
+		}
+	}
+	for si, s := range worked.Roads.Stretches {
+		if s.Level == 0 && s.Inner < 0 && len(s.Laid()) >= 2 && len(of[int32(si)]) == 0 {
+			t.Fatalf("the stretch %d (%s) of the ground has no cell", si, s.Highway)
+		}
+	}
+	// the residential road west to east, under the bridge and over the tunnel: its lanes'
+	// cells from its one end to the other through its own cells alone
+	nearest := func(at geom.Vec) int {
+		best, near := -1, float32(math.Inf(1))
+		for i := first; i < len(cells); i++ {
+			d := cells[i].Middle.Sub(at)
+			if l := f32.Hypot(d.X, d.Y); cells[i].Kind == uint8(site.Lane) && l < near {
+				best, near = i, l
+			}
+		}
+		return best
+	}
+	from, to := nearest(geom.NewVec(30, 296)), nearest(geom.NewVec(560, 296))
+	if from < 0 || to < 0 || cells[from].Stretch != cells[to].Stretch {
+		t.Fatalf("the road's ends' cells %d and %d", from, to)
+	}
+	seen := map[int]bool{from: true}
+	for queue := []int{from}; len(queue) > 0; queue = queue[1:] {
+		for _, nb := range cells[queue[0]].Neighbours {
+			if n := int(nb.ID); !seen[n] && cells[n].Stretch == cells[from].Stretch {
+				seen[n] = true
+				queue = append(queue, n)
+			}
+		}
+	}
+	if !seen[to] {
+		t.Fatalf("the road's cell %d is not reached from %d through its own cells", to, from)
+	}
+	ground := false
+	for _, nb := range cells[from].Neighbours {
+		ground = ground || !roadsCell(&cells[nb.ID])
+	}
+	if !ground {
+		t.Fatalf("the road's first cell %d has none of the ground's own beside it", from)
 	}
 }
 

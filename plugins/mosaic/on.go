@@ -46,7 +46,7 @@ const laidOn plane.Origin = 1 << 60
 
 // BandsRules is the version of the rules a level's roads laid as bands are baked by: a level
 // baked by another is baked anew.
-const BandsRules = 3
+const BandsRules = 4
 
 // onMesh is the triangles of the roads on the ground and the ground they take: each convex
 // piece of the plane the ground's own is cut out of

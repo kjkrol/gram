@@ -1299,12 +1299,26 @@ func (k *baking) keepCells(dir string) error {
 		}
 	}
 	pair(all, func(id uint32) *baked { return byID[id] })
+	// roads laid as bands have cells of their own over the ground's, kept in the tiles their
+	// middles lie in
+	roads := map[int][]mapfile.Cell{}
+	if k.m.bands {
+		for _, b := range k.roadCells(all, next) {
+			t := k.tileOf(b.cell.Anchor)
+			if _, ok := k.cells[t]; !ok && len(roads[t]) == 0 {
+				tiles = append(tiles, t)
+			}
+			roads[t] = append(roads[t], b.cell)
+		}
+		slices.Sort(tiles)
+	}
 	for _, t := range tiles {
 		cs := k.cells[t]
-		out := make([]mapfile.Cell, len(cs))
+		out := make([]mapfile.Cell, len(cs), len(cs)+len(roads[t]))
 		for i, b := range cs {
 			out[i] = b.cell
 		}
+		out = append(out, roads[t]...)
 		slices.SortFunc(out, func(a, b mapfile.Cell) int { return cmp.Compare(a.ID, b.ID) })
 		if err := mapfile.KeepCells(dir, t%k.pcols, t/k.pcols, site.Rules, out); err != nil {
 			return err
