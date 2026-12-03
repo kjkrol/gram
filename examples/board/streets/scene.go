@@ -44,7 +44,8 @@ var cellColors = map[string]color.RGBA{
 
 func (m *mainScene) screen() *ui.Element {
 	a := m.arena
-	cam := a.cameras.Write().New(cameras.Isometrically, camera.Config{Zoom: StartZoom})
+	cam := a.cameras.Write().New(cameras.Isometrically,
+		camera.Config{Zoom: StartZoom, Follow: HeroName})
 	return ui.Layers(
 		ui.Blank().Fill(skyColor),
 		ui.Image(render.NewFeed(cam, a.world.Read(0).Picture())).

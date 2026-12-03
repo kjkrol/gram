@@ -37,3 +37,12 @@ geography:
     11: crossing
     12: steps
     13: car park
+# The roads off the ground the level's map keeps as storeys of its cells: its deck is the
+# bridge, its tube the tunnel.
+board:
+  entities:
+    - {kind: bridge, storeys: true}
+    - {kind: tunnel, storeys: true}
+# The hero, on the street west of its crossing with the avenue, [x, y] in metres.
+units:
+  - {kind: hero, name: hero, side: player, start: [200, 1236], at: [200, 1236]}
