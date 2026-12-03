@@ -122,6 +122,9 @@ func (m Map) Lay(width, height float32) *site.Board {
 	if m.Roads == nil {
 		return nil
 	}
+	if m.bands {
+		return &site.Board{}
+	}
 	// the blocks ask the heights all over themselves at once: every tile is kept read while they
 	// do, the few a level holds read again and again otherwise
 	if m.tiles != nil {

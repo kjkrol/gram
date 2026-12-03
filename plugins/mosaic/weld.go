@@ -7,6 +7,7 @@ import (
 	"github.com/kjkrol/aabbworld/geom"
 	"github.com/kjkrol/gram/plugins/board/mapfile"
 	lib "github.com/kjkrol/mosaic"
+	"github.com/kjkrol/mosaic/plane"
 )
 
 // how near two places of a surface are one, in a level file's units of a place
@@ -36,11 +37,22 @@ func welded(s lib.Mesh, step float32) []corner {
 	for v := range n {
 		heights[v] = int64(math.Round(float64(s.Positions[3*v+2]) / float64(step)))
 	}
+	roadsOn := false
+	for _, tag := range s.Tags {
+		roadsOn = roadsOn || plane.Origin(tag)&laidOn != 0
+	}
+	level := make([]float32, n)
+	for v := range n {
+		level[v] = s.Positions[3*v+2]
+	}
+	if roadsOn {
+		evenTwins(at, heights, level, walls)
+	}
 	ups := groundUps(s, at, heights, walls)
 	sides := stepSides(s, at, heights, walls)
 	out := make([]corner, n)
 	for v := range n {
-		out[v] = corner{at: at[v].vec(), height: s.Positions[3*v+2]}
+		out[v] = corner{at: at[v].vec(), height: level[v]}
 		if t := v / 3; walls[t] {
 			out[v].up = sides[t]
 		} else {
@@ -48,6 +60,36 @@ func welded(s lib.Mesh, step float32) []corner {
 		}
 	}
 	return out
+}
+
+// evenTwins has the ground's corners at one place a step of the heights apart stand at one
+// height, the lowest: cut twice, a corner comes out either side of a step's half
+func evenTwins(at []place, heights []int64, level []float32, walls []bool) {
+	by := map[place][]int{}
+	for v := range at {
+		if !walls[v/3] {
+			by[at[v]] = append(by[at[v]], v)
+		}
+	}
+	for _, vs := range by {
+		if len(vs) < 2 {
+			continue
+		}
+		slices.SortFunc(vs, func(a, b int) int { return int(heights[a] - heights[b]) })
+		low := vs[0]
+		for k := 1; k < len(vs); k++ {
+			if v := vs[k]; heights[v]-heights[vs[k-1]] <= 1 {
+				was := heights[v]
+				heights[v], level[v] = heights[low], level[low]
+				// the run goes on from the height this corner stood at
+				if k+1 < len(vs) && heights[vs[k+1]]-was <= 1 {
+					heights[vs[k+1]] = min(heights[vs[k+1]], was+1)
+				}
+			} else {
+				low = v
+			}
+		}
+	}
 }
 
 // place is a place in a level file's units
@@ -149,6 +191,7 @@ func groundUps(s lib.Mesh, at []place, heights []int64, walls []bool) [][3]float
 	type key struct {
 		at place
 		h  int64
+		of uint8
 	}
 	n := 3 * s.Triangles()
 	of := make([]int32, n)
@@ -159,8 +202,16 @@ func groundUps(s lib.Mesh, at []place, heights []int64, walls []bool) [][3]float
 			continue
 		}
 		f := face(s.Positions[9*t : 9*t+9])
+		// a road's own surfaces and its banks shade apart from the ground beside them
+		var group uint8
+		if tag := plane.Origin(s.Tags[t]); tag&laidOn != 0 {
+			group = 2
+			if kindOf(s.Tags[t]) == Roadside {
+				group = 1
+			}
+		}
 		for v := 3 * t; v < 3*t+3; v++ {
-			k := key{at[v], heights[v]}
+			k := key{at[v], heights[v], group}
 			i, ok := index[k]
 			if !ok {
 				i = int32(len(sums))
@@ -361,7 +412,17 @@ type packed = [3][mapfile.VertexWords]uint32
 // mended are a mesh's triangles with every corner standing on an edge of others' put in it
 // there: a cell telling a corner where its neighbour's outline runs straight by (two sites at
 // one place cut a diagram so) leaves a crack along that edge otherwise
-func mended(tris []packed) []packed {
+func mended(tris []packed) []packed { return mendedBy(tris, mendChain) }
+
+// how many corners at the most stand on one edge to be put in it, and where roads lie on the
+// ground, whose cuts stand along an edge of the ground's every few metres of a road
+const (
+	mendChain     = 64
+	mendChainRoad = 4096
+)
+
+// mendedBy is mended with as many corners on an edge as most
+func mendedBy(tris []packed, most int) []packed {
 	type at [2]int32
 	place := func(w [mapfile.VertexWords]uint32) at {
 		return at{int32(w[0]<<8) >> 8, int32(w[1]<<8) >> 8}
@@ -404,12 +465,75 @@ func mended(tris []packed) []packed {
 		off := math.Abs(cx*dy-cy*dx) / math.Sqrt(l)
 		return s, s > 0 && s < 1 && off <= weldReach
 	}
+	// where roads lie on the ground a cut leaves slivers that weld to nothing, a gap in the
+	// run of edges along another's: every corner at the end of an edge of one triangle alone
+	// that stands on the edge from a to b is put in it, found by the squares it lies in
+	type cell [2]int32
+	cellOf := func(p at) cell { return cell{p[0] >> 8, p[1] >> 8} }
+	var held map[cell][][mapfile.VertexWords]uint32
+	if most > mendChain {
+		held = map[cell][][mapfile.VertexWords]uint32{}
+		seen := map[[mapfile.VertexWords]uint32]bool{}
+		for p, ws := range lone {
+			for _, w := range ws {
+				bare := w
+				bare[0], bare[1] = w[0]&0xffffff, w[1]&0xffffff
+				if q := place(w); !seen[bare] && q != p {
+					seen[bare] = true
+					held[cellOf(q)] = append(held[cellOf(q)], w)
+				}
+			}
+		}
+	}
+	standing := func(wa, wb [mapfile.VertexWords]uint32) [][mapfile.VertexWords]uint32 {
+		a, b := place(wa), place(wb)
+		ha, hb := float64(wa[2]&0xffff), float64(wb[2]&0xffff)
+		lo := cell{min(a[0], b[0]) >> 8, min(a[1], b[1]) >> 8}
+		hi := cell{max(a[0], b[0]) >> 8, max(a[1], b[1]) >> 8}
+		if int(hi[0]-lo[0]+1)*int(hi[1]-lo[1]+1) > 1<<16 {
+			return nil
+		}
+		type found struct {
+			w [mapfile.VertexWords]uint32
+			t float64
+		}
+		var out []found
+		for x := lo[0]; x <= hi[0]; x++ {
+			for y := lo[1]; y <= hi[1]; y++ {
+				for _, w := range held[cell{x, y}] {
+					// on the edge in height too, to a step: a corner of another surface
+					// standing over or under it is none of its own
+					t, ok := on(a, b, place(w))
+					if ok && math.Abs(ha+(hb-ha)*t-float64(w[2]&0xffff)) <= 1 {
+						out = append(out, found{w, t})
+					}
+				}
+			}
+		}
+		slices.SortFunc(out, func(p, q found) int {
+			switch {
+			case p.t < q.t:
+				return -1
+			case p.t > q.t:
+				return 1
+			}
+			return int(p.w[2]&0xffff) - int(q.w[2]&0xffff)
+		})
+		var ws [][mapfile.VertexWords]uint32
+		for k, f := range out {
+			if k > 0 && place(out[k-1].w) == place(f.w) {
+				continue
+			}
+			ws = append(ws, f.w)
+		}
+		return ws
+	}
 	// the corners standing on an edge from a to b, in order, as edges of one triangle alone
 	// lead from a to b along it
 	along := func(a, b at) [][mapfile.VertexWords]uint32 {
 		var out [][mapfile.VertexWords]uint32
 		from, s := a, 0.0
-		for range 64 {
+		for range most {
 			next, best := -1, 2.0
 			for i, w := range lone[from] {
 				if place(w) == b && len(out) > 0 {
@@ -436,6 +560,9 @@ func mended(tris []packed) []packed {
 				continue
 			}
 			cs := along(a, b)
+			if held != nil {
+				cs = standing(tr[e], tr[(e+1)%3])
+			}
 			if len(cs) == 0 {
 				continue
 			}

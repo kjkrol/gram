@@ -24,6 +24,7 @@ func Load(fsys fs.FS, name string) (Map, error) {
 	var own struct {
 		Apart float32 `yaml:"apart"`
 		Rungs int     `yaml:"rungs"`
+		Roads string  `yaml:"roads"`
 		Coast struct {
 			Least *float32 `yaml:"least"`
 		} `yaml:"coast"`
@@ -31,7 +32,7 @@ func Load(fsys fs.FS, name string) (Map, error) {
 	if _, err := l.Part("mosaic", &own); err != nil {
 		return Map{}, err
 	}
-	m := Map{Seed: l.Seed, Apart: own.Apart, Rungs: own.Rungs}
+	m := Map{Seed: l.Seed, Apart: own.Apart, Rungs: own.Rungs, bands: own.Roads == "bands"}
 	if l.Grounded() {
 		m.Ground = func(at geom.Vec) float32 { return l.HeightAt(at.X, at.Y) }
 	}

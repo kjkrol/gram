@@ -108,6 +108,8 @@ func (b Baking) filled(m Map) Baking {
 var bakedLevels = [][2]lod.Level{{lod.L4, lod.L4}, {lod.L2, lod.L3}}
 
 const (
+	// how many times at the most a mesh's triangles are mended where roads lie on the ground
+	mendings = 4
 	// how far past its square a mesh's triangles reach: the band two squares drawn at levels
 	// apart overlap in, the depth deciding, metres
 	meshBand float32 = 16
@@ -467,7 +469,8 @@ func (k *baking) window(g *ground, wx, wy int, dir string) error {
 		}
 	}
 	for i, lv := range bakedLevels {
-		s, ks := k.offGround(shown[i], k.stoned(shown[i], kinds[i]), core, lv)
+		s, ks := k.onGround(shown[i], k.stoned(shown[i], kinds[i]), core)
+		s, ks = k.offGround(s, ks, core, lv)
 		meshes, err := k.meshes(s, core, lv, ks)
 		if err != nil {
 			return err
@@ -572,6 +575,10 @@ func meshesOver(s lib.Mesh, squares []geom.AABB, origin func(geom.AABB) geom.Vec
 	ways *beds) ([]mapfile.GroundMesh, error) {
 	corners := welded(s, step)
 	shore := shoreOf(s, corners, step)
+	roadsOn := false
+	for _, tag := range s.Tags {
+		roadsOn = roadsOn || plane.Origin(tag)&laidOn != 0
+	}
 	grownSq := make([]geom.AABB, len(squares))
 	for i, sq := range squares {
 		grownSq[i] = grown(sq, meshBand)
@@ -624,8 +631,20 @@ func meshesOver(s lib.Mesh, squares []geom.AABB, origin func(geom.AABB) geom.Vec
 				tris = append(tris, ws)
 			}
 		}
+		// the ground cut away under a road meets its bank along more than one edge of a
+		// triangle, each mending putting one in
+		for range mendings {
+			before := len(tris)
+			if !roadsOn {
+				tris = mended(tris)
+				break
+			}
+			if tris = mendedBy(tris, mendChainRoad); len(tris) == before {
+				break
+			}
+		}
 		vs := vertices{ms: &ms}
-		for _, tr := range append(mended(tris), laid...) {
+		for _, tr := range append(tris, laid...) {
 			ways.lean(&tr, at, ms.Base, step)
 			vs.add(tr)
 		}

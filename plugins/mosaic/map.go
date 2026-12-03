@@ -32,7 +32,11 @@ type Map struct {
 	coast   *coast
 	heights func(at geom.Vec) float32
 	// the roads off the ground holding Ground and Far, and the heights before they hold them
-	off           *site.Off
+	off *site.Off
+	// whether the roads of the ground are laid as bands of their own, the board's points the
+	// ground's alone, and those roads as they are drawn
+	bands         bool
+	on            *site.On
 	bare, bareFar func(at geom.Vec) float32
 }
 

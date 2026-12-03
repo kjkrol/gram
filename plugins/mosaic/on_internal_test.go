@@ -1,0 +1,281 @@
+package mosaic
+
+import (
+	"math"
+	"os"
+	"path/filepath"
+	"reflect"
+	"testing"
+
+	"github.com/kjkrol/aabbworld/geom"
+	"github.com/kjkrol/gram/lod"
+	"github.com/kjkrol/gram/plugins/board/mapfile"
+	"github.com/kjkrol/gram/plugins/mosaic/site"
+)
+
+// bakedBands is the level of testdata/decks with its roads of the ground laid as bands, with
+// no roads at all where bare, cut into tiles of 256 m and baked a window of one part at a time
+func bakedBands(t *testing.T, bare bool) (Map, string) {
+	t.Helper()
+	src := t.TempDir()
+	for _, name := range []string{"level.yaml", "heights.png", "features.geojson"} {
+		data, err := os.ReadFile(filepath.Join("testdata/decks", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		switch {
+		case name == "level.yaml":
+			data = append(data, "\nmosaic:\n  roads: bands\n"...)
+		case name == "features.geojson" && bare:
+			data = []byte(`{"type": "FeatureCollection", "features": []}`)
+		}
+		if err := os.WriteFile(filepath.Join(src, name), data, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	dir := t.TempDir()
+	if err := Cut(os.DirFS(src), "level.yaml", dir, Cutting{Tile: 256}); err != nil {
+		t.Fatal(err)
+	}
+	worked, err := Load(os.DirFS(dir), "level.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	board := worked.Lay(decksSide, decksSide)
+	if board == nil {
+		board = &site.Board{}
+	}
+	if len(board.Points) != 0 {
+		t.Fatalf("a board of %d points of roads laid as bands", len(board.Points))
+	}
+	if err := mapfile.CutBoard(dir, "level.yaml", board.Kept()); err != nil {
+		t.Fatal(err)
+	}
+	m, err := Load(os.DirFS(dir), "level.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	side, reach := bakeSide, bakeReach
+	bakeSide, bakeReach = 256, 256
+	defer func() { bakeSide, bakeReach = side, reach }()
+	if err := Bake(m, worked.Roads, decksSide, decksSide, dir, "level.yaml",
+		Baking{}); err != nil {
+		t.Fatal(err)
+	}
+	return worked, dir
+}
+
+// footOn is how far along a path the place nearest at lies and how far off it
+func footOn(path []geom.Vec, at geom.Vec) (along, off float64) {
+	off = math.Inf(1)
+	run := 0.0
+	for k := 1; k < len(path); k++ {
+		a, b := path[k-1], path[k]
+		dx, dy := float64(b.X-a.X), float64(b.Y-a.Y)
+		l := math.Hypot(dx, dy)
+		if l == 0 {
+			continue
+		}
+		t := (float64(at.X-a.X)*dx + float64(at.Y-a.Y)*dy) / (l * l)
+		t = math.Max(0, math.Min(1, t))
+		d := math.Hypot(float64(at.X-a.X)-dx*t, float64(at.Y-a.Y)-dy*t)
+		if d < off {
+			along, off = run+t*l, d
+		}
+		run += l
+	}
+	return along, off
+}
+
+func TestRoadsLaidAsBandsLieLevelAcrossInTheGroundBaked(t *testing.T) {
+	worked, dir := bakedBands(t, false)
+	tris := bakedTriangles(t, dir, lod.L2)
+	beds := 0
+	for _, s := range worked.Roads.Stretches {
+		path := s.Laid()
+		if s.Level != 0 || len(path) < 2 {
+			continue
+		}
+		beds++
+		half := float64(s.Across.Half())
+		// the carriageway's corners by how far along the road they stand, to 2 cm
+		low, high := map[int]float32{}, map[int]float32{}
+		for _, tr := range tris {
+			if tr.kind != Carriageway || tr.at[0] == tr.at[1] || tr.at[1] == tr.at[2] ||
+				tr.at[0] == tr.at[2] {
+				continue
+			}
+			for v := range 3 {
+				along, off := footOn(path, tr.at[v])
+				if off > half+0.02 || along < 1 || along > float64(s.Length)-1 {
+					continue
+				}
+				k := int(math.Round(along * 50))
+				if _, ok := low[k]; !ok {
+					low[k], high[k] = tr.z[v], tr.z[v]
+				}
+				low[k], high[k] = min(low[k], tr.z[v]), max(high[k], tr.z[v])
+			}
+		}
+		if len(low) < 4 {
+			t.Fatalf("a road of the ground %g m long drew %d cross-sections of carriageway",
+				s.Length, len(low))
+		}
+		for k, l := range low {
+			if high[k]-l > 0.011 {
+				t.Fatalf("the carriageway %g m along a %s road stands from %g to %g high across",
+					float64(k)/50, s.Highway, l, high[k])
+			}
+		}
+	}
+	if beds == 0 {
+		t.Fatal("the level has no road on the ground")
+	}
+}
+
+func TestTheGroundMeetsRoadsLaidAsBandsLeavingNoHole(t *testing.T) {
+	worked, dir := bakedBands(t, false)
+	var tubes [][]geom.Vec
+	for _, d := range worked.Off().Decks {
+		if d.Tube {
+			tubes = append(tubes, d.Path)
+		}
+	}
+	read, err := mapfile.Load(os.DirFS(dir), "level.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	roads := 0
+	for row := range 3 {
+		for col := range 3 {
+			g, err := read.GroundOf(0, col, row)
+			if err != nil || g == nil {
+				t.Fatalf("tile %d,%d: %v", col, row, err)
+			}
+			for i := range g.Meshes {
+				if err := g.Read(i); err != nil {
+					t.Fatal(err)
+				}
+				ms := &g.Meshes[i]
+				type corner struct {
+					at geom.Vec
+					h  float32
+				}
+				at := func(k int) corner {
+					v := g.Vertex(ms, int(ms.Indices[k]))
+					if Kind(v.Kind) == Carriageway {
+						roads++
+					}
+					return corner{v.At, v.Height}
+				}
+				type side [2]corner
+				count := map[side]int{}
+				type square [2]int32
+				cover := map[square][]int{}
+				for k := 0; k+2 < len(ms.Indices); k += 3 {
+					lo, hi := at(k).at, at(k).at
+					for e := range 3 {
+						a, b := at(k+e), at(k+(e+1)%3)
+						if b.at.X < a.at.X || b.at.X == a.at.X && (b.at.Y < a.at.Y ||
+							b.at.Y == a.at.Y && b.h < a.h) {
+							a, b = b, a
+						}
+						if a != b {
+							count[side{a, b}]++
+						}
+						lo = geom.NewVec(min(lo.X, a.at.X, b.at.X), min(lo.Y, a.at.Y, b.at.Y))
+						hi = geom.NewVec(max(hi.X, a.at.X, b.at.X), max(hi.Y, a.at.Y, b.at.Y))
+					}
+					for x := int32(lo.X / 4); x <= int32(hi.X/4); x++ {
+						for y := int32(lo.Y / 4); y <= int32(hi.Y/4); y++ {
+							cover[square{x, y}] = append(cover[square{x, y}], k)
+						}
+					}
+				}
+				covered := func(p geom.Vec) bool {
+					for _, k := range cover[square{int32(p.X / 4), int32(p.Y / 4)}] {
+						a, b, c := at(k).at, at(k+1).at, at(k+2).at
+						d := float64(b.Y-c.Y)*float64(a.X-c.X) + float64(c.X-b.X)*float64(a.Y-c.Y)
+						if d == 0 {
+							continue
+						}
+						u := (float64(b.Y-c.Y)*float64(p.X-c.X) + float64(c.X-b.X)*float64(p.Y-c.Y)) / d
+						v := (float64(c.Y-a.Y)*float64(p.X-c.X) + float64(a.X-c.X)*float64(p.Y-c.Y)) / d
+						if u >= 0 && v >= 0 && u+v <= 1 {
+							return true
+						}
+					}
+					return false
+				}
+				for s, n := range count {
+					a, b := s[0].at, s[1].at
+					mid := geom.NewVec((a.X+b.X)/2, (a.Y+b.Y)/2)
+					l := float32(math.Hypot(float64(b.X-a.X), float64(b.Y-a.Y)))
+					sq := ms.Square
+					if n != 1 || l == 0 || mid.X < sq.TopLeft.X+0.1 || mid.X > sq.BottomRight.X-0.1 ||
+						mid.Y < sq.TopLeft.Y+0.1 || mid.Y > sq.BottomRight.Y-0.1 {
+						continue
+					}
+					tubed := false
+					for _, path := range tubes {
+						_, off := footOn(path, mid)
+						tubed = tubed || off < 25
+					}
+					out := geom.NewVec((b.Y-a.Y)/l*0.03, -(b.X-a.X)/l*0.03)
+					if !tubed && !(covered(mid.Add(out)) && covered(mid.Sub(out))) {
+						t.Fatalf("the ground drawn at L%d to L%d is open along the edge from %v to %v",
+							ms.Finest, ms.Coarsest, a, b)
+					}
+				}
+				ms.Vertices, ms.Indices = nil, nil
+			}
+		}
+	}
+	if roads == 0 {
+		t.Fatal("no carriageway drawn")
+	}
+}
+
+func TestRoadsLaidAsBandsMoveNoCellOfTheGround(t *testing.T) {
+	cellsOf := func(dir string) []mapfile.Cell {
+		read, err := mapfile.Load(os.DirFS(dir), "level.yaml")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []mapfile.Cell
+		for row := range 3 {
+			for col := range 3 {
+				cells, err := read.CellsOf(col, row, site.Rules)
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, c := range cells {
+					// the roads off the ground hold the heights, the cells stay where they are
+					c.Height = 0
+					for r := range c.Rings {
+						for k := range c.Rings[r] {
+							c.Rings[r][k].Height = 0
+						}
+					}
+					for k := range c.Neighbours {
+						c.Neighbours[k].Kerb = 0
+					}
+					out = append(out, c)
+				}
+			}
+		}
+		return out
+	}
+	_, with := bakedBands(t, false)
+	_, bare := bakedBands(t, true)
+	a, b := cellsOf(with), cellsOf(bare)
+	if len(a) == 0 || len(a) != len(b) {
+		t.Fatalf("%d cells under roads laid as bands, %d with no roads", len(a), len(b))
+	}
+	for k := range a {
+		if !reflect.DeepEqual(a[k], b[k]) {
+			t.Fatalf("the cell %d at %v is another under roads laid as bands:\n%+v\nwith none:\n%+v",
+				a[k].ID, a[k].Anchor, a[k], b[k])
+		}
+	}
+}
