@@ -520,3 +520,31 @@ func TestARoadPassingUnderABridgeKeepsItsBanksAndTheGroundUnderTheBridgesSlab(t 
 		t.Fatalf("%d bridges, %d corners of the ground and of banks under them", bridges, under)
 	}
 }
+
+// TestRoadsLaidAsBandsHaveTheirLinesPaintedAtTheScalesALineIsSeenAt holds the lines of a road
+// of two lanes: along its middle and inside either edge, over its carriageway by a finger's
+// width, at the standard scale; from afar none.
+func TestRoadsLaidAsBandsHaveTheirLinesPaintedAtTheScalesALineIsSeenAt(t *testing.T) {
+	_, dir := bakedBands(t, false)
+	// the residential road runs west to east along y = 296, its lanes 3 m wide
+	lines := map[int]int{}
+	for _, tr := range bakedTriangles(t, dir, lod.L2) {
+		if mid := tr.mid(); tr.kind == Crossing && mid.X > 40 && mid.X < 160 {
+			lines[int(math.Round(float64(mid.Y-296)*10))]++
+		}
+	}
+	for _, off := range []int{-27, 0, 27} {
+		if lines[off] < 4 {
+			t.Errorf("%d triangles of a line %g m off the road's middle: %v", lines[off],
+				float64(off)/10, lines)
+		}
+	}
+	if len(lines) != 3 {
+		t.Errorf("lines %v tenths of a metre off the middle of a road of two lanes", lines)
+	}
+	for _, tr := range bakedTriangles(t, dir, lod.L4) {
+		if tr.kind == Crossing {
+			t.Fatalf("a line painted on a road told from afar at %v", tr.mid())
+		}
+	}
+}

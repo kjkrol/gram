@@ -26,6 +26,10 @@ const (
 	wallHigh   = 6.0
 	mouthHigh  = 5.0
 	wallBack   = 0.05
+	// how far apart a headwall's top is told across it and how far behind it the ground it
+	// stands up to is read
+	wallStep   = 2.0
+	wallBehind = 0.3
 	// how far apart a deck's cross-sections stand along it at the most, in full and told plainly
 	deckApart  = 8.0
 	plainApart = 24.0
@@ -55,9 +59,11 @@ func (m Map) held(n *roads.Network) Map {
 	if far == nil {
 		far = ground
 	}
-	off := offOf(n, ground)
+	// a tunnel's open stretches lie at the tube's floor, which its roads read for the ground
+	roads := openGround(ground, m.openings(ground))
+	off := offOf(n, roads)
 	if m.bands {
-		m.on = site.OnGround(n, ground, off)
+		m.on = site.OnGround(n, roads, off)
 	}
 	if off == nil {
 		return m
@@ -115,7 +121,7 @@ func (k *baking) offGround(s lib.Mesh, kinds []Kind, core geom.AABB,
 	s, kinds = clearTubes(o, s, kinds, box)
 	// where the roads of the ground are laid as bands a deck is a bridge's: its edges a kerb's
 	// stone, its piers under it
-	add := offMesh{bridged: k.m.on != nil}
+	add := offMesh{bridged: k.m.on != nil, lined: lv[0] <= lod.L2}
 	var under func(geom.Vec) (float32, bool)
 	for i := range o.Decks {
 		d := &o.Decks[i]
@@ -133,7 +139,10 @@ func (k *baking) offGround(s lib.Mesh, kinds []Kind, core geom.AABB,
 		}
 		for e := range 2 {
 			if d.Mouths[e] {
-				add.mouth(d, e)
+				if under == nil {
+					under = surfaceOver(s, box)
+				}
+				add.mouth(d, e, under)
 			}
 		}
 	}
@@ -526,8 +535,10 @@ func boxReaches(path []geom.Vec, box geom.AABB) bool {
 type offMesh struct {
 	pos, up []float32
 	kinds   []Kind
-	// whether a deck's verges are drawn as its edges of stone
+	// whether a deck's verges are drawn as its edges of stone, and whether the roads' lines
+	// are painted on their lanes: at the scales a line is seen at
 	bridged bool
+	lined   bool
 }
 
 type corner3 [3]float32
@@ -687,11 +698,21 @@ func (m *offMesh) deck(d *site.Deck, full bool, under func(geom.Vec) (float32, b
 				h(i, j, b.Lift-deckFace), h(i-1, j, b.Lift-deckFace))
 		}
 	}
+	if m.bridged && m.lined {
+		// a bridge's lanes are lined as its road's on the ground are
+		bed := site.Bed{Bands: d.Bands, Junction: -1}
+		for i, s := range ss {
+			bed.Sections = append(bed.Sections, site.Section{At: places[i],
+				Height: d.Height(s, 0)})
+		}
+		paintLines(&bed, func(k Kind, a, b, c, e corner3) { m.quad(k, nil, a, b, c, e) })
+	}
 }
 
-// mouth adds a tube's portal at an end: its headwall across the road, facing out of it, and
-// the mouth on it over the carriageway
-func (m *offMesh) mouth(d *site.Deck, e int) {
+// mouth adds a tube's portal at an end: its headwall across the road, facing out of it, the
+// mouth in it open onto the tube, the wall as high as the ground standing behind it where
+// that stands higher than a headwall does
+func (m *offMesh) mouth(d *site.Deck, e int, under func(geom.Vec) (float32, bool)) {
 	s := float32(0)
 	if e == 1 {
 		s = d.Length()
@@ -710,16 +731,29 @@ func (m *offMesh) mouth(d *site.Deck, e int) {
 		right, far = min(right, es[0]), max(far, es[len(es)-1])
 	}
 	right, far = right-wallBeyond, far+wallBeyond
-	wall := func(o0, o1, h0, h1 float32, k Kind) {
-		a, b := at.Add(mul(left, o0)), at.Add(mul(left, o1))
-		ha, hb := d.Height(s, o0), d.Height(s, o1)
-		m.quad(k, &up, cornerAt(a, ha+h0), cornerAt(b, hb+h0), cornerAt(b, hb+h1),
-			cornerAt(a, ha+h1))
+	// the wall's top a way across it: a headwall's height, or the ground's just behind it
+	top := func(o float32) float32 {
+		h := d.Height(s, o) + wallHigh
+		if under != nil {
+			if g, ok := under(at.Add(mul(left, o)).Sub(mul(out, wallBehind))); ok {
+				h = max(h, g+wallOver)
+			}
+		}
+		return h
 	}
-	wall(right, -d.Half, -deckFace, wallHigh, Pavement)
-	wall(d.Half, far, -deckFace, wallHigh, Pavement)
-	wall(-d.Half, d.Half, mouthHigh, wallHigh, Pavement)
-	wall(-d.Half, d.Half, 0, mouthHigh, Mouth)
+	wall := func(o0, o1, h0 float32) {
+		parts := max(1, int(f32.Ceil((o1-o0)/wallStep)))
+		for q := range parts {
+			p0 := o0 + (o1-o0)*float32(q)/float32(parts)
+			p1 := o0 + (o1-o0)*float32(q+1)/float32(parts)
+			a, b := at.Add(mul(left, p0)), at.Add(mul(left, p1))
+			m.quad(Pavement, &up, cornerAt(a, d.Height(s, p0)+h0),
+				cornerAt(b, d.Height(s, p1)+h0), cornerAt(b, top(p1)), cornerAt(a, top(p0)))
+		}
+	}
+	wall(right, -d.Half, -deckFace)
+	wall(d.Half, far, -deckFace)
+	wall(-d.Half, d.Half, mouthHigh)
 }
 
 // hub adds a junction off the ground: its middle within its outline, its islands over it by

@@ -38,6 +38,8 @@ type Map struct {
 	bands         bool
 	on            *site.On
 	bare, bareFar func(at geom.Vec) float32
+	// the stretches of its tunnels' lines the ground does not cover, laid as roads in cuttings
+	opens []opening
 }
 
 // choosing is the heights the ground's points are chosen by: the level's own, its coasts aside
@@ -76,7 +78,7 @@ type Kind uint8
 // footway and a carriageway, and a track's way; a pedestrian crossing, a flight of steps and a
 // car park; the sea, the ground's own lying at zero or under, drawn so where a map maker tells
 // covers (Baking.Cover); a stream's water and a channel's (Baking.Water); and a tunnel's mouth
-// on its portal.
+// on its portal, which no bake lays any more: a level baked before keeps it.
 const (
 	Ground Kind = iota
 	Carriageway

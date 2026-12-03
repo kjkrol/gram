@@ -46,13 +46,102 @@ const laidOn plane.Origin = 1 << 60
 
 // BandsRules is the version of the rules a level's roads laid as bands are baked by: a level
 // baked by another is baked anew.
-const BandsRules = 4
+const BandsRules = 5
 
 // onMesh is the triangles of the roads on the ground and the ground they take: each convex
 // piece of the plane the ground's own is cut out of
 type onMesh struct {
 	offMesh
 	taken []taken
+}
+
+// A road's lines, metres: how wide one is and how far over its carriageway it lies, how long
+// a dash is and from one dash's start to the next's, how far in from the carriageway's edge
+// an edge line runs, and the narrowest carriageway that has edge lines.
+const (
+	paintWide  float32 = 0.15
+	paintOver  float32 = 0.02
+	paintDash          = 3.0
+	paintEvery         = 9.0
+	paintIn    float32 = 0.3
+	paintEdged float32 = 5.5
+)
+
+// paintLines paints the lines on a bed's lanes, each piece of one handed to band: one unbroken
+// along the middle of an even number of lanes, a dashed one between two others, and one
+// unbroken inside either edge of a carriageway wide enough; a track has none
+func paintLines(b *site.Bed, band func(k Kind, a, b, c, d corner3)) {
+	c0, c1 := -1, -1
+	for j, band := range b.Bands {
+		if band.Kind == site.Lane {
+			if c0 < 0 {
+				c0 = j
+			}
+			c1 = j
+		}
+	}
+	if c0 < 0 || len(b.Sections) < 2 {
+		return
+	}
+	lanes := c1 - c0 + 1
+	// each section's way across and how far along the bed it stands, by its lanes' middle
+	n := len(b.Sections)
+	across, along := make([]geom.Vec, n), make([]float64, n)
+	var wide float32
+	for i := range b.Sections {
+		at := b.Sections[i].At
+		d := at[c1+1].Sub(at[c0])
+		l := f32.Hypot(d.X, d.Y)
+		if l == 0 {
+			return
+		}
+		across[i], wide = mul(d, 1/l), max(wide, l)
+		if i > 0 {
+			prev := b.Sections[i-1].At
+			along[i] = along[i-1] + dist64(mul(prev[c0].Add(prev[c1+1]), 0.5),
+				mul(at[c0].Add(at[c1+1]), 0.5))
+		}
+	}
+	// a line along the edge j of the bands, so far in from it, dashed or not
+	line := func(j int, in float32, dashed bool) {
+		at := func(i int, t float32) (geom.Vec, geom.Vec, float32) {
+			a, c := &b.Sections[i-1], &b.Sections[i]
+			p := a.At[j].Add(mul(across[i-1], in))
+			q := c.At[j].Add(mul(across[i], in))
+			x := mul(across[i-1], 1-t).Add(mul(across[i], t))
+			return p.Add(mul(q.Sub(p), t)), x, a.Height + (c.Height-a.Height)*t + paintOver
+		}
+		piece := func(i int, t0, t1 float32) {
+			p, x, hp := at(i, t0)
+			q, y, hq := at(i, t1)
+			band(Crossing, cornerAt(p.Sub(mul(x, paintWide/2)), hp),
+				cornerAt(q.Sub(mul(y, paintWide/2)), hq), cornerAt(q.Add(mul(y, paintWide/2)), hq),
+				cornerAt(p.Add(mul(x, paintWide/2)), hp))
+		}
+		for i := 1; i < n; i++ {
+			s0, s1 := along[i-1], along[i]
+			if s1 <= s0 {
+				continue
+			}
+			if !dashed {
+				piece(i, 0, 1)
+				continue
+			}
+			for k := math.Floor(s0 / paintEvery); k*paintEvery < s1; k++ {
+				from, to := max(k*paintEvery, s0), min(k*paintEvery+paintDash, s1)
+				if to > from {
+					piece(i, float32((from-s0)/(s1-s0)), float32((to-s0)/(s1-s0)))
+				}
+			}
+		}
+	}
+	for j := c0 + 1; j <= c1; j++ {
+		line(j, 0, lanes%2 != 0 || j != c0+lanes/2)
+	}
+	if wide >= paintEdged {
+		line(c0, paintIn, false)
+		line(c1+1, -paintIn, false)
+	}
 }
 
 // taken is a convex piece of the plane the roads take, the way round that turns left, and the
@@ -305,8 +394,11 @@ func (m *onMesh) bed(b *site.Bed, under func(geom.Vec) (float32, bool)) {
 			m.take(a.At[j], c.At[j], c.At[j+1], a.At[j+1])
 		}
 	}
+	if m.lined && b.Junction < 0 {
+		paintLines(b, m.band)
+	}
 	for e, i := range [2]int{0, n - 1} {
-		if !b.Capped[e] {
+		if !b.Capped[e] && !b.Faced[e] {
 			continue
 		}
 		// the way out past the end: off the section next to it
@@ -321,6 +413,14 @@ func (m *onMesh) bed(b *site.Bed, under func(geom.Vec) (float32, bool)) {
 			continue
 		}
 		out := mul(d, 1/l)
+		if b.Faced[e] {
+			for side, j := range [2]int{0, last} {
+				if b.Banked[side] {
+					m.wing(under, top(i, j, edge(i, side)), feet[i][side], out)
+				}
+			}
+			continue
+		}
 		ends := make([]bankEnd, 0, last+1)
 		// every edge of the section at the higher of the bands it parts, each with a foot
 		for j := 0; j <= last; j++ {
@@ -346,6 +446,39 @@ func (m *onMesh) bed(b *site.Bed, under func(geom.Vec) (float32, bool)) {
 			m.flat(Roadside, ends[j].rim, feet[i][side], ends[j].foot)
 			m.take(sec.At[j], cuts[i][side], ends[j].cut)
 		}
+	}
+}
+
+// wing adds the face a cutting's bank ends on at a tube's mouth: upright across the cutting's
+// end from the bank, between the road's edge at rim and its foot, up to the ground standing
+// past it, the way on past the end
+func (m *onMesh) wing(under func(geom.Vec) (float32, bool), rim, foot corner3, on geom.Vec) {
+	across := geom.NewVec(foot[0]-rim[0], foot[1]-rim[1])
+	long := f32.Hypot(across.X, across.Y)
+	if long == 0 {
+		return
+	}
+	parts := max(1, int(f32.Ceil(long/wingStep)))
+	up := [3]float32{-on.X, -on.Y, 0}
+	// the bank's height and the ground's past the end, a share of the way from rim to foot
+	at := func(k int) (geom.Vec, float32, float32) {
+		t := float32(k) / float32(parts)
+		p := geom.NewVec(rim[0]+across.X*t, rim[1]+across.Y*t)
+		low := rim[2] + (foot[2]-rim[2])*t
+		high, ok := under(p.Add(mul(on, wingPast)))
+		if !ok {
+			high = low
+		}
+		return p, low, max(high+wallOver, low)
+	}
+	p0, l0, h0 := at(0)
+	for k := 1; k <= parts; k++ {
+		p1, l1, h1 := at(k)
+		if h0 > l0 || h1 > l1 {
+			m.quad(Pavement, &up, cornerAt(p0, l0), cornerAt(p1, l1), cornerAt(p1, h1),
+				cornerAt(p0, h0))
+		}
+		p0, l0, h0 = p1, l1, h1
 	}
 }
 
@@ -409,6 +542,13 @@ const (
 	abutApart float32 = 2
 	abutUnder float32 = 0.3
 	abutIn    float32 = 1
+)
+
+// A cutting's end at a tube's mouth, metres: how far apart the face its bank ends on is told
+// across it, and how far past the end the ground it stands up to is read.
+const (
+	wingStep float32 = 1
+	wingPast float32 = 0.3
 )
 
 // A deck's piers, metres: how far apart they stand along it, how far from an end of it or from
@@ -655,7 +795,7 @@ func (k *baking) onGround(s lib.Mesh, kinds []Kind, core geom.AABB,
 		return s, kinds
 	}
 	box := grown(core, onReach)
-	var add onMesh
+	add := onMesh{offMesh: offMesh{lined: lv[0] <= lod.L2}}
 	var decks []*site.Deck
 	if o := k.m.off; o != nil {
 		for i := range o.Decks {

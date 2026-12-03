@@ -35,8 +35,8 @@
 // camera draws them at lod.L4 or finer: framed at each head on the ground, walled across at a
 // dead end, a roof kept under the ground drawn over it as far as a man's height lets, what
 // stands over lower ground drawn from outside as its cover of concrete, and a frame running in
-// as far as the ground lies under its roof. A game paints the level's mouth on its portal a
-// clear look, which the topography leaves out.
+// as far as the ground lies under its roof. A mouth stands open onto the tube: a level lays no
+// surface over it.
 //
 // # A tunnel in a player's hand
 //

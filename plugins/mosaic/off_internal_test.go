@@ -172,21 +172,23 @@ func TestABakedLevelDrawsItsDeckAtItsHeightsAndItsTunnelsMouths(t *testing.T) {
 		if want.Y < ends[1-e].Y {
 			out = -1
 		}
-		mouths := 0
+		// the mouth stands open onto the tube: its headwall over it, no surface of its own
+		// across it
+		lintel := 0
 		for _, tr := range bakedTriangles(t, dir, lod.L2) {
 			mid := tr.mid()
-			if tr.kind != Mouth || f32.Abs(mid.X-want.X) > tb.Half || f32.Abs(mid.Y-want.Y) > 0.1 {
-				continue
+			if tr.kind == Mouth {
+				t.Fatalf("a surface lies over a tube's mouth at %v: %+v", mid, tr)
 			}
-			mouths++
-			if tr.at[0] != tr.at[1] && tr.at[1] != tr.at[2] && tr.at[0] != tr.at[2] ||
-				tr.up[1]*out < 0.99 {
-				t.Errorf("a mouth's triangle at %v does not stand facing out of the tube: %+v",
-					want, tr)
+			if tr.kind == Pavement && f32.Abs(mid.X-want.X) < tb.Half-0.2 &&
+				f32.Abs(mid.Y-want.Y) < 0.1 && tr.up[1]*out >= 0.99 &&
+				min(tr.z[0], tr.z[1], tr.z[2]) >= tb.Ends[e]+mouthHigh-0.05 {
+				lintel++
 			}
 		}
-		if mouths != 2 {
-			t.Errorf("the tube's mouth at its end %d, %v: %d triangles", e, want, mouths)
+		if lintel < 2 {
+			t.Errorf("the tube's headwall over its mouth at its end %d, %v: %d triangles", e, want,
+				lintel)
 		}
 	}
 }

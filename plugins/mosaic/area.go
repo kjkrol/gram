@@ -177,6 +177,8 @@ func RoadsOf(m Map) (*roads.Network, error) {
 	if err != nil {
 		return nil, err
 	}
+	bare, _ := m.unheld()
+	_, features = m.roadsOf(l, features, bare)
 	n, err := networkOf(l, features)
 	if err != nil {
 		return nil, fmt.Errorf("mosaic: %w", err)

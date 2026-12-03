@@ -33,6 +33,9 @@ type Bed struct {
 	// Capped says whether the ground meets it past its first section and its last, where it
 	// ends at no junction and goes on to no other level.
 	Capped [2]bool
+	// Faced says whether its first section and its last stand at a tube's mouth, the ground
+	// over the tube standing up past them: a cutting's banks end on a face there.
+	Faced [2]bool
 }
 
 // Section is a bed's cross-section: where its bands' edges stand from its right to its left,
@@ -411,7 +414,12 @@ func bedOf(n *roads.Network, si int, g func(xy) float32, off *Off) (Bed, bool) {
 		k := n.Places[s.Places[e]].Kind
 		free[e] = k == roads.DeadEnd || k == roads.Edge
 	}
-	lowered(along, heights, cutCeiling(off, si, float64(s.Set[0]), along, ground), bedGrade, free)
+	ceiling := cutCeiling(off, si, float64(s.Set[0]), along, ground)
+	// an end lowered to a tube's sunk mouth stands as low as the mouth
+	for e, at := range [2]int{0, len(along) - 1} {
+		free[e] = free[e] || !math.IsInf(ceiling[at], 1)
+	}
+	lowered(along, heights, ceiling, bedGrade, free)
 	for i, a := range along {
 		at, dir := l.frame(a)
 		left := dir.left()
@@ -425,7 +433,7 @@ func bedOf(n *roads.Network, si int, g func(xy) float32, off *Off) (Bed, bool) {
 	for e, first := range [2]bool{true, false} {
 		line, ok := armLineOf(n, roads.End{Stretch: si, First: first})
 		if !ok {
-			line, ok = deckLineOf(n, off, s.Places[e])
+			line, b.Faced[e], ok = deckLineOf(n, off, s.Places[e])
 		}
 		if !ok {
 			b.Capped[e] = len(n.Places[s.Places[e]].Onward) == 0
@@ -640,11 +648,11 @@ func armLineOf(n *roads.Network, e roads.End) ([2]geom.Vec, bool) {
 }
 
 // deckLineOf is the line across the end of the deck or the tube a road of the ground goes on
-// to at a place, kerb to kerb, false for a place none leaves: the road's bed ends on it, a bend
-// at the place leaving no wedge between the two
-func deckLineOf(n *roads.Network, off *Off, pi int) ([2]geom.Vec, bool) {
+// to at a place, kerb to kerb, and whether it is a tube's; false for a place none leaves: the
+// road's bed ends on it, a bend at the place leaving no wedge between the two
+func deckLineOf(n *roads.Network, off *Off, pi int) ([2]geom.Vec, bool, bool) {
 	if off == nil {
-		return [2]geom.Vec{}, false
+		return [2]geom.Vec{}, false, false
 	}
 	at := xyOf(n.Places[pi].At)
 	for _, on := range n.Places[pi].Onward {
@@ -660,11 +668,11 @@ func deckLineOf(n *roads.Network, off *Off, pi int) ([2]geom.Vec, bool) {
 				}
 				mid, dir := d.line.frame(along)
 				left := dir.left().mul(float64(d.Half))
-				return [2]geom.Vec{mid.sub(left).placed(), mid.add(left).placed()}, true
+				return [2]geom.Vec{mid.sub(left).placed(), mid.add(left).placed()}, d.Tube, true
 			}
 		}
 	}
-	return [2]geom.Vec{}, false
+	return [2]geom.Vec{}, false, false
 }
 
 // onLine is a section laid on an arm's end line, the carriageway's edges at the line's ends,
