@@ -26,13 +26,14 @@ var (
 )
 
 // levelDir is where the level lies baked: in the user's cache, in a folder named after what
-// the level holds
+// the level holds and the rules its roads are baked by
 func levelDir() (string, error) {
 	cache, err := os.UserCacheDir()
 	if err != nil {
 		return "", err
 	}
 	sum := sha256.New()
+	sum.Write([]byte{mosaic.BandsRules})
 	for _, name := range []string{"level.yaml", "heights.png", "features.geojson"} {
 		data, err := levelFiles.ReadFile("level/" + name)
 		if err != nil {

@@ -44,6 +44,10 @@ const (
 // the roads' own faces, a bank's by the banks', never by the ground's beside them
 const laidOn plane.Origin = 1 << 60
 
+// BandsRules is the version of the rules a level's roads laid as bands are baked by: a level
+// baked by another is baked anew.
+const BandsRules = 2
+
 // onMesh is the triangles of the roads on the ground and the ground they take: each convex
 // piece of the plane the ground's own is cut out of
 type onMesh struct {
