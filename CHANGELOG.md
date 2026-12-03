@@ -16,7 +16,12 @@
   up over it as cut into it; a road lowered under a bridge climbs back no steeper, its banks
   held under the bridge's slab, and ends on the line of the deck or the tube it goes on to; a
   kerb stepping across where a wide road runs on into a narrow one at a fork runs straight on
-  to the other. A level laid the old way bakes to a byte as before.
+  to the other. Roads laid as bands have cells of their own over the ground's, which stay
+  whole and unmoved: a carriageway and each side's pavement cut along a bed, a junction's
+  ground cut by its arms, neighbours along, across a kerb, at a junction and of the ground's
+  cells beside them; a mapped grid tells a road's cell where one lies over the ground's, so a
+  unit walks a road at its pace and a route keeps to roads, over a bridge and through a
+  tunnel too. A level laid the old way bakes to a byte as before.
 - `roads/site`, `board/mapfile`: a road's section may keep a strip of green between a kerb
   and its pavement (`Section.Green`, `site.Green`).
 - `examples/board/streets`: rolling ground laid as a mosaic and six kinds of road lying on it

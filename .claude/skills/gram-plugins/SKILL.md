@@ -1959,6 +1959,19 @@ a level's board (`Map.Lay`), counts it (`CensusOf`) and bakes its ground into th
     (`eased`), within the junction's own ground: a longer taper needs the arms set back, the
     library's part. A corner's edges past its kerb are cut where they cross themselves
     (`unfold`): gathered at one place they drew a roundabout's pavement out into a spike.
+  - The roads' cells (`roadcells.go`, in `keepCells` after `pair`): numbered after the
+    ground's, over them (`grids.Mosaic.cellAt` tells a road's first), strips with a `Way`,
+    a junction's ground cut into pieces by the triangles nearest each arm (more round a
+    roundabout's island). A neighbour's `Kerb` is the step at the shared edge alone, read off
+    the two outlines there, none between a road and the ground: the difference of two cells'
+    mean heights stopped a walker at a 2.4 m "kerb" on a 12 % climb. One of the ground's
+    cells has room for 30 neighbours and lies along hundreds of metres of road: the roads'
+    cells run up to 48 m and where room is short those linked are spread evenly along the
+    road (first come, a walker went 55 m along a pavement to leave it). A deck's head lands
+    in the road's end cell because that cell is a neighbour of the ground's past its end.
+    Open: a route is priced from middle to middle of cells, so over the ground's own, 90 m
+    across, a walker sent into a field may be led round by a road or swing at the edge of
+    two cells.
   - A bridge is on a level of its own only where it crosses a road (`levels`), and a road's
     point lying on the bridge's own line is no crossing (`meet` is strict): the demo's track
     bends 8 m off it.

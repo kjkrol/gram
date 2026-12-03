@@ -72,7 +72,11 @@
 // lines', a bank from a road's edge out to the ground, under it where it falls and a lip over
 // it where it rises, a wall where it meets none within 12 m; a deck is a bridge's then, on
 // piers, lying on the road's bank run on under it wherever the ground lies near under it, and
-// a road passing under it keeps its banks under its slab.
+// a road passing under it keeps its banks under its slab. Such roads have cells of their own,
+// numbered after the ground's and lying over them: a bed's carriageway and each side's
+// pavement cut along it, a junction's ground cut by its arms, each a neighbour of those along
+// and beside it and of the ground's own cells beside it, a road's end and a bridge's head of
+// the ground's past it.
 //
 // A level baked before is baked anew an area at a time ([BakeArea]) where the rules have moved
 // its heights and nothing else: the board of the windows the area reaches is laid again with
