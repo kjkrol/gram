@@ -17,6 +17,12 @@ import (
 	"github.com/kjkrol/gram/plugins/world"
 )
 
+// Roof is the light under a structure's roof: none of the sun's, a share of the sky's, and its
+// lamps' along it averaged, burning by day too. Whoever stands in one is lit by it, and so is
+// what of a level's ground a game has the topography light by it (topography.Config.Under).
+var Roof = light.Shelter{Sky: tubeSky, Lamp: [3]float32{tubeLamp[0] * tubeLit,
+	tubeLamp[1] * tubeLit, tubeLamp[2] * tubeLit}, ByDay: true}
+
 // Spec is what a kind of structure under the ground is: whom its floor carries (Allows, at Pace;
 // 0 the ground's) and how heavy they may be (Load, kg; 0 any), how wide a tunnel of it runs and
 // how much room lies over its floor, up to its roof.
@@ -178,8 +184,7 @@ func (t *Types) define(name string, spec Spec) {
 		}),
 		// a room no sun gets into, lit by its lamps as the tube is
 		comp.Const(interiors.Room{}),
-		comp.Const(light.Shelter{Sky: tubeSky, Lamp: [3]float32{tubeLamp[0] * tubeLit,
-			tubeLamp[1] * tubeLit, tubeLamp[2] * tubeLit}, ByDay: true}),
+		comp.Const(Roof),
 		comp.Const(light.Shadow{Cast: light.NoShadow}),
 		comp.Const(vision.Transparency{Value: 1}),
 		comp.Const(world.Fixed{}),

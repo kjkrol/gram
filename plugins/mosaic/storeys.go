@@ -173,7 +173,7 @@ func KeepStoreys(m Map, n *roads.Network, dir, name string, b Baking) (Storeyed,
 			counts[k] = v
 		}
 	}
-	return told, mapfile.KeepStoreyed(dir, name, counts)
+	return told, mapfile.KeepStoreyed(dir, name, counts, m.bands)
 }
 
 // cellsRead are the cells of the game's a level's tiles keep, by their numbers

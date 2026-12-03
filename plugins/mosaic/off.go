@@ -41,6 +41,10 @@ const (
 // nor the ground's to its corners, whose places a mesh's mending reads as the ground's
 const laidOff plane.Origin = 1 << 61
 
+// laidUnder marks the tag of a triangle of a tube's floor, beside laidOff: it lies under the
+// ground, where neither the sun nor a cloud reaches
+const laidUnder plane.Origin = 1 << 58
+
 // offOf is what of a network lies off the ground, which the tests of a level as it lies with
 // none hold to nil
 var offOf = site.OffGround
@@ -128,7 +132,8 @@ func (k *baking) offGround(s lib.Mesh, kinds []Kind, core geom.AABB,
 		if !boxReaches(d.Path, box) {
 			continue
 		}
-		if !d.Tube {
+		switch {
+		case !d.Tube:
 			if (lv[0] >= lod.L4 || add.bridged) && under == nil {
 				under = surfaceOver(s, box)
 			}
@@ -136,6 +141,9 @@ func (k *baking) offGround(s lib.Mesh, kinds []Kind, core geom.AABB,
 			if add.bridged && lv[0] < lod.L4 {
 				add.piers(d, k.m.on, under)
 			}
+		case add.bridged:
+			// where the roads of the ground are laid as bands a tube's floor is its road's
+			add.floor(d, lv[0] < lod.L4)
 		}
 		for e := range 2 {
 			if d.Mouths[e] {
@@ -147,9 +155,13 @@ func (k *baking) offGround(s lib.Mesh, kinds []Kind, core geom.AABB,
 		}
 	}
 	for i := range o.Hubs {
-		if h := &o.Hubs[i]; !h.Tube && boxReaches(h.Outline, box) {
-			add.hub(h, lv[0] < lod.L4)
+		h := &o.Hubs[i]
+		if !boxReaches(h.Outline, box) || h.Tube && !add.bridged {
+			continue
 		}
+		add.sunk = h.Tube
+		add.hub(h, lv[0] < lod.L4)
+		add.sunk = false
 	}
 	if len(add.kinds) == 0 {
 		return s, kinds
@@ -161,8 +173,12 @@ func (k *baking) offGround(s lib.Mesh, kinds []Kind, core geom.AABB,
 	s.Positions = append(slices.Clip(s.Positions), add.pos...)
 	s.Normals = append(slices.Clip(s.Normals), add.up...)
 	s.Tags = slices.Clip(s.Tags)
-	for _, kind := range add.kinds {
-		s.Tags = append(s.Tags, uint64(laidOff)|uint64(kind))
+	for i, kind := range add.kinds {
+		tag := uint64(laidOff) | uint64(kind)
+		if add.under[i] {
+			tag |= uint64(laidUnder)
+		}
+		s.Tags = append(s.Tags, tag)
 	}
 	if kinds != nil {
 		kinds = append(slices.Clip(kinds[:tris]), add.kinds...)
@@ -263,7 +279,7 @@ func tubeRooms(o *site.Off, box geom.AABB) []tubeRoom {
 		if !d.Tube || !boxReaches(d.Path, box) {
 			continue
 		}
-		half := d.Half + tubeBeside
+		half := walkedHalf(d) + tubeBeside
 		ss := deckStations(d, deckApart)
 		for j := 1; j < len(ss); j++ {
 			a, la := d.Along(ss[j-1])
@@ -530,11 +546,13 @@ func boxReaches(path []geom.Vec, box geom.AABB) bool {
 		hi.Y >= box.TopLeft.Y && lo.Y <= box.BottomRight.Y
 }
 
-// offMesh is the triangles of the roads off the ground: their corners, the way up at each, and
-// the kind of each triangle
+// offMesh is the triangles of the roads off the ground: their corners, the way up at each, the
+// kind of each triangle and whether it lies under the ground, as those added while sunk do
 type offMesh struct {
 	pos, up []float32
 	kinds   []Kind
+	under   []bool
+	sunk    bool
 	// whether a deck's verges are drawn as its edges of stone, and whether the roads' lines
 	// are painted on their lanes: at the scales a line is seen at
 	bridged bool
@@ -560,6 +578,7 @@ func (m *offMesh) tri(k Kind, n *[3]float32, cs ...corner3) {
 		m.up = append(m.up, up[:]...)
 	}
 	m.kinds = append(m.kinds, k)
+	m.under = append(m.under, m.sunk)
 }
 
 // quad adds the four corners' two triangles, a b c d round it
@@ -649,6 +668,35 @@ func (m *offMesh) deck(d *site.Deck, full bool, under func(geom.Vec) (float32, b
 		}
 		return
 	}
+	m.bands(d, true)
+}
+
+// floor adds a tube's floor under the ground: its road's bands, each of its kind, a face up
+// where a band stands over the next and the road's lines where they are painted; told plainly,
+// a carriageway's surface across the tube
+func (m *offMesh) floor(d *site.Deck, full bool) {
+	m.sunk = true
+	defer func() { m.sunk = false }()
+	if full && len(d.Bands) > 0 {
+		m.bands(d, false)
+		return
+	}
+	half := walkedHalf(d)
+	ss := deckStations(d, plainApart)
+	for i := 1; i < len(ss); i++ {
+		a, la := d.Along(ss[i-1])
+		b, lb := d.Along(ss[i])
+		m.quad(Carriageway, nil,
+			cornerAt(a.Add(mul(la, -half)), d.Height(ss[i-1], -half)),
+			cornerAt(b.Add(mul(lb, -half)), d.Height(ss[i], -half)),
+			cornerAt(b.Add(mul(lb, half)), d.Height(ss[i], half)),
+			cornerAt(a.Add(mul(la, half)), d.Height(ss[i-1], half)))
+	}
+}
+
+// bands adds a deck's bands, each of its kind, a face up where a band stands over the next,
+// faces down its two edges where edged, and its road's lines where they are painted
+func (m *offMesh) bands(d *site.Deck, edged bool) {
 	if len(d.Bands) == 0 {
 		return
 	}
@@ -688,6 +736,9 @@ func (m *offMesh) deck(d *site.Deck, full bool, under func(geom.Vec) (float32, b
 			}
 		}
 		for side, j := range []int{0, len(es) - 1} {
+			if !edged {
+				continue
+			}
 			b := d.Bands[min(j, len(d.Bands)-1)]
 			n := lefts[i]
 			if side == 0 {
@@ -699,7 +750,7 @@ func (m *offMesh) deck(d *site.Deck, full bool, under func(geom.Vec) (float32, b
 		}
 	}
 	if m.bridged && m.lined {
-		// a bridge's lanes are lined as its road's on the ground are
+		// a bridge's lanes and a tube's are lined as its road's on the ground are
 		bed := site.Bed{Bands: d.Bands, Junction: -1}
 		for i, s := range ss {
 			bed.Sections = append(bed.Sections, site.Section{At: places[i],
@@ -725,12 +776,9 @@ func (m *offMesh) mouth(d *site.Deck, e int, under func(geom.Vec) (float32, bool
 	}
 	at = at.Sub(mul(out, wallBack))
 	up := [3]float32{out.X, out.Y, 0}
-	right, far := float32(-d.Half), float32(d.Half)
-	if len(d.Bands) > 0 {
-		es := edges(d)
-		right, far = min(right, es[0]), max(far, es[len(es)-1])
-	}
-	right, far = right-wallBeyond, far+wallBeyond
+	// the mouth as wide as the tube, its road's bands whole
+	open := walkedHalf(d)
+	right, far := -open-wallBeyond, open+wallBeyond
 	// the wall's top a way across it: a headwall's height, or the ground's just behind it
 	top := func(o float32) float32 {
 		h := d.Height(s, o) + wallHigh
@@ -751,9 +799,9 @@ func (m *offMesh) mouth(d *site.Deck, e int, under func(geom.Vec) (float32, bool
 				cornerAt(b, d.Height(s, p1)+h0), cornerAt(b, top(p1)), cornerAt(a, top(p0)))
 		}
 	}
-	wall(right, -d.Half, -deckFace)
-	wall(d.Half, far, -deckFace)
-	wall(-d.Half, d.Half, mouthHigh)
+	wall(right, -open, -deckFace)
+	wall(open, far, -deckFace)
+	wall(-open, open, mouthHigh)
 }
 
 // hub adds a junction off the ground: its middle within its outline, its islands over it by

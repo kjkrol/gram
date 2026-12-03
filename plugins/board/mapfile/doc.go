@@ -36,5 +36,7 @@
 // ([LinePiece], [KeepLines], [File.LinesOf]), the manifest saying it does ([KeepLined],
 // [File.LinesKept]), and the [Storey]s of the cells under the roads off the ground, their
 // ways and where they lead ([KeepStoreys], [File.StoreysOf], [KeepStoreyed],
-// [File.StoreysKept]).
+// [File.StoreysKept]), the manifest saying where the ground lays the floors of their tubes
+// ([File.TubesFloored]), each such floor's vertices lying under the ground
+// ([GroundVertex.Under]).
 package mapfile

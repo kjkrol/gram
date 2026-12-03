@@ -91,11 +91,12 @@ type linesPart struct {
 	Format uint32 `yaml:"format"`
 }
 
-// storeysPart is what a manifest says of the storeys its overview's tiles keep: their format
-// and the counts of what was found of them, by name
+// storeysPart is what a manifest says of the storeys its overview's tiles keep: their format,
+// the counts of what was found of them, by name, and whether the ground lays their tubes' floors
 type storeysPart struct {
 	Format uint32         `yaml:"format"`
 	Told   map[string]int `yaml:"told"`
+	Floors bool           `yaml:"floors"`
 }
 
 // DefaultCorner is the radius of a junction's corners where the manifest sets none.

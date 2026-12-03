@@ -22,7 +22,9 @@
 // own lamps, lit by none of the sun, in its kind's Look: a road's tunnel, concrete and asphalt,
 // unless the kind gives colours of its own, rough rock and timber sets for a mine. Each structure
 // is a room of the interiors plugin (interiors.Room) under a light.Shelter letting none of the sun
-// in, its lamps burning by day and night, so whoever walks in it is lit as it is drawn.
+// in, its lamps burning by day and night ([Roof]), so whoever walks in it is lit as it is drawn;
+// a game lighting what of a level's ground lies in its tubes the same hands [Roof] to the
+// topography.
 //
 // # A level's structures
 //
@@ -36,7 +38,8 @@
 // dead end, a roof kept under the ground drawn over it as far as a man's height lets, what
 // stands over lower ground drawn from outside as its cover of concrete, and a frame running in
 // as far as the ground lies under its roof. A mouth stands open onto the tube: a level lays no
-// surface over it.
+// surface over it. Where the level's ground lays its tubes' floors, its roads' bands under the
+// ground (mapfile.File.TubesFloored), a tube stands without a floor of its own.
 //
 // # A tunnel in a player's hand
 //
@@ -63,6 +66,6 @@
 // # Vocabulary
 //
 // Marks: world.Whole on a structure's handle, world.PieceOf on its pieces, world.Unseen on those
-// under the ground. Commands, a player's with the tunnel in hand: [Aim], [Mark], [Dig],
-// [Cancel]; a setting's: [Courses].
+// under the ground. Knobs: light.Shelter on a structure's handle, [Roof]. Commands, a player's
+// with the tunnel in hand: [Aim], [Mark], [Dig], [Cancel]; a setting's: [Courses].
 package underground

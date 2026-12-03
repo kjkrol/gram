@@ -8,6 +8,15 @@
   the tube's inside; a headwall stands as high as the ground behind it.
 
 **Added**
+- `mosaic`, `topography`, `underground`, `board/mapfile`: in a level whose roads lie as bands a
+  tunnel's floor is its road's, laid by the bake as a bridge's deck is: its lanes and their
+  lines, its kerbs, pavements and verges, of the kinds and looks the road has outside, under
+  the ground (`mapfile.GroundVertex.Under`). The topography lights what of a level's ground
+  lies under the ground by a roof of the game's (`topography.Config.Under`, a
+  `light.Shelter`: its sky's share and its lamp, none of the sun nor the clouds' shadow; a
+  tunnel's, `underground.Roof`), and a tube of a level whose ground lays its floors
+  (`mapfile.File.TubesFloored`, `KeepStoreyed`'s `floors`) stands without its own.
+- `render`: `Shelter.Burns`, how much a shelter's own lamp burns in an ambient light.
 - `mosaic`: in a level whose roads lie as bands a tunnel is one where it is covered alone, by
   ground standing as high over its floor as its portal or by a road passing over it; what of
   its line runs before and after is a road in a cutting at the tube's floor, its banks ending
@@ -348,6 +357,9 @@
   storey's at its ways'.
 
 **Fixed**
+- `mosaic`: a tunnel's mouth opens as wide as its tube and its room is cleared as wide, its
+  road's pavements and verges whole: the headwall covered them, open as wide as the
+  carriageway alone.
 - `board/mapfile`: a part of a level's manifest told again (its ground's, its lines', its
   storeys') stays where it stood among the others: a level whose storeys are written twice is
   the same file to a byte.

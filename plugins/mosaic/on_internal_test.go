@@ -108,11 +108,12 @@ func TestRoadsLaidAsBandsLieLevelAcrossInTheGroundBaked(t *testing.T) {
 		}
 		beds++
 		half := float64(s.Across.Half())
-		// the carriageway's corners by how far along the road they stand, to 2 cm
+		// the carriageway's corners by how far along the road they stand, to 2 cm; a tube's
+		// floor passing under the road its own
 		low, high := map[int]float32{}, map[int]float32{}
 		for _, tr := range tris {
-			if tr.kind != Carriageway || tr.at[0] == tr.at[1] || tr.at[1] == tr.at[2] ||
-				tr.at[0] == tr.at[2] {
+			if tr.kind != Carriageway || tr.under || tr.at[0] == tr.at[1] ||
+				tr.at[1] == tr.at[2] || tr.at[0] == tr.at[2] {
 				continue
 			}
 			for v := range 3 {
@@ -467,6 +468,77 @@ func TestABridgeOverRoadsLaidAsBandsStandsOnPiersAndLeavesTheGroundOnABank(t *te
 	if bridges == 0 {
 		t.Fatal("the level has no bridge")
 	}
+}
+
+func TestATubesFloorUnderRoadsLaidAsBandsIsItsRoadsBandsUnderTheGround(t *testing.T) {
+	worked, dir := bakedBands(t, false)
+	tris := bakedTriangles(t, dir, lod.L2)
+	tubes, bridges := 0, 0
+	for _, d := range worked.Off().Decks {
+		for _, share := range []float32{0.3, 0.5, 0.7} {
+			s := d.Length() * share
+			at, left := d.Along(s)
+			for _, b := range d.Bands {
+				// a band's middle, off a line painted down it
+				o := b.From + (b.To-b.From)*0.4
+				p := at.Add(geom.NewVec(left.X*o, left.Y*o))
+				want, kind := d.Height(s, o)+b.Lift, shownAs(b.Kind)
+				if b.Kind == site.Verge {
+					kind = Pavement
+				}
+				found := false
+				for _, tr := range tris {
+					if !tr.holds(p) || tr.kind == Crossing ||
+						math.Abs(float64(tr.heightAt(p)-want)) > 0.03 {
+						continue
+					}
+					found = true
+					if tr.kind != kind || tr.under != d.Tube {
+						t.Fatalf("a %s's band of %v %g m along it, %g m across, drawn as %v, "+
+							"under the ground %v", deckName(d), b.Kind, s, o, tr.kind, tr.under)
+					}
+				}
+				if !found {
+					t.Fatalf("no surface at %g m in a %s's band of %v %g m along it, %g m across",
+						want, deckName(d), b.Kind, s, o)
+				}
+			}
+		}
+		if d.Tube {
+			tubes++
+		} else {
+			bridges++
+		}
+	}
+	if tubes == 0 || bridges == 0 {
+		t.Fatalf("the level has %d tubes and %d bridges", tubes, bridges)
+	}
+	level, err := mapfile.Load(os.DirFS(dir), "level.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !level.TubesFloored() {
+		t.Error("the level does not say its ground lays its tubes' floors")
+	}
+}
+
+func deckName(d site.Deck) string {
+	if d.Tube {
+		return "tube"
+	}
+	return "bridge"
+}
+
+// heightAt is the height of a triangle's plane over a place
+func (tr zdTri) heightAt(p geom.Vec) float32 {
+	a, b, c := tr.at[0], tr.at[1], tr.at[2]
+	d := float64(b.Y-c.Y)*float64(a.X-c.X) + float64(c.X-b.X)*float64(a.Y-c.Y)
+	if d == 0 {
+		return max(tr.z[0], tr.z[1], tr.z[2])
+	}
+	u := (float64(b.Y-c.Y)*float64(p.X-c.X) + float64(c.X-b.X)*float64(p.Y-c.Y)) / d
+	v := (float64(c.Y-a.Y)*float64(p.X-c.X) + float64(a.X-c.X)*float64(p.Y-c.Y)) / d
+	return float32(u)*tr.z[0] + float32(v)*tr.z[1] + float32(1-u-v)*tr.z[2]
 }
 
 // holds reports whether a triangle lies over a place

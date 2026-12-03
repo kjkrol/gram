@@ -122,9 +122,15 @@ fn shelteredLight(p: vec3<f32>, row: u32, lamps: vec3<f32>) -> vec3<f32> {
         sun = U.LightColor * U.LightStrength * way.z * (through + shelterFloat(row, 2u));
     }
     let lamp = vec3<f32>(shelterFloat(row, 3u), shelterFloat(row, 4u), shelterFloat(row, 5u));
-    var burns = 1.0 - smoothstep(0.08, 0.2, dot(U.Ambience, vec3<f32>(0.3, 0.59, 0.11)));
-    if shelterFloat(row, 6u) > 0.5 {
-        burns = 1.0;
-    }
+    let burns = shelterBurns(shelterFloat(row, 6u) > 0.5);
     return lamps + U.Ambience * shelterFloat(row, 1u) + sun + lamp * burns;
+}
+
+// shelterBurns is how much a shelter's own lamp burns: as the sky's light goes, as a lit window
+// does, or wholly where it burns by day too.
+fn shelterBurns(byDay: bool) -> f32 {
+    if byDay {
+        return 1.0;
+    }
+    return 1.0 - smoothstep(0.08, 0.2, dot(U.Ambience, vec3<f32>(0.3, 0.59, 0.11)));
 }

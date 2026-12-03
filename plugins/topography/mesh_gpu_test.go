@@ -253,6 +253,9 @@ func meshPictures(t *testing.T, level *mapfile.File, width, height int, cam inte
 		frames, apart, also...)
 }
 
+// meshConfig is the topography meshPictures draws by
+var meshConfig topography.Config
+
 // meshPicturesOver are meshPictures of a world space wide and high
 func meshPicturesOver(t *testing.T, level *mapfile.File, space [2]int, width, height int,
 	cam interface {
@@ -279,7 +282,7 @@ func meshPicturesOver(t *testing.T, level *mapfile.File, space [2]int, width, he
 		b.Read(0).CellKinds().Define(name, cell.Kind{Pace: 1, Allows: cell.Land})
 		b.Res.Laid.Surfaces[uint8(k)] = name
 	}
-	p := topography.NewPlugin(w, b, nil, topography.Config{})
+	p := topography.NewPlugin(w, b, nil, meshConfig)
 	styled(p)
 	a := b.NewAtlas(8)
 	for _, name := range names {
@@ -664,9 +667,10 @@ func TestAMappedStreamRunsDownItsSlopeAndLevelWaterRunsNowhere(t *testing.T) {
 // wayTile is a tile of wayLevel: the kind of its surface, how far it falls to the east over its
 // side and the way up its corners tell
 type wayTile struct {
-	kind uint8
-	fall float32
-	up   [3]float32
+	kind  uint8
+	fall  float32
+	up    [3]float32
+	under bool
 }
 
 // the way up a corner of running water tells where its water runs east, or west
@@ -694,7 +698,7 @@ func wayLevelFrom(t *testing.T, from int, tiles []wayTile) *mapfile.File {
 			geom.NewVec(b.TopLeft.X, b.BottomRight.Y), b.BottomRight} {
 			h := 10 + tile.fall*(b.BottomRight.X-c.X)/256
 			w, ok := mapfile.PackVertex(mapfile.GroundVertex{At: c, Height: h, Up: tile.up,
-				Kind: tile.kind}, origin, 0, heightStep)
+				Kind: tile.kind, Under: tile.under}, origin, 0, heightStep)
 			if !ok {
 				t.Fatal("a corner the mesh cannot tell")
 			}
@@ -834,6 +838,39 @@ func TestAMappedRunningWaterIsLitLyingLevelWhateverItsWayUpTells(t *testing.T) {
 	if d := apart(512, 768); d < 4 {
 		t.Errorf("the ground whose way up leans east lit %d apart from the upright, want the "+
 			"light to tell them apart", d)
+	}
+}
+
+// TestAMappedGroundUnderTheGroundIsLitByItsRoofAlone draws two tiles of a kind from above in a
+// high sun, the second's corners told to lie under the ground: the first in the sun's light,
+// the second in its roof's lamp's alone, which a stronger lamp lights the more.
+func TestAMappedGroundUnderTheGroundIsLitByItsRoofAlone(t *testing.T) {
+	gputest.Need(t)
+	const width, height = 512, 256
+	cam := near{cameratest.NewFromSpace(width, height, 0)}
+	level := wayLevel(t, []wayTile{{up: upright}, {up: upright, under: true}})
+	sun := framing{sun: light.Distant{Dir: [3]float32{0, 0, 1}, Strength: 0.8, Ambient: 0.2}}
+	defer func() { meshConfig = topography.Config{} }()
+	lit := func(lamp float32) (open, under int) {
+		meshConfig = topography.Config{Under: light.Shelter{Lamp: [3]float32{lamp, lamp, lamp},
+			ByDay: true}}
+		pix := meshPictures(t, level, width, height, cam, 2, func(*topography.Plugin) {}, 1,
+			0, sun)[0]
+		brightest := func(x int) int {
+			at := 4 * (height/2*width + x)
+			return int(max(pix[at], pix[at+1], pix[at+2]))
+		}
+		return brightest(128), brightest(384)
+	}
+	open, dim := lit(0.1)
+	_, bright := lit(0.4)
+	if dim*4 > open || dim == 0 {
+		t.Errorf("the ground under the ground lit %d by a lamp of 0.1, in the open %d: want it "+
+			"lit by the lamp alone, none of the sun's", dim, open)
+	}
+	if bright < 3*dim {
+		t.Errorf("the ground under the ground lit %d by a lamp of 0.4, %d by one of 0.1: want "+
+			"it lit by its lamp", bright, dim)
 	}
 }
 

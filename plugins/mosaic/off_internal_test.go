@@ -81,7 +81,7 @@ func bakedTriangles(t *testing.T, dir string, at lod.Level) []zdTri {
 						gv := g.Vertex(ms, int(ms.Indices[k+v]))
 						tr.at[v], tr.z[v] = gv.At, gv.Height
 						if v == 0 {
-							tr.kind, tr.up = Kind(gv.Kind), gv.Up
+							tr.kind, tr.up, tr.under = Kind(gv.Kind), gv.Up, gv.Under
 						}
 					}
 					out = append(out, tr)
@@ -93,10 +93,11 @@ func bakedTriangles(t *testing.T, dir string, at lod.Level) []zdTri {
 }
 
 type zdTri struct {
-	at   [3]geom.Vec
-	z    [3]float32
-	up   [3]float32
-	kind Kind
+	at    [3]geom.Vec
+	z     [3]float32
+	up    [3]float32
+	kind  Kind
+	under bool
 }
 
 func (tr zdTri) mid() geom.Vec {

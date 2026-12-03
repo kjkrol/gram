@@ -48,24 +48,25 @@
 //
 // # Light and shadows
 //
-// The relief is lit by the light plugin's sun and lamps per pixel (light.White given none)
-// and shaded as the light bakes it: the relief's shadows, which fall on the relief from then on
-// (light.Plugin.OverRelief), and the Baked blocks' (render.GroundShade); the live shadows the
-// light lays over the ground's depth. What stands receives the shadows at its height as its
-// light.Shadow says: the relief's and the clouds' wherever it is, the blocks' near the ground.
-// A cell takes what its kind's Takes says. The relief stands under an [Atmosphere]
-// ([Plugin.WithAtmosphere]; still, clear air given none): its weather leans what sways and lays
-// the clouds' shadows; its air hazes the ground and what stands on it only when asked
-// ([Write.SetHaze], [Haze]): far off from an eye, over the ground from above, all clear by
-// default. How a kind looks beyond its sprite is its painter.Style ([Plugin.Style]): its
-// shine, its flow, how it spreads, and its painter.Detail, a texture laid over its cells seen
-// near as a grain round the kind's own colour, fading out as a cell shrinks on the screen (over a
-// mapped grid laid every Detail.Metres, and an eighth of that too where it is seen close, none
-// where a pixel spans more than a texel of the wider); what
-// sways on a cell (cell.Kind.Sway) leans its grain with the weather's wind and lightens under
-// its gusts, bands going over the ground with it; the sea's waves run with the wind and stand
-// steeper under a gust. How the light is styled is a painter.Shading ([Plugin.WithShading]):
-// the sun's light in bands, the shade tinted, the sun warmed.
+// The relief is lit by the light plugin's sun and lamps per pixel (light.White given none) and
+// shaded as the light bakes it: the relief's shadows, which fall on the relief from then on
+// (light.Plugin.OverRelief), and the Baked blocks' (render.GroundShade); the live shadows the light
+// lays over the ground's depth. What stands receives the shadows at its height as its light.Shadow
+// says: the relief's and the clouds' wherever it is, the blocks' near the ground. A cell takes what
+// its kind's Takes says. What of a level's ground lies under the ground, a road's floor in a
+// tunnel, takes none of the sun nor the clouds' shadow: it is lit by the roof over it the Config
+// says ([Config.Under], a light.Shelter). The relief stands under an [Atmosphere]
+// ([Plugin.WithAtmosphere]; still, clear air given none): its weather leans what sways and lays the
+// clouds' shadows; its air hazes the ground and what stands on it only when asked ([Write.SetHaze],
+// [Haze]): far off from an eye, over the ground from above, all clear by default. How a kind looks
+// beyond its sprite is its painter.Style ([Plugin.Style]): its shine, its flow, how it spreads, and
+// its painter.Detail, a texture laid over its cells seen near as a grain round the kind's own
+// colour, fading out as a cell shrinks on the screen (over a mapped grid laid every Detail.Metres,
+// and an eighth of that too where it is seen close, none where a pixel spans more than a texel of
+// the wider); what sways on a cell (cell.Kind.Sway) leans its grain with the weather's wind and
+// lightens under its gusts, bands going over the ground with it; the sea's waves run with the wind
+// and stand steeper under a gust. How the light is styled is a painter.Shading
+// ([Plugin.WithShading]): the sun's light in bands, the shade tinted, the sun warmed.
 //
 // # Water
 //

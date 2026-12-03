@@ -240,6 +240,69 @@ func TestStoreys_ThroughAMouthTheTubeIsSeenAndAWalkerInItTakesNoSun(t *testing.T
 	}
 }
 
+// TestStoreys_ATubeLeavesItsFloorToALevelWhoseGroundLaysIt looks into a tube's mouth at its
+// floor a few metres in: where the level's ground lays the floors of its tubes the tube alone
+// draws nothing there and the world draws the ground's floor, where it lays none the tube draws
+// its own.
+func TestStoreys_ATubeLeavesItsFloorToALevelWhoseGroundLaysIt(t *testing.T) {
+	gputest.Need(t)
+	for _, banded := range []bool{false, true} {
+		g := deckedLaid(t, nil, banded, 17, 20, 1200)
+		_, heads := tubeWays(g)
+		if len(heads) == 0 {
+			t.Fatalf("banded %v: the tube has no head", banded)
+		}
+		// the head the furthest south, looked into from the south
+		head := heads[0]
+		for _, h := range heads {
+			if h.Y > head.Y {
+				head = h
+			}
+		}
+		in := head.Add(geom.NewVec(1.5, -4))
+		floor, ok := storeyHeight(g, in)
+		if !ok {
+			t.Fatalf("banded %v: no storey 4 m in from the head at %v", banded, head)
+		}
+		d := newMapped(t, g, geom.NewVec(100, 100))
+		const width, height = 320, 200
+		cam := cameratest.NewWithPerspective(deckedSide, deckedSide)
+		cam.SetViewport(width, height)
+		if !cameratest.Inside(cam, [3]float32{head.X, head.Y + 24, floor + 2.65}, -math.Pi/4) {
+			t.Fatal("the camera does not look from an eye")
+		}
+		d.w.Write().Observe(observing{cam})
+		d.w.Write().NewView(cam)
+		picture := func(sources ...render.Source) []byte {
+			screen := render.NewImage(width, height)
+			defer screen.Deallocate()
+			composer := d.composer(sources...)
+			for range 60 {
+				d.frame(composer, screen, cam)
+				time.Sleep(2 * time.Millisecond)
+			}
+			pix := make([]byte, 4*width*height)
+			screen.ReadPixels(pix)
+			return pix
+		}
+		x, y := cam.Project(in.X, in.Y, floor)
+		if x < 0 || y < 0 || x >= width || y >= height {
+			t.Fatalf("banded %v: the floor at %v projected off the picture, at [%v %v]", banded,
+				in, x, y)
+		}
+		at := 4 * (int(y)*width + int(x))
+		whole, tube := picture(), picture(d.tube)
+		if whole[at+3] != 255 {
+			t.Errorf("banded %v: the floor at %v [%v %v] drawn %v, want it drawn", banded, in, x,
+				y, whole[at:at+4])
+		}
+		if own := tube[at+3] == 255; own == banded {
+			t.Errorf("banded %v: the tube alone draws %v at the floor's %v [%v %v], want its own "+
+				"floor drawn %v", banded, tube[at:at+4], in, x, y, !banded)
+		}
+	}
+}
+
 // storeyHeight is the height of the lowest of g's storeys at p
 func storeyHeight(g grid.Mapped, p geom.Vec) (float32, bool) {
 	h, ok := f32.Inf(1), false

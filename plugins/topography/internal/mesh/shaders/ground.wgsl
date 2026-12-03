@@ -6,7 +6,9 @@
 // mesh.Config.Kinds), and the shade it takes with whether it stands on the shore (meshShore),
 // its height in steps U.MeshTile.z over the mesh's base U.MeshTile.w and the way up off the
 // ground, at a corner of running water the way it runs where it leans as far as meshToldWay
-// says: normalize(w.x / 2, w.y / 2, 1), w its unit way downstream. Drawn through
+// says: normalize(w.x / 2, w.y / 2, 1), w its unit way downstream. A surface under the ground
+// (meshUnder) is lit as under a roof (meshUnderLight), none of the sun's light nor the clouds'
+// shadow reaching it. Drawn through
 // U.MeshViewProj as the relief's mesh is (camera.Transform, sunk by U.MeshBend·d² off
 // U.MeshEye), in the frame's light and air; the ground from afar (U.MeshSectors.w) only where
 // no sector is drawn of its own (meshDrawn). How deep the sea lies is the level's image3
@@ -48,6 +50,12 @@ const meshWall: u32 = 512u;
 // past meshWall
 const meshClear: u32 = 1024u;
 
+// the bit of a vertex's shade telling it lies under the ground (board/mapfile's Under), one a
+// render.Taking leaves free, and the bit it rides with in the float of the shade it takes, past
+// meshClear
+const meshUnder: u32 = 32u;
+const meshBelow: u32 = 2048u;
+
 // the bit of a vertex's shade telling it stands on the shore (board/mapfile's Shore), one a
 // render.Taking leaves free
 const meshShore: u32 = 16u;
@@ -82,11 +90,15 @@ fn vs_main(@location(0) w: vec3<u32>) -> Piece {
     let nx = (a + b) * 0.5;
     let ny = (a - b) * 0.5;
     let n = vec3<f32>(nx, ny, max(1.0 - abs(nx) - abs(ny), 0.0));
-    var t = (w.y >> 24u) & ~meshShore;
+    let told = w.y >> 24u;
+    var t = told & ~(meshShore | meshUnder);
     if t == 0u {
         t = takesRelief | takesBlocks | takesClouds | takesLamps;
     } else if (t & meshShines) != 0u {
         t = 0u;
+    }
+    if (told & meshUnder) != 0u {
+        t = (t & ~takesClouds) | meshBelow;
     }
     var s: Piece;
     let from = p.xy - U.MeshEye.xy;
@@ -129,7 +141,7 @@ fn vs_main(@location(0) w: vec3<u32>) -> Piece {
         t |= meshClear;
     }
     s.taken = f32(t);
-    s.shore = f32(((w.y >> 24u) & meshShore) / meshShore);
+    s.shore = f32((told & meshShore) / meshShore);
     return s;
 }
 
@@ -178,9 +190,10 @@ fn fs_main(s: Piece) -> @location(0) vec4<f32> {
             custom = vec4<f32>(meshRunAt(s.water.z, way, s.ripple.y, rise), 0.0, 0.0);
         }
     }
+    let below = takes(s.taken, meshBelow);
     let sun = lightWay();
     var lit = 0.0;
-    if sun.z > 0.0 {
+    if sun.z > 0.0 && !below {
         lit = 1.0;
         if takes(s.taken, takesRelief) || takes(s.taken, takesBlocks) {
             lit = groundShadeOf(s.world.xy).r;
@@ -190,7 +203,10 @@ fn fs_main(s: Piece) -> @location(0) vec4<f32> {
     if s.water.y > 0.0 || s.water.z > 0.0 {
         up = vec3<f32>(0.0, 0.0, 1.0);
     }
-    let light = lightOn(up, sun, s.world, lit, takes(s.taken, takesLamps));
+    var light = lightOn(up, sun, s.world, lit, takes(s.taken, takesLamps));
+    if below {
+        light += meshUnderLight();
+    }
     var paint = s.paint;
     if s.look.x > 0.5 && U.DetailPx > 0.0 {
         var at = s.world.xy;
@@ -234,6 +250,15 @@ fn fs_main(s: Piece) -> @location(0) vec4<f32> {
         rgb = mix(rgb, U.Fog, 1.0 - exp(-meshHazeDepth(s.world) / U.Visibility));
     }
     return vec4<f32>(rgb, 1.0);
+}
+
+// meshUnderLight is what a surface under the ground, as under its roof (light.Shelter), takes
+// besides lightOn's light with none of the sun: the roof's own lamp as it burns now
+// (U.MeshUnder.xyz), and of the sky's light in the shade the share alone that gets in
+// (U.MeshUnder.w). The lamps are lightOn's alone and the burning is worked out ahead: either
+// here, the fragment shader no longer fits Intel's SIMD16.
+fn meshUnderLight() -> vec3<f32> {
+    return U.MeshUnder.xyz - U.Ambience * U.ShadowTint * (1.0 - U.MeshUnder.w);
 }
 
 // meshShoreAt is the shore from a point of the sea where the shore's mark stands at mark and

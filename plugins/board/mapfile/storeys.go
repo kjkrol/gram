@@ -297,8 +297,9 @@ func (l *File) StoreysOf(col, row int, rules uint32) ([]Storey, error) {
 }
 
 // KeepStoreyed has the manifest name of the level in tiles in dir say its overview's tiles keep
-// the storeys of its cells, and what told tells of them, counts by name.
-func KeepStoreyed(dir, name string, told map[string]int) error {
+// the storeys of its cells, and what told tells of them, counts by name; floors, that its
+// ground lays the floors of its storeys' tubes.
+func KeepStoreyed(dir, name string, told map[string]int, floors bool) error {
 	manifest := filepath.Join(dir, filepath.FromSlash(name))
 	raw, err := os.ReadFile(manifest)
 	if err != nil {
@@ -308,11 +309,20 @@ func KeepStoreyed(dir, name string, told map[string]int) error {
 	if len(told) > 0 {
 		part["told"] = told
 	}
+	if floors {
+		part["floors"] = true
+	}
 	text, err := tilesSaying(raw, "storeys", part)
 	if err != nil {
 		return fmt.Errorf("board: %s: %w", name, err)
 	}
 	return os.WriteFile(manifest, text, 0o644)
+}
+
+// TubesFloored reports whether the level's ground lays the floors of its storeys' tubes, which a
+// tube drawn from inside leaves to it.
+func (l *File) TubesFloored() bool {
+	return l.tiles != nil && l.tiles.storeys != nil && l.tiles.storeys.Floors
 }
 
 // StoreysKept reports whether a level's overview's tiles keep the storeys of its cells, and what

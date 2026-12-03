@@ -34,10 +34,12 @@ const (
 )
 
 // storeyed is what the tube laid of a map's storeys, where it lies over one: the complexes, by
-// sector the complexes whose stretches lie in it (nil in a world of no sectors), and the ends
-// where a tube meets the ground within its own cell, which nothing closes
+// sector the complexes whose stretches lie in it (nil in a world of no sectors), the ends where
+// a tube meets the ground within its own cell, which nothing closes, and whether the level's
+// ground lays the tubes' floors, which they are drawn without then
 type storeyed struct {
 	mapped    bool
+	floored   bool
 	complexes []complexDrawn
 	sectors   map[int][]int32
 	landings  []geom.Vec
@@ -295,7 +297,7 @@ func (r *tubes) layStoreys(m grid.Mapped) {
 	s.version++
 	// what a buffer drawn still reads is never written over
 	s.instances, s.stretches, s.sinks, s.heads = nil, nil, nil, nil
-	s.told = storeyed{mapped: true}
+	s.told = storeyed{mapped: true, floored: m.File().TubesFloored()}
 	r.found = r.found[:0]
 	for r.query.All(); r.query.Next(); {
 		cur := r.query.Cursor()

@@ -11,7 +11,8 @@
 // cover, concrete in the day's light, so where the ground lies lower than its roof it stands
 // covered. Where a stretch turns into another at b its left wall ends c.z short of b and its
 // right wall as far past it, and where one turns into it at a its left wall begins c.w past a
-// and its right wall as far before it, so the two meet on the plane between them.
+// and its right wall as far before it, so the two meet on the plane between them. Where
+// U.TubeFloored says the level's ground lays the floors, a stretch stands without its own.
 
 struct Tube {
     @builtin(position) clip: vec4<f32>,
@@ -77,6 +78,7 @@ fn vs_main(
                 p.z += mix(roofs.x, roofs.y, u);
             }
             at = vec2<f32>(c.y + u * length + cut, side * half);
+            stands = face == 1u || U.TubeFloored < 0.5 || (faces & framedBit) != 0u;
         }
         case 2u, 3u: { // the walls along it
             let side = 5.0 - 2.0 * f32(face); // 1 on its left, -1 on its right

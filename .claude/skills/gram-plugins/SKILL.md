@@ -2030,6 +2030,17 @@ a level's board (`Map.Lay`), counts it (`CensusOf`) and bakes its ground into th
     as coarse as the ground's showed as dark shards along a road. A corner's bands are led to
     the next arm's where the kerb turns (`leadOf`), the places it begins and ends at the
     junction's outline's too, snapped to the file's places as the bed's are.
+  - **A tube's floor is its road's** (2026-12-04, the user's word: a tunnel matches its road,
+    lanes, pavements, verges, the same surface): a bands level lays a tube's bands as a
+    deck's (`offMesh.floor`: no faces down its edges, which the tube's walls would fight;
+    a carriageway across told plainly), tagged `laidUnder`, so their vertices say `Under`;
+    the storeys' manifest says `floors` and the tube draws no floor of its own
+    (`TubeFloored`). Its mouth opens and its room is cleared as wide as the tube
+    (`walkedHalf`): on `d.Half`, the carriageway's, the headwall covered the pavements in
+    either way of laying roads. The topography lights an `Under` vertex by the game's roof
+    (`topography.Config.Under`; the demo hands `underground.Roof`, the light a walker in the
+    tube takes): the roof's lamp averaged, no pools under each lamp as the tube's walls
+    have.
   - A bridge is on a level of its own only where it crosses a road (`levels`), and a road's
     point lying on the bridge's own line is no crossing (`meet` is strict): the demo's track
     bends 8 m off it.

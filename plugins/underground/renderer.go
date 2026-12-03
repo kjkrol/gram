@@ -30,6 +30,7 @@ var tubeShader = render.NewMeshShaderWith("underground tubes",
 		{Name: "TubeSky", Size: 1},
 		{Name: "TubeLamp", Size: 3},
 		{Name: "TubeLooks", Size: maxLooks * lookFloats},
+		{Name: "TubeFloored", Size: 1},
 	}).Instanced(3)
 
 // how much of the sky's light gets under the ground, and the light a structure's lamps burn
@@ -585,6 +586,11 @@ func (r *tubes) Draw(t render.Target, cam camera.Camera, u render.Uniforms) {
 		copy(r.table[:lookFloats], look0())
 	}
 	r.set("TubeLooks", r.table[:]...)
+	floored := float32(0)
+	if r.laid[r.front].floored {
+		floored = 1
+	}
+	r.set("TubeFloored", floored)
 	r.opts.Depth, r.opts.WriteDepth = t.Depth, true
 	r.opts.Vertices, r.opts.Instances = tubeVertices, instances
 	t.Screen.DrawMesh(nil, tubeShader, &r.opts)

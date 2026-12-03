@@ -29,10 +29,14 @@ Protokół i pułapki pomiaru: `gram-perf`; jak się rysuje: `gram-render`. Licz
   (kierunek wzdłuż ściany w `ripple`), albo wkłada w wartość już żywą (`pixel`), albo liczy w
   etapie wierzchołków: wybór szerszej oktawy ziarna dla dalekiego gruntu trzy razy zrzucił
   shader do SIMD8, póki liczył go etap fragmentów; policzony w `vs_main` i podany znakiem
-  boku kafla (`look.y` poniżej zera) trzyma SIMD16 (2026-12-01). Sama ta faktura kosztuje 8–14%
-  klatek wszędzie, gdzie grunt jest daleki (jeden–dwa odczyty tekstury na piksel tam, gdzie
-  wcześniej nie było żadnego), więc dostaje ją tylko kamera z okiem (`MeshPerspective`); z góry
-  daleki grunt to same kolory rodzajów.
+  boku kafla (`look.y` poniżej zera) trzyma SIMD16 (2026-12-01). Światło gruntu pod ziemią
+  (2026-12-04) zrzuciło go do SIMD8 dwa razy: druga pętla po lampach (`lampLightAt` obok tej w
+  `lightOn`) i reguła palenia lampy schronu (`smoothstep` po `U.Ambience`) w etapie fragmentów.
+  Trzyma SIMD16, gdy grunt pod ziemią bierze `lightOn` bez słońca i dodaje gotową lampę
+  (`meshUnderLight`), a renderer liczy jej palenie na CPU (`render.Shelter.Burns`). Sama ta
+  faktura kosztuje 8–14% klatek wszędzie, gdzie grunt jest daleki (jeden–dwa odczyty tekstury
+  na piksel tam, gdzie wcześniej nie było żadnego), więc dostaje ją tylko kamera z okiem
+  (`MeshPerspective`); z góry daleki grunt to same kolory rodzajów.
 - `Painter_Bake` (`plugins/topography/internal/painter`) i `Composer_Render`
   (`render/internal/compose`) leżą poza `bench/`: `measure.sh` ich nie widzi.
 - Klatki dem i ich GC mierzy `gram-probe`; klatka headless niesie readback (`CLAUDE.md`).

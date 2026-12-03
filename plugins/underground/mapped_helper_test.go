@@ -51,6 +51,13 @@ func decked(t testing.TB, features func(string) string) grid.Mapped {
 func deckedOver(t testing.TB, features func(string) string, first, last int,
 	rise uint16) grid.Mapped {
 	t.Helper()
+	return deckedLaid(t, features, false, first, last, rise)
+}
+
+// deckedLaid is deckedOver, its roads of the ground laid as bands of their own where banded
+func deckedLaid(t testing.TB, features func(string) string, banded bool, first, last int,
+	rise uint16) grid.Mapped {
+	t.Helper()
 	over := fstest.MapFS{}
 	for _, f := range []string{"level.yaml", "heights.png", "features.geojson"} {
 		raw, err := os.ReadFile(filepath.Join("../mosaic/testdata/decks", f))
@@ -63,6 +70,10 @@ func deckedOver(t testing.TB, features func(string) string, first, last int,
 		over["features.geojson"].Data = []byte(features(string(over["features.geojson"].Data)))
 	}
 	over["heights.png"].Data = ridged(t, over["heights.png"].Data, first, last, rise)
+	if banded {
+		over["level.yaml"].Data = append(over["level.yaml"].Data,
+			"\nmosaic:\n  roads: bands\n"...)
+	}
 	dir := t.TempDir()
 	if err := mosaic.Cut(over, "level.yaml", dir, mosaic.Cutting{Tile: 256}); err != nil {
 		t.Fatal(err)
@@ -71,8 +82,11 @@ func deckedOver(t testing.TB, features func(string) string, first, last int,
 	if err != nil {
 		t.Fatal(err)
 	}
-	kept := worked.Lay(deckedSide, deckedSide).Kept()
-	if err := mapfile.CutBoard(dir, "level.yaml", kept); err != nil {
+	board := worked.Lay(deckedSide, deckedSide)
+	if board == nil {
+		board = &site.Board{}
+	}
+	if err := mapfile.CutBoard(dir, "level.yaml", board.Kept()); err != nil {
 		t.Fatal(err)
 	}
 	m, err := mosaic.Load(os.DirFS(dir), "level.yaml")

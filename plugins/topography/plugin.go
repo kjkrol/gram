@@ -62,6 +62,10 @@ func (s stillFrame) Compose(f *render.Frame, _ camera.Camera) {
 // Config is the topography: Shaping zero is a quarter of a cell a step and any slope.
 type Config struct {
 	Shaping Shaping
+	// Under is the roof over what of a level's ground lies under the ground, a road's floor in a
+	// tunnel: the light that gets in by its Sky's share and its Lamp, its openings aside; zero, the
+	// sky's light alone.
+	Under light.Shelter
 }
 
 // Plugin is a map in relief over a board: the ground's heights, lit and shaded. It is the board's
@@ -322,6 +326,7 @@ func NewPlugin(worldPlugin *world.Plugin, boardPlugin *board.Plugin, lightPlugin
 			Hazed: func() bool { return p.drawnSettings().Haze },
 			Kinds: p.surfaceKinds,
 			Cells: brd.Grid.(grid.Mapped),
+			Under: under(cfg.Under),
 			Lines: func() ([4]float32, float32, bool) {
 				g := p.drawnGrid()
 				return g.Grid()
@@ -348,6 +353,14 @@ func NewPlugin(worldPlugin *world.Plugin, boardPlugin *board.Plugin, lightPlugin
 		lightPlugin.OverRelief(lightRelief{p})
 	}
 	return p
+}
+
+// under is the roof s, the sky's light alone getting in under a zero one
+func under(s light.Shelter) light.Shelter {
+	if s.Sky == 0 && s.Lamp == [3]float32{} {
+		s.Sky = 1
+	}
+	return s
 }
 
 // surfaceKinds is how each kind of a mapped level's ground looks (mesh.Config.Kinds), its

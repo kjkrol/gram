@@ -141,7 +141,8 @@ func (a *arena) makePlugins(w *world.Plugin) {
 	a.board.Write().ShowGrid(false)
 	a.gravity = gravity.NewPlugin(a.world, a.motion, gravity.Config{}).
 		WithSurfaces(a.board.Read(0).Footing)
-	a.topography = topography.NewPlugin(a.world, a.board, a.light, topography.Config{})
+	a.topography = topography.NewPlugin(a.world, a.board, a.light,
+		topography.Config{Under: underground.Roof})
 	a.bridges = bridges.NewPlugin(a.world, a.board, bridges.Config{})
 	a.tunnels = underground.NewPlugin(a.world, a.board, underground.Config{})
 	a.interiors = interiors.NewPlugin(a.world, a.board)

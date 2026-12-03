@@ -60,7 +60,7 @@ func TestATilesStoreysAreReadAsTheyWereKept(t *testing.T) {
 		t.Fatal(err)
 	}
 	told := map[string]int{"a cell needing more than three storeys": 2}
-	if err := mapfile.KeepStoreyed(dir, "level.yaml", told); err != nil {
+	if err := mapfile.KeepStoreyed(dir, "level.yaml", told, true); err != nil {
 		t.Fatal(err)
 	}
 	l, err := mapfile.Load(os.DirFS(dir), "level.yaml")
@@ -70,6 +70,9 @@ func TestATilesStoreysAreReadAsTheyWereKept(t *testing.T) {
 	if ok, said, err := l.StoreysKept(); !ok || err != nil || len(said) != 1 ||
 		said["a cell needing more than three storeys"] != 2 {
 		t.Fatalf("the manifest says %v, %v: %v", ok, said, err)
+	}
+	if !l.TubesFloored() {
+		t.Error("a level whose ground lays its tubes' floors does not say so")
 	}
 	read, err := l.StoreysOf(0, 0, rules)
 	if err != nil || len(read) != len(kept) {
@@ -155,6 +158,9 @@ func TestALevelWithoutStoreysSaysNone(t *testing.T) {
 	}
 	if ok, told, err := l.StoreysKept(); ok || told != nil || err != nil {
 		t.Errorf("a level without storeys says %v, %v, %v", ok, told, err)
+	}
+	if l.TubesFloored() {
+		t.Error("a level without storeys says its ground lays their tubes' floors")
 	}
 }
 

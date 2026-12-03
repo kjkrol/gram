@@ -13,6 +13,7 @@ import (
 	"github.com/kjkrol/gram/internal/f32"
 	"github.com/kjkrol/gram/lod"
 	"github.com/kjkrol/gram/plugins/atmosphere/air"
+	"github.com/kjkrol/gram/plugins/light"
 	ipainter "github.com/kjkrol/gram/plugins/topography/internal/painter"
 	"github.com/kjkrol/gram/plugins/topography/painter"
 	"github.com/kjkrol/gram/plugins/world/view"
@@ -43,6 +44,7 @@ var groundShader = render.NewMeshShaderWith("topography mesh",
 		{Name: "MeshShoal", Size: 1},
 		{Name: "MeshShallows", Size: 3},
 		{Name: "MeshSea", Size: 2},
+		{Name: "MeshUnder", Size: 4},
 	}).Vertexed(3)
 
 // SideStep is how many steps of a kind's column (Config.Kinds) a world unit of its detail's
@@ -74,6 +76,9 @@ type Config struct {
 	// pixels wide. Either nil, none.
 	Cells Cells
 	Lines func() (line [4]float32, width float32, shown bool)
+	// Under is the roof over what of the ground lies under it, a road's floor in a tunnel: the
+	// light that gets in by its Sky's share and its Lamp, burning by day too where ByDay.
+	Under light.Shelter
 }
 
 // forgetAfter is how many frames a tile's meshes stay read undrawn
@@ -119,6 +124,7 @@ type Renderer struct {
 	shoal    []float32
 	shallow  []float32
 	depths   []float32
+	under    []float32
 	// the level's sea's depths, made at the first draw; nil where it tells none
 	deep     *render.Image
 	deepMade bool
@@ -761,7 +767,7 @@ func (r *Renderer) uniforms(cam camera.Camera, tr camera.Transform, u render.Uni
 		r.bands, r.detail = make([]float32, 1), make([]float32, 1)
 		r.pixel, r.water, r.persp = make([]float32, 1), make([]float32, 1), make([]float32, 1)
 		r.reach, r.shoal, r.shallow = make([]float32, 1), make([]float32, 1), make([]float32, 3)
-		r.depths = make([]float32, 2)
+		r.depths, r.under = make([]float32, 2), make([]float32, 4)
 		r.own = map[string]any{
 			"MeshViewProj":    r.proj,
 			"MeshEye":         r.eye,
@@ -782,6 +788,7 @@ func (r *Renderer) uniforms(cam camera.Camera, tr camera.Transform, u render.Uni
 			"MeshShoal":       r.shoal,
 			"MeshShallows":    r.shallow,
 			"MeshSea":         r.depths,
+			"MeshUnder":       r.under,
 		}
 		r.opts.Uniforms = map[string]any{}
 	}
@@ -790,6 +797,14 @@ func (r *Renderer) uniforms(cam camera.Camera, tr camera.Transform, u render.Uni
 	if detailed {
 		r.detail[0] = painter.DetailPx
 	}
+	var ambience render.Light
+	copy(ambience[:], u.Get("Ambience"))
+	under := r.cfg.Under
+	burns := render.Shelter{ByDay: under.ByDay}.Burns(ambience)
+	for i, c := range under.Lamp {
+		r.under[i] = c * burns
+	}
+	r.under[3] = under.Sky
 	r.bands[0], r.warmth[0] = float32(r.shading.Bands), r.shading.Warmth
 	r.reach[0], r.shoal[0] = r.sea.Reach, r.sea.Shoal
 	s := r.sea.Shallows
