@@ -396,15 +396,15 @@ func (m *onMesh) bank(under func(geom.Vec) (float32, bool), a, c bankEnd) {
 	m.take(plan(a.rim), ends[half].cut, plan(c.rim))
 }
 
-// A deck's end on the ground, metres: how near under it the ground lies for the end to stand
-// on it, how far under the deck the ground lies where its abutment ends, how far apart the
-// abutment's sections stand and how long it runs at the most.
+// A deck on the ground, metres: how far under the deck the ground lies where it lies on it no
+// more, how far apart its abutments' sections stand, how far under the deck's surface the
+// ground under it is closed, and how far from the deck's ends a road under it finds the
+// ground so.
 const (
-	abutNear  float32 = 0.6
 	abutClear float32 = 1.2
 	abutApart float32 = 2
-	abutMost  float32 = 40
 	abutUnder float32 = 0.3
+	abutIn    float32 = 1
 )
 
 // A deck's piers, metres: how far apart they stand along it, how far from an end of it or from
@@ -480,30 +480,28 @@ func roadUnder(on *site.On, at geom.Vec, reach float32) bool {
 	return false
 }
 
-// abutment adds the bank a deck leaves the ground on at an end: the road's bank run on under
-// the deck's sides as far as the ground lies near under it, closed across under the deck, the
-// ground taken under it; nothing at an end the ground lies far under
-func (m *onMesh) abutment(d *site.Deck, e int, under func(geom.Vec) (float32, bool)) {
-	if len(d.Bands) == 0 {
-		return
-	}
+// abutments adds the banks a deck lies on the ground by: wherever the ground lies near under
+// it, at its ends and amid them, the road's bank runs on under the deck's sides and the ground
+// is taken under it, closed across under the deck where the ground falls away from it; a road
+// passing under the deck there closes it with its own bank and stands for the deck's sides
+func (m *onMesh) abutments(d *site.Deck, under, road func(geom.Vec) (float32, bool)) {
 	long := d.Length()
-	along := func(run float32) float32 {
-		if e == 1 {
-			return long - run
-		}
-		return run
+	if len(d.Bands) == 0 || long < 2*abutApart {
+		return
 	}
 	right, left := d.Bands[0], d.Bands[len(d.Bands)-1]
 	type section struct {
 		ends [2]bankEnd
 		at   [2]geom.Vec
+		near bool
 	}
-	sectionAt := func(run float32) (section, float32, bool) {
-		s := along(run)
+	count := int(f32.Ceil(long / abutApart))
+	secs := make([]section, count+1)
+	for i := range secs {
+		s := long * float32(i) / float32(count)
 		at, way := d.Along(s)
-		var sec section
-		gap := float32(math.Inf(1))
+		sec := &secs[i]
+		sec.near = true
 		for q, band := range [2]site.Band{right, left} {
 			off := band.From
 			out := mul(way, -1)
@@ -513,49 +511,82 @@ func (m *onMesh) abutment(d *site.Deck, e int, under func(geom.Vec) (float32, bo
 			rim := at.Add(mul(way, off))
 			h := d.Height(s, off) + band.Lift
 			ground, ok := under(rim)
-			if !ok {
-				return sec, 0, false
-			}
-			gap = min(gap, h-ground)
+			sec.near = sec.near && ok && h-ground < abutClear
 			foot, cut := footOf(under, rim, out, h)
 			sec.ends[q], sec.at[q] = bankEnd{cornerAt(rim, h), out, foot, cut}, rim
 		}
-		return sec, gap, true
 	}
-	first, gap, ok := sectionAt(0)
-	if !ok || gap > abutNear || long < 2*abutApart {
-		return
+	onRoad := func(at ...geom.Vec) bool {
+		for _, p := range at {
+			if _, ok := road(p); ok {
+				return true
+			}
+		}
+		return false
 	}
-	last := first
-	for run := abutApart; run <= min(abutMost, long/2); run += abutApart {
-		next, gap, ok := sectionAt(run)
-		if !ok {
-			break
-		}
-		for q := range 2 {
-			m.bank(under, last.ends[q], next.ends[q])
-		}
-		m.span(last.at[0], last.at[1], next.at[1], next.at[0])
-		last = next
-		if gap >= abutClear {
-			break
-		}
+	// an interval is the deck's on the ground where the ground lies near under an end of it
+	taken := func(i int) bool {
+		return i >= 0 && i < count && (secs[i].near || secs[i+1].near)
 	}
-	// closed across under the deck, the way on along it
-	out := last.at[0].Sub(first.at[0])
-	if l := f32.Hypot(out.X, out.Y); l > 0 {
-		out = mul(out, 1/l)
+	// closed across under the deck at a section, the way on along it
+	closed := func(sec *section, on geom.Vec) {
+		if onRoad(sec.at[0], sec.at[1], mul(sec.at[0].Add(sec.at[1]), 0.5)) {
+			return
+		}
 		var ends [2]bankEnd
 		for q := range 2 {
-			rim := last.ends[q].rim
-			foot, cut := footOf(under, last.at[q], out, rim[2])
-			m.flat(Roadside, rim, last.ends[q].foot, foot)
-			m.take(last.at[q], last.ends[q].cut, cut)
+			rim := sec.ends[q].rim
+			foot, cut := footOf(under, sec.at[q], on, rim[2])
+			m.flat(Roadside, rim, sec.ends[q].foot, foot)
+			m.take(sec.at[q], sec.ends[q].cut, cut)
 			// the bank across leaves from under the deck's slab, not from its surface
 			rim[2] -= abutUnder
-			ends[q] = bankEnd{rim, out, foot, cut}
+			ends[q] = bankEnd{rim, on, foot, cut}
 		}
 		m.bank(under, ends[0], ends[1])
+	}
+	for i := range count {
+		if !taken(i) {
+			continue
+		}
+		last, next := &secs[i], &secs[i+1]
+		for q := range 2 {
+			if !onRoad(last.at[q], next.at[q]) {
+				m.bank(under, last.ends[q], next.ends[q])
+			}
+		}
+		m.span(last.at[0], last.at[1], next.at[1], next.at[0])
+		on := next.at[0].Sub(last.at[0])
+		l := f32.Hypot(on.X, on.Y)
+		if l == 0 {
+			continue
+		}
+		on = mul(on, 1/l)
+		if i > 0 && !taken(i-1) {
+			closed(last, mul(on, -1))
+		}
+		if i+1 < count && !taken(i+1) {
+			closed(next, on)
+		}
+	}
+}
+
+// heldUnder is the ground as a road passing under decks finds it: no higher than abutUnder
+// under a deck's surface past abutIn of its ends, so a bank of the road's rises into the
+// deck's slab and not through it
+func heldUnder(under func(geom.Vec) (float32, bool), decks []*site.Deck,
+) func(geom.Vec) (float32, bool) {
+	if len(decks) == 0 {
+		return under
+	}
+	return func(at geom.Vec) (float32, bool) {
+		h, ok := under(at)
+		for _, d := range decks {
+			if top, over := d.Over(at, abutIn); ok && over {
+				h = min(h, top-abutUnder)
+			}
+		}
+		return h, ok
 	}
 }
 
@@ -620,20 +651,25 @@ func (k *baking) onGround(s lib.Mesh, kinds []Kind, core geom.AABB,
 	}
 	box := grown(core, onReach)
 	var add onMesh
-	var under func(geom.Vec) (float32, bool)
+	var decks []*site.Deck
+	if o := k.m.off; o != nil {
+		for i := range o.Decks {
+			if d := &o.Decks[i]; !d.Tube && boxReaches(d.Path, box) {
+				decks = append(decks, d)
+			}
+		}
+	}
+	under := surfaceOver(s, grown(box, bankMost))
+	held := heldUnder(under, decks)
 	for i := range on.Beds {
 		b := &on.Beds[i]
 		in := false
 		for q := range b.Sections {
 			in = in || reaching(box, b.Sections[q].At...)
 		}
-		if !in {
-			continue
+		if in {
+			add.bed(b, held)
 		}
-		if under == nil {
-			under = surfaceOver(s, grown(box, bankMost))
-		}
-		add.bed(b, under)
 	}
 	for i := range on.Hubs {
 		if h := &on.Hubs[i]; reaching(box, h.Outline...) {
@@ -641,17 +677,17 @@ func (k *baking) onGround(s lib.Mesh, kinds []Kind, core geom.AABB,
 		}
 	}
 	// a deck told plainly stands clear of the ground on its own: its abutments where it is
-	// drawn whole alone
-	if o := k.m.off; o != nil && lv[0] < lod.L4 {
-		for i := range o.Decks {
-			if d := &o.Decks[i]; !d.Tube && boxReaches(d.Path, box) {
-				if under == nil {
-					under = surfaceOver(s, grown(box, bankMost))
-				}
-				for e := range 2 {
-					add.abutment(d, e, under)
-				}
+	// drawn whole alone, on the ground as the roads under it leave it
+	if len(decks) > 0 && lv[0] < lod.L4 {
+		road := surfaceOver(lib.Mesh{Positions: add.pos}, grown(box, bankMost))
+		left := func(at geom.Vec) (float32, bool) {
+			if h, ok := road(at); ok {
+				return h, true
 			}
+			return under(at)
+		}
+		for _, d := range decks {
+			add.abutments(d, left, road)
 		}
 	}
 	if len(add.kinds) == 0 && len(add.taken) == 0 {

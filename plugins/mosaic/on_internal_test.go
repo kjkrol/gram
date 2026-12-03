@@ -337,3 +337,46 @@ func TestABridgeOverRoadsLaidAsBandsStandsOnPiersAndLeavesTheGroundOnABank(t *te
 		t.Fatal("the level has no bridge")
 	}
 }
+
+// TestARoadPassingUnderABridgeKeepsItsBanksAndTheGroundUnderTheBridgesSlab holds the ground
+// and the banks of a road lowered under a deck to the deck's slab: none of either stands
+// through the deck's surface, where the ground lay level with it before the road was lowered.
+func TestARoadPassingUnderABridgeKeepsItsBanksAndTheGroundUnderTheBridgesSlab(t *testing.T) {
+	worked, dir := bakedBands(t, false)
+	if len(worked.Off().Cuts) == 0 {
+		t.Fatal("the level has no road lowered under a bridge")
+	}
+	tris := bakedTriangles(t, dir, lod.L2)
+	bridges, under := 0, 0
+	for i := range worked.Off().Decks {
+		d := &worked.Off().Decks[i]
+		if d.Tube {
+			continue
+		}
+		bridges++
+		for _, tr := range tris {
+			// a sliver left along a cut covers nothing
+			covers := math.Abs(float64(tr.at[1].X-tr.at[0].X)*float64(tr.at[2].Y-tr.at[0].Y)-
+				float64(tr.at[1].Y-tr.at[0].Y)*float64(tr.at[2].X-tr.at[0].X)) / 2
+			if tr.kind != Roadside && tr.kind != Ground || covers < 0.005 {
+				continue
+			}
+			for v := range 3 {
+				// under the deck, clear of its edges' own banks and of its ends
+				along, off := footOn(d.Path, tr.at[v])
+				if off > float64(d.Bands[len(d.Bands)-1].To)-0.5 || along < 2 ||
+					along > float64(d.Length())-2 {
+					continue
+				}
+				under++
+				if top := d.Height(float32(along), 0); tr.z[v] > top-0.2 {
+					t.Fatalf("a corner of kind %d at %v stands %g high under a deck %g high",
+						tr.kind, tr.at[v], tr.z[v], top)
+				}
+			}
+		}
+	}
+	if bridges == 0 || under == 0 {
+		t.Fatalf("%d bridges, %d corners of the ground and of banks under them", bridges, under)
+	}
+}

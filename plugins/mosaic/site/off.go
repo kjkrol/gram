@@ -203,6 +203,20 @@ type piece struct{ of, k int }
 // Length is how long the deck is along its path.
 func (d *Deck) Length() float32 { return float32(d.line.total) }
 
+// Over is the height of the deck's surface over a place, where the place lies under the deck
+// no nearer an end of it than within.
+func (d *Deck) Over(at geom.Vec, within float32) (float32, bool) {
+	if len(d.Bands) == 0 {
+		return 0, false
+	}
+	s, off := d.line.foot(xyOf(at))
+	if s < float64(within) || s > d.line.total-float64(within) ||
+		float32(off) < d.Bands[0].From || float32(off) > d.Bands[len(d.Bands)-1].To {
+		return 0, false
+	}
+	return d.Height(float32(s), float32(off)), true
+}
+
 // Portal reports whether s along a tube lies behind one of its mouths, as far in as the ground
 // over it is shaped there.
 func (d *Deck) Portal(s float32) bool {

@@ -1,6 +1,7 @@
 package site
 
 import (
+	"cmp"
 	"math"
 	"slices"
 
@@ -46,12 +47,14 @@ type Section struct {
 }
 
 // How far apart a bed's sections stand along it at the most, how many times its heights are
-// evened along it, and how far a corner's bed may run past its kerb before its outer edge
-// folds, all metres but the count.
+// evened along it, the least a bed or a section of one is long, and the steepest a bed
+// climbs along its line where the ground under it is steeper, cut into it and banked up over
+// it by halves: all metres but the count and the climb, a rise a metre along.
 const (
 	bedApart = 8.0
 	bedEven  = 3
 	bedLeast = 0.5
+	bedGrade = 0.12
 )
 
 // OnGround is what of a network lies on the ground's level, over a ground: a stretch at the
@@ -160,14 +163,33 @@ func thinned(path []xy, ring bool) []xy {
 	return out
 }
 
-// cornersOf are a junction's corners' kerbs thinned and the outline they make with its arms'
-// end lines between; the junction's own outline and kerbs where the two do not agree
+// cornersOf are a junction's corners' kerbs thinned, their steps eased, and the outline they
+// make with its arms' end lines between; the junction's own outline and kerbs where the
+// thinned do not agree with it
 func cornersOf(j *roads.Junction) ([][]xy, []geom.Vec) {
 	corners := make([][]xy, len(j.Corners))
-	var outline []geom.Vec
 	for ci, c := range j.Corners {
 		corners[ci] = thinned(xys(c.Path), false)
-		for _, p := range corners[ci] {
+	}
+	outline := outlineOf(corners)
+	whole, made := math.Abs(ringArea(j.Outline)), math.Abs(ringArea(outline))
+	if len(outline) < 3 || math.Abs(whole-made) > 0.02*whole {
+		for ci, c := range j.Corners {
+			corners[ci] = xys(c.Path)
+		}
+		return corners, j.Outline
+	}
+	for ci := range corners {
+		corners[ci] = eased(corners[ci])
+	}
+	return corners, outlineOf(corners)
+}
+
+// outlineOf is the ring a junction's corners' kerbs make, one after another
+func outlineOf(corners [][]xy) []geom.Vec {
+	var outline []geom.Vec
+	for _, c := range corners {
+		for _, p := range c {
 			if n := len(outline); n == 0 || outline[n-1] != p.vec() {
 				outline = append(outline, p.vec())
 			}
@@ -176,14 +198,119 @@ func cornersOf(j *roads.Junction) ([][]xy, []geom.Vec) {
 	if n := len(outline); n > 1 && outline[0] == outline[n-1] {
 		outline = outline[:n-1]
 	}
-	whole, made := math.Abs(ringArea(j.Outline)), math.Abs(ringArea(outline))
-	if len(outline) < 3 || math.Abs(whole-made) > 0.02*whole {
-		for ci, c := range j.Corners {
-			corners[ci] = xys(c.Path)
+	return outline
+}
+
+// The rules of a step in a corner's kerb: where two arms run on as one and one is the wider,
+// the network steps the kerb across at their place.
+const (
+	// the least length of a step, metres, and the least turn into it and out of it
+	stepLeast = 0.25
+	stepTurn  = math.Pi / 4
+	// how far along a kerb the other's line run straight on is looked for
+	easeReach = 80.0
+	// how many times a step's length a kerb leans across it where the two never meet
+	easeRun = 6.0
+	// how far from a corner's end its kerb stays as the network tells it
+	easeKeep = 0.5
+)
+
+// eased is a corner's kerb with its steps taken out: the kerb before a step runs straight on
+// to where the kerb after meets it, or the kerb after straight back; where neither meets the
+// other, the kerb leans across the step
+func eased(p []xy) []xy {
+	for i := 1; i+2 < len(p); i++ {
+		a, b := p[i], p[i+1]
+		step := b.sub(a)
+		d0, d2 := a.sub(p[i-1]).unit(), p[i+2].sub(b).unit()
+		in, out := turned(d0, step), turned(step, d2)
+		if step.len() < stepLeast || in*out >= 0 || math.Abs(in) < stepTurn ||
+			math.Abs(out) < stepTurn {
+			continue
 		}
-		return corners, j.Outline
+		before := slices.Clone(p[:i+1])
+		slices.Reverse(before)
+		after := p[i+1:]
+		x1, k1, s1, on := metAlong(a, d0, after)
+		x2, k2, s2, back := metAlong(b, d2.mul(-1), before)
+		var made []xy
+		switch {
+		case on && (!back || s1 <= s2):
+			made = append(append(slices.Clone(p[:i+1]), x1), after[k1+1:]...)
+		case back:
+			made = slices.Clone(before[k2+1:])
+			slices.Reverse(made)
+			made = append(append(made, x2), after...)
+		default:
+			made = leaned(before, after, easeRun*step.len())
+		}
+		if made == nil {
+			continue
+		}
+		return eased(made)
 	}
-	return corners, outline
+	return p
+}
+
+// turned is the turn from a way to another, left positive, in radians
+func turned(a, b xy) float64 { return math.Atan2(a.cross(b), a.dot(b)) }
+
+// metAlong is where a line from a place run straight on a way meets a path, within easeReach
+// along the path and short of easeKeep of its end: the place, the path's segment it lies in
+// and how far along the line
+func metAlong(from, way xy, path []xy) (xy, int, float64, bool) {
+	run, whole := 0.0, 0.0
+	for k := 0; k+1 < len(path); k++ {
+		whole += path[k+1].sub(path[k]).len()
+	}
+	for k := 0; k+1 < len(path) && run < easeReach; k++ {
+		c, d := path[k], path[k+1]
+		cd := d.sub(c)
+		if den := way.cross(cd); math.Abs(den) > 1e-12 {
+			s, u := c.sub(from).cross(cd)/den, c.sub(from).cross(way)/den
+			if s > stepLeast && u >= 0 && u <= 1 && run+u*cd.len() < whole-easeKeep {
+				return from.add(way.mul(s)), k, s, true
+			}
+		}
+		run += cd.len()
+	}
+	return xy{}, 0, 0, false
+}
+
+// leaned is a kerb across a step, from its place before the step (before runs back from it)
+// straight to the place a length on along the kerb after, or back along the one before where
+// that has the more room; none where neither has any
+func leaned(before, after []xy, long float64) []xy {
+	room := func(path []xy) float64 {
+		l := -easeKeep
+		for k := 0; k+1 < len(path); k++ {
+			l += path[k+1].sub(path[k]).len()
+		}
+		return l
+	}
+	// past is a path from a length along it on, the place at that length first
+	past := func(path []xy, l float64) []xy {
+		for k := 0; k+1 < len(path); k++ {
+			d := path[k+1].sub(path[k])
+			if l < d.len() {
+				return append([]xy{path[k].add(d.mul(l / d.len()))}, path[k+1:]...)
+			}
+			l -= d.len()
+		}
+		return path[len(path)-1:]
+	}
+	ra, rb := room(after), room(before)
+	if max(ra, rb) <= stepLeast {
+		return nil
+	}
+	if ra >= rb {
+		out := slices.Clone(before)
+		slices.Reverse(out)
+		return append(out, past(after, min(long, ra))...)
+	}
+	out := past(before, min(long, rb))
+	slices.Reverse(out)
+	return append(out, after...)
 }
 
 // fanOf is a ring as triangles round the place deepest within it, where every corner of it is
@@ -272,30 +399,19 @@ func bedOf(n *roads.Network, si int, g func(xy) float32, off *Off) (Bed, bool) {
 			along = append(along, l.at[k-1]+seg*float64(q)/float64(parts))
 		}
 	}
-	along = append(along, l.total)
-	heights := make([]float64, len(along))
+	along = marked(append(along, l.total), cutMarks(off, si, float64(s.Set[0])))
+	ground := make([]float64, len(along))
 	for i, a := range along {
-		heights[i] = float64(g(l.point(a)))
+		ground[i] = float64(g(l.point(a)))
 	}
-	for range bedEven {
-		prev := heights[0]
-		for i := 1; i+1 < len(heights); i++ {
-			was := heights[i]
-			heights[i] = (prev + 2*was + heights[i+1]) / 4
-			prev = was
-		}
+	evened(along, ground)
+	heights := sloped(along, ground, bedGrade)
+	var free [2]bool
+	for e := range 2 {
+		k := n.Places[s.Places[e]].Kind
+		free[e] = k == roads.DeadEnd || k == roads.Edge
 	}
-	if off != nil {
-		for ci := range off.Cuts {
-			c := &off.Cuts[ci]
-			if c.Stretch != si {
-				continue
-			}
-			for i, a := range along {
-				heights[i] -= float64(c.lowering(a + float64(s.Set[0])))
-			}
-		}
-	}
+	lowered(along, heights, cutCeiling(off, si, float64(s.Set[0]), along, ground), bedGrade, free)
 	for i, a := range along {
 		at, dir := l.frame(a)
 		left := dir.left()
@@ -309,6 +425,9 @@ func bedOf(n *roads.Network, si int, g func(xy) float32, off *Off) (Bed, bool) {
 	for e, first := range [2]bool{true, false} {
 		line, ok := armLineOf(n, roads.End{Stretch: si, First: first})
 		if !ok {
+			line, ok = deckLineOf(n, off, s.Places[e])
+		}
+		if !ok {
 			b.Capped[e] = len(n.Places[s.Places[e]].Onward) == 0
 			continue
 		}
@@ -319,6 +438,185 @@ func bedOf(n *roads.Network, si int, g func(xy) float32, off *Off) (Bed, bool) {
 		b.Sections[k] = onLine(b.Sections[k], line, edges, float64(s.Across.Half()))
 	}
 	return b, true
+}
+
+// evened evens heights told at stations along a line, its ends kept: each drawn bedEven times
+// halfway to the line between its neighbours, where it stands between them
+func evened(along, h []float64) {
+	for range bedEven {
+		prev := h[0]
+		for i := 1; i+1 < len(h); i++ {
+			was := h[i]
+			t := (along[i] - along[i-1]) / (along[i+1] - along[i-1])
+			h[i] = (was + prev + (h[i+1]-prev)*t) / 2
+			prev = was
+		}
+	}
+}
+
+// sloped are heights told at stations along a line as a road climbs them: no steeper than
+// grade, its ends kept, as much over the heights as under them where they are steeper. A line
+// steeper from end to end climbs as steeply as that and a quarter more.
+func sloped(along, h []float64, grade float64) []float64 {
+	n := len(h)
+	total := along[n-1] - along[0]
+	if n < 3 || total <= 0 {
+		return slices.Clone(h)
+	}
+	grade = max(grade, 1.25*math.Abs(h[n-1]-h[0])/total)
+	held := make([]float64, n)
+	for i, a := range along {
+		from, to := a-along[0], along[n-1]-a
+		lo := max(h[0]-grade*from, h[n-1]-grade*to)
+		hi := min(h[0]+grade*from, h[n-1]+grade*to)
+		held[i] = min(max(h[i], lo), hi)
+	}
+	under, over := slices.Clone(held), slices.Clone(held)
+	for i := 1; i < n; i++ {
+		d := grade * (along[i] - along[i-1])
+		under[i], over[i] = min(under[i], under[i-1]+d), max(over[i], over[i-1]-d)
+	}
+	for i := n - 2; i >= 0; i-- {
+		d := grade * (along[i+1] - along[i])
+		under[i], over[i] = min(under[i], under[i+1]+d), max(over[i], over[i+1]-d)
+	}
+	for i := range held {
+		held[i] = (under[i] + over[i]) / 2
+	}
+	return held
+}
+
+// lowered lowers heights told at stations along a line under ceilings, infinite where none
+// hangs over a station: no higher than a ceiling, climbing away from it no steeper than grade,
+// an end kept at its height but a free one, steeper towards it where it lies too near; a free
+// end is lowered with the rest
+func lowered(along, h, ceiling []float64, grade float64, free [2]bool) {
+	n := len(h)
+	low := make([]float64, n)
+	any := false
+	for i := range h {
+		low[i] = min(h[i], ceiling[i])
+		any = any || ceiling[i] < h[i]
+	}
+	if !any {
+		return
+	}
+	for i := 1; i < n; i++ {
+		low[i] = min(low[i], low[i-1]+grade*(along[i]-along[i-1]))
+	}
+	for i := n - 2; i >= 0; i-- {
+		low[i] = min(low[i], low[i+1]+grade*(along[i+1]-along[i]))
+	}
+	// the way down from each kept end, steep enough to pass under every ceiling
+	ends := [2]int{0, n - 1}
+	var steep [2]float64
+	for e, at := range ends {
+		steep[e] = grade
+		for i, c := range ceiling {
+			if d := math.Abs(along[i] - along[at]); d > 0 && !math.IsInf(c, 1) {
+				steep[e] = max(steep[e], (h[at]-c)/d)
+			}
+		}
+	}
+	for i := range h {
+		for e, at := range ends {
+			if !free[e] {
+				low[i] = max(low[i], h[at]-steep[e]*math.Abs(along[i]-along[at]))
+			}
+		}
+		h[i] = min(h[i], low[i])
+	}
+	// the turns into the lowering and out of it rounded, no station over its ceiling
+	evened(along, h)
+	for i, c := range ceiling {
+		h[i] = min(h[i], c)
+	}
+}
+
+// cutCeiling is how high a stretch's bed may stand at each of its stations, set in from its
+// line's start, under the decks over it: the ground's height there less each cut's depth,
+// infinite where no deck stands over the station
+func cutCeiling(off *Off, si int, set float64, along, ground []float64) []float64 {
+	out := make([]float64, len(along))
+	for i := range out {
+		out[i] = math.Inf(1)
+	}
+	if off == nil {
+		return out
+	}
+	for ci := range off.Cuts {
+		c := &off.Cuts[ci]
+		if c.Stretch != si || c.Depth <= 0 {
+			continue
+		}
+		for i, a := range along {
+			if u := a + set; u >= c.from-bedLeast && u <= c.to+bedLeast {
+				out[i] = min(out[i], ground[i]-float64(c.Depth))
+			}
+		}
+	}
+	return out
+}
+
+// cutMarks are where along a stretch's bed, set in from its line's start, the decks over the
+// roads lowered under them begin and end: its profile turns there
+func cutMarks(off *Off, si int, set float64) []float64 {
+	if off == nil {
+		return nil
+	}
+	var out []float64
+	for ci := range off.Cuts {
+		c := &off.Cuts[ci]
+		if c.Stretch == si && c.Depth > 0 {
+			out = append(out, c.from-set, c.to-set)
+		}
+	}
+	return out
+}
+
+// marked are a bed's stations with marks among them, in order: a station nearer a mark than
+// bedLeast gives way to it, the bed's two ends to none
+func marked(along, marks []float64) []float64 {
+	if len(marks) == 0 {
+		return along
+	}
+	total := along[len(along)-1]
+	type station struct {
+		at   float64
+		mark bool
+	}
+	all := make([]station, 0, len(along)+len(marks))
+	for _, a := range along {
+		all = append(all, station{at: a})
+	}
+	for _, m := range marks {
+		if m > bedLeast && m < total-bedLeast {
+			all = append(all, station{m, true})
+		}
+	}
+	slices.SortStableFunc(all, func(a, b station) int { return cmp.Compare(a.at, b.at) })
+	out := all[:1]
+	for _, st := range all[1:] {
+		last := &out[len(out)-1]
+		switch {
+		case st.at-last.at >= bedLeast:
+			out = append(out, st)
+		case st.at >= total:
+			if len(out) > 1 {
+				*last = st
+			}
+		case st.mark && !last.mark && len(out) > 1:
+			*last = st
+		}
+	}
+	if out[len(out)-1].at < total {
+		out = append(out, station{at: total})
+	}
+	made := make([]float64, len(out))
+	for i, st := range out {
+		made[i] = st.at
+	}
+	return made
 }
 
 // armLineOf is the end line of the arm a stretch's end is of its junction, false for an end
@@ -336,6 +634,34 @@ func armLineOf(n *roads.Network, e roads.End) ([2]geom.Vec, bool) {
 	for _, a := range n.Junctions[ji].Arms {
 		if a.End == e {
 			return a.Line, true
+		}
+	}
+	return [2]geom.Vec{}, false
+}
+
+// deckLineOf is the line across the end of the deck or the tube a road of the ground goes on
+// to at a place, kerb to kerb, false for a place none leaves: the road's bed ends on it, a bend
+// at the place leaving no wedge between the two
+func deckLineOf(n *roads.Network, off *Off, pi int) ([2]geom.Vec, bool) {
+	if off == nil {
+		return [2]geom.Vec{}, false
+	}
+	at := xyOf(n.Places[pi].At)
+	for _, on := range n.Places[pi].Onward {
+		for _, e := range n.Places[on].Ends {
+			for di := range off.Decks {
+				d := &off.Decks[di]
+				if d.Stretch != e.Stretch || d.line == nil {
+					continue
+				}
+				along := 0.0
+				if d.line.point(d.line.total).sub(at).len() < d.line.point(0).sub(at).len() {
+					along = d.line.total
+				}
+				mid, dir := d.line.frame(along)
+				left := dir.left().mul(float64(d.Half))
+				return [2]geom.Vec{mid.sub(left).placed(), mid.add(left).placed()}, true
+			}
 		}
 	}
 	return [2]geom.Vec{}, false
@@ -518,33 +844,44 @@ func cornerOf(n *roads.Network, j *roads.Junction, ci int, path []xy, h *Hub) (B
 	return b, true
 }
 
-// unfold gathers a corner's bed's edges that run back along its kerb, where the corner turns
-// tighter than the bed is wide, at the place its two ends' edges would meet
-func unfold(b *Bed, l *line) {
+// unfold takes the loops out of a corner's bed's edges: where an edge past the kerb crosses
+// itself, the corner turning tighter than the bed is wide there, its places from the one
+// crossing to the other stand at the crossing
+func unfold(b *Bed, _ *line) {
 	n := len(b.Sections)
-	if n < 3 {
+	if n < 4 {
 		return
 	}
-	first, last := b.Sections[0], b.Sections[n-1]
-	for k := 0; k+1 < len(first.At); k++ {
-		folded := false
-		for i := 1; i < n; i++ {
-			run := l.pts[i].sub(l.pts[i-1])
-			edge := xyOf(b.Sections[i].At[k]).sub(xyOf(b.Sections[i-1].At[k]))
-			folded = folded || run.dot(edge) < 0
-		}
-		if !folded {
-			continue
-		}
-		// the edge's own ways off the two ends: along the kerb as it leaves and comes
-		a, da := xyOf(first.At[k]), l.pts[1].sub(l.pts[0]).unit()
-		c, dc := xyOf(last.At[k]), l.pts[n-2].sub(l.pts[n-1]).unit()
-		at := a.add(c).mul(0.5)
-		if d := da.cross(dc); math.Abs(d) > 1e-3 {
-			at = a.add(da.mul(c.sub(a).cross(dc) / d))
-		}
-		for i := 1; i+1 < n; i++ {
-			b.Sections[i].At[k] = at.placed()
+	// how many sections on at the most a loop closes
+	const reach = 24
+	for k := 0; k+1 < len(b.Sections[0].At); k++ {
+		at := func(i int) xy { return xyOf(b.Sections[i].At[k]) }
+		for i := 1; i+2 < n; i++ {
+			a, c := at(i-1), at(i)
+			for j := min(n-2, i+reach); j > i; j-- {
+				t, _, ok := crossed(a, c, at(j), at(j+1))
+				if !ok {
+					continue
+				}
+				x := a.add(c.sub(a).mul(t)).placed()
+				for q := i; q <= j; q++ {
+					b.Sections[q].At[k] = x
+				}
+				i = j
+				break
+			}
 		}
 	}
+}
+
+// crossed is where the segments a-b and c-d cross, how far along each, where they do
+func crossed(a, b, c, d xy) (t, u float64, ok bool) {
+	r, s := b.sub(a), d.sub(c)
+	den := r.cross(s)
+	if math.Abs(den) < 1e-12 {
+		return 0, 0, false
+	}
+	t = c.sub(a).cross(s) / den
+	u = c.sub(a).cross(r) / den
+	return t, u, t >= 0 && t <= 1 && u >= 0 && u <= 1
 }
