@@ -492,3 +492,33 @@ func TestAMosaicReadsTheWalksAnotherWroteAsItWorksThemOut(t *testing.T) {
 		}
 	}
 }
+
+// TestAMosaicFindsARoadsCellLyingOverTheGrounds holds a place two outlines hold to the road's:
+// a level whose roads lie as bands keeps the ground's cells whole under them.
+func TestAMosaicFindsARoadsCellLyingOverTheGrounds(t *testing.T) {
+	ring := func(x0, y0, x1, y1 float32) [][]mapfile.Corner {
+		return [][]mapfile.Corner{{{At: geom.NewVec(x0, y0)}, {At: geom.NewVec(x1, y0)},
+			{At: geom.NewVec(x1, y1)}, {At: geom.NewVec(x0, y1)}}}
+	}
+	box := func(x0, y0, x1, y1 float32) geom.AABB {
+		return geom.NewAABB(geom.NewVec(x0, y0), geom.NewVec(x1, y1))
+	}
+	cells := []mapfile.Cell{
+		{ID: 0, Kind: 17, Stretch: -1, Junction: -1, Anchor: geom.NewVec(128, 128),
+			Middle: geom.NewVec(128, 128), Box: box(0, 0, 256, 256), Rings: ring(0, 0, 256, 256)},
+		{ID: 1, Kind: 0, Stretch: 3, Junction: -1, Anchor: geom.NewVec(128, 100),
+			Middle: geom.NewVec(128, 100), Box: box(0, 96, 256, 104), Rings: ring(0, 96, 256, 104)},
+	}
+	m, err := grids.NewMosaic(cells, 256, 256)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for at, want := range map[geom.Vec]cell.ID{
+		geom.NewVec(40, 100): 1, geom.NewVec(40, 50): 0, geom.NewVec(200, 103.5): 1,
+		geom.NewVec(200, 105): 0,
+	} {
+		if got, ok := m.CellAt(at); !ok || got != want {
+			t.Errorf("the cell at %v is %d (%v), not %d", at, got, ok, want)
+		}
+	}
+}

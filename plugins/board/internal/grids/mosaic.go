@@ -28,6 +28,8 @@ type Mosaic struct {
 	heights       []float32
 	boxes         []geom.AABB
 	kinds         []uint8
+	// by cell whether it is a road's, which may lie over the ground's own cells
+	over []bool
 	// by cell the first of its line's places in ways
 	way  []uint32
 	ways []geom.Vec
@@ -243,7 +245,7 @@ func newMosaic(all []*mapfile.Cell, width, height float32) (*Mosaic, error) {
 	n := len(all)
 	m := &Mosaic{width: width, height: height, anchors: make([]geom.Vec, n),
 		boxes: make([]geom.AABB, n), kinds: make([]uint8, n), rings: make([]uint32, n+1),
-		near: make([]uint32, n+1)}
+		near: make([]uint32, n+1), over: make([]bool, n)}
 	var rings, corners, nears int
 	for _, c := range all {
 		rings += len(c.Rings)
@@ -263,6 +265,7 @@ func newMosaic(all []*mapfile.Cell, width, height float32) (*Mosaic, error) {
 	m.portals = make([][2]geom.Vec, 0, nears)
 	for i, c := range all {
 		m.anchors[i], m.boxes[i], m.kinds[i] = c.Anchor, c.Box, c.Kind
+		m.over[i] = c.Stretch >= 0 || c.Junction >= 0
 		for _, r := range c.Rings {
 			for _, k := range r {
 				m.corners = append(m.corners, k.At)
@@ -584,9 +587,9 @@ func (m *Mosaic) Feet(c cell.ID, i int) (from, to float32) {
 	return m.feet[at][0], m.feet[at][1]
 }
 
-// CellAt is the cell whose outline holds pos, one alone on an edge two share; where none does,
-// as a crumb between two outlines may, the cell of the nearest anchor among those whose boxes
-// hold it; false off the map.
+// CellAt is the cell whose outline holds pos, one alone on an edge two share and a road's
+// where one lies over the ground's own; where none does, as a crumb between two outlines may,
+// the cell of the nearest anchor among those whose boxes hold it; false off the map.
 func (m *Mosaic) CellAt(pos geom.Vec) (cell.ID, bool) {
 	if pos.X < 0 || pos.Y < 0 || pos.X >= m.width || pos.Y >= m.height {
 		return 0, false
@@ -616,18 +619,28 @@ func (m *Mosaic) cellAt(pos geom.Vec) (cell.ID, bool) {
 		m.bands[i].Store(b)
 	}
 	best, near := -1, float32(math.MaxFloat32)
+	under := -1
 	for k, c := range m.inSquare[m.squares[i]:m.squares[i+1]] {
 		if !holds(m.boxes[c], pos) {
 			continue
 		}
 		if b.inside(k, pos) {
-			return cell.ID(c), true
+			if m.over[c] {
+				return cell.ID(c), true
+			}
+			if under < 0 {
+				under = int(c)
+			}
+			continue
 		}
 		if d := m.anchors[c].Sub(pos); d.X*d.X+d.Y*d.Y < near {
 			best, near = int(c), d.X*d.X+d.Y*d.Y
 		}
 	}
-	if best < 0 {
+	switch {
+	case under >= 0:
+		return cell.ID(under), true
+	case best < 0:
 		return 0, false
 	}
 	return cell.ID(best), true
