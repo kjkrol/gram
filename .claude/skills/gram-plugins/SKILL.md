@@ -877,8 +877,20 @@ Madeira at 100 m a cell, gram's own examples till v0.22.0.
   walk begins on a line by the unit, which it may stand past: `rejoin` takes the walk on from
   its place nearest the unit, else the lookahead ran back to the line's end and the unit circled
   it; aimed at least a metre on (`steering`), a unit standing still on the line's place was
-  aimed at itself. A stall is told by the walk's length to the next cell (`walkedTo`), the place
-  aimed at moving with the unit; near the goal's place it goes straight at it. The walk begins
+  aimed at itself. It looks no further than where the walk goes onto another level than the
+  unit's (`upto`, the walk into the next cell at least): a bridge's deck further on passed
+  nearer than the way across a 90 m field to its head, and the walker went under the bridge
+  along the deck's line; bounded at the unit's cell instead, twenty walkers told one place
+  stood a body further out. A railing's test had a walker on the deck walk off its side by
+  that shortcut, to a place told on the ground beside it: its player's hand walks it there now
+  (`driving.Toward`), a route never leading off a deck. A step is passed by its cell and its
+  level (2026-12-03): by cell alone a walker crossing a deck's cell on the ground on its way to
+  the deck's head was told it stood on the deck its route ended on. At a head as high as the
+  ground the held ground keeps the unit on level 0 a while; the level its feet stand on by the
+  floors alone (`walker.stoodAt`, `stood`, read before `keepHeld`) takes it onto the step's
+  storey, its occupancy entered there. A stall is told by the walk's length to the next cell
+  (`walkedTo`), the place aimed at moving with the unit; near the goal's place it goes straight
+  at it. The walk begins
   in the step's cell (`walkFrom`), never the third cell a unit beside its step stands in: from
   there the way to the next cell was none and the unit went straight for its middle, on the
   island 80 m off its route. A route of 64 steps spent short of the goal stands a tick for the
@@ -1963,8 +1975,24 @@ a level's board (`Map.Lay`), counts it (`CensusOf`) and bakes its ground into th
     ground's, over them (`grids.Mosaic.cellAt` tells a road's first), strips with a `Way`,
     a junction's ground cut into pieces by the triangles nearest each arm (more round a
     roundabout's island). A neighbour's `Kerb` is the step at the shared edge alone, read off
-    the two outlines there, none between a road and the ground: the difference of two cells'
-    mean heights stopped a walker at a 2.4 m "kerb" on a 12 % climb. One of the ground's
+    the two outlines there, a road's to the ground's own by the map's ground (`unheld`) at the
+    stretch's middle: the difference of two cells' mean heights stopped a walker at a 2.4 m
+    "kerb" on a 12 % climb. A road's free side meets the ground in 4 m pieces where no bank
+    over 1.2 m stands between them (`meets`), the first run of them a link 1.5 m within its
+    ends (`inset`), and over an overlaid level the finder steps the ground over no kerb higher
+    (`banked`, `kerbMost`): a walker climbed a cutting's bank under a bridge. A loose end links
+    the ground past it whatever stands between: a storey's crossing needs the two neighbours
+    (a tube's mouth, 6 m). Banks made the road's cells' own (the strips carried out to their
+    feet) were tried and dropped: a road's cell is what is paved, and the walker's trouble was
+    the walk's `rejoin`. Off a road onto the ground the walk keeps to the road's line abreast
+    of the stretch first, else it grazed the edge where the bank stands; into a cell whose line
+    begins at the edge, a road at a bridge's head, it ends past the edge (`inward`), else the
+    walker circled the edge's place. A test or a probe sending a unit onto a storey before the
+    first tick gets the ground's level: the board's storeys are built on the first tick. Open:
+    a long route through the hierarchy prices a big field middle to middle (its builds keep the
+    old prices), so from far off it may take a road round (the streets demo: through the
+    cutting and back over the hill to the bridge's head, 90 m more) where a near start crosses
+    the field. One of the ground's
     cells has room for 30 neighbours and lies along hundreds of metres of road: the roads'
     cells run up to 48 m and where room is short those linked are spread evenly along the
     road (first come, a walker went 55 m along a pavement to leave it). A deck's head lands

@@ -25,6 +25,12 @@ const (
 	roadNears              = 30
 	roadSquare             = 32.0
 	roadSpread             = 75 * math.Pi / 180
+	// how long the pieces of a road's free side are that each meets the ground beside it or
+	// not, and how high a bank between them may stand for them to meet: a road in a cutting or
+	// on an embankment meets the ground where its banks are low alone
+	roadPiece float32 = 4
+	roadLeave float32 = 1.2
+	roadInset float32 = 1.5
 )
 
 // roadCell is a cell of a road laid as bands as the bake links it: its rings, its two ends
@@ -49,7 +55,9 @@ type looseEnd struct {
 
 // roading is the cells of a level's roads laid as bands taking shape over the ground's own
 type roading struct {
-	k      *baking
+	k *baking
+	// the ground as the map gives it, before the roads off the ground hold it
+	relief func(geom.Vec) float32
 	sign   float64
 	next   uint32
 	cells  []*roadCell
@@ -81,6 +89,7 @@ func (k *baking) roadCells(ground []*baked, next uint32) []*baked {
 	}
 	r := &roading{k: k, sign: 1, next: next, index: map[[2]int32][]*roadCell{},
 		ground: map[[2]int32][]*baked{}, rings: map[*baked][][]geom.Vec{}}
+	r.relief, _ = k.m.unheld()
 	for _, g := range ground {
 		rings := make([][]geom.Vec, len(g.cell.Rings))
 		for i, ring := range g.cell.Rings {
@@ -193,8 +202,9 @@ func (r *roading) add(c mapfile.Cell, rings [][]geom.Vec, zs [][]float32, way []
 }
 
 // link makes two cells neighbours by a stretch both lie along, unless they are or either has
-// no room: a road's two cells as much apart in height there as their outlines tell, a kerb
-// between them; a road's and the ground's own level, a bank between them
+// no room, each told how much higher the other stands there: a road's cell as high as its
+// outline, the ground's own as the map's ground, so a cutting or an embankment between a road
+// and the ground is told as high as it stands
 func (r *roading) link(a, b *baked, run []geom.Vec) {
 	if a == b || len(run) < 2 {
 		return
@@ -219,18 +229,23 @@ func (r *roading) link(a, b *baked, run []geom.Vec) {
 	back := slices.Clone(run)
 	slices.Reverse(back)
 	width := float32(lengthAlong(run))
-	var kerb float32
-	if road := func(c *mapfile.Cell) bool { return c.Stretch >= 0 || c.Junction >= 0 }; road(
-		&a.cell) && road(&b.cell) {
-		at := placeAlong(run, float64(width)/2)
-		kerb = edgeHeight(&a.cell, at) - edgeHeight(&b.cell, at)
-	}
+	at := placeAlong(run, float64(width)/2)
+	kerb := r.heightBy(&b.cell, at) - r.heightBy(&a.cell, at)
 	a.cell.Neighbours = append(a.cell.Neighbours, mapfile.Neighbour{ID: b.cell.ID,
 		Portal: [2]geom.Vec{run[0], run[len(run)-1]}, Kerb: kerb, Width: width,
 		Feet: feetOf(a.cell.Way, run)})
 	b.cell.Neighbours = append(b.cell.Neighbours, mapfile.Neighbour{ID: a.cell.ID,
 		Portal: [2]geom.Vec{back[0], back[len(back)-1]}, Kerb: -kerb, Width: width,
 		Feet: feetOf(b.cell.Way, back)})
+}
+
+// heightBy is how high a cell stands at a place of its edge: a road's as its outline, the
+// ground's own as the map's ground
+func (r *roading) heightBy(c *mapfile.Cell, p geom.Vec) float32 {
+	if c.Stretch >= 0 || c.Junction >= 0 {
+		return edgeHeight(c, p)
+	}
+	return r.relief(p)
 }
 
 // edgeHeight is how high a cell's outline stands at the place of it nearest a place
@@ -829,10 +844,19 @@ func (r *roading) grounds() {
 			if len(found) > room {
 				g = all[found[q*len(found)/room]]
 			}
-			r.link(g.road, g.ground, []geom.Vec{g.run[0], g.run[len(g.run)-1]})
+			r.link(g.road, g.ground, inset(g.run))
 		}
 		r.full += max(len(found)-room, 0)
 	}
+}
+
+// inset is the stretch of a run of a road's edge meeting the ground its link crosses: within
+// its ends by roadInset, or its middle half on a short one, so a walker grazing the edge on its
+// way to the crossing grazes it where the bank is low
+func inset(run []geom.Vec) []geom.Vec {
+	long := lengthAlong(run)
+	in := math.Min(float64(roadInset), long/4)
+	return []geom.Vec{placeAlong(run, in), placeAlong(run, long-in)}
 }
 
 // past makes each cell a neighbour of what lies past its free sides: another road's cell or
@@ -852,9 +876,10 @@ func (r *roading) past() {
 			if long == 0 {
 				continue
 			}
-			for q := range 3 {
-				a := placeAlong(side, long*float64(q)/3)
-				b := placeAlong(side, long*float64(q+1)/3)
+			pieces := max(1, int(math.Ceil(long/float64(roadPiece))))
+			for q := range pieces {
+				a := placeAlong(side, long*float64(q)/float64(pieces))
+				b := placeAlong(side, long*float64(q+1)/float64(pieces))
 				r.pastEdge(c, a, b)
 			}
 		}
@@ -894,7 +919,21 @@ func (r *roading) pastEdge(c *roadCell, a, b geom.Vec) {
 		r.link(c.b, o.b, []geom.Vec{a, b})
 		return
 	}
-	if g := r.under(p); g != nil {
+	if g := r.under(p); g != nil && r.meets(c, a, b) {
 		r.beside = append(r.beside, grounded{c.b, g, []geom.Vec{a, b}})
 	}
+}
+
+// meets reports whether a road's cell meets the ground along the stretch of its edge from a to
+// b: no bank higher than roadLeave stands between them anywhere along it
+func (r *roading) meets(c *roadCell, a, b geom.Vec) bool {
+	d := b.Sub(a)
+	steps := max(1, int(f32.Ceil(f32.Hypot(d.X, d.Y))))
+	for k := range steps + 1 {
+		p := a.Add(mul(d, float32(k)/float32(steps)))
+		if f32.Abs(r.relief(p)-edgeHeight(&c.b.cell, p)) > roadLeave {
+			return false
+		}
+	}
+	return true
 }

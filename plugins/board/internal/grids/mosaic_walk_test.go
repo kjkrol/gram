@@ -341,3 +341,116 @@ func TestACellIsCrossedFromAPlaceStraightOrByItsMiddleWhereTheWayLeavesIt(t *tes
 		t.Errorf("across to a place along the arm: %g, want 20", got)
 	}
 }
+
+// a road's strip lying over a field: 40 m along y 10 to 14, its line along y 12, meeting the
+// field by the stretch of its lower edge from x 30 to 34 alone, the field half a metre higher
+func roadOverField(t *testing.T) *grids.Mosaic {
+	t.Helper()
+	v := geom.NewVec
+	ring := func(pts ...geom.Vec) [][]mapfile.Corner {
+		r := make([]mapfile.Corner, len(pts))
+		for k, p := range pts {
+			r[k] = mapfile.Corner{At: p}
+		}
+		return [][]mapfile.Corner{r}
+	}
+	cells := []mapfile.Cell{
+		{ID: 0, Kind: 17, Stretch: -1, Junction: -1, Anchor: v(20, 30), Middle: v(20, 30),
+			Box:   geom.NewAABB(v(0, 0), v(40, 40)),
+			Rings: ring(v(0, 0), v(40, 0), v(40, 40), v(0, 40)),
+			Neighbours: []mapfile.Neighbour{
+				{ID: 1, Portal: [2]geom.Vec{v(34, 14), v(30, 14)}, Width: 4, Kerb: -0.5},
+			}},
+		{ID: 1, Kind: 1, Stretch: 0, Junction: -1, Anchor: v(20, 12), Middle: v(20, 12),
+			Box:   geom.NewAABB(v(0, 10), v(40, 14)),
+			Rings: ring(v(0, 10), v(40, 10), v(40, 14), v(0, 14)),
+			Way:   []geom.Vec{v(0, 12), v(40, 12)},
+			Neighbours: []mapfile.Neighbour{
+				{ID: 0, Portal: [2]geom.Vec{v(30, 14), v(34, 14)}, Width: 4, Kerb: 0.5,
+					Feet: [2]float32{30, 34}},
+			}},
+	}
+	m, err := grids.NewMosaic(cells, 40, 40)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return m
+}
+
+func TestAMosaicTellsHowMuchHigherANeighbourStandsAtTheirStretch(t *testing.T) {
+	m := roadOverField(t)
+	if road, field := m.Kerb(0, 0), m.Kerb(1, 0); road != -0.5 || field != 0.5 {
+		t.Errorf("the road stands %g over the field and the field %g over the road, want "+
+			"-0.5 and 0.5", road, field)
+	}
+}
+
+// a walker on a road leaving it for the field keeps to the road till abreast of the stretch
+// the two meet by: crossing straight it would graze the edge short of it, where a bank stands
+func TestAWalkOffARoadOntoTheFieldKeepsToItsLineTillAbreastOfTheStretch(t *testing.T) {
+	m := roadOverField(t)
+	if !m.Overlaid() {
+		t.Fatal("the road's strip lies over no field")
+	}
+	from := geom.NewVec(5, 12.5)
+	walk := m.Into(1, from, 0, nil)
+	n := len(walk)
+	if n < 2 {
+		t.Fatalf("the walk off the road is %v", walk)
+	}
+	end := walk[n-1]
+	if c, _ := m.CellAt(end); c != 0 || end.X < 30 || end.X > 34 {
+		t.Errorf("the walk ends at %v in %d, want in the field past the stretch from x 30 to 34",
+			end, c)
+	}
+	if last := walk[n-2]; !walksWithin(m, from, walk[:n-1], 1) || last.X < 30 || last.X > 34 {
+		t.Errorf("the walk %v leaves the road short of the stretch", walk)
+	}
+}
+
+// a field beside a road's strip whose line begins at the edge between them: a bridge's head
+func fieldBesideRoad(t *testing.T) *grids.Mosaic {
+	t.Helper()
+	v := geom.NewVec
+	ring := func(pts ...geom.Vec) [][]mapfile.Corner {
+		r := make([]mapfile.Corner, len(pts))
+		for k, p := range pts {
+			r[k] = mapfile.Corner{At: p}
+		}
+		return [][]mapfile.Corner{r}
+	}
+	cells := []mapfile.Cell{
+		{ID: 0, Kind: 17, Stretch: -1, Junction: -1, Anchor: v(20, 10), Middle: v(20, 10),
+			Box:   geom.NewAABB(v(0, 0), v(40, 20)),
+			Rings: ring(v(0, 0), v(40, 0), v(40, 20), v(0, 20)),
+			Neighbours: []mapfile.Neighbour{
+				{ID: 1, Portal: [2]geom.Vec{v(24, 20), v(16, 20)}, Width: 8},
+			}},
+		{ID: 1, Kind: 1, Stretch: 0, Junction: -1, Anchor: v(20, 40), Middle: v(20, 40),
+			Box:   geom.NewAABB(v(16, 20), v(24, 60)),
+			Rings: ring(v(16, 20), v(24, 20), v(24, 60), v(16, 60)),
+			Way:   []geom.Vec{v(20, 20), v(20, 60)},
+			Neighbours: []mapfile.Neighbour{
+				{ID: 0, Portal: [2]geom.Vec{v(16, 20), v(24, 20)}, Width: 8},
+			}},
+	}
+	m, err := grids.NewMosaic(cells, 40, 60)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return m
+}
+
+// a walk into a road whose line begins at the edge it is entered by ends past the edge, so
+// the walker stands in the road's cell: ended on the edge, it never would
+func TestAWalkIntoARoadWhoseLineBeginsAtTheEdgeEndsPastIt(t *testing.T) {
+	m := fieldBesideRoad(t)
+	walk := m.Into(0, geom.NewVec(20, 5), 0, nil)
+	if len(walk) == 0 {
+		t.Fatal("no walk into the road")
+	}
+	end := walk[len(walk)-1]
+	if c, _ := m.CellAt(end); c != 1 || end.Y <= 20.1 {
+		t.Errorf("the walk into the road ends at %v in %d, want past its edge at y 20", end, c)
+	}
+}

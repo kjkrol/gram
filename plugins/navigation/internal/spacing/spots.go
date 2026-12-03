@@ -63,8 +63,9 @@ func (s *spotSearch) expand(c cell.ID) {
 		for j := f32.Ceil(y0 / s.step.Y); j*s.step.Y <= y1; j++ {
 			off := geom.NewVec(i*s.step.X, j*s.step.Y)
 			p := k.fold(geom.NewVec(s.at.X+off.X, s.at.Y+off.Y))
-			if in, ok := k.grid.CellAt(p); ok && in == c {
-				on, level := s.on(p)
+			// a storey of c over a road's cell lying over c's ground is c's too
+			on, level := s.on(p)
+			if in, ok := k.grid.CellAt(p); ok && (in == c || on == c) {
 				s.cands = append(s.cands, placed{spot: p, cell: on, level: level, ok: true})
 				s.dist = append(s.dist, f32.Hypot(off.X, off.Y))
 			}

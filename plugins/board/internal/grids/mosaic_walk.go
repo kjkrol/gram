@@ -98,11 +98,17 @@ func (m *Mosaic) Into(c cell.ID, from geom.Vec, i int, dst []geom.Vec) []geom.Ve
 		if x, led := w.cross(out, y.at, s); led {
 			y = nearest(next, x, feet[0], feet[1])
 		}
-		return w.end(y.at)
+		return w.end(inward(next, y, s))
 	}
 	if m.over[c] && !m.over[n] {
-		// off a road's cell onto the ground's own under it, whose edge the road's cell holds
-		return w.end(m.past(c, s.via(out, out), s))
+		// off a road's cell onto the ground's own under it, whose edge the road's cell holds:
+		// along its line abreast of the stretch first, then across, so a walker grazes the edge
+		// nowhere short of the stretch, where a bank may stand
+		x := s.via(out, out)
+		if len(line) >= 2 {
+			w.along(line, nearest(line, out, 0, f32.Inf(1)), nearest(line, x, 0, f32.Inf(1)))
+		}
+		return w.end(m.past(c, x, s))
 	}
 	return w.end(s.via(out, out))
 }
@@ -110,6 +116,29 @@ func (m *Mosaic) Into(c cell.ID, from geom.Vec, i int, dst []geom.Vec) []geom.Ve
 // enterPast is how far past the stretch a walk off a road's cell onto the ground's own ends,
 // metres: a walker standing on the stretch is on the road
 const enterPast = 0.3
+
+// inward is y, a place of line, moved along it enterPast into its cell where it lies on the
+// stretch s the cell is entered by: a line beginning at its cell's edge, a road's at a bridge's
+// head, is walked onto past the edge, so whoever enters stands in the cell
+func inward(line []geom.Vec, y onLine, s stretch) geom.Vec {
+	near := f32.Inf(1)
+	for k := range s.pieces() {
+		a, b := s.piece(k)
+		near = min(near, offPiece(y.at, a, b))
+	}
+	if near >= enterPast {
+		return y.at
+	}
+	long := float32(0)
+	for k := 0; k+1 < len(line); k++ {
+		long += apart(line[k], line[k+1])
+	}
+	t := min(y.s+enterPast, long)
+	if y.s > long/2 {
+		t = max(y.s-enterPast, 0)
+	}
+	return nearest(line, y.at, t, t).at
+}
 
 // past is a place of the stretch s of c's outline moved enterPast off it, out of c
 func (m *Mosaic) past(c cell.ID, x geom.Vec, s stretch) geom.Vec {

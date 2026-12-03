@@ -177,7 +177,9 @@ func (r storeyRelief) Top(c cell.ID, height float32) (corners [4]float32, level 
 }
 
 func (r storeyRelief) At(p geom.Vec) float32 {
-	x, y := p.X/16, p.Y/16
+	// the levels are 592 m a side, their heights told at the pixels' corners
+	pixel := 592 / float32(r.img.Bounds().Dx()-1)
+	x, y := p.X/pixel, p.Y/pixel
 	x0, y0 := int(x), int(y)
 	fx, fy := x-float32(x0), y-float32(y0)
 	at := func(c, r0 int) float32 {
@@ -248,6 +250,9 @@ func newStoreyWorld(t testing.TB, g grid.Mapped, img *image.Gray16, starts []geo
 	mw.brd = brd
 	mw.nav = NewPlugin(brd, w, m, sel, drv).WithCollision(c).WithSpacing(BodySpacing)
 	if err := w.Carry(mw.nav); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Carry(drv); err != nil {
 		t.Fatal(err)
 	}
 	brs.Types().Define("bridge", bridges.Spec{Allows: cell.Land, Width: 8, Thickness: 1.2,
@@ -707,15 +712,18 @@ func (sw *storeyWorld) sendOn(k int, to geom.Vec, z float32) {
 func TestStoreys_ARailingKeepsAWalkerOnTheDeckAndWithoutOneItStepsOffAndFalls(t *testing.T) {
 	g, img := decked(t)
 	mid := geom.NewVec(200, 300)
-	side := geom.NewVec(216, 300)
 	deck, _ := storeyHeight(g, mid)
 	for _, rail := range []cell.Rail{railing, {}} {
 		sw := newStoreyWorld(t, g, img, []geom.Vec{geom.NewVec(200, 390)}, rail)
+		sw.tick() // the board's storeys built, the goal's level told
 		sw.sendOn(0, mid, deck)
 		sw.walk(t, 2*time.Minute, func([]storeyTick) {})
-		sw.sendOn(0, side, deck)
+		// its player walks it off the deck's side: a route never leads off it
 		var w storeyTick
 		for range 10 * 60 {
+			if !sw.w.Write().Carrier().Put(1, driving.Toward{Way: geom.NewVec(1, 0)}) {
+				t.Fatal("the world carries no Toward")
+			}
 			w = sw.tick()[0]
 		}
 		on, off := w.z > deck-0.5, f32.Abs(w.at.X-200)
@@ -771,5 +779,46 @@ func TestStoreys_AWalkerOnTheRoadAlongTheHeadKeepsToTheGround(t *testing.T) {
 	if f32.Hypot(end.at.X-to.X, end.at.Y-to.Y) > 3 || changes != 0 {
 		t.Errorf("along the road past the south head: ends at %v, its level changed %d times",
 			end.at, changes)
+	}
+}
+
+// valleyed is the mosaic's level of a bridge over a valley, its roads of the ground laid as
+// bands: a secondary road west to east along y 296, on a bridge from x 200 to 392 over a valley
+// 12 m deep, along which a residential road runs by x 300
+func valleyed(t testing.TB) (grid.Mapped, *image.Gray16) {
+	t.Helper()
+	over := fstest.MapFS{}
+	for _, f := range []string{"level.yaml", "heights.png", "features.geojson"} {
+		raw, err := os.ReadFile(filepath.Join("../mosaic/testdata/valley", f))
+		if err != nil {
+			t.Fatal(err)
+		}
+		over[f] = &fstest.MapFile{Data: raw}
+	}
+	img, err := png.Decode(bytes.NewReader(over["heights.png"].Data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return bakeDecked(t, over), img.(*image.Gray16)
+}
+
+// a walker on the road in the valley under the bridge sent onto its deck goes up by a head and
+// along it, the ground under the deck no more the deck than the cells the two share say
+func TestStoreys_AWalkerUnderTheBridgeSentOntoItsDeckGoesUpByAHead(t *testing.T) {
+	g, img := valleyed(t)
+	under, to := geom.NewVec(298, 340), geom.NewVec(300, 296)
+	deck, ok := storeyHeight(g, to)
+	if !ok {
+		t.Fatal("no deck over the valley")
+	}
+	sw := newStoreyWorld(t, g, img, []geom.Vec{under}, railing)
+	sw.tick() // the board's storeys built, the goal's level told
+	sw.sendOn(0, to, deck)
+	sw.walk(t, 3*time.Minute, func([]storeyTick) {})
+	end := sw.tick()[0]
+	if f32.Hypot(end.at.X-to.X, end.at.Y-to.Y) > 3 || end.level == cell.OnGround ||
+		f32.Abs(end.z-deck) > 0.1 {
+		t.Errorf("sent onto the deck from under it: ends at %v, %.2f m up on level %d, the deck "+
+			"%.2f m", end.at, end.z, end.level, deck)
 	}
 }

@@ -548,3 +548,48 @@ func TestRoadsLaidAsBandsHaveTheirLinesPaintedAtTheScalesALineIsSeenAt(t *testin
 		}
 	}
 }
+
+// a road's cell is stepped off onto the ground's own only where no bank higher than a step
+// stands between them: a link told a kerb no higher than a step meets the ground all along its
+// stretch, one told a higher kerb, a road's end by a tube's mouth, is crossed by its storey
+// alone
+func TestARoadsCellMeetsTheGroundWhereItsBankIsLowAlone(t *testing.T) {
+	worked, dir := bakedBands(t, false)
+	cells := cellsKept(t, dir)
+	relief, _ := worked.unheld()
+	links, banked := 0, 0
+	for i := range cells {
+		c := &cells[i]
+		if !roadsCell(c) {
+			continue
+		}
+		for _, ring := range c.Rings {
+			for _, corner := range ring {
+				if f32.Abs(relief(corner.At)-corner.Height) > roadLeave {
+					banked++
+				}
+			}
+		}
+		for _, nb := range c.Neighbours {
+			if roadsCell(&cells[nb.ID]) {
+				continue
+			}
+			if f32.Abs(nb.Kerb) > roadLeave {
+				continue
+			}
+			links++
+			a, b := nb.Portal[0], nb.Portal[1]
+			for k := range 11 {
+				p := a.Add(mul(b.Sub(a), float32(k)/10))
+				if d := f32.Abs(relief(p) - edgeHeight(c, p)); d > roadLeave+0.05 {
+					t.Fatalf("the road's cell %d meets the ground's %d at %v over a bank of "+
+						"%.2f m", i, nb.ID, p, d)
+				}
+			}
+		}
+	}
+	if links == 0 || banked == 0 {
+		t.Fatalf("%d links of the roads' cells to the ground's, %d corners of theirs on a bank",
+			links, banked)
+	}
+}

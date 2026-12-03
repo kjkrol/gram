@@ -78,3 +78,68 @@ func TestNavigation_ARoutePlacedOverAMapsOwnCellsCrossesThemFromWhereItComesIn(t
 		t.Errorf("placed no more the route is %v, want by the small square again", got)
 	}
 }
+
+// banked is the grid of a level of 100 x 40 m, its road laid over its ground: two fields side
+// by side and a road's strip over both along y 18 to 22, met by the left field where a bank as
+// high as bank stands between them, from x 20 to 30, and by the right one where a bank of
+// 0.3 m does, from x 70 to 80
+func banked(t *testing.T, bank float32) (g grid.Mapped, left, right, road cell.ID) {
+	t.Helper()
+	const lane = 0
+	kerbed := func(n mapfile.Neighbour, kerb float32) mapfile.Neighbour {
+		n.Kerb = kerb
+		return n
+	}
+	cells := []mapfile.Cell{
+		{ID: 0, Kind: lane, Stretch: -1, Junction: -1, Anchor: geom.NewVec(25, 30),
+			Middle: geom.NewVec(25, 30), Box: boxOf(0, 0, 50, 40),
+			Rings: ringOf(0, 0, 0, 50, 0, 0, 50, 40, 0, 0, 40, 0),
+			Neighbours: []mapfile.Neighbour{edgeTo(1, 50, 0, 50, 40),
+				kerbed(edgeTo(2, 20, 22, 30, 22), -bank)}},
+		{ID: 1, Kind: lane, Stretch: -1, Junction: -1, Anchor: geom.NewVec(75, 30),
+			Middle: geom.NewVec(75, 30), Box: boxOf(50, 0, 100, 40),
+			Rings: ringOf(50, 0, 0, 100, 0, 0, 100, 40, 0, 50, 40, 0),
+			Neighbours: []mapfile.Neighbour{edgeTo(0, 50, 0, 50, 40),
+				kerbed(edgeTo(2, 70, 22, 80, 22), -0.3)}},
+		{ID: 2, Kind: lane, Stretch: 0, Junction: -1, Anchor: geom.NewVec(40, 20),
+			Middle: geom.NewVec(40, 20), Box: boxOf(0, 18, 100, 22),
+			Rings: ringOf(0, 18, 0, 100, 18, 0, 100, 22, 0, 0, 22, 0),
+			Way:   []geom.Vec{geom.NewVec(0, 20), geom.NewVec(100, 20)},
+			Neighbours: []mapfile.Neighbour{kerbed(edgeTo(0, 20, 22, 30, 22), bank),
+				kerbed(edgeTo(1, 70, 22, 80, 22), 0.3)}},
+	}
+	cells[2].Neighbours[0].Feet = [2]float32{20, 30}
+	cells[2].Neighbours[1].Feet = [2]float32{70, 80}
+	return levelOf(t, 100, 40, cells), 0, 1, 2
+}
+
+// a road over the ground is stepped off and onto where the bank between it and the ground is a
+// step high at the most: a bank higher stands in the way, the route going round by a low one
+func TestNavigation_ARouteOffARoadOverTheGroundTakesNoBankHigherThanAStep(t *testing.T) {
+	for _, bank := range []float32{0.3, 2} {
+		g, left, right, road := banked(t, bank)
+		if !g.Overlaid() {
+			t.Fatal("the road lies over no field")
+		}
+		mw := newClimbWorldOver(t, g, Hierarchy{Off: true}, Cache{}, levelRelief{g})
+		f := mw.nav.finder
+		var found [8]cell.ID
+		route := func(from, to cell.ID) []cell.ID {
+			n, ok := f.Find(1, cell.Land, pathfind.Body{}, from, to, pathfind.Either, found[:])
+			if !ok {
+				t.Fatalf("no route from %d to %d", from, to)
+			}
+			return slices.Clone(found[:n])
+		}
+		off, on := []cell.ID{left}, []cell.ID{road}
+		if bank > 1.2 {
+			off, on = []cell.ID{right, left}, []cell.ID{right, road}
+		}
+		if got := route(road, left); !slices.Equal(got, off) {
+			t.Errorf("off the road over a bank of %g m the route is %v, want %v", bank, got, off)
+		}
+		if got := route(left, road); !slices.Equal(got, on) {
+			t.Errorf("onto the road over a bank of %g m the route is %v, want %v", bank, got, on)
+		}
+	}
+}

@@ -82,6 +82,19 @@ type Finder struct {
 	mapped grid.Mapped
 	// on a map's own cells, where a search sets off from and ends at (Placed)
 	placing placing
+	// whether the roads' cells lie over the ground's own (grid.Mapped's Overlaid)
+	overlaid bool
+}
+
+// kerbMost is how high a step from a cell to a neighbour on the ground's level stands at the
+// most, metres, where roads lie over the ground: a cutting's or an embankment's bank higher is
+// no way between a road and the ground
+const kerbMost = 1.2
+
+// banked reports whether the step from from to its i-th neighbour on the ground's level climbs
+// or drops past kerbMost
+func (p *Finder) banked(from cell.ID, i int) bool {
+	return p.overlaid && f32.Abs(p.mapped.Kerb(from, i)) > kerbMost
 }
 
 // placing is where a search on a map's own cells sets off from and ends at, its cells priced as
@@ -195,6 +208,7 @@ func New(g grid.Grid, terrain cell.Terrain, pacing Pacing, occupancy cell.Occupa
 	p := &Finder{grid: g, terrain: terrain, occupancy: occupancy, span: g.CellSpan()}
 	p.lattice, _ = grid.LatticeOf(g)
 	p.mapped, _ = grid.MappedOf(g)
+	p.overlaid = p.mapped != nil && p.mapped.Overlaid()
 	p.paces(pacing)
 	p.ways, _ = terrain.(ways)
 	p.built, _ = terrain.(built)
@@ -658,7 +672,8 @@ func (p *Finder) plainFrom(from, prev cell.ID,
 	}
 	for i := range p.grid.Degree(from) {
 		n, ok := p.grid.Toward(from, i)
-		if !ok || n == prev || p.fenced(from, n, ground) || !p.fits(from, n, ground, p.body) {
+		if !ok || n == prev || p.fenced(from, n, ground) || !p.fits(from, n, ground, p.body) ||
+			p.banked(from, i) {
 			continue
 		}
 		rn := p.at(n)
@@ -698,7 +713,8 @@ func (p *Finder) plainSpanFrom(from, prev cell.ID,
 	buf = buf[:0]
 	for i := range p.grid.Degree(from) {
 		n, ok := p.grid.Toward(from, i)
-		if !ok || n == prev || p.fenced(from, n, ground) || !p.fits(from, n, ground, p.body) {
+		if !ok || n == prev || p.fenced(from, n, ground) || !p.fits(from, n, ground, p.body) ||
+			p.banked(from, i) {
 			continue
 		}
 		rn := p.at(n)
@@ -750,13 +766,19 @@ func (p *Finder) leveledFrom(from, prev node,
 	}
 	for i := range p.grid.Degree(from.c) {
 		n, ok := p.grid.Toward(from.c, i)
-		if !ok || n == prev.c || p.blocked != nil && p.blocked(n) {
+		if !ok || p.blocked != nil && p.blocked(n) {
 			continue
 		}
 		rn := p.at(n)
 		c := p.cornerOf(from.c, n, i)
 		cut := c.diagonal && p.cutOff(c)
 		for _, level := range p.levelsOf(rn) {
+			// back the way it came is no step, another level of the cell it came from is: off
+			// a deck's cell's ground onto the road at its head, then up onto the deck
+			if n == prev.c && level == prev.level ||
+				level == ground && from.level == ground && p.banked(from.c, i) {
+				continue
+			}
 			cost, ok := p.step(from, rf, rn, level, c, cut)
 			switch {
 			case !ok || !crossed:
@@ -800,8 +822,8 @@ func (p *Finder) step(from node, rf, rn *read, level uint8, c corner, cut bool) 
 }
 
 // leveledInto is leveledFrom seen from where its steps end: the steps into to, each from the
-// node it is taken from and priced as leveledFrom prices it there, next's cell passed over as
-// leveledFrom passes over prev's; into the goal from its cell's levels a route may end on
+// node it is taken from and priced as leveledFrom prices it there, next passed over as
+// leveledFrom passes over prev; into the goal from its cell's levels a route may end on
 func (p *Finder) leveledInto(to, next node,
 	buf []graph.Transition[node]) []graph.Transition[node] {
 	buf = buf[:0]
@@ -822,11 +844,14 @@ func (p *Finder) leveledInto(to, next node,
 	rt := p.at(to.c)
 	for i := range p.grid.Degree(to.c) {
 		n, ok := p.grid.Toward(to.c, i)
-		if !ok || n == next.c {
+		if !ok {
 			continue
 		}
 		in := p.stepsInto(to, rt, i, n)
 		for k := range in.count {
+			if n == next.c && in.levels[k] == next.level {
+				continue
+			}
 			buf = append(buf, graph.Transition[node]{To: node{n, in.levels[k]},
 				Cost: in.prices[k]})
 		}
@@ -849,6 +874,9 @@ func (p *Finder) stepsInto(t node, rt *read, i int, n cell.ID) stepsIn {
 	c := p.cornerOf(n, t.c, p.grid.Back(t.c, i))
 	cut := c.diagonal && p.cutOff(c)
 	for _, level := range p.levelsOf(rn) {
+		if level == ground && t.level == ground && p.banked(n, p.grid.Back(t.c, i)) {
+			continue
+		}
 		if price, ok := p.step(node{n, level}, rn, rt, t.level, c, cut); ok {
 			in.levels[in.count], in.prices[in.count] = level, price
 			in.count++

@@ -345,14 +345,18 @@ type walker struct {
 	domain          cell.Domain
 	current, actual cell.ID
 	on              cell.Level
-	m               bodies.Member
-	entered         bool
-	arrived         bool
-	off             geom.Vec // how far off its cells' middles it stands
-	level           lod.Level
-	far             bool // marked in the far mode, as the Update left it so far
-	aggregate       bool
-	whole           bool // an aggregate its parts stand for: unfolded, or ticked finer than L4
+	// the cell and the level its feet stand on by the floors alone, the ground it holds aside:
+	// a storey's head as high as the ground is either
+	stoodAt   cell.ID
+	stood     cell.Level
+	m         bodies.Member
+	entered   bool
+	arrived   bool
+	off       geom.Vec // how far off its cells' middles it stands
+	level     lod.Level
+	far       bool // marked in the far mode, as the Update left it so far
+	aggregate bool
+	whole     bool // an aggregate its parts stand for: unfolded, or ticked finer than L4
 }
 
 func ref[T any](s []T, i int) *T {
@@ -375,6 +379,7 @@ func (s *System) begin(w *walker, z *world.Z, mover *unit.Mover, owners *tag.Tag
 	if w.actual, w.on, ok = spacing.LevelOf(s.grid, s.terrain, at, z); !ok {
 		w.actual = w.current
 	}
+	w.stoodAt, w.stood = w.actual, w.on
 	s.keepHeld(w, at, z)
 	w.m = bodies.Member{ID: w.id, Cell: w.current, From: w.current, Leg: w.o.Leg, Domain: w.domain,
 		Pos: w.base.Pos, Vel: w.base.Vel.Delta(), Facing: w.base.Vel.Dir, Order: w.o,

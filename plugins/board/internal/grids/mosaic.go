@@ -48,8 +48,10 @@ type Mosaic struct {
 	nears   []uint32
 	back    []uint8
 	portals [][2]geom.Vec
-	widths  []float32
-	feet    [][2]float32
+	// by neighbour, as nears has them, how much higher it stands than the cell at their stretch
+	kerbs  []float32
+	widths []float32
+	feet   [][2]float32
 	// by neighbour, as nears has them, how long the walk from the cell's middle to its is, its
 	// float's bits, and where in corners the stretch the two share begins and ends, the first
 	// in the high half; by cell whether its neighbours' are worked out: each as a cell is
@@ -265,6 +267,7 @@ func newMosaic(all []*mapfile.Cell, width, height float32) (*Mosaic, error) {
 	m.cornerHeights = make([]float32, 0, corners)
 	m.nears = make([]uint32, 0, nears)
 	m.portals = make([][2]geom.Vec, 0, nears)
+	m.kerbs = make([]float32, 0, nears)
 	for i, c := range all {
 		m.anchors[i], m.boxes[i], m.kinds[i] = c.Anchor, c.Box, c.Kind
 		for _, r := range c.Rings {
@@ -278,6 +281,7 @@ func newMosaic(all []*mapfile.Cell, width, height float32) (*Mosaic, error) {
 		for _, nb := range c.Neighbours {
 			m.nears = append(m.nears, nb.ID)
 			m.portals = append(m.portals, nb.Portal)
+			m.kerbs = append(m.kerbs, nb.Kerb)
 		}
 		m.near[i+1] = uint32(len(m.nears))
 	}
@@ -323,6 +327,16 @@ func (m *Mosaic) overlay(all []*mapfile.Cell) {
 // Overlaid reports whether the roads' cells lie over the ground's own, a level's roads laid as
 // bands of their own.
 func (m *Mosaic) Overlaid() bool { return m.overlaid }
+
+// Kerb is how much higher c's i-th neighbour stands than c at the stretch the two share,
+// metres, as the level tells it.
+func (m *Mosaic) Kerb(c cell.ID, i int) float32 {
+	at, ok := m.nearAt(c, i)
+	if !ok {
+		return 0
+	}
+	return m.kerbs[at]
+}
 
 // passages keeps what the level tells of the way through each cell: its middle, its line, and
 // how wide each stretch it shares with a neighbour is and where along the line it lies

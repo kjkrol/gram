@@ -20,6 +20,13 @@
   steps onto and off them from middle to middle as before. A walk off a road's cell onto the
   ground under it ends a little past their stretch, and a road's cell is the one a place over
   both lies in.
+- `mosaic`, `board/grid`, `navigation`: a road laid as bands meets a cell of the ground's
+  beside it only where no bank higher than a step (1.2 m) stands between them, its stretch a
+  metre and a half within the run of the edge that meets it; every link of a road's cell tells
+  how much higher the other stands there, the ground's by the map's ground
+  (`grid.Mapped.Kerb`), and over a level of such roads a route steps from a road onto the
+  ground or back over no kerb higher than a step: a street in a cutting is left where its
+  banks are low, a road's end by a tube's mouth crossed by the tube alone.
 - `mosaic`: the lanes of a road laid as bands are lined at the close and standard scales, on
   the ground and on a bridge: an unbroken line along the middle of an even number of lanes,
   dashes between two others, an unbroken line inside either edge; in the paint a level's
@@ -495,6 +502,20 @@
 - `topography`, `board`: the world's sheets of what stands are opened by a ground that lays them
   alone, the lattice's; over a level's meshes every field was previewed and photographed for
   sheets nothing drew, the island demo's whole view standing 37 s at 6 frames a second.
+- `navigation`: on a map's own cells a walker's route is passed cell by cell on their levels:
+  the ground under a bridge is not its deck, and a walker crossing a deck's cell on the ground
+  on its way round to the deck's head was told it stood on the deck its route ended on; at a
+  head as high as the ground the route takes the walker onto the storey its feet stand on. A
+  walk is rejoined short of where it goes onto another level, so a deck further on passing
+  nearer than the way to its head no longer leads the walker under it, nor a way under a bridge
+  one on its deck off the side.
+- `navigation`: a route onto a storey of a cell the route crosses on its ground first, a deck
+  reached by the road at its head past its own cell's field, is found; a goal on a deck over a
+  road's cell is placed on the deck.
+- `board/grid`: a walk into a cell whose line begins at the edge it is entered by, a road at a
+  bridge's head, ends past the edge, so the walker stands in it; a walk off a road's cell onto
+  the ground under it keeps to the road's line till abreast of their stretch, never grazing the
+  edge short of it.
 
 **Changed**
 - `mosaic`: the covers' surfaces begin at 17, after `Stream` and `Channel`; `board/mapfile`'s
@@ -624,6 +645,7 @@
   fields covering a sector besides their own and those of a stretch standing, where every field
   was walked every step; and a field's part a view sees at a level its look declares nothing at
   is published no more.
+
 
 ## v0.27.0 — 2026-11-22
 

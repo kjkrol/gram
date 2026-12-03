@@ -100,6 +100,8 @@ func (s *System) walkInto(have geom.Vec, at cell.ID, p *order.Path, target cell.
 	if p.Index > 0 && p.Steps[p.Index-1] == at {
 		on = order.LevelAt(p, p.Index-1)
 	}
+	// the walk is rejoined short of where it goes onto another level than the unit's
+	level, upto, leaves := on, 0, false
 	for k, steps := int(p.Index), 0; steps <= maxAhead; steps++ {
 		next, onto := target, on
 		if k < int(p.Length) {
@@ -109,6 +111,9 @@ func (s *System) walkInto(have geom.Vec, at cell.ID, p *order.Path, target cell.
 		// deck over the goal under it, it is walked into
 		final := next == target && k+1 >= int(p.Length)
 		n := len(s.route)
+		if !leaves && onto != level {
+			upto, leaves = n-1, true
+		}
 		switch {
 		case final:
 			s.route = s.walkLevels(c, on, from, next, onto, end, s.route)
@@ -140,21 +145,25 @@ func (s *System) walkInto(have geom.Vec, at cell.ID, p *order.Path, target cell.
 		}
 		from, c, on, k = s.route[len(s.route)-1], next, onto, k+1
 	}
-	route, passed := rejoin(have, s.route, max(reach, 1))
+	if !leaves {
+		upto = len(s.route)
+	}
+	route, passed := rejoin(have, s.route, max(reach, 1), max(upto, first))
 	return route, max(first-passed, 0)
 }
 
 // rejoin is route from the place of it nearest have on, and how many of its places that
 // passes: a walk the grid tells begins on a line by the unit, which the unit may stand past,
-// and is looked along no further than near past that place
-func rejoin(have geom.Vec, route []geom.Vec, near float32) ([]geom.Vec, int) {
+// and is looked along no further than near past that place nor past its place upto, where it
+// goes onto another level: a bridge's deck further on may pass nearer than the way to its head
+func rejoin(have geom.Vec, route []geom.Vec, near float32, upto int) ([]geom.Vec, int) {
 	if len(route) < 2 {
 		return route, 0
 	}
 	d := route[0].Sub(have)
 	best := f32.Hypot(d.X, d.Y)
 	limit, along, at, q := best+near, float32(0), -1, geom.Vec{}
-	for k := 0; k+1 < len(route) && along <= limit; k++ {
+	for k := 0; k+1 < len(route) && k < upto && along <= limit; k++ {
 		a, ab := route[k], route[k+1].Sub(route[k])
 		l := f32.Hypot(ab.X, ab.Y)
 		if l == 0 {
@@ -185,12 +194,22 @@ func (s *System) walkFrom(w *walker) cell.ID {
 }
 
 // catchUp moves w's route on past the cells of it w has walked into, on a map's own cells,
-// letting the step in flight go: a waypoint is passed as the unit enters its cell, a cell cut
-// through on the way with it
+// letting the step in flight go: a waypoint is passed as the unit enters its cell on its level,
+// a cell cut through on the way with it; the ground under a bridge is not its deck, but at a
+// head as high as the ground the route takes the unit onto the storey its feet stand on
 func (s *System) catchUp(w *walker) {
 	p, leg := &w.o.Path, &w.o.Leg
 	for k := int(p.Index); k < min(int(p.Length), int(p.Index)+maxAhead); k++ {
-		if p.Steps[k] != w.actual {
+		level := order.LevelAt(p, uint16(k))
+		switch {
+		case p.Steps[k] == w.actual && level == w.on:
+		case p.Steps[k] == w.stoodAt && level == w.stood:
+			if !leg.Active && w.actual == w.at.Cell {
+				s.occupancy.Leave(w.at.Cell, w.id)
+				s.occupancy.Enter(w.stoodAt, w.stood, w.id, w.domain)
+			}
+			w.actual, w.on = w.stoodAt, w.stood
+		default:
 			continue
 		}
 		switch {

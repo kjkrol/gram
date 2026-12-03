@@ -89,6 +89,9 @@ type Mapped interface {
 	// Overlaid reports whether the roads' cells lie over the ground's own, a level's roads laid
 	// as bands of their own.
 	Overlaid() bool
+	// Kerb is how much higher c's i-th neighbour stands than c at the stretch the two share,
+	// metres, as the level tells it.
+	Kerb(c cell.ID, i int) float32
 	// Across is how long a walk across c is from the place at in it to where it goes out: the
 	// stretch c shares with its out-th neighbour, at the place Leaves tells, or the place to
 	// where out is -1; straight where the way keeps within c, else by its middle.
