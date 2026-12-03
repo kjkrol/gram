@@ -1,6 +1,7 @@
 package mosaic
 
 import (
+	"bytes"
 	"math"
 	"os"
 	"path/filepath"
@@ -17,14 +18,20 @@ import (
 // no roads at all where bare, cut into tiles of 256 m and baked a window of one part at a time
 func bakedBands(t *testing.T, bare bool) (Map, string) {
 	t.Helper()
+	return bakedBandsOf(t, "testdata/decks", bare)
+}
+
+// bakedBandsOf is bakedBands of a level 592 m a side in a folder
+func bakedBandsOf(t *testing.T, level string, bare bool) (Map, string) {
+	t.Helper()
 	src := t.TempDir()
 	for _, name := range []string{"level.yaml", "heights.png", "features.geojson"} {
-		data, err := os.ReadFile(filepath.Join("testdata/decks", name))
+		data, err := os.ReadFile(filepath.Join(level, name))
 		if err != nil {
 			t.Fatal(err)
 		}
 		switch {
-		case name == "level.yaml":
+		case name == "level.yaml" && !bytes.Contains(data, []byte("roads: bands")):
 			data = append(data, "\nmosaic:\n  roads: bands\n"...)
 		case name == "features.geojson" && bare:
 			data = []byte(`{"type": "FeatureCollection", "features": []}`)
@@ -277,5 +284,42 @@ func TestRoadsLaidAsBandsMoveNoCellOfTheGround(t *testing.T) {
 			t.Fatalf("the cell %d at %v is another under roads laid as bands:\n%+v\nwith none:\n%+v",
 				a[k].ID, a[k].Anchor, a[k], b[k])
 		}
+	}
+}
+
+func TestABridgeOverRoadsLaidAsBandsStandsOnPiersAndLeavesTheGroundOnABank(t *testing.T) {
+	worked, dir := bakedBandsOf(t, "testdata/valley", false)
+	tris := bakedTriangles(t, dir, lod.L2)
+	bridges := 0
+	for _, d := range worked.Off().Decks {
+		if d.Tube {
+			continue
+		}
+		bridges++
+		long := float64(d.Length())
+		piers := 0
+		for _, tr := range tris {
+			along, off := footOn(d.Path, tr.mid())
+			if off > float64(d.Half) {
+				continue
+			}
+			top := max(tr.z[0], tr.z[1], tr.z[2])
+			deck := d.Height(float32(along), 0)
+			upright := tr.at[0] == tr.at[1] || tr.at[1] == tr.at[2] || tr.at[0] == tr.at[2]
+			switch {
+			case tr.kind == Pavement && upright && along > 8 && along < long-8 &&
+				math.Abs(float64(top-(deck-deckFace))) < 0.3 && top-min(tr.z[0], tr.z[1], tr.z[2]) > 1:
+				piers++
+			case tr.kind == Ground && !upright && (along < 12 || along > long-12) && top > deck+0.03:
+				t.Fatalf("the ground stands %g high under a deck %g high %g m from its end, at %v",
+					top, deck, min(along, long-along), tr.mid())
+			}
+		}
+		if piers < 8 {
+			t.Fatalf("a bridge %g m long stands on %d faces of piers", long, piers)
+		}
+	}
+	if bridges == 0 {
+		t.Fatal("the level has no bridge")
 	}
 }

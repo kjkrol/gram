@@ -113,7 +113,9 @@ func (k *baking) offGround(s lib.Mesh, kinds []Kind, core geom.AABB,
 	}
 	box := grown(core, deckReach)
 	s, kinds = clearTubes(o, s, kinds, box)
-	var add offMesh
+	// where the roads of the ground are laid as bands a deck is a bridge's: its edges a kerb's
+	// stone, its piers under it
+	add := offMesh{bridged: k.m.on != nil}
 	var under func(geom.Vec) (float32, bool)
 	for i := range o.Decks {
 		d := &o.Decks[i]
@@ -121,10 +123,13 @@ func (k *baking) offGround(s lib.Mesh, kinds []Kind, core geom.AABB,
 			continue
 		}
 		if !d.Tube {
-			if lv[0] >= lod.L4 && under == nil {
+			if (lv[0] >= lod.L4 || add.bridged) && under == nil {
 				under = surfaceOver(s, box)
 			}
 			add.deck(d, lv[0] < lod.L4, under)
+			if add.bridged && lv[0] < lod.L4 {
+				add.piers(d, k.m.on, under)
+			}
 		}
 		for e := range 2 {
 			if d.Mouths[e] {
@@ -521,6 +526,8 @@ func boxReaches(path []geom.Vec, box geom.AABB) bool {
 type offMesh struct {
 	pos, up []float32
 	kinds   []Kind
+	// whether a deck's verges are drawn as its edges of stone
+	bridged bool
 }
 
 type corner3 [3]float32
@@ -648,9 +655,15 @@ func (m *offMesh) deck(d *site.Deck, full bool, under func(geom.Vec) (float32, b
 	h := func(i, j int, lift float32) corner3 {
 		return cornerAt(places[i][j], d.Height(ss[i], es[j])+lift)
 	}
+	shown := func(k site.Kind) Kind {
+		if m.bridged && k == site.Verge {
+			return Pavement
+		}
+		return shownAs(k)
+	}
 	for i := 1; i < len(ss); i++ {
 		for j, b := range d.Bands {
-			kind := shownAs(b.Kind)
+			kind := shown(b.Kind)
 			m.quad(kind, nil, h(i-1, j, b.Lift), h(i, j, b.Lift), h(i, j+1, b.Lift),
 				h(i-1, j+1, b.Lift))
 			if j+1 < len(d.Bands) && d.Bands[j+1].Lift != b.Lift {
@@ -659,7 +672,7 @@ func (m *offMesh) deck(d *site.Deck, full bool, under func(geom.Vec) (float32, b
 					n, lo, hi, high = mul(n, -1), hi, lo, b.Kind
 				}
 				up := [3]float32{-n.X, -n.Y, 0}
-				m.quad(shownAs(high), &up, h(i-1, j+1, lo), h(i, j+1, lo), h(i, j+1, hi),
+				m.quad(shown(high), &up, h(i-1, j+1, lo), h(i, j+1, lo), h(i, j+1, hi),
 					h(i-1, j+1, hi))
 			}
 		}
@@ -670,7 +683,7 @@ func (m *offMesh) deck(d *site.Deck, full bool, under func(geom.Vec) (float32, b
 				n = mul(n, -1)
 			}
 			up := [3]float32{n.X, n.Y, 0}
-			m.quad(shownAs(b.Kind), &up, h(i-1, j, b.Lift), h(i, j, b.Lift),
+			m.quad(shown(b.Kind), &up, h(i-1, j, b.Lift), h(i, j, b.Lift),
 				h(i, j, b.Lift-deckFace), h(i-1, j, b.Lift-deckFace))
 		}
 	}

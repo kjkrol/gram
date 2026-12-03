@@ -1,0 +1,91 @@
+{
+ "type": "FeatureCollection",
+ "features": [
+  {
+   "type": "Feature",
+   "id": "road-0",
+   "properties": {
+    "highway": "secondary"
+   },
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      60,
+      296
+     ],
+     [
+      200,
+      296
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "id": "road-1",
+   "properties": {
+    "highway": "secondary",
+    "bridge": "yes",
+    "layer": "1"
+   },
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      200,
+      296
+     ],
+     [
+      392,
+      296
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "id": "road-2",
+   "properties": {
+    "highway": "secondary"
+   },
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      392,
+      296
+     ],
+     [
+      532,
+      296
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "id": "road-3",
+   "properties": {
+    "highway": "residential"
+   },
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      296,
+      60
+     ],
+     [
+      300,
+      290
+     ],
+     [
+      296,
+      532
+     ]
+    ]
+   }
+  }
+ ]
+}

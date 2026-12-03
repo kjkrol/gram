@@ -469,7 +469,7 @@ func (k *baking) window(g *ground, wx, wy int, dir string) error {
 		}
 	}
 	for i, lv := range bakedLevels {
-		s, ks := k.onGround(shown[i], k.stoned(shown[i], kinds[i]), core)
+		s, ks := k.onGround(shown[i], k.stoned(shown[i], kinds[i]), core, lv)
 		s, ks = k.offGround(s, ks, core, lv)
 		meshes, err := k.meshes(s, core, lv, ks)
 		if err != nil {

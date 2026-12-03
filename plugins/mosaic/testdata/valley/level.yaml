@@ -1,0 +1,16 @@
+# A made-up level 592 m a side for a bridge over a valley: a secondary road west to east, on a
+# bridge over a valley 12 m deep that a residential road runs along; the roads of the ground
+# laid as bands. The road table is a game's numbers for the test alone.
+size: [592, 592]
+heights:
+  file: heights.png
+  pixel: 8
+  lowest: 0
+  step: 0.01
+features: features.geojson
+corner: 5
+roads:
+  secondary: {lanes: 2, lane: 3, walk: 2, kerb: 0.12, verge: 1.5}
+  residential: {lanes: 2, lane: 3, walk: 2, kerb: 0.12, verge: 1.5}
+mosaic:
+  roads: bands

@@ -6,6 +6,7 @@ import (
 
 	"github.com/kjkrol/aabbworld/geom"
 	"github.com/kjkrol/gram/internal/f32"
+	"github.com/kjkrol/gram/lod"
 	"github.com/kjkrol/gram/plugins/mosaic/site"
 	lib "github.com/kjkrol/mosaic"
 	"github.com/kjkrol/mosaic/plane"
@@ -395,6 +396,169 @@ func (m *onMesh) bank(under func(geom.Vec) (float32, bool), a, c bankEnd) {
 	m.take(plan(a.rim), ends[half].cut, plan(c.rim))
 }
 
+// A deck's end on the ground, metres: how near under it the ground lies for the end to stand
+// on it, how far under the deck the ground lies where its abutment ends, how far apart the
+// abutment's sections stand and how long it runs at the most.
+const (
+	abutNear  float32 = 0.6
+	abutClear float32 = 1.2
+	abutApart float32 = 2
+	abutMost  float32 = 40
+	abutUnder float32 = 0.3
+)
+
+// A deck's piers, metres: how far apart they stand along it, how far from an end of it or from
+// where the ground comes near under it the first stands, how long one is along the deck, how
+// far in from the deck's edges it stands, how far under the ground it goes and how far clear of
+// a road's edge under the deck it keeps.
+const (
+	pierApart float32 = 24
+	pierFrom  float32 = 10
+	pierLong  float32 = 1.2
+	pierIn    float32 = 1
+	pierUnder float32 = 0.5
+	pierClear float32 = 1.5
+)
+
+// piers adds the piers a deck stands on: one every pierApart where the ground lies more than
+// abutClear under it and no road of the ground passes under, each from under its slab down
+// into the ground
+func (m *offMesh) piers(d *site.Deck, on *site.On, under func(geom.Vec) (float32, bool)) {
+	if len(d.Bands) == 0 || under == nil {
+		return
+	}
+	long := d.Length()
+	from, to := d.Bands[0].From+pierIn, d.Bands[len(d.Bands)-1].To-pierIn
+	if to-from < 1 {
+		return
+	}
+	count := int((long - 2*pierFrom) / pierApart)
+	for k := 0; k <= count; k++ {
+		s := long/2 + (float32(k)-float32(count)/2)*pierApart
+		at, way := d.Along(s)
+		run := geom.NewVec(way.Y, -way.X)
+		top := d.Height(s, 0) - deckFace
+		ground, ok := under(at)
+		if !ok || top-ground < abutClear || roadUnder(on, at, (to-from)/2+pierClear) {
+			continue
+		}
+		var corners [4]geom.Vec
+		for q, c := range [4][2]float32{{from, -1}, {to, -1}, {to, 1}, {from, 1}} {
+			corners[q] = at.Add(mul(way, c[0])).Add(mul(run, c[1]*pierLong/2))
+		}
+		for q := range 4 {
+			a, b := corners[q], corners[(q+1)%4]
+			e := b.Sub(a)
+			l := f32.Hypot(e.X, e.Y)
+			up := [3]float32{e.Y / l, -e.X / l, 0}
+			ga, _ := under(a)
+			gb, _ := under(b)
+			low := min(ga, gb, ground) - pierUnder
+			m.quad(Pavement, &up, cornerAt(a, top), cornerAt(b, top), cornerAt(b, low),
+				cornerAt(a, low))
+		}
+	}
+}
+
+// roadUnder reports whether a road of the ground passes within reach of a place
+func roadUnder(on *site.On, at geom.Vec, reach float32) bool {
+	if on == nil {
+		return false
+	}
+	for i := range on.Beds {
+		b := &on.Beds[i]
+		for _, sec := range b.Sections {
+			n := len(sec.At)
+			mid := mul(sec.At[0].Add(sec.At[n-1]), 0.5)
+			half := f32.Hypot(sec.At[n-1].X-sec.At[0].X, sec.At[n-1].Y-sec.At[0].Y) / 2
+			// a section stands for the bed as far as the next: bedApart along
+			if f32.Hypot(mid.X-at.X, mid.Y-at.Y) < half+reach+4 {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// abutment adds the bank a deck leaves the ground on at an end: the road's bank run on under
+// the deck's sides as far as the ground lies near under it, closed across under the deck, the
+// ground taken under it; nothing at an end the ground lies far under
+func (m *onMesh) abutment(d *site.Deck, e int, under func(geom.Vec) (float32, bool)) {
+	if len(d.Bands) == 0 {
+		return
+	}
+	long := d.Length()
+	along := func(run float32) float32 {
+		if e == 1 {
+			return long - run
+		}
+		return run
+	}
+	right, left := d.Bands[0], d.Bands[len(d.Bands)-1]
+	type section struct {
+		ends [2]bankEnd
+		at   [2]geom.Vec
+	}
+	sectionAt := func(run float32) (section, float32, bool) {
+		s := along(run)
+		at, way := d.Along(s)
+		var sec section
+		gap := float32(math.Inf(1))
+		for q, band := range [2]site.Band{right, left} {
+			off := band.From
+			out := mul(way, -1)
+			if q == 1 {
+				off, out = band.To, way
+			}
+			rim := at.Add(mul(way, off))
+			h := d.Height(s, off) + band.Lift
+			ground, ok := under(rim)
+			if !ok {
+				return sec, 0, false
+			}
+			gap = min(gap, h-ground)
+			foot, cut := footOf(under, rim, out, h)
+			sec.ends[q], sec.at[q] = bankEnd{cornerAt(rim, h), out, foot, cut}, rim
+		}
+		return sec, gap, true
+	}
+	first, gap, ok := sectionAt(0)
+	if !ok || gap > abutNear || long < 2*abutApart {
+		return
+	}
+	last := first
+	for run := abutApart; run <= min(abutMost, long/2); run += abutApart {
+		next, gap, ok := sectionAt(run)
+		if !ok {
+			break
+		}
+		for q := range 2 {
+			m.bank(under, last.ends[q], next.ends[q])
+		}
+		m.span(last.at[0], last.at[1], next.at[1], next.at[0])
+		last = next
+		if gap >= abutClear {
+			break
+		}
+	}
+	// closed across under the deck, the way on along it
+	out := last.at[0].Sub(first.at[0])
+	if l := f32.Hypot(out.X, out.Y); l > 0 {
+		out = mul(out, 1/l)
+		var ends [2]bankEnd
+		for q := range 2 {
+			rim := last.ends[q].rim
+			foot, cut := footOf(under, last.at[q], out, rim[2])
+			m.flat(Roadside, rim, last.ends[q].foot, foot)
+			m.take(last.at[q], last.ends[q].cut, cut)
+			// the bank across leaves from under the deck's slab, not from its surface
+			rim[2] -= abutUnder
+			ends[q] = bankEnd{rim, out, foot, cut}
+		}
+		m.bank(under, ends[0], ends[1])
+	}
+}
+
 // straight reports whether a section's places lie on one line, its ends'
 func straight(at []geom.Vec) bool {
 	a, b := at[0], at[len(at)-1]
@@ -448,7 +612,8 @@ func reaching(box geom.AABB, at ...geom.Vec) bool {
 // and their junctions' grounds in the ground's place, each bank out to the ground as the
 // surface tells it, the ground's own cut away under them; and its triangles' kinds, where
 // given, with theirs
-func (k *baking) onGround(s lib.Mesh, kinds []Kind, core geom.AABB) (lib.Mesh, []Kind) {
+func (k *baking) onGround(s lib.Mesh, kinds []Kind, core geom.AABB,
+	lv [2]lod.Level) (lib.Mesh, []Kind) {
 	on := k.m.on
 	if on == nil {
 		return s, kinds
@@ -473,6 +638,20 @@ func (k *baking) onGround(s lib.Mesh, kinds []Kind, core geom.AABB) (lib.Mesh, [
 	for i := range on.Hubs {
 		if h := &on.Hubs[i]; reaching(box, h.Outline...) {
 			add.ground(h)
+		}
+	}
+	// a deck told plainly stands clear of the ground on its own: its abutments where it is
+	// drawn whole alone
+	if o := k.m.off; o != nil && lv[0] < lod.L4 {
+		for i := range o.Decks {
+			if d := &o.Decks[i]; !d.Tube && boxReaches(d.Path, box) {
+				if under == nil {
+					under = surfaceOver(s, grown(box, bankMost))
+				}
+				for e := range 2 {
+					add.abutment(d, e, under)
+				}
+			}
 		}
 	}
 	if len(add.kinds) == 0 && len(add.taken) == 0 {

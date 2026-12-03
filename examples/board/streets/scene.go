@@ -17,7 +17,8 @@ var skyColor = color.RGBA{R: 150, G: 178, B: 204, A: 255}
 
 // a green ground under grey roads: lanes of asphalt, a junction's middle and a roundabout's
 // sectors the same, pavements, footways and squares of pale stones, verges, islands, the
-// land between roads and the green strips greener than the ground, tracks of earth, the
+// land between roads and the green strips greener than the ground, a road's bank the ground's
+// own green, tracks of earth, the
 // crossings white, steps and car parks greys of their own, the sea as the ground
 var cellColors = map[string]color.RGBA{
 	GroundCell:     {R: 96, G: 142, B: 78, A: 255},
@@ -26,7 +27,7 @@ var cellColors = map[string]color.RGBA{
 	PavementCell:   {R: 176, G: 170, B: 158, A: 255},
 	VergeCell:      {R: 120, G: 150, B: 84, A: 255},
 	IslandCell:     {R: 120, G: 150, B: 84, A: 255},
-	BankCell:       {R: 104, G: 144, B: 80, A: 255},
+	BankCell:       {R: 96, G: 142, B: 78, A: 255},
 	MiddleCell:     {R: 78, G: 80, B: 84, A: 255},
 	SectorCell:     {R: 78, G: 80, B: 84, A: 255},
 	SquareCell:     {R: 188, G: 178, B: 156, A: 255},
