@@ -44,11 +44,12 @@ board:
     - {kind: bridge, storeys: true}
     - {kind: tunnel, storeys: true}
 # The walkers, each where its row says, [x, y] in metres: on the street by its crossing with the
-# avenue, on the avenue, on the road of two lanes each way before its bridge, on the gravel
-# road in the valley and on the road over the hill.
+# avenue, on the avenue, on the road of two lanes each way by its roundabout, on the gravel
+# road in the valley, on the road over the hill and on the road climbing the hill in hairpins.
 units:
   - {kind: walker, side: player, start: [200, 1236], at: [200, 1236]}
-  - {kind: walker, side: player, start: [234, 1037], at: [234.1, 1036.7]}
-  - {kind: walker, side: player, start: [275, 768], at: [275, 768]}
+  - {kind: walker, side: player, start: [236, 1037], at: [236, 1036.7]}
+  - {kind: walker, side: player, start: [277, 768], at: [277, 768]}
   - {kind: walker, side: player, start: [511, 937], at: [510.9, 937]}
-  - {kind: walker, side: player, start: [1051, 717], at: [1051.5, 717.2]}
+  - {kind: walker, side: player, start: [1050, 717], at: [1050.4, 717.1]}
+  - {kind: walker, side: player, start: [964, 651], at: [964.5, 651]}

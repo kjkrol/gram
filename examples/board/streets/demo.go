@@ -88,12 +88,14 @@ func main() {
 			"green between each kerb and its pavement, a road of two lanes each way that " +
 			"crosses the valley on a bridge and the hill in a tunnel, a gravel road along the " +
 			"valley under the bridge, an asphalt road with a narrow shoulder over the hill and " +
-			"one with none. The ground's own cells lie whole under the roads (F10 shows the " +
-			"board's grid). A click selects a walker, a right click sends the selected, over " +
-			"the bridge and through the tunnel too; C follows one and V rides him, WSAD " +
-			"walking him then. The cursor at an edge scrolls the camera, in a corner turns it, " +
-			"a right drag with nobody selected moves the map, = and - draw it in and out; ~ " +
-			"shows the sectors' levels.",
+			"one with none. Two roundabouts, roads meeting slantwise, one leaving another at a " +
+			"sharp fork, a road climbing the hill in hairpins and a street lowered to pass " +
+			"under a road's bridge. The ground's own cells lie whole under the roads (F10 " +
+			"shows the board's grid). A click selects a walker, a right click sends the " +
+			"selected, over the bridge and through the tunnel too; C follows one and V rides " +
+			"him, WSAD walking him then. The cursor at an edge scrolls the camera, in a corner " +
+			"turns it, a right drag with nobody selected moves the map, = and - draw it in " +
+			"and out; ~ shows the sectors' levels.",
 		ScreenWidth: ScreenWidth, ScreenHeight: ScreenHeight, Resizable: true,
 		TargetTPS: TPS,
 	}
