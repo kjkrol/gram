@@ -66,6 +66,7 @@ make demo-rules-guard                                           # guards on a pl
 make demo-board-atlas                                           # a small flat board from the game's own atlas, the water a material
 make demo-board-mine                                            # a mine in a hillock: a timbered shaft from its mouth at the hill's foot down into a cave under the plain; a miner on WSAD, V rides him through it
 make demo-board-roads                                           # two villages either side of a river: roads laid with Shift+R, planned, priced and built; an old tunnel under the hill, Shift+T digs another; I brings the winter
+make demo-board-streets                                         # rolling ground laid as a mosaic, baked first (make level-board-streets): six kinds of road lying on it as bands of their own, a bridge over a valley, a tunnel through a hill
 make demo-board-buildings                                       # a village street on a slope: buildings as solids of a map's lines, whole and lit at dusk near, bodies alone far off; a hero on WSAD walks in by a door, the house giving way over its room, the sun falling in by the windows; V rides him into a house
 make demo-board-forest-army                                     # a forest and two armies folded far off and unfolded near: trees, soldiers, a battle either way
 make demo-navigation-square                                     # units sent round a wall, over a river by a bridge a wagon is too wide for; walls cut sight, forests dim it, a hawk flies over

@@ -1,0 +1,167 @@
+package main
+
+import (
+	"flag"
+	"log"
+	"slices"
+	"time"
+
+	"github.com/kjkrol/goke/v3"
+	"github.com/kjkrol/gram"
+	"github.com/kjkrol/gram/control"
+	"github.com/kjkrol/gram/game"
+	"github.com/kjkrol/gram/game/stage"
+	"github.com/kjkrol/gram/lod"
+	"github.com/kjkrol/gram/plugins/board"
+	"github.com/kjkrol/gram/plugins/board/cell"
+	"github.com/kjkrol/gram/plugins/cameras"
+	"github.com/kjkrol/gram/plugins/light"
+	"github.com/kjkrol/gram/plugins/players"
+	"github.com/kjkrol/gram/plugins/telemetry"
+	"github.com/kjkrol/gram/plugins/topography"
+	"github.com/kjkrol/gram/plugins/world"
+	"github.com/kjkrol/gram/ui"
+)
+
+const (
+	TPS          = 60
+	WorldSide    = 1536
+	ScreenWidth  = 1280
+	ScreenHeight = 800
+	StartZoom    = 2
+	// a sector's side in the space's buckets: 256 m, half the level's tile, as it is baked
+	SectorBuckets = 2
+	TileSide      = 512
+	// how near the points of the ground told from afar stand at the least, metres: a triangle
+	// of it about two pixels at the cameras' farthest
+	FarApart = 16
+)
+
+type arena struct {
+	world      *world.Plugin
+	light      *light.Plugin
+	board      *board.Plugin
+	topography *topography.Plugin
+	cameras    *cameras.Plugin
+	tele       *telemetry.Plugin
+	players    *players.Plugin
+
+	player *players.Player
+}
+
+func main() {
+	baking := flag.Bool("bake", false,
+		"bakes the level where the demo reads it, unless it lies there already, and quits")
+	flag.Parse()
+	if *baking {
+		if err := bake(); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
+	props := game.Props{
+		Title: "gram board streets",
+		Description: "Rolling ground laid as a mosaic, a valley and a hill, and six kinds of road " +
+			"lying on it as bands of their own, level across and smooth along, each on a bank " +
+			"down or up to the ground: a street with pavements, an avenue with a strip of green " +
+			"between each kerb and its pavement, a road of two lanes each way that crosses the " +
+			"valley on a bridge and the hill in a tunnel, a gravel road along the valley under " +
+			"the bridge, an asphalt road with a narrow shoulder over the hill and one with none. " +
+			"The ground's own cells lie whole under the roads (F10 shows the board's grid). The " +
+			"cursor in a corner turns the camera, at an edge scrolls it, = and - draw it in " +
+			"and out; ~ shows the sectors' levels.",
+		ScreenWidth: ScreenWidth, ScreenHeight: ScreenHeight, Resizable: true,
+		TargetTPS: TPS,
+	}
+	a := &arena{}
+	mainStage := stage.New(StreetsStage).
+		World(world.Config{
+			Space:    world.SpaceCfg{Width: WorldSide, Height: WorldSide},
+			Entities: world.EntitiesCfg{MaxCount: 4096, MinSize: 1, MaxSize: 16},
+			Sectors:  world.SectorsCfg{Buckets: SectorBuckets},
+			LOD: lod.Ladder{
+				// a metre in 40 pixels is the close scale, in 6 the standard one, under 0.6
+				// the ground told from afar
+				Scales: [lod.Levels - 1]float32{40, 16, 6, 2.5, 0.6, 0},
+			},
+			Heights: true,
+		}).
+		Plugins(a.makePlugins).
+		Figures(a.defineFigures).
+		Players(a.definePlayer).
+		Spawn(a.spawn).
+		Scenes(a.defineScenes).
+		Shows(MainScene, telemetry.SceneName).
+		Update(a.update)
+	gram.Run(game.New(props, mainStage))
+}
+
+func (a *arena) makePlugins(w *world.Plugin) {
+	a.world = w
+	dir, err := levelDir()
+	if err != nil {
+		panic(err)
+	}
+	cells, err := cells(dir)
+	if err != nil {
+		panic("the level does not lie baked: make level-board-streets bakes it: " + err.Error())
+	}
+	a.light = light.NewPlugin(a.world, light.Config{})
+	a.board = board.NewPlugin(cells, &cell.SingleOccupancy{}, a.world)
+	a.board.Write().ShowGrid(false)
+	a.topography = topography.NewPlugin(a.world, a.board, a.light, topography.Config{})
+	a.cameras = cameras.NewPlugin(a.world, cameras.Config{
+		Turn:        true,
+		Tilt:        true,
+		Perspective: true,
+		Cell:        8,
+		HeightUnit:  1,
+		Cage:        a.topography.Read(0),
+	})
+	a.tele = telemetry.NewPlugin(a.world).With(a.topography.Read(0).Reporter())
+	a.players = players.NewPlugin(a.world, a.cameras, a.board, a.topography, a.light)
+	a.light.WithDistant(sun)
+}
+
+func (a *arena) defineFigures() {
+	a.board.Tiles(tiles()...)
+	a.board.Surfaces(surface{})
+}
+
+func (a *arena) definePlayer() error {
+	a.player = a.players.Local("player")
+	view := cameras.Keys{
+		Wheel:       true,
+		ZoomIn:      control.KeyEqual,
+		ZoomOut:     control.KeyMinus,
+		CornersTurn: true,
+	}
+	return a.player.Bind(slices.Concat(
+		a.players.DefaultBindings(),
+		a.world.DefaultBindings(),
+		a.light.DefaultBindings(),
+		a.cameras.Bindings(view),
+	)...)
+}
+
+func (a *arena) spawn() error {
+	_, err := a.board.Lay(boardFiles, "board.yaml")
+	return err
+}
+
+func (a *arena) defineScenes() []game.Scene {
+	main := &mainScene{arena: a}
+	return []game.Scene{ui.NewScene(MainScene, main.screen()).
+		Input(a.players.Handle).
+		Issue(a.players.IssueAs(a.player))}
+}
+
+func (a *arena) update(ctx goke.RunCtx, d time.Duration) {
+	a.world.RunPlan(ctx, d)
+	a.light.RunPlan(ctx, d)
+	a.board.RunPlan(ctx, d)
+	a.topography.RunPlan(ctx, d)
+	a.cameras.RunPlan(ctx, d)
+	a.players.RunPlan(ctx, d)
+	ctx.Sync()
+}
