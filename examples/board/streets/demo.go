@@ -3,13 +3,10 @@ package main
 import (
 	"flag"
 	"log"
-	"slices"
 	"time"
 
 	"github.com/kjkrol/goke/v3"
 	"github.com/kjkrol/gram"
-	"github.com/kjkrol/gram/camera"
-	"github.com/kjkrol/gram/control"
 	"github.com/kjkrol/gram/game"
 	"github.com/kjkrol/gram/game/stage"
 	"github.com/kjkrol/gram/lod"
@@ -23,6 +20,7 @@ import (
 	"github.com/kjkrol/gram/plugins/interiors"
 	"github.com/kjkrol/gram/plugins/light"
 	"github.com/kjkrol/gram/plugins/motion"
+	"github.com/kjkrol/gram/plugins/navigation"
 	"github.com/kjkrol/gram/plugins/players"
 	"github.com/kjkrol/gram/plugins/selection"
 	"github.com/kjkrol/gram/plugins/telemetry"
@@ -38,6 +36,9 @@ const (
 	ScreenWidth  = 1280
 	ScreenHeight = 800
 	StartZoom    = 8
+	// where the camera starts: over the street's crossing with the avenue
+	StartX = 250
+	StartY = 1236
 	// a sector's side in the space's buckets: 256 m, half the level's tile, as it is baked
 	SectorBuckets = 2
 	TileSide      = 512
@@ -59,11 +60,14 @@ type arena struct {
 	interiors  *interiors.Plugin
 	selection  *selection.Plugin
 	driving    *driving.Plugin
+	nav        *navigation.Plugin
 	cameras    *cameras.Plugin
 	tele       *telemetry.Plugin
 	players    *players.Plugin
 
 	player *players.Player
+	// whether the game began afresh, its camera put over the walkers' start then
+	fresh bool
 }
 
 func main() {
@@ -85,9 +89,11 @@ func main() {
 			"crosses the valley on a bridge and the hill in a tunnel, a gravel road along the " +
 			"valley under the bridge, an asphalt road with a narrow shoulder over the hill and " +
 			"one with none. The ground's own cells lie whole under the roads (F10 shows the " +
-			"board's grid). A hero walks them on WSAD, over the bridge and through the tunnel; " +
-			"V rides him, behind and then inside. The cursor in a corner turns the camera, = " +
-			"and - draw it in and out; ~ shows the sectors' levels.",
+			"board's grid). A click selects a walker, a right click sends the selected, over " +
+			"the bridge and through the tunnel too; C follows one and V rides him, WSAD " +
+			"walking him then. The cursor at an edge scrolls the camera, in a corner turns it, " +
+			"a right drag with nobody selected moves the map, = and - draw it in and out; ~ " +
+			"shows the sectors' levels.",
 		ScreenWidth: ScreenWidth, ScreenHeight: ScreenHeight, Resizable: true,
 		TargetTPS: TPS,
 	}
@@ -139,62 +145,40 @@ func (a *arena) makePlugins(w *world.Plugin) {
 	a.interiors = interiors.NewPlugin(a.world, a.board)
 	a.selection = selection.NewPlugin(a.world)
 	a.driving = driving.NewPlugin(a.world, a.motion, a.selection).WithGround(a.board)
+	a.nav = navigation.NewPlugin(a.board, a.world, a.motion, a.selection, a.driving).
+		WithCollision(a.collision).
+		WithSpacing(navigation.BodySpacing)
 	a.cameras = cameras.NewPlugin(a.world, cameras.Config{
 		Turn:        true,
 		Tilt:        true,
 		Perspective: true,
+		Grab:        true,
 		Cell:        8,
 		HeightUnit:  1,
 		Cage:        a.topography.Read(0),
 		Arm:         cameras.Arm{Pitch: 20, Distance: 4, Aim: 1, Tilts: true, Zooms: true},
 	})
 	a.tele = telemetry.NewPlugin(a.world).With(a.topography.Read(0).Reporter())
-	a.players = players.NewPlugin(a.world, a.collision, a.cameras, a.board, a.topography,
-		a.selection, a.driving, a.light)
+	a.players = players.NewPlugin(a.world, a.collision, a.cameras, a.board, a.selection,
+		a.nav, a.driving, a.topography, a.light)
 	a.light.WithDistant(sun)
 }
 
 func (a *arena) defineFigures() {
 	a.board.Tiles(tiles()...)
 	a.board.Surfaces(surface{})
-	a.board.Figures(hero{})
+	a.board.Figures(walker{})
 	a.bridges.Figures(bridge{})
 	a.tunnels.Figures(tunnel{})
 }
 
 func (a *arena) definePlayer() error {
 	a.player = a.players.Local("player")
-	walk := driving.Compass{
-		Up: control.KeyW, Down: control.KeyS, Left: control.KeyA, Right: control.KeyD,
-		In: camera.Outside,
-	}
-	// the views' keys, V riding the hero among them, the keys walking him in place of those
-	// scrolling the camera
-	view := cameras.Keys{
-		Wheel:       true,
-		ZoomIn:      control.KeyEqual,
-		ZoomOut:     control.KeyMinus,
-		CornersTurn: true,
-	}
-	inside := driving.Shooter{
-		Ahead: control.KeyW, Back: control.KeyS, Left: control.KeyA, Right: control.KeyD,
-		In: camera.Inside,
-	}
-	return a.player.Bind(slices.Concat(
-		a.players.DefaultBindings(),
-		a.world.DefaultBindings(),
-		a.collision.DefaultBindings(),
-		a.board.DefaultBindings(),
-		a.topography.DefaultBindings(),
-		a.selection.DefaultBindings(),
-		a.light.DefaultBindings(),
-		a.cameras.Bindings(view),
-		walk.Bindings(),
-		inside.Bindings(),
-	)...)
+	return a.player.Bind(a.players.Defaults()...)
 }
 
 func (a *arena) spawn() error {
+	a.fresh = true
 	level, err := a.board.Lay(boardFiles, "board.yaml")
 	if err != nil {
 		return err
@@ -205,7 +189,7 @@ func (a *arena) spawn() error {
 	if err := a.tunnels.Write().Spawn(level); err != nil {
 		return err
 	}
-	return board.Spawn[heroRow](level, board.Sides{
+	return board.Spawn[unitRow](level, board.Sides{
 		PlayerSide: {players.Give{To: a.player.ID}, selection.Allow{}},
 	})
 }
@@ -227,9 +211,10 @@ func (a *arena) update(ctx goke.RunCtx, d time.Duration) {
 	a.gravity.RunPlan(ctx, d)
 	a.board.RunPlan(ctx, d)
 	a.interiors.RunPlan(ctx, d)
-	a.topography.RunPlan(ctx, d)
+	a.nav.RunPlan(ctx, d)
 	a.driving.RunPlan(ctx, d)
 	a.selection.RunPlan(ctx, d)
+	a.topography.RunPlan(ctx, d)
 	a.cameras.RunPlan(ctx, d)
 	a.players.RunPlan(ctx, d)
 	ctx.Sync()

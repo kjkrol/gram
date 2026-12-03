@@ -6,15 +6,12 @@ const (
 )
 
 const (
-	HeroKind   = "hero"
+	WalkerKind = "walker"
 	BridgeKind = "bridge"
 	TunnelKind = "tunnel"
 )
 
-const (
-	HeroName   = "hero"
-	PlayerSide = "player"
-)
+const PlayerSide = "player"
 
 // the kinds of the level's cells: the board's (mosaic/site's), then the ground's own and the
 // sea's, as the level numbers them
