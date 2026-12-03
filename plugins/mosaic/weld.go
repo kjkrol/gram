@@ -421,6 +421,23 @@ const (
 	mendChainRoad = 4096
 )
 
+// leant are corners put in an edge from a to b, each how far along it at says, with the way
+// up the edge has there: a corner of another surface's, or of a sliver's, shades its own way
+func leant(cs [][mapfile.VertexWords]uint32, a, b [mapfile.VertexWords]uint32,
+	at func([mapfile.VertexWords]uint32) float64) [][mapfile.VertexWords]uint32 {
+	// the two bytes of a way up lie on a plane the ways up lie on evenly: between two they
+	// are told amid theirs
+	amid := func(shift uint, t float64) uint32 {
+		p, q := float64(a[2]>>shift&0xff), float64(b[2]>>shift&0xff)
+		return uint32(math.Round(p+(q-p)*t)) << shift
+	}
+	for i := range cs {
+		t := at(cs[i])
+		cs[i][2] = cs[i][2]&0xffff | amid(16, t) | amid(24, t)
+	}
+	return cs
+}
+
 // mendedBy is mended with as many corners on an edge as most
 func mendedBy(tris []packed, most int) []packed {
 	type at [2]int32
@@ -485,7 +502,7 @@ func mendedBy(tris []packed, most int) []packed {
 			}
 		}
 	}
-	standing := func(wa, wb [mapfile.VertexWords]uint32) [][mapfile.VertexWords]uint32 {
+	standing := func(wa, wb [mapfile.VertexWords]uint32, apex at) [][mapfile.VertexWords]uint32 {
 		a, b := place(wa), place(wb)
 		ha, hb := float64(wa[2]&0xffff), float64(wb[2]&0xffff)
 		lo := cell{min(a[0], b[0]) >> 8, min(a[1], b[1]) >> 8}
@@ -504,7 +521,8 @@ func mendedBy(tris []packed, most int) []packed {
 					// on the edge in height too, to a step: a corner of another surface
 					// standing over or under it is none of its own
 					t, ok := on(a, b, place(w))
-					if ok && math.Abs(ha+(hb-ha)*t-float64(w[2]&0xffff)) <= 1 {
+					if ok && place(w) != apex &&
+						math.Abs(ha+(hb-ha)*t-float64(w[2]&0xffff)) <= 1 {
 						out = append(out, found{w, t})
 					}
 				}
@@ -561,7 +579,11 @@ func mendedBy(tris []packed, most int) []packed {
 			}
 			cs := along(a, b)
 			if held != nil {
-				cs = standing(tr[e], tr[(e+1)%3])
+				cs = leant(standing(tr[e], tr[(e+1)%3], place(tr[(e+2)%3])), tr[e], tr[(e+1)%3],
+					func(w [mapfile.VertexWords]uint32) float64 {
+						t, _ := on(a, b, place(w))
+						return t
+					})
 			}
 			if len(cs) == 0 {
 				continue

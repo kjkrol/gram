@@ -325,3 +325,45 @@ func (l *locator) at(p geom.Vec) (float32, bool) {
 	}
 	return 0, false
 }
+
+// TestACornerMendedIntoAnEdgeWhereRoadsLieTakesTheEdgesWayUp holds a triangle of the ground
+// split at a corner another surface tells on its edge to its own shade: the corner's way up
+// is the edge's there, a sliver's or a bank's own tipping nothing of the ground beside it.
+func TestACornerMendedIntoAnEdgeWhereRoadsLieTakesTheEdgesWayUp(t *testing.T) {
+	const step = 0.002
+	word := func(x, y float32, up [3]float32) [mapfile.VertexWords]uint32 {
+		w, ok := mapfile.PackVertex(mapfile.GroundVertex{At: geom.NewVec(x, y), Height: 1, Up: up},
+			geom.NewVec(0, 0), 0, step)
+		if !ok {
+			t.Fatalf("the vertex at %g, %g not packed", x, y)
+		}
+		return w
+	}
+	flat, tipped := [3]float32{0, 0, 1}, unit3(-0.99, 0.04, 0.16)
+	a, b, c := word(0, 0, flat), word(10, 0, flat), word(5, 10, flat)
+	m, d := word(5, 0, tipped), word(5, -10, flat)
+	tris := []packed{{a, b, c}, {a, d, m}, {m, d, b}}
+	ups := func(w [mapfile.VertexWords]uint32) uint32 { return w[2] >> 16 }
+	amid := func(got []packed) (found []uint32) {
+		for _, tr := range got {
+			// the big triangle's pieces: those with its far corner
+			if !slices.Contains(tr[:], c) {
+				continue
+			}
+			for _, w := range tr {
+				if w[0]&0xffffff == m[0]&0xffffff && w[1]&0xffffff == m[1]&0xffffff {
+					found = append(found, ups(w))
+				}
+			}
+		}
+		return found
+	}
+	got := amid(mendedBy(tris, mendChainRoad))
+	if len(got) != 2 || got[0] != ups(a) || got[1] != ups(a) {
+		t.Fatalf("the corner mended into the edge told ways up %x, the edge's %x", got, ups(a))
+	}
+	if got := amid(mended(tris)); len(got) != 2 || got[0] != ups(m) || got[1] != ups(m) {
+		t.Fatalf("with no road on the ground the corner told ways up %x, its own %x", got,
+			ups(m))
+	}
+}
