@@ -26,7 +26,8 @@ struct Piece {
     // the world units a shown pixel spans there square to the line of sight: the camera's scale
     @location(5) seen: f32,
     // how much its kind's still water shines, how much its running water does, 0 none, and
-    // how fast that runs at a fall of 1 in 1, world units a second
+    // how fast that runs at a fall of 1 in 1, world units a second; of a surface under the
+    // ground, where no water lies, how far it faces up, below zero in x (meshUnderLight)
     @location(6) @interpolate(flat) water: vec3<f32>,
     // 1 at a corner on the shore, 0 at one off it: in a triangle of the sea, the shore's mark
     @location(7) shore: f32,
@@ -137,6 +138,9 @@ fn vs_main(@location(0) w: vec3<u32>) -> Piece {
         s.look.z = 0.0;
     }
     s.normal = meshUpright(s.normal);
+    if (told & meshUnder) != 0u {
+        s.water.x = -max(s.normal.z, 0.01);
+    }
     if colour.a < 0.5 {
         t |= meshClear;
     }
@@ -205,7 +209,7 @@ fn fs_main(s: Piece) -> @location(0) vec4<f32> {
     }
     var light = lightOn(up, sun, s.world, lit, takes(s.taken, takesLamps));
     if below {
-        light += meshUnderLight();
+        light += meshUnderLight(-s.water.x);
     }
     var paint = s.paint;
     if s.look.x > 0.5 && U.DetailPx > 0.0 {
@@ -252,13 +256,14 @@ fn fs_main(s: Piece) -> @location(0) vec4<f32> {
     return vec4<f32>(rgb, 1.0);
 }
 
-// meshUnderLight is what a surface under the ground, as under its roof (light.Shelter), takes
-// besides lightOn's light with none of the sun: the roof's own lamp as it burns now
-// (U.MeshUnder.xyz), and of the sky's light in the shade the share alone that gets in
+// meshUnderLight is what a surface under the ground facing up as far as up says, as under its
+// roof (light.Shelter), takes besides lightOn's light with none of the sun: the roof's own lamp
+// as it burns now (U.MeshUnder.xyz), falling from over it, so a kerb's face takes less of it
+// than the pavement on top; and of the sky's light in the shade the share alone that gets in
 // (U.MeshUnder.w). The lamps are lightOn's alone and the burning is worked out ahead: either
 // here, the fragment shader no longer fits Intel's SIMD16.
-fn meshUnderLight() -> vec3<f32> {
-    return U.MeshUnder.xyz - U.Ambience * U.ShadowTint * (1.0 - U.MeshUnder.w);
+fn meshUnderLight(up: f32) -> vec3<f32> {
+    return U.MeshUnder.xyz * up - U.Ambience * U.ShadowTint * (1.0 - U.MeshUnder.w);
 }
 
 // meshShoreAt is the shore from a point of the sea where the shore's mark stands at mark and

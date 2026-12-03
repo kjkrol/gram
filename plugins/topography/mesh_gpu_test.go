@@ -841,29 +841,31 @@ func TestAMappedRunningWaterIsLitLyingLevelWhateverItsWayUpTells(t *testing.T) {
 	}
 }
 
-// TestAMappedGroundUnderTheGroundIsLitByItsRoofAlone draws two tiles of a kind from above in a
-// high sun, the second's corners told to lie under the ground: the first in the sun's light,
-// the second in its roof's lamp's alone, which a stronger lamp lights the more.
+// TestAMappedGroundUnderTheGroundIsLitByItsRoofAlone draws three tiles of a kind from above in
+// a high sun, the second's and the third's corners told to lie under the ground, the third's
+// facing east as a kerb's face does: the first in the sun's light, the others in their roof's
+// lamp's alone, which a stronger lamp lights the more, falling on the face the less.
 func TestAMappedGroundUnderTheGroundIsLitByItsRoofAlone(t *testing.T) {
 	gputest.Need(t)
-	const width, height = 512, 256
+	const width, height = 768, 256
 	cam := near{cameratest.NewFromSpace(width, height, 0)}
-	level := wayLevel(t, []wayTile{{up: upright}, {up: upright, under: true}})
+	level := wayLevel(t, []wayTile{{up: upright}, {up: upright, under: true},
+		{up: [3]float32{1, 0, 0}, under: true}})
 	sun := framing{sun: light.Distant{Dir: [3]float32{0, 0, 1}, Strength: 0.8, Ambient: 0.2}}
 	defer func() { meshConfig = topography.Config{} }()
-	lit := func(lamp float32) (open, under int) {
+	lit := func(lamp float32) (open, under, face int) {
 		meshConfig = topography.Config{Under: light.Shelter{Lamp: [3]float32{lamp, lamp, lamp},
 			ByDay: true}}
-		pix := meshPictures(t, level, width, height, cam, 2, func(*topography.Plugin) {}, 1,
+		pix := meshPictures(t, level, width, height, cam, 3, func(*topography.Plugin) {}, 1,
 			0, sun)[0]
 		brightest := func(x int) int {
 			at := 4 * (height/2*width + x)
 			return int(max(pix[at], pix[at+1], pix[at+2]))
 		}
-		return brightest(128), brightest(384)
+		return brightest(128), brightest(384), brightest(640)
 	}
-	open, dim := lit(0.1)
-	_, bright := lit(0.4)
+	open, dim, _ := lit(0.1)
+	_, bright, face := lit(0.4)
 	if dim*4 > open || dim == 0 {
 		t.Errorf("the ground under the ground lit %d by a lamp of 0.1, in the open %d: want it "+
 			"lit by the lamp alone, none of the sun's", dim, open)
@@ -871,6 +873,10 @@ func TestAMappedGroundUnderTheGroundIsLitByItsRoofAlone(t *testing.T) {
 	if bright < 3*dim {
 		t.Errorf("the ground under the ground lit %d by a lamp of 0.4, %d by one of 0.1: want "+
 			"it lit by its lamp", bright, dim)
+	}
+	if face*10 > bright*7 || face == 0 {
+		t.Errorf("a face under the ground lit %d by a lamp of 0.4, the ground on top %d: want "+
+			"the lamp over them falling on the face the less", face, bright)
 	}
 }
 

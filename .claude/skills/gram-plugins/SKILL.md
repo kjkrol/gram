@@ -2040,7 +2040,9 @@ a level's board (`Map.Lay`), counts it (`CensusOf`) and bakes its ground into th
     either way of laying roads. The topography lights an `Under` vertex by the game's roof
     (`topography.Config.Under`; the demo hands `underground.Roof`, the light a walker in the
     tube takes): the roof's lamp averaged, no pools under each lamp as the tube's walls
-    have.
+    have, falling from over it as far as a surface faces up: lit evenly a kerb's face was
+    the pavement's own colour and the pavement read as lying level with the carriageway
+    (the user's word, 2026-12-04).
   - A bridge is on a level of its own only where it crosses a road (`levels`), and a road's
     point lying on the bridge's own line is no crossing (`meet` is strict): the demo's track
     bends 8 m off it.

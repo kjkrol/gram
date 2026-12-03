@@ -13,8 +13,9 @@
   lines, its kerbs, pavements and verges, of the kinds and looks the road has outside, under
   the ground (`mapfile.GroundVertex.Under`). The topography lights what of a level's ground
   lies under the ground by a roof of the game's (`topography.Config.Under`, a
-  `light.Shelter`: its sky's share and its lamp, none of the sun nor the clouds' shadow; a
-  tunnel's, `underground.Roof`), and a tube of a level whose ground lays its floors
+  `light.Shelter`: its sky's share and its lamp falling from over it, so a kerb's face is
+  darker than the pavement on top; none of the sun nor the clouds' shadow; a tunnel's,
+  `underground.Roof`), and a tube of a level whose ground lays its floors
   (`mapfile.File.TubesFloored`, `KeepStoreyed`'s `floors`) stands without its own.
 - `render`: `Shelter.Burns`, how much a shelter's own lamp burns in an ambient light.
 - `mosaic`: in a level whose roads lie as bands a tunnel is one where it is covered alone, by
