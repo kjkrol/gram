@@ -11,12 +11,17 @@
   surface, the ground's own cut away under them; a bank runs from a road's edge out to the
   ground, under it where it falls and a lip over it where it rises, a wall where it meets
   none; a corner's bands are led by kind from one arm's to the other's; a bridge stands on
-  piers, its edges of stone, and leaves the ground on the road's bank run on under it. A
-  level laid the old way bakes to a byte as before.
+  piers, its edges of stone, and lies on the road's bank run on under it wherever the ground
+  lies near under it. A bed climbs no steeper than 12 %, over steeper ground as much banked
+  up over it as cut into it; a road lowered under a bridge climbs back no steeper, its banks
+  held under the bridge's slab, and ends on the line of the deck or the tube it goes on to; a
+  kerb stepping across where a wide road runs on into a narrow one at a fork runs straight on
+  to the other. A level laid the old way bakes to a byte as before.
 - `roads/site`, `board/mapfile`: a road's section may keep a strip of green between a kerb
   and its pavement (`Section.Green`, `site.Green`).
 - `examples/board/streets`: rolling ground laid as a mosaic and six kinds of road lying on it
-  as bands, a bridge over a valley, a tunnel through a hill, a hero walking them
+  as bands, a bridge over a valley, a tunnel through a hill, two roundabouts, a sharp fork,
+  hairpins and a street lowered under a road's bridge, walkers selected and sent over them
   (`make demo-board-streets`, its level baked by `make level-board-streets`).
 - `mosaic.BakeArea`: a level baked before is baked anew an area at a time where the rules
   moved its heights alone: the board of the windows the area reaches laid again with the board

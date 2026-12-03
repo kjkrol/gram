@@ -71,7 +71,8 @@
 // [site.OnGround]) into the surface in the ground's place, level across and their edges their
 // lines', a bank from a road's edge out to the ground, under it where it falls and a lip over
 // it where it rises, a wall where it meets none within 12 m; a deck is a bridge's then, on
-// piers, leaving the ground on the road's bank run on under it.
+// piers, lying on the road's bank run on under it wherever the ground lies near under it, and
+// a road passing under it keeps its banks under its slab.
 //
 // A level baked before is baked anew an area at a time ([BakeArea]) where the rules have moved
 // its heights and nothing else: the board of the windows the area reaches is laid again with

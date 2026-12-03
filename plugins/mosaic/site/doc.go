@@ -114,10 +114,14 @@
 // A network's roads on the ground are told as they are drawn too, for a level that lays them
 // as bands of their own and its board of the ground alone ([OnGround]): a stretch a [Bed], its
 // bands across between [Section]s along its line, at the ground's height on its line evened
-// along it, level across, lowered where it passes under a deck or goes on to a sunk mouth,
-// capped where it ends at nothing; a junction a [Hub] as one off the ground is, its ground
-// between its arms' ends, and a bed round each of its corners, the two arms' bands past their
-// kerbs led by kind from the one's end to the other's, one an arm lacks running out to nothing.
+// along it, level across, climbing no steeper than a road may (over steeper ground as much
+// banked up over it as cut into it), lowered where it passes under a deck, no steeper either,
+// or goes on to a sunk mouth, ending on the line of the deck or the tube it goes on to, capped
+// where it ends at nothing; a junction a [Hub] as one off the ground is, its ground between
+// its arms' ends, and a bed round each of its corners, the two arms' bands past their kerbs
+// led by kind from the one's end to the other's, one an arm lacks running out to nothing, a
+// kerb stepping across where a wide arm runs on into a narrow one run straight on to the
+// other instead.
 //
 // A [Board] is plain values: its [Point]s, its [Cell]s with their lines and its masks are
 // written and read back as they are, and kept in a level's tiles as board/mapfile keeps a

@@ -1941,6 +1941,24 @@ a level's board (`Map.Lay`), counts it (`CensusOf`) and bakes its ground into th
     level and then falls, and a foot clamped out drew a 30 cm lip across the carriageway. A
     deck told plainly (L4) has no abutment: the ground taken under its whole width lay open
     beside the carriageway alone.
+  - A corner mended into an edge takes the edge's way up there (`leant`): a sliver of the
+    ground beside a bank's foot stands on edge by a rounding, and its corner put into the
+    triangles round it smeared a dark wedge 30 m long over the grass.
+  - A bed's profile is its own (`sloped`, `lowered`), never the network's lowering taken off
+    the ground: that falls 12 % off the ground, 20 % on a street climbing 8 %. Heights evened
+    by their order, not by how far apart their stations stand, left a bump of 0.45 m in a
+    metre beside a station put in at a cut's end (`evened`, `marked`).
+  - A road under a deck: its banks rise to the ground held under the deck's slab (`heldUnder`,
+    `Deck.Over`), and the deck's abutments read the ground as the roads leave it, run wherever
+    the ground lies near under the deck (a cap of 40 m from an end left the ground standing
+    through a long deck's surface) and leave their own banks out where a road's stand.
+  - A bed ends on the line of the deck or the tube it goes on to (`deckLineOf`): a bend at a
+    bridge's head left a wedge of sky across half the carriageway.
+  - The library steps a kerb across at the place where a wide arm runs on into a narrow one
+    (its `stepped`); the bands run the kerb before the step straight on to the other
+    (`eased`), within the junction's own ground: a longer taper needs the arms set back, the
+    library's part. A corner's edges past its kerb are cut where they cross themselves
+    (`unfold`): gathered at one place they drew a roundabout's pavement out into a spike.
   - A bridge is on a level of its own only where it crosses a road (`levels`), and a road's
     point lying on the bridge's own line is no crossing (`meet` is strict): the demo's track
     bends 8 m off it.
