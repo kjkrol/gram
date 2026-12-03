@@ -229,12 +229,22 @@ func groundUps(s lib.Mesh, at []place, heights []int64, walls []bool) [][3]float
 		if wall {
 			continue
 		}
+		far := plane.Origin(s.Tags[t])&laidFar != 0
 		for v := 3 * t; v < 3*t+3; v++ {
 			out[v] = unit(sums[of[v]])
+			if far {
+				// a bank told from afar is shaded nearly as level ground: its lean drawn in
+				// triangles as coarse as the ground's there shows as shards
+				out[v] = unit([3]float64{float64(out[v][0]), float64(out[v][1]),
+					float64(out[v][2]) + farLevel})
+			}
 		}
 	}
 	return out
 }
+
+// how much of the way up is added to a bank's own told from afar
+const farLevel = 3.0
 
 // an edge between two places, the lesser first
 type edge struct{ a, b place }

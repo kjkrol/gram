@@ -11,11 +11,12 @@ import (
 )
 
 // A tunnel's line where the ground does not cover it, metres: how high over the tube's floor
-// the ground stands where its portal may stand (the headwall's height), how far apart the
-// ground is read along the line, the least a covered or an open stretch of it is long, and
-// how far either side of an open stretch's line a road reads the tube's floor for the ground.
+// the ground stands where its portal may stand (the headwall's height and what the ground told
+// from afar may lie lower by), how far apart the ground is read along the line, the least a
+// covered or an open stretch of it is long, and how far either side of an open stretch's line
+// a road reads the tube's floor for the ground.
 const (
-	openNeed  = wallHigh
+	openNeed  = wallHigh + 2
 	openEvery = 2.0
 	openLeast = 6.0
 	openReach = 20.0
@@ -23,6 +24,8 @@ const (
 	openBeside = 1.5
 	// how far either side of its line a road of no section in the level's table reaches
 	openWide = 6.0
+	// how near a tunnel's end and its own a road meets it to be going on from it
+	openEnd = 0.5
 )
 
 // opening is a stretch of a tunnel's line the ground does not cover, laid as a road in a
@@ -77,6 +80,11 @@ func opened(features []mapfile.Feature, ground func(geom.Vec) float32,
 				continue
 			}
 			for _, s := range crossingsAlong(f.Path, o.Path) {
+				// a road going on from the tunnel's own end passes over nothing of it
+				if at := placeAlong(f.Path, s); (s < openEnd || s > long-openEnd) &&
+					(dist64(at, o.Path[0]) < openEnd || dist64(at, o.Path[len(o.Path)-1]) < openEnd) {
+					continue
+				}
 				by := float64(half(o) + openBeside)
 				from, to = math.Min(from, s-by), math.Max(to, s+by)
 			}

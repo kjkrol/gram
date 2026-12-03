@@ -69,7 +69,7 @@
 // and the bake lays each stretch's bed and each junction's ground (mosaic/site's
 // [site.OnGround]) into the surface in the ground's place, level across and their edges their
 // lines', a bank from a road's edge out to the ground, under it where it falls and a lip over
-// it where it rises, a wall where it meets none within 12 m; a deck is a bridge's then, on
+// it where it rises, a wall where it meets none within 16 m; a deck is a bridge's then, on
 // piers, lying on the road's bank run on under it wherever the ground lies near under it, and
 // a road passing under it keeps its banks under its slab. Such roads have cells of their own,
 // numbered after the ground's and lying over them: a bed's carriageway and each side's

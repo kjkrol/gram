@@ -18,7 +18,7 @@ import (
 const (
 	bankSlope float32 = 1.0 / 1.5
 	bankLeast float32 = 0.4
-	bankMost  float32 = 12
+	bankMost  float32 = 16
 	bankStep  float32 = 0.25
 	wallOut   float32 = 0.1
 	// how far past its foot a bank falling to the ground runs on under it, how far short of
@@ -44,9 +44,13 @@ const (
 // the roads' own faces, a bank's by the banks', never by the ground's beside them
 const laidOn plane.Origin = 1 << 60
 
+// laidFar marks the tag of a bank's triangle told from afar, at the strategic scale: shaded
+// nearly as level ground
+const laidFar plane.Origin = 1 << 59
+
 // BandsRules is the version of the rules a level's roads laid as bands are baked by: a level
 // baked by another is baked anew.
-const BandsRules = 5
+const BandsRules = 6
 
 // onMesh is the triangles of the roads on the ground and the ground they take: each convex
 // piece of the plane the ground's own is cut out of
@@ -847,7 +851,11 @@ func (k *baking) onGround(s lib.Mesh, kinds []Kind, core geom.AABB,
 	s.Normals = append(slices.Clip(s.Normals), add.up...)
 	s.Tags = slices.Clip(s.Tags)
 	for _, kind := range add.kinds {
-		s.Tags = append(s.Tags, uint64(laidOn)|uint64(kind))
+		tag := uint64(laidOn) | uint64(kind)
+		if kind == Roadside && lv[0] >= lod.L4 {
+			tag |= uint64(laidFar)
+		}
+		s.Tags = append(s.Tags, tag)
 	}
 	if kinds != nil {
 		kinds = append(slices.Clip(kinds[:tris]), add.kinds...)

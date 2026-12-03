@@ -1984,6 +1984,15 @@ a level's board (`Map.Lay`), counts it (`CensusOf`) and bakes its ground into th
     terrain's own heights untouched); a cutting's banks end on a face at the portal
     (`Bed.Faced`, `wing`). An end lowered to a tube's sunk mouth is not kept at the ground's
     height (`bedOf`: free where its ceiling is told).
+  - A road going on from a tunnel's own end is no road passing over it (`opened`: a crossing
+    at the shared end): counted, the portal fell back to the map's mouth. A portal stands
+    where the ground covers the tube by 8 m, two more than its headwall: the ground told from
+    afar lies lower and bared the roof. A bank reaches 16 m before a wall stands: at 12 m a
+    cutting 8 m deep sat on the limit and left slits of sky by a portal.
+  - A bank told from afar is shaded nearly as level ground (`laidFar`): its lean in triangles
+    as coarse as the ground's showed as dark shards along a road. A corner's bands are led to
+    the next arm's where the kerb turns (`leadOf`), the places it begins and ends at the
+    junction's outline's too, snapped to the file's places as the bed's are.
   - A bridge is on a level of its own only where it crosses a road (`levels`), and a road's
     point lying on the bridge's own line is no crossing (`meet` is strict): the demo's track
     bends 8 m off it.
