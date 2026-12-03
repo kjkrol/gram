@@ -46,7 +46,7 @@ const laidOn plane.Origin = 1 << 60
 
 // BandsRules is the version of the rules a level's roads laid as bands are baked by: a level
 // baked by another is baked anew.
-const BandsRules = 2
+const BandsRules = 3
 
 // onMesh is the triangles of the roads on the ground and the ground they take: each convex
 // piece of the plane the ground's own is cut out of
@@ -555,7 +555,8 @@ func (m *onMesh) abutments(d *site.Deck, under, road func(geom.Vec) (float32, bo
 		}
 		last, next := &secs[i], &secs[i+1]
 		for q := range 2 {
-			if !onRoad(last.at[q], next.at[q]) {
+			// the deck's own ends stand on the road it goes on to, no road passing under
+			if !(i > 0 && onRoad(last.at[q]) || i+1 < count && onRoad(next.at[q])) {
 				m.bank(under, last.ends[q], next.ends[q])
 			}
 		}

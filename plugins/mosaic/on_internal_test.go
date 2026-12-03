@@ -332,10 +332,35 @@ func TestABridgeOverRoadsLaidAsBandsStandsOnPiersAndLeavesTheGroundOnABank(t *te
 		if piers < 8 {
 			t.Fatalf("a bridge %g m long stands on %d faces of piers", long, piers)
 		}
+		// a metre in from each end a bank leaves the deck's edge either side: none there, the
+		// ground taken under the deck lies open under its edge
+		for _, s := range []float32{1, d.Length() - 1} {
+			at, left := d.Along(s)
+			right, far := d.Bands[0].From, d.Bands[len(d.Bands)-1].To
+			for _, off := range []float32{right - 0.15, far + 0.15} {
+				beside := at.Add(geom.NewVec(left.X*off, left.Y*off))
+				banked := false
+				for _, tr := range tris {
+					banked = banked || tr.kind == Roadside && tr.holds(beside)
+				}
+				if !banked {
+					t.Fatalf("no bank beside the deck's edge at %v, %g m along it", beside, s)
+				}
+			}
+		}
 	}
 	if bridges == 0 {
 		t.Fatal("the level has no bridge")
 	}
+}
+
+// holds reports whether a triangle lies over a place
+func (tr zdTri) holds(p geom.Vec) bool {
+	side := func(a, b geom.Vec) float64 {
+		return float64(b.X-a.X)*float64(p.Y-a.Y) - float64(b.Y-a.Y)*float64(p.X-a.X)
+	}
+	u, v, w := side(tr.at[0], tr.at[1]), side(tr.at[1], tr.at[2]), side(tr.at[2], tr.at[0])
+	return u >= 0 && v >= 0 && w >= 0 || u <= 0 && v <= 0 && w <= 0
 }
 
 // TestARoadPassingUnderABridgeKeepsItsBanksAndTheGroundUnderTheBridgesSlab holds the ground
