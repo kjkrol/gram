@@ -49,7 +49,10 @@
 // topography's Write). A road laid out and planned, or picked to raze and asked about, is baked so
 // before it is built and drawn on that ground (projected: drawn alone, no height under a unit
 // changed), the newest one a hand lays out at a time, its band then its edges alone; built as
-// shown, its ground is told anew at once, no bake waited for.
+// shown, its ground is told anew at once, no bake waited for. The level's cells are laid anew
+// over the roads of each road built and razed in turn (mosaic's Regrounding.Cells, the board's
+// Write.Retell), a load laying them as the game did: whoever is sent across the board from then
+// on finds its way along the roads built, and none along those razed.
 //
 // # Rules of the game
 //

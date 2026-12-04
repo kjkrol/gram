@@ -55,11 +55,13 @@ type lines struct {
 type linesKey struct{ x, y float32 }
 
 // lining is a sector's lines to be made on the lines' worker, of its mesh of the scale coarse,
-// and once made their instances
+// of the cells as they lay after the times retold they were laid anew, and once made their
+// instances
 type lining struct {
 	key    linesKey
 	box    geom.AABB
 	coarse bool
+	retold uint64
 	data   []float32
 }
 
@@ -83,7 +85,7 @@ func (r *Renderer) lineUp(s *sight, box geom.AABB, coarse bool) {
 			go r.lineWork()
 		})
 		select {
-		case r.toLine <- lining{key: key, box: box, coarse: coarse}:
+		case r.toLine <- lining{key: key, box: box, coarse: coarse, retold: r.retold}:
 			r.asked[key] = true
 		default: // full: asked again by a later frame
 		}
@@ -110,10 +112,22 @@ func (r *Renderer) lineWork() {
 // takeLines keeps the sectors' lines made since the last frame, in place of those they were
 // made anew of
 func (r *Renderer) takeLines() {
+	if cells, ok := r.cfg.Cells.(interface{ Retold() uint64 }); ok {
+		if retold := cells.Retold(); retold != r.retold {
+			r.retold = retold
+			for k, l := range r.lines {
+				l.kept.Release()
+				delete(r.lines, k)
+			}
+		}
+	}
 	for {
 		select {
 		case job := <-r.lineMade:
 			delete(r.asked, job.key)
+			if job.retold != r.retold {
+				continue
+			}
 			if old := r.lines[job.key]; old != nil {
 				old.kept.Release()
 			}

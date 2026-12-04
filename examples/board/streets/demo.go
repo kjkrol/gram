@@ -101,7 +101,8 @@ func main() {
 			"choose its kind, clicks mark its points, a road met joined; B or the window lays " +
 			"it in curves, every second point a corner the curve rounds; the road laid out is " +
 			"shown on the ground as it will lie a moment after the cursor stops, and Build lays " +
-			"it as shown at once. Shift+X razes the road clicked. The " +
+			"it as shown at once, the walkers sent finding their ways along it from then on, " +
+			"those under way too. Shift+X razes the road clicked. The " +
 			"cursor at an edge scrolls the camera, in a corner turns it, a right drag with " +
 			"nobody selected moves the map, = and - draw it in and out; ~ shows the sectors' " +
 			"levels.",

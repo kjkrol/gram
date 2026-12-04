@@ -65,6 +65,10 @@ type mapped struct {
 	committing bool
 	wanted     *projection
 	shown      *projection
+	// lays the cells of the level's roads anew on the board, and how many of the edits the
+	// cells it holds are of, laid one edit after another so a load lays them as the game did
+	retell func([]mapfile.Cell) error
+	celled int
 }
 
 // projection is the ground of an edit a hand would make over the edits a game made (base of
@@ -74,6 +78,7 @@ type projection struct {
 	base  int
 	baked map[[2]int]*mapfile.Ground
 	tiles map[[2]int]*mapfile.Ground
+	cells []mapfile.Cell
 }
 
 // of reports whether p is the ground of an edit over base edits
@@ -87,12 +92,15 @@ func sameEdit(a, b site.Edit) bool {
 }
 
 // regrounded is what a bake told: the squares' meshes of the tiles it reached, or why it
-// failed; of a projection where it baked one
+// failed; of a projection where it baked one; and the level's cells laid anew over the roads of
+// each edit past the first from, in turn, nil where they were not
 type regrounded struct {
 	bake       uint64
 	tiles      map[[2]int]*mapfile.Ground
 	err        error
 	projection *projection
+	from       int
+	cells      [][]mapfile.Cell
 }
 
 // newMapped is the roads of a level whose roads lie as bands of their own, nil those of any
@@ -116,9 +124,10 @@ func newMapped(l *mapfile.File, b mosaic.Baking) (*mapped, error) {
 }
 
 // restored has what the edits a game loaded reach baked anew, and every tile told anew before,
-// any bake running let go and any projection taken back
+// any bake running let go and any projection taken back, and the level's cells laid anew over
+// the roads of each edit in turn
 func (d *mapped) restored() {
-	d.edits = -1
+	d.edits, d.celled = -1, 0
 	d.bakes++
 	d.unshow()
 }
@@ -181,6 +190,10 @@ func (d *mapped) adopt() {
 			d.told[at] = t
 		}
 	}
+	if shown.cells != nil && d.celled == shown.base {
+		d.tell(shown.cells)
+		d.celled++
+	}
 	d.unshow()
 }
 
@@ -220,6 +233,9 @@ func (d *mapped) projected(r regrounded) {
 		return
 	}
 	p.baked, p.tiles = r.tiles, map[[2]int]*mapfile.Ground{}
+	if len(r.cells) == 1 {
+		p.cells = r.cells[0]
+	}
 	for _, at := range sortedTiles(r.tiles) {
 		was, err := d.ownTile(at)
 		if err != nil {
@@ -333,39 +349,86 @@ func (d *mapped) step() {
 	}
 	switch {
 	case d.bake != nil:
-	case d.waiting:
+	case d.waiting || d.celled < len(d.list):
+		var areas []geom.AABB
+		if d.waiting {
+			areas = slices.Clone(d.areas)
+		}
 		d.bakes++
 		d.waiting, d.committing = false, true
 		d.bake = make(chan regrounded, 1)
-		go d.regrounded(d.bake, d.bakes, d.features, slices.Clone(d.areas), nil, nil)
+		go d.regrounded(d.bake, d.bakes, d.features, areas, nil, nil, slices.Clone(d.list),
+			d.celled)
 	case d.wanted != nil && !d.shown.of(d.wanted.edit, d.wanted.base):
 		d.bakes++
 		w := &projection{edit: d.wanted.edit, base: d.wanted.base}
 		features := site.Edited(d.own, append(slices.Clone(d.list), w.edit))
 		d.bake = make(chan regrounded, 1)
-		go d.regrounded(d.bake, d.bakes, features, nil, d.roads, w)
+		go d.regrounded(d.bake, d.bakes, features, nil, d.roads, w, nil, 0)
 	}
 }
 
 // regrounded bakes anew the ground of the squares the areas reach over the roads of features:
-// for a projection, those its edit changes against the roads before it
+// for a projection, those its edit changes against the roads before it, and the level's cells
+// over them; else the level's cells over the roads of each of the edits past the first from
 func (d *mapped) regrounded(out chan<- regrounded, bake uint64, features []mapfile.Feature,
-	areas []geom.AABB, before []mapfile.Road, p *projection) {
+	areas []geom.AABB, before []mapfile.Road, p *projection, edits []site.Edit, from int) {
 	if p != nil {
 		after, _ := (&mapfile.File{Features: features}).Network()
 		areas = touched(p.edit.Line, before, after)
 	}
-	told, err := d.m.Retold(features)
+	told, toldErr := d.m.Retold(features)
+	err := toldErr
 	var tiles map[[2]int]*mapfile.Ground
-	if err == nil {
+	if err == nil && len(areas) > 0 {
 		tiles, err = d.baking.Reground(told, told.Roads, areas...)
 	}
-	out <- regrounded{bake: bake, tiles: tiles, err: err, projection: p}
+	r := regrounded{bake: bake, tiles: tiles, err: err, projection: p, from: from}
+	if p != nil {
+		if err == nil {
+			r.cells = [][]mapfile.Cell{d.cellsOf(told, nil)}
+		}
+		out <- r
+		return
+	}
+	for k := from + 1; k <= len(edits); k++ {
+		if k == len(edits) {
+			r.cells = append(r.cells, d.cellsOf(told, toldErr))
+			continue
+		}
+		m, err := d.m.Retold(site.Edited(d.own, edits[:k]))
+		r.cells = append(r.cells, d.cellsOf(m, err))
+	}
+	out <- r
+}
+
+// cellsOf are the level's cells over m's roads, as m is told, or why not; nil where they are not
+func (d *mapped) cellsOf(m mosaic.Map, err error) []mapfile.Cell {
+	var cells []mapfile.Cell
+	if err == nil {
+		cells, err = d.baking.Cells(m, m.Roads)
+	}
+	if err != nil {
+		log.Printf("roads: the cells of the roads not laid anew: %v", err)
+		return nil
+	}
+	return cells
+}
+
+// tell has the board lay the level's cells anew as cells gives them
+func (d *mapped) tell(cells []mapfile.Cell) {
+	if d.retell == nil {
+		return
+	}
+	if err := d.retell(cells); err != nil {
+		log.Printf("roads: the cells of the roads not laid anew on the board: %v", err)
+	}
 }
 
 // drawn has the squares a bake told drawn, each in place of what its tile drew: a tile the
 // level's own to the word as the level keeps it, any other in its place
 func (d *mapped) drawn(r regrounded) {
+	defer d.celledBy(r)
 	if r.err != nil {
 		log.Printf("roads: the ground not baked anew: %v", r.err)
 		return
@@ -390,6 +453,16 @@ func (d *mapped) drawn(r regrounded) {
 			d.told[at] = t
 		}
 	}
+}
+
+// celledBy has the board lay the cells a bake told anew, an edit's after another's
+func (d *mapped) celledBy(r regrounded) {
+	for _, cells := range r.cells {
+		if cells != nil {
+			d.tell(cells)
+		}
+	}
+	d.celled = max(d.celled, r.from+len(r.cells))
 }
 
 // mergedGround is a tile's ground with the meshes of the squares baked anew in place of its own

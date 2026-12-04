@@ -1,11 +1,13 @@
 package roads_test
 
 import (
+	"fmt"
 	"math"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"github.com/kjkrol/aabbworld/geom"
@@ -130,6 +132,20 @@ func mappedField(t *testing.T, dir string) (*field, *recorder) {
 	f.m = motion.NewPlugin(f.w)
 	f.col = collision.NewPlugin(f.w, f.m)
 	f.board = board.NewPlugin(g, &cell.MultipleOccupancy{}, f.w)
+	// the roads' kinds of cell a road, the ground's and the sea's the ground
+	kinds := f.board.Read(0).CellKinds()
+	kinds.Define("road", cell.Kind{Pace: 1, Allows: cell.Land})
+	kinds.Define("ground", cell.Kind{Pace: 0.5, Allows: cell.Land})
+	var table []string
+	for k := range 19 {
+		table = append(table, fmt.Sprintf("%d: %s", k, map[bool]string{true: "ground",
+			false: "road"}[k >= 17]))
+	}
+	geography := "geography:\n  board: {" + strings.Join(table, ", ") + "}\n"
+	if _, err := f.board.Lay(fstest.MapFS{"board.yaml": {Data: []byte(geography)}},
+		"board.yaml"); err != nil {
+		t.Fatal(err)
+	}
 	f.topo = topography.NewPlugin(f.w, f.board, nil, topography.Config{})
 	rec := &recorder{g: f.topo.Write(), tiles: map[[2]int]*mapfile.Ground{},
 		shown: map[[2]int]*mapfile.Ground{}}
@@ -166,6 +182,17 @@ func (f *field) projected(rec *recorder) {
 		f.ticks(1)
 		time.Sleep(5 * time.Millisecond)
 	}
+}
+
+// kindAt is the name of the kind of the board's cell at a place
+func (f *field) kindAt(at geom.Vec) string {
+	f.t.Helper()
+	brd := f.board.Read(0).Board()
+	c, ok := brd.CellAt(at)
+	if !ok {
+		f.t.Fatalf("no cell at %v", at)
+	}
+	return brd.Kind(c).Name.String()
 }
 
 // carriagewayNear reports whether a tile's meshes of the standard scale lay a road's lanes
@@ -212,6 +239,9 @@ func TestMapped_ARoadBuiltIsBakedIntoTheGroundAndRazedLeavesTheLevelsOwn(t *test
 		t.Fatalf("the edits once built %v, want the road", edits)
 	}
 	f.baked(rec, 0)
+	if got := f.kindAt(geom.NewVec(300, 220)); got != "road" {
+		t.Errorf("the road built's line lies in a cell of %q, want a road's", got)
+	}
 	built := map[[2]int]*mapfile.Ground{}
 	for at, g := range rec.tiles {
 		built[at] = g
@@ -229,6 +259,9 @@ func TestMapped_ARoadBuiltIsBakedIntoTheGroundAndRazedLeavesTheLevelsOwn(t *test
 	loaded.start()
 	loaded.load(f)
 	loaded.baked(again, 0)
+	if got := loaded.kindAt(geom.NewVec(300, 220)); got != "road" {
+		t.Errorf("after a load the road built's line lies in a cell of %q, want a road's", got)
+	}
 	if len(again.tiles) != len(built) {
 		t.Errorf("after a load %d tiles told anew, want %d", len(again.tiles), len(built))
 	}
@@ -257,6 +290,13 @@ func TestMapped_ARoadBuiltIsBakedIntoTheGroundAndRazedLeavesTheLevelsOwn(t *test
 			t.Errorf("after a load over a road of its own the tile %v not drawn as loaded", at)
 		}
 	}
+	for at, want := range map[geom.Vec]string{geom.NewVec(300, 220): "road",
+		geom.NewVec(150, 220): "ground"} {
+		if got := other.kindAt(at); got != want {
+			t.Errorf("after a load over a road of its own the cell at %v is of %q, want %q",
+				at, got, want)
+		}
+	}
 
 	calls = rec.calls
 	f.give(roads.Raze{At: geom.NewVec(300, 220), Pick: true})
@@ -270,6 +310,9 @@ func TestMapped_ARoadBuiltIsBakedIntoTheGroundAndRazedLeavesTheLevelsOwn(t *test
 		if g != nil {
 			t.Errorf("the tile %v told anew once the road is razed, want the level's own", at)
 		}
+	}
+	if got := f.kindAt(geom.NewVec(300, 220)); got != "ground" {
+		t.Errorf("the road razed's line lies in a cell of %q, want the ground's", got)
 	}
 }
 
@@ -367,6 +410,9 @@ func TestMapped_ARoadInHandIsShownOnTheGroundAndBuiltAsShown(t *testing.T) {
 	f.give(roads.Mark{At: geom.NewVec(300, 297)})
 	f.projected(rec)
 	shown := rec.projecting()
+	if got := f.kindAt(geom.NewVec(300, 220)); got != "ground" {
+		t.Errorf("the road in hand's line lies in a cell of %q before it is built", got)
+	}
 	if rec.calls != 0 {
 		t.Errorf("%d tiles told anew before the road is built", rec.calls)
 	}
@@ -386,6 +432,10 @@ func TestMapped_ARoadInHandIsShownOnTheGroundAndBuiltAsShown(t *testing.T) {
 	}
 	if left := rec.projecting(); len(left) != 0 {
 		t.Errorf("the tiles %d still projected once the road is built", len(left))
+	}
+	if got := f.kindAt(geom.NewVec(300, 220)); got != "road" {
+		t.Errorf("the road built's line lies in a cell of %q two ticks after, want a road's",
+			got)
 	}
 
 	f.give(roads.Mark{At: geom.NewVec(150, 150)})

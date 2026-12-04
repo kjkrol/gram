@@ -129,9 +129,11 @@ type Renderer struct {
 	deep     *render.Image
 	deepMade bool
 	// the cells' lines of the sectors drawn at the exact standard scale, by sector, those asked
-	// to be made, and the lines' worker's queues, made as it is first asked for
+	// to be made, the times the cells were laid anew they are of, and the lines' worker's
+	// queues, made as it is first asked for
 	lines    map[linesKey]*lines
 	asked    map[linesKey]bool
+	retold   uint64
 	liner    sync.Once
 	toLine   chan lining
 	lineMade chan lining

@@ -20,7 +20,10 @@
 // keeps only as the storey's nodes lead, priced and walked along its ways. A navigated entity
 // carries a steering.Steering profile, which navigation asks for a heading and a top speed; a
 // MoveOrder is put on by the MoveTo command, or by the game at spawn. Navigation goes every
-// step at every level of the world's sectors but L6 (lod.Steady).
+// step at every level of the world's sectors but L6 (lod.Steady). Once a map's own cells are laid
+// anew (grid.Mapped.Retell: roads built or razed), every unit under orders, wherever ticked,
+// lets go of its step and its route and searches it anew from where it stands, a goal whose cell
+// lies no more taken in the cell now at the spot it stops on, or at the place it was given for.
 //
 // # Spacing
 //

@@ -26,6 +26,13 @@
 - `roads`: a road in hand over a level whose roads lie as bands runs in curves (`Curved`, the
   kinds' window's Straight and Curved, `Plugin.Curving`): every second point marked a corner
   the curve rounds, a curve tighter than twice the road's half refused; board/streets binds B.
+- `roads`, `board`, `navigation`, `mosaic`: the roads built and razed over a level whose roads
+  lie as bands are walked: their cells are laid anew on the board after each change, a load
+  laying them as the game did (`mosaic.Regrounding.Cells`, `board.Write.Retell`,
+  `grid.Mapped.Retell` and `Retold`: a road's cell lying as before keeps its number, the others
+  take numbers the grid keeps free, each of the kind its geography names, kept in `Laid.Board`),
+  and every unit under orders searches its route anew from where it stands, a goal whose cell
+  went found again at its place. `mapfile.Cell.Kept` is a cell as a level's tiles keep it.
 - `roads`, `topography`, `board/ground`: a road laid out over a level whose roads lie as bands,
   or picked to raze, is shown on the ground as it will lie before it is built: its ground baked
   anew as though built and drawn in place of the tiles' (`topography.Write.Project`,

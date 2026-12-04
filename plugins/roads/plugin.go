@@ -154,6 +154,9 @@ func NewPlugin(w *world.Plugin, brd *board.Plugin, cfg Config) *Plugin {
 		if p.mapped, err = newMapped(g.File(), cfg.Baking); err != nil {
 			panic(fmt.Sprintf("roads: the level's roads: %v", err))
 		}
+		if p.mapped != nil {
+			p.mapped.retell = brd.Write().Retell
+		}
 	}
 	p.Res.Settings.Levelling = cfg.Levelling
 	p.kept = plugin.Keep(&p.Res)
@@ -276,7 +279,8 @@ func (p *Plugin) RunPlan(ctx goke.RunCtx, d time.Duration) { p.module.RunPlan(ct
 // EventHandler is nil: a player's bindings issue the plugin's commands.
 func (p *Plugin) EventHandler() control.EventHandler { return nil }
 
-// Serializable is the plugin's Resources, kept whole; the roads laid are the board's cells.
+// Serializable is the plugin's Resources, kept whole; the roads laid are the board's cells,
+// those of a level whose roads lie as bands laid anew as its edits are once loaded.
 func (p *Plugin) Serializable() plugin.Serializable { return p.kept }
 
 // Restore takes the Resources loaded: over a level whose roads lie as bands, its roads as they

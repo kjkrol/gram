@@ -2079,6 +2079,22 @@ a level's board (`Map.Lay`), counts it (`CensusOf`) and bakes its ground into th
   through); a Build of exactly it adopts its tiles (`adopts`: over the same edits, nothing of
   theirs waiting or baking), else a bake as before. A projection of an older line is drawn till
   the newer lands (the band follows the cursor at once).
+  The board's cells follow the edits (2026-12-04, the user: a walker sent after a build ignored
+  the road): every bake job lays the level's cells over the roads of each edit not yet told
+  (`Regrounding.Cells`: the ground's own as the level numbers them, their links to roads' cells
+  stripped and laid again by `roadCells`; over the level's own roads its cells to the word, the
+  widths in whole centimetres, `mapfile.Cell.Kept`), a projection over its edit, and
+  `board.Write.Retell` lays them in turn (`celled`), so a load replays the game's numbering. The
+  `Mosaic` grid is a `tiling` behind an atomic pointer (the frame and the lines' worker read it
+  on other goroutines), keeps numbers free past a bands level's cells (1024 and a quarter of its
+  roads' cells; `KindOf` false where none lies), and `Retell` matches a road's cell by anchor and
+  outline to keep its number, takes free ones for the rest, never one freed by the same retell;
+  the board sets the kinds by `Laid.Board` and touches every cell (the hierarchy built anew).
+  The traffic heads every ordered unit anew in one pass, not paced (`headAnew`: the leg let go,
+  a target whose cell lies no more found at its `Spot` or `At`, the route asked again); without
+  letting the leg go a walker crossed a 90 m field cell on its old step first. A cell laid anew
+  plays no role its kind plays: roles are cast as the cells are made (`Cells.Cast` panics after).
+  The demo: 784 cells laid anew ~60 ms beside `Retold`'s ~80 ms.
   `Config.Baking` must be the level's own bake's, or no tile matches. Snapping and the raze
   tool's hit are over `mapfile` roads (between meetings); the estimate's earth is
   `mosaic/site.Profile` over the level's relief (`Map.Ground`), never the drawn mesh.

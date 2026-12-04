@@ -101,6 +101,8 @@ type System struct {
 
 	terrainSeen uint64
 	span        float32 // a cell's, past which a unit's footprint may be laid off its middle
+	// how many times the map's cells were laid anew when last seen
+	retold uint64
 
 	abstract    goke.OptComp[sector.Abstract]
 	whole       goke.OptComp[world.Aggregate]
@@ -226,6 +228,10 @@ func (s *System) Update(cb *goke.CmdBuf, d time.Duration) {
 	changed := false
 	if v, ok := s.terrain.(interface{ Passage() uint64 }); ok && v.Passage() != s.terrainSeen {
 		s.terrainSeen, changed = v.Passage(), true
+	}
+	if s.mapped != nil && s.mapped.Retold() != s.retold {
+		s.retold = s.mapped.Retold()
+		s.headAnew()
 	}
 	s.keep.Begin(s.gathering)
 	if len(s.formed) > 0 && s.Formations != nil {
@@ -1506,6 +1512,57 @@ func (s *System) reserveLeg(from, to order.Spot, id uid.UID64,
 func (s *System) decked(from, to cell.ID) bool {
 	r, ok := s.terrain.(interface{ Reaches(c, n cell.ID) bool })
 	return ok && (r.Reaches(from, to) || r.Reaches(to, from))
+}
+
+// headAnew has every unit under orders, however its sector is ticked, go for its goals anew once
+// the map's cells were laid anew: the step it takes let go where it stands, a goal whose cell
+// lies no more in the cell now at the spot it stops on or at the place it was given for, its
+// route searched again and what it learnt of the cells round it let go
+func (s *System) headAnew() {
+	for s.query.All(); s.query.Next(); {
+		cur := s.query.Cursor()
+		orders := s.order.Slice(cur)
+		if orders == nil {
+			continue
+		}
+		cells, movers, far := s.cell.Slice(cur), s.mover.Slice(cur), s.abstract.Present(cur)
+		for i, id := range cur.IDs {
+			o := &orders[i]
+			if leg := &o.Leg; leg.Active && !far {
+				on := leg.FromOn
+				if cells[i].Cell == leg.To {
+					on = leg.ToOn
+				}
+				s.releaseLeg(*leg, id)
+				s.occupancy.Enter(cells[i].Cell, on, id, unit.DomainAt(movers, i))
+				*leg = order.Leg{}
+			}
+			o.Target = s.found(o.Target, o.Spot, o.At)
+			for k := range int(o.Queued) {
+				g := &o.Waypoints[k]
+				g.Cell = s.found(g.Cell, g.Spot, g.At)
+			}
+			o.Path.Length, o.Ask, o.Waited = 0, order.AskNone, 0
+			o.Avoids, o.Toward, o.Stalled, o.Stalls = 0, 0, 0, 0
+			order.Found(o)
+		}
+	}
+}
+
+// found is c where a cell lies there, else the cell at spot or at, the first of them given
+func (s *System) found(c cell.ID, spot, at geom.Vec) cell.ID {
+	if _, ok := s.mapped.KindOf(c); ok {
+		return c
+	}
+	for _, p := range [2]geom.Vec{spot, at} {
+		if p == (geom.Vec{}) {
+			continue
+		}
+		if n, ok := s.grid.CellAt(p); ok {
+			return n
+		}
+	}
+	return c
 }
 
 func (s *System) admitsAll(cells []cell.ID, domain cell.Domain) bool {
