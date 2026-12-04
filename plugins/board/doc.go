@@ -154,6 +154,12 @@
 // number of the grid's cells (grid.Mapped.Geometry): a game saved over other cells, a level
 // written anew, is refused as it is read.
 //
+// Where such a level's roads' cells lie over the ground's own (mosaic's roads laid as bands),
+// the grid keeps numbers free for the cells of roads a game builds, and [Write.Retell] lays the
+// roads' cells anew as the level's cells over the roads built and razed give them: a road's cell
+// lying as one the grid holds keeps its number, the others take free ones, each of the kind its
+// geography names, and every cell's passage changes, so routes are searched anew.
+//
 // A highway's line tagged bridge, tunnel or ford (any value but no) runs from the cell before
 // what it crosses to the cell after, three cells at least: no road is laid between its ends,
 // the roads lead onto it there as a path's {onto} does, and it is a row of the level's

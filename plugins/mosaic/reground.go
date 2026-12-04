@@ -29,6 +29,9 @@ type Regrounding struct {
 	windows map[[2]int]windowGround
 	// how many windows were laid, kept or not
 	stood int
+	// the ground's own cells as the level numbers them, before the roads' cells are their
+	// neighbours
+	ground []mapfile.Cell
 }
 
 // NewRegrounding bakes the ground of a level anew as b baked it.
@@ -111,6 +114,77 @@ func (r *Regrounding) Reground(m Map, n *roads.Network, areas ...geom.AABB) (
 		for at, tile := range tiles {
 			out[at] = tile
 		}
+	}
+	return out, nil
+}
+
+// Cells are the cells of a level whose roads lie as bands laid anew over m's roads as a bake of
+// the whole level over them would keep them: the ground's own as the level numbers them, beside
+// the roads' cells told anew, and those after them. m is as Retold tells it, n its roads.
+func (r *Regrounding) Cells(m Map, n *roads.Network) ([]mapfile.Cell, error) {
+	l := m.level
+	switch {
+	case l == nil:
+		return nil, errors.New("mosaic: the cells are laid anew once a level's tiles carry " +
+			"its board")
+	case !m.bands:
+		return nil, errors.New("mosaic: the cells of a level whose roads are laid as points " +
+			"are its own")
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.ground == nil {
+		ground, err := groundCells(l)
+		if err != nil {
+			return nil, err
+		}
+		r.ground = ground
+	}
+	m = m.filled().held(n)
+	l.Hold(0)
+	defer l.Hold(heldTiles)
+	k := bakingOver(m, n, l.Width, l.Height, r.b.filled(m), &site.Board{})
+	ground := make([]*baked, len(r.ground))
+	for i, c := range r.ground {
+		c.Neighbours = slices.Clone(c.Neighbours)
+		ground[i] = &baked{cell: c}
+	}
+	laid := k.roadCells(ground, uint32(len(ground)))
+	out := make([]mapfile.Cell, 0, len(ground)+len(laid))
+	for _, g := range ground {
+		out = append(out, g.cell.Kept())
+	}
+	for _, c := range laid {
+		out = append(out, c.cell.Kept())
+	}
+	return out, nil
+}
+
+// groundCells are the ground's own cells a level's tiles keep, by their numbers, which come
+// before the roads': each with its neighbours of the ground's own alone
+func groundCells(l *mapfile.File) ([]mapfile.Cell, error) {
+	side, ok := l.Tiled()
+	if !ok {
+		return nil, errors.New("mosaic: a level in one piece keeps no cells")
+	}
+	all, err := cellsRead(l, side)
+	if err != nil {
+		return nil, err
+	}
+	road := func(c *mapfile.Cell) bool { return c.Stretch >= 0 || c.Junction >= 0 }
+	n := slices.IndexFunc(all, road)
+	if n < 0 {
+		n = len(all)
+	}
+	if slices.ContainsFunc(all[n:], func(c *mapfile.Cell) bool { return !road(c) }) {
+		return nil, errors.New("mosaic: the level numbers a cell of the ground's past its " +
+			"roads'")
+	}
+	out := make([]mapfile.Cell, n)
+	for i, c := range all[:n] {
+		out[i] = *c
+		out[i].Neighbours = slices.DeleteFunc(slices.Clone(c.Neighbours),
+			func(nb mapfile.Neighbour) bool { return int(nb.ID) >= n })
 	}
 	return out, nil
 }

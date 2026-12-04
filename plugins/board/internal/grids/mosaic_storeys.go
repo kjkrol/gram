@@ -30,7 +30,7 @@ type storeyed struct {
 }
 
 // laid works out what the Mosaic tells of its storeys, once they are read and sorted
-func (m *Mosaic) laid() {
+func (m *tiling) laid() {
 	s := &m.storey
 	s.nodeAt = make([]uint32, len(m.storeys)+1)
 	for k := range m.storeys {
@@ -154,10 +154,7 @@ func boxOf(st *mapfile.Storey) geom.AABB {
 	return geom.NewAABB(lo, hi)
 }
 
-// StoreysOn calls visit with every storey p lies on, within half a way's width or a hub's
-// outline and short of a way's end crossing out of its cell, till it returns false: its cell
-// and level, its height at p and how far p lies off its way's line.
-func (m *Mosaic) StoreysOn(p geom.Vec, visit func(c cell.ID, level uint8, height,
+func (m *tiling) StoreysOn(p geom.Vec, visit func(c cell.ID, level uint8, height,
 	off float32) bool) {
 	s := &m.storey
 	if len(s.in) == 0 {
@@ -177,9 +174,7 @@ func (m *Mosaic) StoreysOn(p geom.Vec, visit func(c cell.ID, level uint8, height
 	}
 }
 
-// StoreyTop is the height of c's storey of level at its middle, where its walks from node to
-// node are told from; false where c has none there.
-func (m *Mosaic) StoreyTop(c cell.ID, level uint8) (float32, bool) {
+func (m *tiling) StoreyTop(c cell.ID, level uint8) (float32, bool) {
 	s, ok := m.storeyOf(c, level)
 	if !ok {
 		return 0, false
@@ -245,9 +240,7 @@ func inRing(ring []geom.Vec, p geom.Vec) bool {
 	return in
 }
 
-// StoreysIn calls visit with every storey whose ways, half their widths out, or hubs may meet
-// box, each once, till it returns false: its cell and level.
-func (m *Mosaic) StoreysIn(box geom.AABB, visit func(c cell.ID, level uint8) bool) {
+func (m *tiling) StoreysIn(box geom.AABB, visit func(c cell.ID, level uint8) bool) {
 	s := &m.storey
 	if len(s.in) == 0 {
 		return
@@ -277,7 +270,7 @@ func (m *Mosaic) StoreysIn(box geom.AABB, visit func(c cell.ID, level uint8) boo
 }
 
 // storeyOf is c's storey of level as storeys numbers it; false where c has none there
-func (m *Mosaic) storeyOf(c cell.ID, level uint8) (int, bool) {
+func (m *tiling) storeyOf(c cell.ID, level uint8) (int, bool) {
 	if m.storeyAt == nil || c >= cell.ID(len(m.kinds)) || level == 0 {
 		return 0, false
 	}
@@ -310,10 +303,7 @@ func wideAt(st *mapfile.Storey, k int) float32 {
 	return wide
 }
 
-// StoreyLeg is the step from c on level, 0 its ground, into its i-th neighbour on onto, where
-// the map leads one: how long its walk is from the middle of one storey, or of a ground's
-// cell, to the other's, how much it rises over that and how wide its narrowest way is.
-func (m *Mosaic) StoreyLeg(c cell.ID, level uint8, i int, onto uint8) (length, rise,
+func (m *tiling) StoreyLeg(c cell.ID, level uint8, i int, onto uint8) (length, rise,
 	width float32, ok bool) {
 	n, ok := m.Toward(c, i)
 	if !ok || level == 0 && onto == 0 {
@@ -370,7 +360,7 @@ func (m *Mosaic) StoreyLeg(c cell.ID, level uint8, i int, onto uint8) (length, r
 }
 
 // headRun is the walk on c's ground from its middle to the head of storey s at its node k
-func (m *Mosaic) headRun(c cell.ID, s, k int) float32 {
+func (m *tiling) headRun(c cell.ID, s, k int) float32 {
 	slot := &m.storey.heads[int(m.storey.nodeAt[s])+k]
 	if l, ok := slot.load(); ok {
 		return l
@@ -386,11 +376,7 @@ func (m *Mosaic) headRun(c cell.ID, s, k int) float32 {
 	return l
 }
 
-// StoreyInto appends to dst the places a walk from from, on c's level, passes on its way into
-// c's i-th neighbour on onto, the last where it is in: along the storey's ways to the node the
-// map crosses by, on a ground to the head the neighbour's storey begins at; none where no node
-// leads there.
-func (m *Mosaic) StoreyInto(c cell.ID, level uint8, from geom.Vec, i int, onto uint8,
+func (m *tiling) StoreyInto(c cell.ID, level uint8, from geom.Vec, i int, onto uint8,
 	dst []geom.Vec) []geom.Vec {
 	n, ok := m.Toward(c, i)
 	back := m.Back(c, i)
@@ -433,9 +419,7 @@ func (m *Mosaic) StoreyInto(c cell.ID, level uint8, from geom.Vec, i int, onto u
 	return dst
 }
 
-// StoreyThrough appends to dst the places a walk from from to to passes along c's storey of
-// level, to the last.
-func (m *Mosaic) StoreyThrough(c cell.ID, level uint8, from, to geom.Vec,
+func (m *tiling) StoreyThrough(c cell.ID, level uint8, from, to geom.Vec,
 	dst []geom.Vec) []geom.Vec {
 	s, ok := m.storeyOf(c, level)
 	if !ok {

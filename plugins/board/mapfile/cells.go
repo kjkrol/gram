@@ -9,6 +9,7 @@ import (
 	"io"
 	"io/fs"
 	"math"
+	"slices"
 
 	"github.com/kjkrol/aabbworld/geom"
 )
@@ -270,6 +271,18 @@ func decodeCells(raw []byte) (rules uint32, cells []Cell, err error) {
 			"their ways than they count")
 	}
 	return rules, cells, z.Close()
+}
+
+// Kept is c as a level's tiles keep it: the stretches it shares with its neighbours as long and
+// as far along its Way in whole centimetres.
+func (c Cell) Kept() Cell {
+	c.Neighbours = slices.Clone(c.Neighbours)
+	for i := range c.Neighbours {
+		nb := &c.Neighbours[i]
+		nb.Width = metres(lengthOf(nb.Width))
+		nb.Feet = [2]float32{metres(lengthOf(nb.Feet[0])), metres(lengthOf(nb.Feet[1]))}
+	}
+	return c
 }
 
 // lengthOf is a length in metres as the file keeps it, in whole centimetres down

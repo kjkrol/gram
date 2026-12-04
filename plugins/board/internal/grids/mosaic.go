@@ -17,10 +17,9 @@ import (
 	"github.com/kjkrol/gram/plugins/board/mapfile"
 )
 
-// Mosaic is a grid of a map's own cells round points, read from a level's tiles: each cell a
-// polygon of its own numbered as the level numbers it, found at a place through squares of
-// IndexSide, which are an index alone. A cell's neighbours are the level's, in its order.
-type Mosaic struct {
+// tiling is a Mosaic's cells as they lie, never changed once made: those of a level's roads laid
+// anew are another tiling
+type tiling struct {
 	width, height float32
 	level         *mapfile.File
 	anchors       []geom.Vec
@@ -170,12 +169,13 @@ func ReadMosaic(level *mapfile.File, rules uint32) (*Mosaic, error) {
 			all[c.ID] = c
 		}
 	}
-	m, err := newMosaic(all, level.Width, level.Height)
+	m, err := mosaicOf(all, level.Width, level.Height)
 	if err != nil {
 		return nil, err
 	}
-	m.level = level
-	if err := m.readStoreys(rules); err != nil {
+	t := m.t.Load()
+	t.level = level
+	if err := t.readStoreys(rules); err != nil {
 		return nil, err
 	}
 	return m, nil
@@ -183,7 +183,7 @@ func ReadMosaic(level *mapfile.File, rules uint32) (*Mosaic, error) {
 
 // readStoreys reads the storeys of the cells where the level keeps them, each of a cell of
 // the grid's and of a level no other of the cell's is
-func (m *Mosaic) readStoreys(rules uint32) error {
+func (m *tiling) readStoreys(rules uint32) error {
 	kept, _, err := m.level.StoreysKept()
 	if err != nil || !kept {
 		return err
@@ -223,9 +223,7 @@ func (m *Mosaic) readStoreys(rules uint32) error {
 	return nil
 }
 
-// Storeys are c's storeys as the level keeps them, by their levels, the lowest first: the
-// grid's own, never to be changed; none where the level keeps none.
-func (m *Mosaic) Storeys(c cell.ID) []mapfile.Storey {
+func (m *tiling) Storeys(c cell.ID) []mapfile.Storey {
 	if m.storeyAt == nil || c >= cell.ID(len(m.kinds)) {
 		return nil
 	}
@@ -242,12 +240,12 @@ func NewMosaic(cells []mapfile.Cell, width, height float32) (*Mosaic, error) {
 		}
 		all[i] = &cells[i]
 	}
-	return newMosaic(all, width, height)
+	return mosaicOf(all, width, height)
 }
 
-func newMosaic(all []*mapfile.Cell, width, height float32) (*Mosaic, error) {
+func newMosaic(all []*mapfile.Cell, width, height float32) (*tiling, error) {
 	n := len(all)
-	m := &Mosaic{width: width, height: height, anchors: make([]geom.Vec, n),
+	m := &tiling{width: width, height: height, anchors: make([]geom.Vec, n),
 		boxes: make([]geom.AABB, n), kinds: make([]uint8, n), rings: make([]uint32, n+1),
 		near: make([]uint32, n+1), over: make([]bool, n)}
 	var rings, corners, nears int
@@ -298,7 +296,7 @@ func newMosaic(all []*mapfile.Cell, width, height float32) (*Mosaic, error) {
 
 // overlay marks the roads' cells lying over the ground's own: a level's whose first road's cell
 // has its middle within a cell of no road
-func (m *Mosaic) overlay(all []*mapfile.Cell) {
+func (m *tiling) overlay(all []*mapfile.Cell) {
 	road := func(c *mapfile.Cell) bool { return c.Stretch >= 0 || c.Junction >= 0 }
 	first := slices.IndexFunc(all, road)
 	if first < 0 {
@@ -324,13 +322,9 @@ func (m *Mosaic) overlay(all []*mapfile.Cell) {
 	}
 }
 
-// Overlaid reports whether the roads' cells lie over the ground's own, a level's roads laid as
-// bands of their own.
-func (m *Mosaic) Overlaid() bool { return m.overlaid }
+func (m *tiling) Overlaid() bool { return m.overlaid }
 
-// Kerb is how much higher c's i-th neighbour stands than c at the stretch the two share,
-// metres, as the level tells it.
-func (m *Mosaic) Kerb(c cell.ID, i int) float32 {
+func (m *tiling) Kerb(c cell.ID, i int) float32 {
 	at, ok := m.nearAt(c, i)
 	if !ok {
 		return 0
@@ -340,7 +334,7 @@ func (m *Mosaic) Kerb(c cell.ID, i int) float32 {
 
 // passages keeps what the level tells of the way through each cell: its middle, its line, and
 // how wide each stretch it shares with a neighbour is and where along the line it lies
-func (m *Mosaic) passages(all []*mapfile.Cell) {
+func (m *tiling) passages(all []*mapfile.Cell) {
 	n, lines := len(all), 0
 	for _, c := range all {
 		lines += len(c.Way)
@@ -364,7 +358,7 @@ func (m *Mosaic) passages(all []*mapfile.Cell) {
 
 // backs finds, for every neighbour of every cell, which of the neighbour's own the cell is, on
 // every processor at once
-func (m *Mosaic) backs() {
+func (m *tiling) backs() {
 	n := len(m.kinds)
 	m.back = make([]uint8, len(m.nears))
 	runs := runtime.GOMAXPROCS(0)
@@ -382,7 +376,7 @@ func (m *Mosaic) backs() {
 	wg.Wait()
 }
 
-func (m *Mosaic) backOf(c, nb uint32) uint8 {
+func (m *tiling) backOf(c, nb uint32) uint8 {
 	if int(nb) >= len(m.kinds) {
 		return noBack
 	}
@@ -395,11 +389,14 @@ func (m *Mosaic) backOf(c, nb uint32) uint8 {
 }
 
 // index lists every cell in the squares its box meets
-func (m *Mosaic) index() {
+func (m *tiling) index() {
 	m.cols = max(int(f32.Ceil(m.width/IndexSide)), 1)
 	m.rows = max(int(f32.Ceil(m.height/IndexSide)), 1)
 	m.squares = make([]uint32, m.cols*m.rows+1)
 	for c := range m.boxes {
+		if !m.filled(c) {
+			continue
+		}
 		x0, y0, x1, y1 := m.squaresOf(m.boxes[c])
 		for y := y0; y <= y1; y++ {
 			for x := x0; x <= x1; x++ {
@@ -414,6 +411,9 @@ func (m *Mosaic) index() {
 	m.inSquare = make([]uint32, m.squares[len(m.squares)-1])
 	fill := append([]uint32(nil), m.squares[:len(m.squares)-1]...)
 	for c := range m.boxes {
+		if !m.filled(c) {
+			continue
+		}
 		x0, y0, x1, y1 := m.squaresOf(m.boxes[c])
 		for y := y0; y <= y1; y++ {
 			for x := x0; x <= x1; x++ {
@@ -426,7 +426,7 @@ func (m *Mosaic) index() {
 }
 
 // the squares a box meets, clamped to the grid
-func (m *Mosaic) squaresOf(b geom.AABB) (x0, y0, x1, y1 int) {
+func (m *tiling) squaresOf(b geom.AABB) (x0, y0, x1, y1 int) {
 	at := func(v float32, n int) int {
 		return min(max(int(math.Floor(float64(v/IndexSide))), 0), n-1)
 	}
@@ -436,18 +436,26 @@ func (m *Mosaic) squaresOf(b geom.AABB) (x0, y0, x1, y1 int) {
 
 // centre lists every cell in the square of the index its middle lies in, by a count of each
 // square's first
-func (m *Mosaic) centre() {
+func (m *tiling) centre() {
 	m.centred = make([]uint32, m.cols*m.rows+1)
-	for _, v := range m.middles {
+	lying := 0
+	for c, v := range m.middles {
+		if !m.filled(c) {
+			continue
+		}
 		x, y := m.squareAt(v)
 		m.centred[y*m.cols+x+1]++
+		lying++
 	}
 	for i := 1; i < len(m.centred); i++ {
 		m.centred[i] += m.centred[i-1]
 	}
-	m.middled = make([]uint32, len(m.middles))
+	m.middled = make([]uint32, lying)
 	fill := append([]uint32(nil), m.centred[:len(m.centred)-1]...)
 	for c, v := range m.middles {
+		if !m.filled(c) {
+			continue
+		}
 		x, y := m.squareAt(v)
 		i := y*m.cols + x
 		m.middled[fill[i]] = uint32(c)
@@ -456,16 +464,14 @@ func (m *Mosaic) centre() {
 }
 
 // squareAt is the column and the row of the index's square holding p, clamped to the index
-func (m *Mosaic) squareAt(p geom.Vec) (x, y int) {
+func (m *tiling) squareAt(p geom.Vec) (x, y int) {
 	at := func(v float32, n int) int {
 		return min(max(int(math.Floor(float64(v/IndexSide))), 0), n-1)
 	}
 	return at(p.X, m.cols), at(p.Y, m.rows)
 }
 
-// Warm works out the walk from every cell to each of its neighbours on workers goroutines at
-// once, as a cell first asked works out its own, and returns once all are.
-func (m *Mosaic) Warm(workers int) {
+func (m *tiling) Warm(workers int) {
 	// a worker takes the next stretch of cells as it is through with its own
 	const stretch = 256
 	var next atomic.Int64
@@ -488,22 +494,17 @@ func (m *Mosaic) Warm(workers int) {
 	wg.Wait()
 }
 
-// Squares is how many columns and rows of squares of IndexSide the index has.
-func (m *Mosaic) Squares() (cols, rows int) { return m.cols, m.rows }
+func (m *tiling) Squares() (cols, rows int) { return m.cols, m.rows }
 
-// SquareOf is the column and the row of the index's square c's middle lies in; false for no
-// cell.
-func (m *Mosaic) SquareOf(c cell.ID) (x, y int, ok bool) {
-	if c >= cell.ID(len(m.middles)) {
+func (m *tiling) SquareOf(c cell.ID) (x, y int, ok bool) {
+	if c >= cell.ID(len(m.middles)) || !m.filled(int(c)) {
 		return 0, 0, false
 	}
 	x, y = m.squareAt(m.middles[c])
 	return x, y, true
 }
 
-// Centred is the numbers of the cells whose middles lie in the index's square at column x and
-// row y, least first, none off the index: the grid's own, never to be changed.
-func (m *Mosaic) Centred(x, y int) []uint32 {
+func (m *tiling) Centred(x, y int) []uint32 {
 	if x < 0 || y < 0 || x >= m.cols || y >= m.rows {
 		return nil
 	}
@@ -511,21 +512,21 @@ func (m *Mosaic) Centred(x, y int) []uint32 {
 	return m.middled[m.centred[i]:m.centred[i+1]]
 }
 
-// File is the level the grid's cells were read from; nil for a grid made of cells given.
-func (m *Mosaic) File() *mapfile.File { return m.level }
+func (m *tiling) File() *mapfile.File { return m.level }
 
-// KindOf is c's kind as the map maker numbers it; false for no cell.
-func (m *Mosaic) KindOf(c cell.ID) (uint8, bool) {
-	if c >= cell.ID(len(m.kinds)) {
+func (m *tiling) KindOf(c cell.ID) (uint8, bool) {
+	if c >= cell.ID(len(m.kinds)) || !m.filled(int(c)) {
 		return 0, false
 	}
 	return m.kinds[c], true
 }
 
-// Size is the map's width and height the cells lie over.
-func (m *Mosaic) Size() (w, h float32) { return m.width, m.height }
+// filled reports whether a cell lies in the slot c, an outline of its own
+func (m *tiling) filled(c int) bool { return m.rings[c] < m.rings[c+1] }
 
-func (m *Mosaic) Neighbors(c cell.ID) []cell.ID {
+func (m *tiling) Size() (w, h float32) { return m.width, m.height }
+
+func (m *tiling) Neighbors(c cell.ID) []cell.ID {
 	if c >= cell.ID(len(m.kinds)) {
 		return nil
 	}
@@ -536,16 +537,14 @@ func (m *Mosaic) Neighbors(c cell.ID) []cell.ID {
 	return out
 }
 
-// Degree is how many neighbours the level gives c; 0 for no cell.
-func (m *Mosaic) Degree(c cell.ID) int {
+func (m *tiling) Degree(c cell.ID) int {
 	if c >= cell.ID(len(m.kinds)) {
 		return 0
 	}
 	return int(m.near[c+1] - m.near[c])
 }
 
-// Toward is c's i-th neighbour as the level lists them; false for no cell or past its Degree.
-func (m *Mosaic) Toward(c cell.ID, i int) (cell.ID, bool) {
+func (m *tiling) Toward(c cell.ID, i int) (cell.ID, bool) {
 	at, ok := m.nearAt(c, i)
 	if !ok {
 		return 0, false
@@ -554,14 +553,14 @@ func (m *Mosaic) Toward(c cell.ID, i int) (cell.ID, bool) {
 }
 
 // nearAt is where c's i-th neighbour lies in nears
-func (m *Mosaic) nearAt(c cell.ID, i int) (uint32, bool) {
+func (m *tiling) nearAt(c cell.ID, i int) (uint32, bool) {
 	if c >= cell.ID(len(m.kinds)) || i < 0 || i >= int(m.near[c+1]-m.near[c]) {
 		return 0, false
 	}
 	return m.near[c] + uint32(i), true
 }
 
-func (m *Mosaic) Back(c cell.ID, i int) int {
+func (m *tiling) Back(c cell.ID, i int) int {
 	at, ok := m.nearAt(c, i)
 	if !ok || m.back[at] == noBack {
 		return -1
@@ -569,8 +568,7 @@ func (m *Mosaic) Back(c cell.ID, i int) int {
 	return int(m.back[at])
 }
 
-// StepOf is the way from c's middle to its i-th neighbour's.
-func (m *Mosaic) StepOf(c cell.ID, i int) geom.Vec {
+func (m *tiling) StepOf(c cell.ID, i int) geom.Vec {
 	at, ok := m.nearAt(c, i)
 	if !ok {
 		return geom.Vec{}
@@ -578,9 +576,7 @@ func (m *Mosaic) StepOf(c cell.ID, i int) geom.Vec {
 	return m.CellCenter(cell.ID(m.nears[at])).Sub(m.middles[c])
 }
 
-// Portal is the ends of the longest stretch of edge c shares with its i-th neighbour, as the
-// level keeps them.
-func (m *Mosaic) Portal(c cell.ID, i int) (geom.Vec, geom.Vec) {
+func (m *tiling) Portal(c cell.ID, i int) (geom.Vec, geom.Vec) {
 	at, ok := m.nearAt(c, i)
 	if !ok {
 		return geom.Vec{}, geom.Vec{}
@@ -588,36 +584,30 @@ func (m *Mosaic) Portal(c cell.ID, i int) (geom.Vec, geom.Vec) {
 	return m.portals[at][0], m.portals[at][1]
 }
 
-func (m *Mosaic) Directions() int { return MosaicDirections }
+func (m *tiling) Directions() int { return MosaicDirections }
 
-// CellCenter is c's middle as the level keeps it, where one stands in it and what one aims at.
-func (m *Mosaic) CellCenter(c cell.ID) geom.Vec {
+func (m *tiling) CellCenter(c cell.ID) geom.Vec {
 	if c >= cell.ID(len(m.middles)) {
 		return geom.Vec{}
 	}
 	return m.middles[c]
 }
 
-// HeightOf is the ground's height at c's middle as the level keeps it; 0 for no cell.
-func (m *Mosaic) HeightOf(c cell.ID) float32 {
+func (m *tiling) HeightOf(c cell.ID) float32 {
 	if c >= cell.ID(len(m.heights)) {
 		return 0
 	}
 	return m.heights[c]
 }
 
-// Way appends c's line, through the middle of the strip it is from its start to its end; none
-// for a cell of no such strip.
-func (m *Mosaic) Way(c cell.ID, dst []geom.Vec) []geom.Vec {
+func (m *tiling) Way(c cell.ID, dst []geom.Vec) []geom.Vec {
 	if c >= cell.ID(len(m.middles)) {
 		return dst
 	}
 	return append(dst, m.ways[m.way[c]:m.way[c+1]]...)
 }
 
-// Width is how long the stretch of edge c shares with its i-th neighbour is, metres, 0 where
-// the two meet at a point.
-func (m *Mosaic) Width(c cell.ID, i int) float32 {
+func (m *tiling) Width(c cell.ID, i int) float32 {
 	at, ok := m.nearAt(c, i)
 	if !ok {
 		return 0
@@ -625,9 +615,7 @@ func (m *Mosaic) Width(c cell.ID, i int) float32 {
 	return m.widths[at]
 }
 
-// Feet are how far along c's Way from its start the stretch it shares with its i-th neighbour
-// lies beside it, the least and the greatest; zeros where c has no Way.
-func (m *Mosaic) Feet(c cell.ID, i int) (from, to float32) {
+func (m *tiling) Feet(c cell.ID, i int) (from, to float32) {
 	at, ok := m.nearAt(c, i)
 	if !ok {
 		return 0, 0
@@ -635,10 +623,7 @@ func (m *Mosaic) Feet(c cell.ID, i int) (from, to float32) {
 	return m.feet[at][0], m.feet[at][1]
 }
 
-// CellAt is the cell whose outline holds pos, one alone on an edge two share and a road's
-// where one lies over the ground's own; where none does, as a crumb between two outlines may,
-// the cell of the nearest anchor among those whose boxes hold it; false off the map.
-func (m *Mosaic) CellAt(pos geom.Vec) (cell.ID, bool) {
+func (m *tiling) CellAt(pos geom.Vec) (cell.ID, bool) {
 	if pos.X < 0 || pos.Y < 0 || pos.X >= m.width || pos.Y >= m.height {
 		return 0, false
 	}
@@ -657,7 +642,7 @@ func (m *Mosaic) CellAt(pos geom.Vec) (cell.ID, bool) {
 	return c, ok
 }
 
-func (m *Mosaic) cellAt(pos geom.Vec) (cell.ID, bool) {
+func (m *tiling) cellAt(pos geom.Vec) (cell.ID, bool) {
 	x, y := int(pos.X/IndexSide), int(pos.Y/IndexSide)
 	row := min(y, m.rows-1)
 	i := row*m.cols + min(x, m.cols-1)
@@ -702,7 +687,7 @@ func holds(b geom.AABB, p geom.Vec) bool {
 // banded is the band of the square i in row, the edges across its rows and a metre each side,
 // the last row's down to the map's edge, but those wholly left of it, which no ray towards +x
 // from it crosses
-func (m *Mosaic) banded(i, row int) *band {
+func (m *tiling) banded(i, row int) *band {
 	lo, hi := float32(row)*IndexSide-1, float32(row+1)*IndexSide+1
 	if row == m.rows-1 {
 		hi = f32.Inf(1)
@@ -745,9 +730,7 @@ func (b *band) inside(k int, p geom.Vec) bool {
 	return in
 }
 
-// NeighborCost is how long the walk from a's middle to its neighbour b's is, as Through leads
-// it; how far apart the middles lie for cells no neighbours.
-func (m *Mosaic) NeighborCost(a, b cell.ID) float64 {
+func (m *tiling) NeighborCost(a, b cell.ID) float64 {
 	if a < cell.ID(len(m.kinds)) {
 		m.runsOf(a)
 		for at := m.near[a]; at < m.near[a+1]; at++ {
@@ -759,20 +742,16 @@ func (m *Mosaic) NeighborCost(a, b cell.ID) float64 {
 	return m.Distance(a, b)
 }
 
-// Distance is how far apart the middles of a and b lie.
-func (m *Mosaic) Distance(a, b cell.ID) float64 {
+func (m *tiling) Distance(a, b cell.ID) float64 {
 	d := m.CellCenter(a).Sub(m.CellCenter(b))
 	return math.Hypot(float64(d.X), float64(d.Y))
 }
 
-// CellSpan is the side of the index's squares, no cell's size.
-func (m *Mosaic) CellSpan() float32 { return IndexSide }
+func (m *tiling) CellSpan() float32 { return IndexSide }
 
-// CellBounds is the index's square, no cell's.
-func (m *Mosaic) CellBounds() (w, h float32) { return IndexSide, IndexSide }
+func (m *tiling) CellBounds() (w, h float32) { return IndexSide, IndexSide }
 
-// CellOutline appends c's outline, the first ring of its first piece.
-func (m *Mosaic) CellOutline(c cell.ID, dst []geom.Vec) []geom.Vec {
+func (m *tiling) CellOutline(c cell.ID, dst []geom.Vec) []geom.Vec {
 	if c >= cell.ID(len(m.kinds)) || m.rings[c] == m.rings[c+1] {
 		return dst
 	}
@@ -783,9 +762,7 @@ func (m *Mosaic) CellOutline(c cell.ID, dst []geom.Vec) []geom.Vec {
 	return append(dst, m.corners[first:m.ends[m.rings[c]]]...)
 }
 
-// Rings calls fn with each ring of c's outline, round each of its pieces and each of its holes;
-// fn keeps none of them.
-func (m *Mosaic) Rings(c cell.ID, fn func(ring []geom.Vec)) {
+func (m *tiling) Rings(c cell.ID, fn func(ring []geom.Vec)) {
 	if c >= cell.ID(len(m.kinds)) {
 		return
 	}
@@ -799,10 +776,7 @@ func (m *Mosaic) Rings(c cell.ID, fn func(ring []geom.Vec)) {
 	}
 }
 
-// Geometry is a number of the cells, of their kinds, anchors, middles and the heights there,
-// boxes, outlines, lines and neighbours with their portals, widths and feet, the same on every
-// run for the same cells.
-func (m *Mosaic) Geometry() uint64 {
+func (m *tiling) Geometry() uint64 {
 	m.geometryOnce.Do(func() {
 		n := len(m.kinds)
 		size := (n + geometryRuns - 1) / geometryRuns
@@ -838,7 +812,7 @@ func (m *Mosaic) Geometry() uint64 {
 const geometryRuns = 256
 
 // geometryOf is a number of the cells from one up to another
-func (m *Mosaic) geometryOf(from, to int) uint64 {
+func (m *tiling) geometryOf(from, to int) uint64 {
 	h := fnv.New64a()
 	buf := make([]byte, 0, 1<<14)
 	put := func(v uint32) {
@@ -875,7 +849,7 @@ func (m *Mosaic) geometryOf(from, to int) uint64 {
 }
 
 // passageOf puts what the level tells of the way through c into a number
-func (m *Mosaic) passageOf(c int, put func(uint32), vec func(geom.Vec)) {
+func (m *tiling) passageOf(c int, put func(uint32), vec func(geom.Vec)) {
 	vec(m.middles[c])
 	put(math.Float32bits(m.heights[c]))
 	put(m.way[c+1] - m.way[c])
@@ -891,17 +865,14 @@ func (m *Mosaic) passageOf(c int, put func(uint32), vec func(geom.Vec)) {
 	}
 }
 
-// CellBoxes appends the box round c.
-func (m *Mosaic) CellBoxes(c cell.ID, dst []geom.AABB) []geom.AABB {
+func (m *tiling) CellBoxes(c cell.ID, dst []geom.AABB) []geom.AABB {
 	if c >= cell.ID(len(m.boxes)) {
 		return dst
 	}
 	return append(dst, m.boxes[c])
 }
 
-// CellsUnder calls fn for every cell whose box meets box, each once: from the first square
-// both boxes meet.
-func (m *Mosaic) CellsUnder(box geom.AABB, fn func(c cell.ID)) {
+func (m *tiling) CellsUnder(box geom.AABB, fn func(c cell.ID)) {
 	x0, y0, x1, y1 := m.squaresOf(box)
 	for y := y0; y <= y1; y++ {
 		for x := x0; x <= x1; x++ {
@@ -921,13 +892,12 @@ func (m *Mosaic) CellsUnder(box geom.AABB, fn func(c cell.ID)) {
 	}
 }
 
-func (m *Mosaic) EachCell(fn func(c cell.ID)) {
+func (m *tiling) EachCell(fn func(c cell.ID)) {
 	for c := range m.kinds {
 		fn(cell.ID(c))
 	}
 }
 
-// Ordinal is c itself.
-func (m *Mosaic) Ordinal(c cell.ID) (int, bool) { return int(c), c < cell.ID(len(m.kinds)) }
+func (m *tiling) Ordinal(c cell.ID) (int, bool) { return int(c), c < cell.ID(len(m.kinds)) }
 
-func (m *Mosaic) CellCount() int { return len(m.kinds) }
+func (m *tiling) CellCount() int { return len(m.kinds) }

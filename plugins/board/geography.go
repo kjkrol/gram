@@ -71,7 +71,10 @@ func (p *Plugin) layMapped(path string, file *levelFile, m grid.Mapped) (*Level,
 	layout := Layout{Cells: make([]cell.Entry, 0, m.CellCount())}
 	var missing error
 	m.EachCell(func(c cell.ID) {
-		k, _ := m.KindOf(c)
+		k, ok := m.KindOf(c)
+		if !ok {
+			return // a number kept free for the cells of roads laid anew
+		}
 		name, ok := geo.Board[k]
 		if !ok && missing == nil {
 			missing = fmt.Errorf("board: %s: the geography's board table lays nothing of the "+
@@ -100,7 +103,7 @@ func (p *Plugin) layMapped(path string, file *levelFile, m grid.Mapped) (*Level,
 		}
 		level.waiting = append(level.waiting, w)
 	}
-	p.Res.Laid = Laid{Surfaces: maps.Clone(geo.Surfaces)}
+	p.Res.Laid = Laid{Board: maps.Clone(geo.Board), Surfaces: maps.Clone(geo.Surfaces)}
 	p.write.Seed(layout)
 	p.level = level
 	return level, nil

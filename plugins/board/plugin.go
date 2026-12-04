@@ -44,8 +44,10 @@ type Resources struct {
 }
 
 // Laid is what a level laid over a grid a map laid holds beyond its cells, saved with the game:
-// the kind of cell each kind of the map's ground is drawn as, by the map maker's number.
+// the kind of cell each of the map's kinds of cell is and each kind of its ground is drawn as,
+// by the map maker's number.
 type Laid struct {
+	Board    map[uint8]string
 	Surfaces map[uint8]string
 }
 

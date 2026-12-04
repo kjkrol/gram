@@ -120,6 +120,13 @@ type Mapped interface {
 	// ReadWalks reads the walks WriteWalks wrote over the same cells, each then worked out; walks
 	// of other cells or heights, or worked out otherwise, are refused and none read.
 	ReadWalks(r io.Reader) error
+	// Retell lays the cells of the map's roads anew as cells gives them, the level's as a bake
+	// over other roads would keep them, and reports the cells changed: a road's cell lying as
+	// one held keeps its number, the others take numbers kept free for them.
+	Retell(cells []mapfile.Cell) ([]cell.ID, error)
+	// Retold counts the times the roads' cells were laid anew; a number whose cell lies no more
+	// (KindOf false) may hold another's after the next.
+	Retold() uint64
 }
 
 // MappedOf is g as a grid a map laid, or the one a grid wrapping it says it is (a board's read,

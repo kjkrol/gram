@@ -12,15 +12,9 @@ import (
 	"github.com/kjkrol/gram/plugins/board/cell"
 )
 
-// PassageWidth is how long the stretch of edge c shares with its i-th neighbour is: 0 where the
-// two meet at a point.
-func (m *Mosaic) PassageWidth(c cell.ID, i int) float32 { return m.Width(c, i) }
+func (m *tiling) PassageWidth(c cell.ID, i int) float32 { return m.Width(c, i) }
 
-// Through keeps to a strip's line where a cell has one: in c along it to the place within the
-// stretch's feet abreast of to, across onto the neighbour's line within its own feet, along it
-// abreast of to, then to; a cell of no line is crossed straight, through the stretch the two
-// share.
-func (m *Mosaic) Through(c cell.ID, from geom.Vec, i int, to geom.Vec,
+func (m *tiling) Through(c cell.ID, from geom.Vec, i int, to geom.Vec,
 	dst []geom.Vec) []geom.Vec {
 	w := walk{dst: dst, from: len(dst), last: from}
 	at, ok := m.nearAt(c, i)
@@ -52,14 +46,7 @@ func (m *Mosaic) Through(c cell.ID, from geom.Vec, i int, to geom.Vec,
 	return w.end(to)
 }
 
-// Into keeps to a strip's line where a cell has one only till the stretch to the neighbour
-// lies beside the walker or the straight way to it keeps within c: from the place of c's line
-// nearest from along it to the stretch's feet where they lie ahead or behind, then across onto
-// the neighbour's line within its own feet, the walk in there; a cell of no line is crossed
-// straight, by its middle where the straight way leaves it and the ways by the middle do not,
-// one is entered at the place of the stretch the walk crosses, the ground's own under a road a
-// little past it.
-func (m *Mosaic) Into(c cell.ID, from geom.Vec, i int, dst []geom.Vec) []geom.Vec {
+func (m *tiling) Into(c cell.ID, from geom.Vec, i int, dst []geom.Vec) []geom.Vec {
 	w := walk{dst: dst, from: len(dst), last: from}
 	at, ok := m.nearAt(c, i)
 	if !ok {
@@ -141,7 +128,7 @@ func inward(line []geom.Vec, y onLine, s stretch) geom.Vec {
 }
 
 // past is a place of the stretch s of c's outline moved enterPast off it, out of c
-func (m *Mosaic) past(c cell.ID, x geom.Vec, s stretch) geom.Vec {
+func (m *tiling) past(c cell.ID, x geom.Vec, s stretch) geom.Vec {
 	// the stretch's piece x lies on, the nearest
 	best, way := f32.Inf(1), geom.Vec{}
 	for k := range s.pieces() {
@@ -166,7 +153,7 @@ func (m *Mosaic) past(c cell.ID, x geom.Vec, s stretch) geom.Vec {
 }
 
 // within reports whether p lies inside c's outline, its rings crossed by a ray towards +x
-func (m *Mosaic) within(c cell.ID, p geom.Vec) bool {
+func (m *tiling) within(c cell.ID, p geom.Vec) bool {
 	in := false
 	first := uint32(0)
 	if r := m.rings[c]; r > 0 {
@@ -186,7 +173,7 @@ func (m *Mosaic) within(c cell.ID, p geom.Vec) bool {
 }
 
 // toward is where on next's line within feet a walk from p goes, onto it, else p
-func (m *Mosaic) toward(next []geom.Vec, p geom.Vec, feet [2]float32, onto bool) geom.Vec {
+func (m *tiling) toward(next []geom.Vec, p geom.Vec, feet [2]float32, onto bool) geom.Vec {
 	if !onto {
 		return p
 	}
@@ -195,7 +182,7 @@ func (m *Mosaic) toward(next []geom.Vec, p geom.Vec, feet [2]float32, onto bool)
 
 // clear reports whether the way from p to q, a place of c's outline, keeps within c, crossing
 // none of its rings short of q
-func (m *Mosaic) clear(c cell.ID, p, q geom.Vec) bool {
+func (m *tiling) clear(c cell.ID, p, q geom.Vec) bool {
 	pq := q.Sub(p)
 	l := f32.Hypot(pq.X, pq.Y)
 	if l <= clearSlack {
@@ -230,7 +217,7 @@ func (m *Mosaic) clear(c cell.ID, p, q geom.Vec) bool {
 const clearSlack = 0.05
 
 // line is c's line, none for a cell of no strip or no cell
-func (m *Mosaic) line(c cell.ID) []geom.Vec {
+func (m *tiling) line(c cell.ID) []geom.Vec {
 	if c >= cell.ID(len(m.kinds)) {
 		return nil
 	}
@@ -239,7 +226,7 @@ func (m *Mosaic) line(c cell.ID) []geom.Vec {
 
 // runsOf works out how long the walk from c's middle to each of its neighbours' is, once: two
 // asking at once both work it out alike
-func (m *Mosaic) runsOf(c cell.ID) {
+func (m *tiling) runsOf(c cell.ID) {
 	if m.ran[c].Load() {
 		return
 	}
@@ -258,9 +245,7 @@ func (m *Mosaic) runsOf(c cell.ID) {
 // out: walks a file keeps of another reckoning are refused
 var walksMagic = [4]byte{'G', 'W', 'K', '1'}
 
-// WriteWalks writes the walk from every cell to each of its neighbours, each worked out where it
-// is not yet, for ReadWalks to read in another run over the same cells.
-func (m *Mosaic) WriteWalks(w io.Writer) error {
+func (m *tiling) WriteWalks(w io.Writer) error {
 	n := len(m.nears)
 	for c := range len(m.kinds) {
 		m.runsOf(cell.ID(c))
@@ -282,9 +267,7 @@ func (m *Mosaic) WriteWalks(w io.Writer) error {
 	return err
 }
 
-// ReadWalks reads the walks WriteWalks wrote over the same cells, each then worked out; walks of
-// other cells or heights, or worked out otherwise, are refused and none read.
-func (m *Mosaic) ReadWalks(r io.Reader) error {
+func (m *tiling) ReadWalks(r io.Reader) error {
 	b, err := io.ReadAll(r)
 	if err != nil {
 		return err
@@ -314,7 +297,7 @@ const walksHead = 4 + 8 + 8
 
 // walksPrint is a number of what the walks are worked out from: the cells, the heights at their
 // corners among them
-func (m *Mosaic) walksPrint() uint64 {
+func (m *tiling) walksPrint() uint64 {
 	h := fnv.New64a()
 	b := binary.LittleEndian.AppendUint64(make([]byte, 0, 1<<16), m.Geometry())
 	for _, v := range m.cornerHeights {
@@ -328,10 +311,7 @@ func (m *Mosaic) walksPrint() uint64 {
 	return h.Sum64()
 }
 
-// Rise is how steep the step from from to its neighbour to is where it is steepest: from
-// from's middle to the place it crosses the stretch the two share, or on from there to to's,
-// each the ground's rise over its walk, negative downhill; 0 for no step.
-func (m *Mosaic) Rise(from, to cell.ID) float32 {
+func (m *tiling) Rise(from, to cell.ID) float32 {
 	if from >= cell.ID(len(m.kinds)) {
 		return 0
 	}
@@ -348,7 +328,7 @@ func (m *Mosaic) Rise(from, to cell.ID) float32 {
 // is at its steeper leg: up to where it crosses the stretch the two share, and on from there,
 // each the rise between the heights at its ends over its way, the crossing's on each cell's own
 // side (a kerb between the two is no leg's)
-func (m *Mosaic) legs(c cell.ID, at uint32, places []geom.Vec) float32 {
+func (m *tiling) legs(c cell.ID, at uint32, places []geom.Vec) float32 {
 	n := cell.ID(m.nears[at])
 	x, before, after := crossing(m.stretchOf(c, at), m.middles[c], places)
 	rise, told := float32(0), false
@@ -427,7 +407,7 @@ func (s stretch) meet(p, q geom.Vec) (geom.Vec, float32, bool) {
 
 // heightOn is the ground's height at p on c's side of its outline: along the edge of its rings
 // nearest p, between the heights at its corners
-func (m *Mosaic) heightOn(c cell.ID, p geom.Vec) float32 {
+func (m *tiling) heightOn(c cell.ID, p geom.Vec) float32 {
 	first := uint32(0)
 	if r := m.rings[c]; r > 0 {
 		first = m.ends[r-1]
@@ -522,7 +502,7 @@ type stretch struct {
 }
 
 // stretchOf is the stretch c shares with its neighbour at at in nears
-func (m *Mosaic) stretchOf(c cell.ID, at uint32) stretch {
+func (m *tiling) stretchOf(c cell.ID, at uint32) stretch {
 	m.stretchesOf(c)
 	packed, portal := m.stretches[at].Load(), m.portals[at]
 	s := [2]uint32{uint32(packed >> 32), uint32(packed)}
@@ -592,7 +572,7 @@ const cornerSlack = 0.02
 
 // stretchesOf finds for every neighbour of c the pieces of c's outline the portal's ends lie
 // on, once: two asking at once both find them alike
-func (m *Mosaic) stretchesOf(c cell.ID) {
+func (m *tiling) stretchesOf(c cell.ID) {
 	if m.stretched[c].Load() {
 		return
 	}
@@ -607,7 +587,7 @@ func (m *Mosaic) stretchesOf(c cell.ID) {
 // on one ring, the first where the stretch begins the way the outline runs (backwards where
 // that is the portal's second end): the way round that lies on n's outline, else the one
 // nearer width long; noStretch where they lie on no one ring
-func (m *Mosaic) endsOf(c, n cell.ID, portal [2]geom.Vec, width float32) [2]uint32 {
+func (m *tiling) endsOf(c, n cell.ID, portal [2]geom.Vec, width float32) [2]uint32 {
 	first := uint32(0)
 	if r := m.rings[c]; r > 0 {
 		first = m.ends[r-1]
@@ -655,7 +635,7 @@ func (s stretch) probe() geom.Vec {
 }
 
 // lies reports whether p lies on c's outline, within the slack two outlines meet within
-func (m *Mosaic) lies(c cell.ID, p geom.Vec) bool {
+func (m *tiling) lies(c cell.ID, p geom.Vec) bool {
 	if c >= cell.ID(len(m.kinds)) {
 		return false
 	}
@@ -828,10 +808,7 @@ func nearest(line []geom.Vec, p geom.Vec, lo, hi float32) onLine {
 	return best
 }
 
-// Across is how long a walk across c is from the place at in it to where it goes out: the
-// stretch c shares with its out-th neighbour, at the place Leaves tells, or the place to where
-// out is -1; straight where the way keeps within c, else by its middle.
-func (m *Mosaic) Across(c cell.ID, at geom.Vec, out int, to geom.Vec) float32 {
+func (m *tiling) Across(c cell.ID, at geom.Vec, out int, to geom.Vec) float32 {
 	if c >= cell.ID(len(m.kinds)) {
 		return 0
 	}
@@ -848,10 +825,7 @@ func (m *Mosaic) Across(c cell.ID, at geom.Vec, out int, to geom.Vec) float32 {
 	return f32.Hypot(mid.X-at.X, mid.Y-at.Y) + f32.Hypot(to.X-mid.X, to.Y-mid.Y)
 }
 
-// Leaves is the place of the stretch c shares with its out-th neighbour a walk from the place
-// at in c leaves it by: the nearest, or the nearest c's middle where the straight way to that
-// leaves c.
-func (m *Mosaic) Leaves(c cell.ID, at geom.Vec, out int) geom.Vec {
+func (m *tiling) Leaves(c cell.ID, at geom.Vec, out int) geom.Vec {
 	a, b := m.Portal(c, out)
 	if q := nearestOnPiece(at, a, b); m.clear(c, at, q) {
 		return q

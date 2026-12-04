@@ -612,6 +612,12 @@ func (t *Cells) Touch(c cell.ID) {
 	t.version++
 }
 
+// TouchAll counts a change to every cell made beyond the terrain: the grid's cells laid anew.
+func (t *Cells) TouchAll() {
+	t.version++
+	t.touchAll()
+}
+
 // touch counts a change to c's terrain, and to its passage where what a step reads of c differs
 func (t *Cells) touch(c cell.ID) {
 	if i, ok := t.Ordinal(c); ok && i < len(t.stamps) {
