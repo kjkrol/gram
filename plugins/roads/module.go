@@ -38,6 +38,7 @@ func (m *module) RunPlan(ctx goke.RunCtx, d time.Duration) {
 	clock.Simulate(m.p.worldPlugin.Write().Clock(), ctx, d, m.step)
 	if r := m.p.mapped; r != nil {
 		r.edited(m.p.Res.Edits)
+		r.want(m.p.shownPlan())
 		r.step()
 	}
 }

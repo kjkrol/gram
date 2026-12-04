@@ -142,7 +142,7 @@ func (p *Plugin) razeAt(h *hand, cmd Raze) {
 // razed, or the road through the points marked and on to where it is aimed
 func (p *Plugin) replanLine(h *hand) {
 	h.plan, h.planned, h.price, h.drawn = site.Estimate{}, false, 0, nil
-	h.refused, h.stale = "", true
+	h.refused, h.stale, h.changed = "", true, p.tick
 	h.fail(nil)
 	var e site.Estimate
 	var err error
@@ -201,6 +201,29 @@ func (p *Plugin) buildLine(h *hand) {
 		*h = hand{issuer: h.issuer, way: -1, seen: h.seen, stale: true, highway: h.highway,
 			level: h.level, curved: h.curved}
 	}
+}
+
+// shownPlan is what is shown on the ground before it is built or razed: the last road ordered
+// and not yet built, else what the hand changed last would build or raze, a road laid out and
+// planned or one picked to raze and asked about, neither refused; nil none
+func (p *Plugin) shownPlan() *site.Edit {
+	for i := len(p.Res.Orders) - 1; i >= 0; i-- {
+		if e := p.Res.Orders[i].Estimate; e.Line != nil {
+			return &site.Edit{Line: e.Line, Highway: e.Highway, Level: e.Level, Raze: e.Razes}
+		}
+	}
+	var last *hand
+	for _, h := range p.hands {
+		shown := h.planned && h.err == nil && h.refused == "" && (!h.razing || h.asked)
+		if shown && (last == nil || h.changed >= last.changed) {
+			last = h
+		}
+	}
+	if last == nil {
+		return nil
+	}
+	e := last.plan
+	return &site.Edit{Line: e.Line, Highway: e.Highway, Level: e.Level, Raze: e.Razes}
 }
 
 // sameLine reports whether b is the plan a was: its line, what it lays or razes and its earth

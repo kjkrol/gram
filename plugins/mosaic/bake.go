@@ -403,6 +403,41 @@ func (k *baking) windows(dir string) error {
 // the game's anchored in its core and draws its sectors at each level baked, each tile's ground
 // of its core handed to keep
 func (k *baking) window(g *ground, wx, wy int, keep keeper) error {
+	w, cells, err := k.stood(g, wx, wy)
+	if err != nil {
+		return err
+	}
+	grounds, err := k.over(w, w.core, k.sectors(w.core))
+	if err != nil {
+		return err
+	}
+	for at, tile := range grounds {
+		if err := keep(at[0], at[1], tile); err != nil {
+			return err
+		}
+	}
+	k.mu.Lock()
+	for _, c := range cells {
+		tile := k.tileOf(c.cell.Anchor)
+		k.cells[tile] = append(k.cells[tile], c)
+	}
+	k.mu.Unlock()
+	return nil
+}
+
+// windowGround is what of a window's ground no road on the ground changes: its core, the
+// surfaces shown at each level baked, the kinds their triangles are drawn as, nil those they
+// were laid as, and the squares a bank is drawn in as the land it cuts
+type windowGround struct {
+	core   geom.AABB
+	shown  []lib.Mesh
+	kinds  [][]Kind
+	banked map[geom.AABB]bool
+}
+
+// stood lays a window's core in full with its reach on a plane of its own and shows it at each
+// level baked, the cells of the game's anchored in its core found
+func (k *baking) stood(g *ground, wx, wy int) (windowGround, []baked, error) {
 	g.fresh()
 	lo := [2]int{max(wx*k.side-k.reach, 0), max(wy*k.side-k.reach, 0)}
 	hi := [2]int{min((wx+1)*k.side+k.reach, k.pcols), min((wy+1)*k.side+k.reach, k.prows)}
@@ -431,16 +466,6 @@ func (k *baking) window(g *ground, wx, wy int, keep keeper) error {
 		k.bedsLaid = k.bedsLaid.add(count)
 		k.mu.Unlock()
 	}
-	c0, r0 := int(core.TopLeft.X/t), int(core.TopLeft.Y/t)
-	c1 := int(math.Ceil(float64(core.BottomRight.X/t))) - 1
-	r1 := int(math.Ceil(float64(core.BottomRight.Y/t))) - 1
-	grounds := map[[2]int]*mapfile.Ground{}
-	for row := r0; row <= r1; row++ {
-		for col := c0; col <= c1; col++ {
-			grounds[[2]int{col, row}] = &mapfile.Ground{
-				Origin: geom.NewVec(float32(col)*t, float32(row)*t), Step: k.step}
-		}
-	}
 	var cells []baked
 	var groups map[uid.UID64]plane.Group
 	var err error
@@ -451,7 +476,7 @@ func (k *baking) window(g *ground, wx, wy int, keep keeper) error {
 		if lv[0] == lod.L2 {
 			groups = k.anchored(g.plane, lo, hi)
 			if cells, err = k.cellsOf(g.plane, core, groups); err != nil {
-				return err
+				return windowGround{}, nil, err
 			}
 		}
 		shown[i] = g.plane.Surface(view, nil)
@@ -462,43 +487,70 @@ func (k *baking) window(g *ground, wx, wy int, keep keeper) error {
 		w := k.covering(g.plane, groups, cells)
 		for i, s := range shown {
 			if kinds[i], err = w.kinds(s, view); err != nil {
-				return err
+				return windowGround{}, nil, err
 			}
 			if bakedLevels[i][0] == lod.L2 {
 				banked = k.banked(s, kinds[i], core)
 			}
 		}
 	}
-	for i, lv := range bakedLevels {
-		s, ks := k.onGround(shown[i], k.stoned(shown[i], kinds[i]), core, lv)
-		s, ks = k.offGround(s, ks, core, lv)
-		meshes, err := k.meshes(s, core, lv, ks)
-		if err != nil {
-			return err
+	for i, s := range shown {
+		kinds[i] = k.stoned(s, kinds[i])
+	}
+	return windowGround{core: core, shown: shown, kinds: kinds, banked: banked}, cells, nil
+}
+
+// overRound is how far round a core within a window's own the window's surfaces are kept as the
+// roads are laid over them, metres: past what a road reaching the core lays and cuts, its bank
+// and a deck's abutment with it
+const overRound = 128
+
+// over lays the roads over what of a window stands, as far as they reach a core within its
+// own, and draws the squares given at each level baked: the tiles' ground of those squares
+func (k *baking) over(w windowGround, core geom.AABB, squares []geom.AABB) (
+	map[[2]int]*mapfile.Ground, error) {
+	t := k.m.Tile
+	tileOf := func(sq geom.AABB) [2]int {
+		return [2]int{int(sq.TopLeft.X / t), int(sq.TopLeft.Y / t)}
+	}
+	grounds := map[[2]int]*mapfile.Ground{}
+	for _, sq := range squares {
+		if at := tileOf(sq); grounds[at] == nil {
+			grounds[at] = &mapfile.Ground{
+				Origin: geom.NewVec(float32(at[0])*t, float32(at[1])*t), Step: k.step}
 		}
-		for _, ms := range meshes {
-			tile := grounds[[2]int{int(ms.Square.TopLeft.X / t), int(ms.Square.TopLeft.Y / t)}]
+	}
+	meshes := make([][]mapfile.GroundMesh, len(bakedLevels))
+	err := inTurn(len(bakedLevels), func(i int) error {
+		lv := bakedLevels[i]
+		s, ks := w.shown[i], w.kinds[i]
+		if core != w.core {
+			s, ks = trianglesIn(s, ks, grown(core, overRound))
+		}
+		s, ks = k.onGround(s, ks, core, lv)
+		s, ks = k.offGround(s, ks, core, lv)
+		var err error
+		meshes[i], err = k.meshes(s, squares, lv, ks)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	for _, level := range meshes {
+		for _, ms := range level {
+			tile := grounds[tileOf(ms.Square)]
 			tile.Meshes = append(tile.Meshes, ms)
 		}
 	}
-	for at, tile := range grounds {
-		lean(tile, banked)
+	for _, tile := range grounds {
+		lean(tile, w.banked)
 		slices.SortFunc(tile.Meshes, func(a, b mapfile.GroundMesh) int {
 			return cmp.Or(cmp.Compare(a.Square.TopLeft.Y, b.Square.TopLeft.Y),
 				cmp.Compare(a.Square.TopLeft.X, b.Square.TopLeft.X),
 				cmp.Compare(a.Finest, b.Finest))
 		})
-		if err := keep(at[0], at[1], tile); err != nil {
-			return err
-		}
 	}
-	k.mu.Lock()
-	for _, c := range cells {
-		tile := k.tileOf(c.cell.Anchor)
-		k.cells[tile] = append(k.cells[tile], c)
-	}
-	k.mu.Unlock()
-	return nil
+	return grounds, nil
 }
 
 // keeper keeps a tile's ground of the finest tier a window baked
@@ -564,12 +616,11 @@ func (k *baking) sectors(core geom.AABB) []geom.AABB {
 	return out
 }
 
-// meshes are a surface's triangles touching each sector of a core grown by the band, as the
+// meshes are a surface's triangles touching each of the squares grown by the band, as the
 // level's tiles keep them, drawn at the levels lv, of the kinds given a triangle, nil those
 // they were laid as
-func (k *baking) meshes(s lib.Mesh, core geom.AABB, lv [2]lod.Level,
+func (k *baking) meshes(s lib.Mesh, squares []geom.AABB, lv [2]lod.Level,
 	kinds []Kind) ([]mapfile.GroundMesh, error) {
-	squares := k.sectors(core)
 	return meshesOver(s, squares, func(sq geom.AABB) geom.Vec {
 		t := k.m.Tile
 		return geom.NewVec(float32(int(sq.TopLeft.X/t))*t, float32(int(sq.TopLeft.Y/t))*t)
@@ -604,12 +655,13 @@ func meshesOver(s lib.Mesh, squares []geom.AABB, origin func(geom.AABB) geom.Vec
 			}
 		}
 	}
-	out := make([]mapfile.GroundMesh, 0, len(squares))
-	for i, sq := range squares {
+	out := make([]mapfile.GroundMesh, len(squares))
+	square := func(i int) error {
+		sq := squares[i]
 		ms := mapfile.GroundMesh{Square: sq, Finest: uint8(lv[0]), Coarsest: uint8(lv[1])}
 		if len(by[i]) == 0 {
-			out = append(out, ms)
-			continue
+			out[i] = ms
+			return nil
 		}
 		low := float32(math.Inf(1))
 		for _, t := range by[i] {
@@ -632,7 +684,7 @@ func meshesOver(s lib.Mesh, squares []geom.AABB, origin func(geom.AABB) geom.Vec
 					Under: plane.Origin(s.Tags[t])&laidUnder != 0,
 				}, at, ms.Base, step)
 				if !ok {
-					return nil, fmt.Errorf("mosaic: a vertex at %v, %g high, too far off the "+
+					return fmt.Errorf("mosaic: a vertex at %v, %g high, too far off the "+
 						"square %v to keep", c.at, c.height, sq)
 				}
 				ws[v] = w
@@ -660,9 +712,39 @@ func meshesOver(s lib.Mesh, squares []geom.AABB, origin func(geom.AABB) geom.Vec
 			ways.lean(&tr, at, ms.Base, step)
 			vs.add(tr)
 		}
-		out = append(out, ms)
+		out[i] = ms
+		return nil
+	}
+	if err := inTurn(len(squares), square); err != nil {
+		return nil, err
 	}
 	return out, nil
+}
+
+// inTurn runs do for every index below n on as many goroutines as the processors, the first
+// error by index told
+func inTurn(n int, do func(i int) error) error {
+	errs := make([]error, n)
+	next := make(chan int, n)
+	for i := range n {
+		next <- i
+	}
+	close(next)
+	var all sync.WaitGroup
+	for range min(runtime.GOMAXPROCS(0), n) {
+		all.Go(func() {
+			for i := range next {
+				errs[i] = do(i)
+			}
+		})
+	}
+	all.Wait()
+	for _, err := range errs {
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // shoreOf is the places on the shore among a surface's welded corners, three a triangle, their
@@ -1560,4 +1642,31 @@ func (k *baking) mainRoads() func(geom.Vec) bool {
 		s := k.n.Stretches[best]
 		return near <= 1.5*s.Across.Half()+2 && k.b.Afar(s.Highway)
 	}
+}
+
+// trianglesIn is the triangles of a surface touching a box, in order, and their kinds where
+// given
+func trianglesIn(s lib.Mesh, kinds []Kind, box geom.AABB) (lib.Mesh, []Kind) {
+	normals, colours := len(s.Normals) == len(s.Positions), len(s.Colors) == len(s.Positions)
+	var out lib.Mesh
+	var kept []Kind
+	for t := range s.Triangles() {
+		p := s.Positions[9*t : 9*t+9]
+		if !touches(geom.NewVec(p[0], p[1]), geom.NewVec(p[3], p[4]), geom.NewVec(p[6], p[7]),
+			box) {
+			continue
+		}
+		out.Positions = append(out.Positions, p...)
+		if normals {
+			out.Normals = append(out.Normals, s.Normals[9*t:9*t+9]...)
+		}
+		if colours {
+			out.Colors = append(out.Colors, s.Colors[9*t:9*t+9]...)
+		}
+		out.Tags = append(out.Tags, s.Tags[t])
+		if kinds != nil {
+			kept = append(kept, kinds[t])
+		}
+	}
+	return out, kept
 }

@@ -73,11 +73,29 @@ func bandsLevel(t *testing.T) string {
 }
 
 // recorder notes the tiles of the finest tier told anew, last as each was told (nil the
-// level's own), and has the topography draw them
+// level's own), and those projected, last as each was (nil taken back), and has the topography
+// draw them
 type recorder struct {
 	g     ground.Patcher
 	tiles map[[2]int]*mapfile.Ground
 	calls int
+	shown map[[2]int]*mapfile.Ground
+}
+
+func (r *recorder) Project(col, row int, t *mapfile.Ground) {
+	r.shown[[2]int{col, row}] = t
+	r.g.Project(col, row, t)
+}
+
+// projecting is the tiles projected and not taken back
+func (r *recorder) projecting() map[[2]int]*mapfile.Ground {
+	out := map[[2]int]*mapfile.Ground{}
+	for at, t := range r.shown {
+		if t != nil {
+			out[at] = t
+		}
+	}
+	return out
 }
 
 func (r *recorder) Patch(tier, col, row int, t *mapfile.Ground) error {
@@ -113,7 +131,8 @@ func mappedField(t *testing.T, dir string) (*field, *recorder) {
 	f.col = collision.NewPlugin(f.w, f.m)
 	f.board = board.NewPlugin(g, &cell.MultipleOccupancy{}, f.w)
 	f.topo = topography.NewPlugin(f.w, f.board, nil, topography.Config{})
-	rec := &recorder{g: f.topo.Write(), tiles: map[[2]int]*mapfile.Ground{}}
+	rec := &recorder{g: f.topo.Write(), tiles: map[[2]int]*mapfile.Ground{},
+		shown: map[[2]int]*mapfile.Ground{}}
 	f.roads = roads.NewPlugin(f.w, f.board, roads.Config{Kind: "residential"}).
 		WithPatcher(rec)
 	if err := f.w.Carry(f.roads); err != nil {
@@ -130,6 +149,19 @@ func (f *field) baked(rec *recorder, before int) {
 	for rec.calls == before {
 		if time.Now().After(deadline) {
 			f.t.Fatal("the ground never baked anew")
+		}
+		f.ticks(1)
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+// projected ticks f till some tile is projected
+func (f *field) projected(rec *recorder) {
+	f.t.Helper()
+	deadline := time.Now().Add(time.Minute)
+	for len(rec.projecting()) == 0 {
+		if time.Now().After(deadline) {
+			f.t.Fatal("the road in hand never shown on the ground")
 		}
 		f.ticks(1)
 		time.Sleep(5 * time.Millisecond)
@@ -298,5 +330,49 @@ func TestMapped_ACurveRoundsItsCornerAndOneFoldedBackIsRefused(t *testing.T) {
 	f.baked(rec, 0)
 	if g := rec.tiles[[2]int{1, 0}]; g == nil || !carriagewayNear(g, geom.NewVec(275, 164)) {
 		t.Errorf("the tile the curve bends in drawn %v, want its lanes laid round the bend", g)
+	}
+}
+
+// TestMapped_ARoadInHandIsShownOnTheGroundAndBuiltAsShown lays a road out from the field onto
+// the level's road: its ground is projected where its lanes run before any tile is told anew;
+// built, the tiles shown are told anew as they were within two ticks, no bake waited for, and
+// the projection is taken back; a road laid out, its window cancelled and the tool put down,
+// takes its projection back.
+func TestMapped_ARoadInHandIsShownOnTheGroundAndBuiltAsShown(t *testing.T) {
+	dir := bandsLevel(t)
+	f, rec := mappedField(t, dir)
+	f.start()
+	f.give(roads.Mark{At: geom.NewVec(300, 150)})
+	f.give(roads.Mark{At: geom.NewVec(300, 297)})
+	f.projected(rec)
+	shown := rec.projecting()
+	if rec.calls != 0 {
+		t.Errorf("%d tiles told anew before the road is built", rec.calls)
+	}
+	if g := shown[[2]int{1, 0}]; g == nil || !carriagewayNear(g, geom.NewVec(300, 220)) {
+		t.Errorf("the tile the road runs in projected %v, want its lanes laid", g)
+	}
+	f.give(roads.Build{})
+	f.ticks(2)
+	if len(rec.tiles) != len(shown) {
+		t.Errorf("%d tiles told anew two ticks after the road is built, want the %d shown",
+			len(rec.tiles), len(shown))
+	}
+	for at, g := range shown {
+		if !sameTile(rec.tiles[at], g) {
+			t.Errorf("the tile %v told otherwise than it was shown", at)
+		}
+	}
+	if left := rec.projecting(); len(left) != 0 {
+		t.Errorf("the tiles %d still projected once the road is built", len(left))
+	}
+
+	f.give(roads.Mark{At: geom.NewVec(150, 150)})
+	f.give(roads.Mark{At: geom.NewVec(150, 297)})
+	f.projected(rec)
+	f.give(roads.Cancel{})
+	f.ticks(40)
+	if left := rec.projecting(); len(left) != 0 {
+		t.Errorf("the tiles %d still projected once the road in hand is put down", len(left))
 	}
 }

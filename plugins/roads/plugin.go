@@ -42,7 +42,7 @@ type Config struct {
 	InPause bool
 	Kinds   []string
 	// Baking is how the ground of a level whose roads lie as bands was baked: what a road built
-	// or razed on it reaches is baked anew alike (mosaic.Reground).
+	// or razed on it reaches is baked anew alike (mosaic.Regrounding).
 	Baking mosaic.Baking
 }
 

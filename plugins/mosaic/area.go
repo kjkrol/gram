@@ -194,7 +194,7 @@ func (m Map) Features() ([]mapfile.Feature, error) {
 }
 
 // Retold is the map of a level kept in tiles with its roads laid by features in place of its
-// own (Features), Roads their network: what the ground is baked anew over (Reground) once a
+// own (Features), Roads their network: what the ground is baked anew over (Regrounding) once a
 // game builds a road or razes one.
 func (m Map) Retold(features []mapfile.Feature) (Map, error) {
 	l := m.level

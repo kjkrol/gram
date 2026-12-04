@@ -54,7 +54,9 @@ type Shaper interface {
 
 // Patcher is ground a level keeps in tiles (board/mapfile) whose tiles may be told anew while a
 // game runs: Patch has the tile of a tier at a column and row drawn from t in place of the
-// level's own, nil the level's own again.
+// level's own, nil the level's own again; Project draws t in place of the finest tier's tile
+// at a column and row while its heights stay as told, nil what was told again.
 type Patcher interface {
 	Patch(tier, col, row int, t *mapfile.Ground) error
+	Project(col, row int, t *mapfile.Ground)
 }

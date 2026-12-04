@@ -89,11 +89,11 @@ func (r *renderer) Publish() {
 	}
 	for _, o := range r.p.Res.Orders {
 		if e := o.Estimate; e.Line != nil {
-			fill := liesFill
+			fill, line := liesFill, liesLine
 			if e.Razes {
-				fill = razedFill
+				fill, line = razedFill, blockedLine
 			}
-			r.lineBand(b, e.Line, r.halfOf(e.Highway, e.Level), fill)
+			r.lineShown(b, e, e.Line, fill, line)
 			continue
 		}
 		r.moves = r.p.movesOf(o.Estimate, r.moves)
@@ -106,8 +106,12 @@ func (r *renderer) Publish() {
 func (r *renderer) lineHand(b *handed, h *hand) {
 	if h.razing {
 		if len(h.razed.Path) >= 2 {
-			r.lineBand(b, h.razed.Path, r.p.mapped.wide(h.razed.Highway, h.razed.Tags),
-				razedFill)
+			e := site.Estimate{Line: h.razed.Path, Highway: h.razed.Highway,
+				Level: levelOf(h.razed.Tags), Razes: true}
+			if h.planned {
+				e = h.plan
+			}
+			r.lineShown(b, e, h.razed.Path, razedFill, blockedLine)
 		}
 		return
 	}
@@ -116,7 +120,11 @@ func (r *renderer) lineHand(b *handed, h *hand) {
 		fill, line = refusedFill, refusedLine
 	}
 	if len(h.drawn) >= 2 {
-		r.lineBand(b, h.drawn, r.halfOf(r.p.highwayOf(h), h.level), fill)
+		e := site.Estimate{Line: h.drawn, Highway: r.p.highwayOf(h), Level: h.level}
+		if h.planned {
+			e = h.plan
+		}
+		r.lineShown(b, e, h.drawn, fill, line)
 	}
 	marks := h.line
 	if h.aimed {
@@ -141,6 +149,27 @@ func (r *renderer) edge(b *handed, from, to geom.Vec, line color.RGBA) {
 		zf, zt = heights.At(from), heights.At(to)
 	}
 	b.edges = append(b.edges, edge{from: from, to: to, zf: zf, zt: zt, line: line})
+}
+
+// lineShown lays the band of a road a plan lays or razes along a line, filled; once the
+// ground shown is the plan's own, its edges alone
+func (r *renderer) lineShown(b *handed, e site.Estimate, line []geom.Vec, fill,
+	edges color.RGBA) {
+	half := r.halfOf(e.Highway, e.Level)
+	if !r.p.mapped.showing(e) {
+		r.lineBand(b, line, half, fill)
+		return
+	}
+	for k := 1; k < len(line); k++ {
+		from, to := line[k-1], line[k]
+		length := dist(from, to)
+		if length == 0 {
+			continue
+		}
+		n := geom.NewVec(-(to.Y-from.Y)/length*half, (to.X-from.X)/length*half)
+		r.edge(b, from.Sub(n), to.Sub(n), edges)
+		r.edge(b, from.Add(n), to.Add(n), edges)
+	}
 }
 
 // halfOf is how far either side of its line a road of a highway on a level is drawn

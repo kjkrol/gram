@@ -99,8 +99,9 @@ func main() {
 			"selected, over the bridge and through the tunnel too; C follows one and V rides " +
 			"him, WSAD walking him then. Shift+R takes a road in hand: 1 to 6 or the window " +
 			"choose its kind, clicks mark its points, a road met joined; B or the window lays " +
-			"it in curves, every second point a corner the curve rounds; Build lays it, the " +
-			"ground baked anew under it a moment later. Shift+X razes the road clicked. The " +
+			"it in curves, every second point a corner the curve rounds; the road laid out is " +
+			"shown on the ground as it will lie a moment after the cursor stops, and Build lays " +
+			"it as shown at once. Shift+X razes the road clicked. The " +
 			"cursor at an edge scrolls the camera, in a corner turns it, a right drag with " +
 			"nobody selected moves the map, = and - draw it in and out; ~ shows the sectors' " +
 			"levels.",

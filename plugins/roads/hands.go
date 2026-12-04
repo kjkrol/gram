@@ -54,6 +54,7 @@ type hand struct {
 	line    []geom.Vec
 	aimAt   geom.Vec
 	curved  bool
+	changed uint64
 	drawn   []geom.Vec
 	highway string
 	level   int

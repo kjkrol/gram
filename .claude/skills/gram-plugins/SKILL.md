@@ -2063,8 +2063,20 @@ a level's board (`Map.Lay`), counts it (`CensusOf`) and bakes its ground into th
   the point and the bake its tiles to the word (the patch dropped, `Patch(nil)`). A junction put
   into a road re-stations its whole stretch (the bank's feet move centimetres), so the area
   baked anew is every road between meetings the edit meets, before and after, grown by 64 m.
-  One bake at a time on a goroutine of its own (`Retold` ~80 ms, `Reground` ~4.6 s for the
-  demo's one window), edits meanwhile gathered into the next; a load bakes the whole level.
+  One bake at a time on a goroutine of its own, edits meanwhile gathered into the next; only the
+  squares (a sector's side) within 64 m of the pieces of the line and of the roads it meets are
+  baked (`mosaic.Regrounding`: the window's relief, surfaces and kinds laid at its first bake and
+  kept while the roads off the ground hold the same heights, `heldBy`; the window's surfaces cut
+  to 128 m round the squares, the two levels, the squares and the corridors' cutting each on
+  goroutines of their own, in turn). The demo: `Retold` ~80 ms, a first bake ~1.2 s (the
+  window laid), a road of 70 m meeting a street ~0.4 s; a load bakes the whole level. A road in
+  hand planned (or one picked to raze, asked) is baked the same way as a projection
+  (`mapped.want`, from `shownPlan`: the last order waiting first, so a Build between two steps
+  keeps it) once no bake of the edits waits, the newest only, and drawn by `Patcher.Project`
+  (the topography's mesh ground keeps the parts drawn apart from those a height is read
+  through); a Build of exactly it adopts its tiles (`adopts`: over the same edits, nothing of
+  theirs waiting or baking), else a bake as before. A projection of an older line is drawn till
+  the newer lands (the band follows the cursor at once).
   `Config.Baking` must be the level's own bake's, or no tile matches. Snapping and the raze
   tool's hit are over `mapfile` roads (between meetings); the estimate's earth is
   `mosaic/site.Profile` over the level's relief (`Map.Ground`), never the drawn mesh.

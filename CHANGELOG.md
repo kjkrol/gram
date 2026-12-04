@@ -26,12 +26,18 @@
 - `roads`: a road in hand over a level whose roads lie as bands runs in curves (`Curved`, the
   kinds' window's Straight and Curved, `Plugin.Curving`): every second point marked a corner
   the curve rounds, a curve tighter than twice the road's half refused; board/streets binds B.
+- `roads`, `topography`, `board/ground`: a road laid out over a level whose roads lie as bands,
+  or picked to raze, is shown on the ground as it will lie before it is built: its ground baked
+  anew as though built and drawn in place of the tiles' (`topography.Write.Project`,
+  `ground.Patcher.Project`: drawn alone, no height under a unit changed), the band in hand then
+  its edges alone; built as shown, the tiles shown are told anew at once.
 - `mosaic`, `topography`, `board/ground`: the ground of a level whose roads lie as bands is
   baked anew in memory as a game changes its roads: the features they are laid by
-  (`mosaic.Map.Features`), the map told of them changed (`Map.Retold`), the tiles of the windows
-  a change reaches baked over them as a bake of the whole level would keep them
-  (`mosaic.Reground`; over the level's own roads its own tiles to the word), and drawn in place
-  of the level's own while the game runs (`topography.Write.Patch`, a `ground.Patcher`): a
+  (`mosaic.Map.Features`), the map told of them changed (`Map.Retold`), the squares a change
+  reaches baked over them as a bake of the whole level would keep them (`mosaic.Regrounding`,
+  what of a window no road on the ground changes laid once and kept; over the level's own roads
+  its own meshes to the word; a road of 70 m meeting a street of the board/streets demo in
+  0.4 s), and drawn in place of the level's own while the game runs (`topography.Write.Patch`, a `ground.Patcher`): a
   height read through a tile told anew at once, the frame after drawing it and letting go of
   what it stands in for.
 - `mosaic`, `topography`, `underground`, `board/mapfile`: in a level whose roads lie as bands a

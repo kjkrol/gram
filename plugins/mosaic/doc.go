@@ -91,10 +91,11 @@
 //
 // A game that builds roads and razes them over a level whose roads are bands ([Map.Banded]),
 // its map made of the level it plays ([Of]), reads the features they are laid by
-// ([Map.Features]), tells the map of them as it changes them
-// ([Map.Retold]) and has the ground of the windows the change reaches baked anew in memory
-// ([Reground]): their tiles as a bake of the whole level over those roads would keep them, the
-// level's own to the word over its own roads, to be drawn in place of the level's.
+// ([Map.Features]), tells the map of them as it changes them ([Map.Retold]) and has the ground
+// of the squares the change reaches, a sector's side each, baked anew in memory
+// ([Regrounding]): their meshes as a bake of the whole level over those roads would keep them,
+// the level's own to the word over its own roads, to be drawn in place of the level's. What of
+// a window no road on the ground changes is laid at its first bake and kept for the next.
 //
 // A level's coastlines end the ground on their line, the sea beyond lying at zero, no cell of
 // the game's moved, and tell the sea's surf how far off the shore it lies as far as 20 m out: a

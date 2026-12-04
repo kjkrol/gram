@@ -44,9 +44,12 @@
 // it at a road between two of its meetings ([Raze]), drawn red, a left click picks it and
 // [Plugin.RazeWindow] asks, Build razing it at the next step. What was built and razed is kept in
 // Resources.Edits and saved with the game; once built or razed, or once a game is loaded, the
-// ground of what it reaches is baked anew on a goroutine of its own as the level was baked
+// ground of the squares it reaches is baked anew on a goroutine of its own as the level was baked
 // (Config.Baking) and drawn a moment later on the ground [Plugin.WithPatcher] gives (the
-// topography's Write).
+// topography's Write). A road laid out and planned, or picked to raze and asked about, is baked so
+// before it is built and drawn on that ground (projected: drawn alone, no height under a unit
+// changed), the newest one a hand lays out at a time, its band then its edges alone; built as
+// shown, its ground is told anew at once, no bake waited for.
 //
 // # Rules of the game
 //

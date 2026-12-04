@@ -2,6 +2,7 @@ package mosaic
 
 import (
 	"math"
+	"runtime"
 	"slices"
 
 	"github.com/kjkrol/aabbworld/geom"
@@ -863,8 +864,12 @@ func (k *baking) onGround(s lib.Mesh, kinds []Kind, core geom.AABB,
 	return s, kinds
 }
 
-// the least of the ground's plane a piece left of a cut covers to count, square metres
-const cutLeast float32 = 0.0005
+// the least of the ground's plane a piece left of a cut covers to count, square metres; and the
+// fewest triangles a goroutine cuts
+const (
+	cutLeast float32 = 0.0005
+	cutRun           = 4096
+)
 
 // cutAway is a surface with the ground's own cut away within convex pieces of the plane, each
 // turning left, and its triangles' kinds, where given
@@ -895,61 +900,79 @@ func cutAway(s lib.Mesh, kinds []Kind, taken []taken) (lib.Mesh, []Kind) {
 		}
 	}
 	normals, colours := len(s.Normals) == len(s.Positions), len(s.Colors) == len(s.Positions)
-	out := lib.Mesh{}
-	var kept []Kind
-	var seen []int32
-	for t := range s.Triangles() {
-		var tri [3]clearVertex
-		for v := range 3 {
-			copy(tri[v][:3], s.Positions[9*t+3*v:9*t+3*v+3])
-			if normals {
-				copy(tri[v][3:6], s.Normals[9*t+3*v:9*t+3*v+3])
+	// the triangles cut a run at a time, each run on a goroutine of its own, put together in turn
+	runs := max(1, min(runtime.GOMAXPROCS(0), s.Triangles()/cutRun))
+	cut := make([]lib.Mesh, runs)
+	cutKinds := make([][]Kind, runs)
+	_ = inTurn(runs, func(r int) error {
+		t0, t1 := s.Triangles()*r/runs, s.Triangles()*(r+1)/runs
+		out := lib.Mesh{}
+		var kept []Kind
+		var seen []int32
+		for t := t0; t < t1; t++ {
+			var tri [3]clearVertex
+			for v := range 3 {
+				copy(tri[v][:3], s.Positions[9*t+3*v:9*t+3*v+3])
+				if normals {
+					copy(tri[v][3:6], s.Normals[9*t+3*v:9*t+3*v+3])
+				}
+				if colours {
+					copy(tri[v][6:9], s.Colors[9*t+3*v:9*t+3*v+3])
+				}
 			}
-			if colours {
-				copy(tri[v][6:9], s.Colors[9*t+3*v:9*t+3*v+3])
-			}
-		}
-		pieces := [][]clearVertex{tri[:]}
-		if !stepFace(s.Positions[9*t : 9*t+9]) {
-			lo := geom.NewVec(min(tri[0][0], tri[1][0], tri[2][0]),
-				min(tri[0][1], tri[1][1], tri[2][1]))
-			hi := geom.NewVec(max(tri[0][0], tri[1][0], tri[2][0]),
-				max(tri[0][1], tri[1][1], tri[2][1]))
-			seen = seen[:0]
-			a, b := square(lo.X, lo.Y), square(hi.X, hi.Y)
-			for x := a[0]; x <= b[0]; x++ {
-				for y := a[1]; y <= b[1]; y++ {
-					for _, i := range by[[2]int32{x, y}] {
-						r := boxes[i]
-						if r.hi.X >= lo.X && r.lo.X <= hi.X && r.hi.Y >= lo.Y && r.lo.Y <= hi.Y &&
-							!slices.Contains(seen, i) {
-							seen = append(seen, i)
+			pieces := [][]clearVertex{tri[:]}
+			if !stepFace(s.Positions[9*t : 9*t+9]) {
+				lo := geom.NewVec(min(tri[0][0], tri[1][0], tri[2][0]),
+					min(tri[0][1], tri[1][1], tri[2][1]))
+				hi := geom.NewVec(max(tri[0][0], tri[1][0], tri[2][0]),
+					max(tri[0][1], tri[1][1], tri[2][1]))
+				seen = seen[:0]
+				a, b := square(lo.X, lo.Y), square(hi.X, hi.Y)
+				for x := a[0]; x <= b[0]; x++ {
+					for y := a[1]; y <= b[1]; y++ {
+						for _, i := range by[[2]int32{x, y}] {
+							r := boxes[i]
+							if r.hi.X >= lo.X && r.lo.X <= hi.X && r.hi.Y >= lo.Y && r.lo.Y <= hi.Y &&
+								!slices.Contains(seen, i) {
+								seen = append(seen, i)
+							}
 						}
 					}
 				}
-			}
-			slices.Sort(seen)
-			for _, i := range seen {
-				pieces = without(pieces, taken[i])
-			}
-		}
-		for _, piece := range pieces {
-			for q := 2; q < len(piece); q++ {
-				for _, v := range [3]clearVertex{piece[0], piece[q-1], piece[q]} {
-					out.Positions = append(out.Positions, v[0], v[1], v[2])
-					if normals {
-						out.Normals = append(out.Normals, v[3], v[4], v[5])
-					}
-					if colours {
-						out.Colors = append(out.Colors, v[6], v[7], v[8])
-					}
-				}
-				out.Tags = append(out.Tags, s.Tags[t])
-				if kinds != nil {
-					kept = append(kept, kinds[t])
+				slices.Sort(seen)
+				for _, i := range seen {
+					pieces = without(pieces, taken[i])
 				}
 			}
+			for _, piece := range pieces {
+				for q := 2; q < len(piece); q++ {
+					for _, v := range [3]clearVertex{piece[0], piece[q-1], piece[q]} {
+						out.Positions = append(out.Positions, v[0], v[1], v[2])
+						if normals {
+							out.Normals = append(out.Normals, v[3], v[4], v[5])
+						}
+						if colours {
+							out.Colors = append(out.Colors, v[6], v[7], v[8])
+						}
+					}
+					out.Tags = append(out.Tags, s.Tags[t])
+					if kinds != nil {
+						kept = append(kept, kinds[t])
+					}
+				}
+			}
 		}
+		cut[r], cutKinds[r] = out, kept
+		return nil
+	})
+	out := lib.Mesh{}
+	var kept []Kind
+	for r := range runs {
+		out.Positions = append(out.Positions, cut[r].Positions...)
+		out.Normals = append(out.Normals, cut[r].Normals...)
+		out.Colors = append(out.Colors, cut[r].Colors...)
+		out.Tags = append(out.Tags, cut[r].Tags...)
+		kept = append(kept, cutKinds[r]...)
 	}
 	if kinds == nil {
 		kept = nil

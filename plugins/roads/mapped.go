@@ -1,11 +1,11 @@
 package roads
 
 import (
+	"cmp"
 	"fmt"
 	"log"
 	"math"
 	"slices"
-	"sort"
 	"strconv"
 
 	"github.com/kjkrol/aabbworld/geom"
@@ -35,11 +35,11 @@ const (
 
 // mapped is the roads of a level whose roads lie as bands of their own as a game builds and
 // razes them: the map they are baked over and how, the level's own roads' features and those
-// the edits leave, their roads as the level meets them, and the ground of what a change
+// the edits leave, their roads as the level meets them, and the ground of the squares a change
 // reaches, baked anew on a goroutine of its own and drawn in place of the level's once baked
 type mapped struct {
 	m       mosaic.Map
-	baking  mosaic.Baking
+	baking  *mosaic.Regrounding
 	level   *mapfile.File
 	table   site.Table
 	own     []mapfile.Feature
@@ -49,22 +49,49 @@ type mapped struct {
 	roads    []mapfile.Road
 	// how many edits the features hold, -1 none told yet
 	edits int
-	// the area the edits not baked yet reach, if any; the bake running, nil none, and the
+	// the areas the edits not baked yet reach, if any; the bake running, nil none, and the
 	// count of bakes, by which one begun before a load is let go
-	area    geom.AABB
+	areas   []geom.AABB
 	waiting bool
 	bake    chan regrounded
 	bakes   uint64
 	// the tiles drawn told anew, and the level's own read to tell a tile baked anew from them
-	told map[[2]int]bool
+	told map[[2]int]*mapfile.Ground
 	kept map[[2]int]*mapfile.Ground
+	// the edits the features hold; whether the bake running is theirs; what a hand would make
+	// now, shown on the ground once baked (a projection), and the projection drawn, nil none
+	list       []site.Edit
+	committing bool
+	wanted     *projection
+	shown      *projection
 }
 
-// regrounded is what a bake told: the tiles of the windows it reached, or why it failed
-type regrounded struct {
-	bake  uint64
+// projection is the ground of an edit a hand would make over the edits a game made (base of
+// them): the squares baked anew, by tile, and the tiles drawn, merged over those told
+type projection struct {
+	edit  site.Edit
+	base  int
+	baked map[[2]int]*mapfile.Ground
 	tiles map[[2]int]*mapfile.Ground
-	err   error
+}
+
+// of reports whether p is the ground of an edit over base edits
+func (p *projection) of(e site.Edit, base int) bool {
+	return p != nil && p.base == base && sameEdit(p.edit, e)
+}
+
+func sameEdit(a, b site.Edit) bool {
+	return slices.Equal(a.Line, b.Line) && a.Highway == b.Highway && a.Level == b.Level &&
+		a.Raze == b.Raze
+}
+
+// regrounded is what a bake told: the squares' meshes of the tiles it reached, or why it
+// failed; of a projection where it baked one
+type regrounded struct {
+	bake       uint64
+	tiles      map[[2]int]*mapfile.Ground
+	err        error
+	projection *projection
 }
 
 // newMapped is the roads of a level whose roads lie as bands of their own, nil those of any
@@ -78,8 +105,9 @@ func newMapped(l *mapfile.File, b mosaic.Baking) (*mapped, error) {
 	if err != nil {
 		return nil, err
 	}
-	d := &mapped{m: m, baking: b, level: l, table: site.TableOf(l), own: own, edits: -1,
-		told: map[[2]int]bool{}, kept: map[[2]int]*mapfile.Ground{}}
+	d := &mapped{m: m, baking: mosaic.NewRegrounding(b), level: l, table: site.TableOf(l),
+		own: own, edits: -1, told: map[[2]int]*mapfile.Ground{},
+		kept: map[[2]int]*mapfile.Ground{}}
 	d.features = site.Edited(own, nil)
 	d.roads, _ = (&mapfile.File{Features: d.features}).Network()
 	d.edits = 0
@@ -87,9 +115,11 @@ func newMapped(l *mapfile.File, b mosaic.Baking) (*mapped, error) {
 }
 
 // restored has every tile baked anew over the edits a game loaded, any bake running let go
+// and any projection taken back
 func (d *mapped) restored() {
 	d.edits = -1
 	d.bakes++
+	d.unshow()
 }
 
 // edited has the features and their roads follow the edits, and what the edits not told yet
@@ -99,32 +129,162 @@ func (d *mapped) edited(edits []site.Edit) {
 		return
 	}
 	before := d.roads
+	adopted := d.adopts(edits)
 	d.features = site.Edited(d.own, edits)
 	d.roads, _ = (&mapfile.File{Features: d.features}).Network()
-	if d.edits < 0 || d.edits > len(edits) {
+	d.list = slices.Clone(edits)
+	switch {
+	case adopted:
+		d.adopt()
+	case d.edits < 0 || d.edits > len(edits):
 		d.reach(geom.NewAABB(geom.NewVec(0, 0), geom.NewVec(d.level.Width, d.level.Height)))
-	} else {
+	default:
 		for _, e := range edits[d.edits:] {
-			d.reach(touched(e.Line, before, d.roads))
+			d.reach(touched(e.Line, before, d.roads)...)
 		}
 	}
 	d.edits = len(edits)
 }
 
-// touched is the box round what an edit along a line changes, grown by a junction's reach:
-// the line, and every road before it or after that meets it, laid anew along all its length
-// once a junction is put into it or taken out of it
-func touched(line []geom.Vec, roads ...[]mapfile.Road) geom.AABB {
-	box := boxOf(line, 0)
-	for _, rs := range roads {
-		for _, r := range rs {
-			if meets(r.Path, line) || meets(line, r.Path) {
-				box = union(box, boxOf(r.Path, 0))
+// adopts reports whether the ground of the one edit added is the projection drawn, baked over
+// the edits before it with no bake of theirs waiting
+func (d *mapped) adopts(edits []site.Edit) bool {
+	return d.edits >= 0 && len(edits) == d.edits+1 && !d.waiting && !d.committing &&
+		d.shown.of(edits[d.edits], d.edits)
+}
+
+// adopt has the tiles of the projection drawn told anew, no bake of theirs waited for
+func (d *mapped) adopt() {
+	shown := d.shown
+	for _, at := range sortedTiles(shown.tiles) {
+		t := shown.tiles[at]
+		own, err := d.ownTile(at)
+		if err != nil {
+			log.Printf("roads: the level's ground at %d_%d: %v", at[0], at[1], err)
+			continue
+		}
+		switch same := sameGround(own, t); {
+		case same && d.told[at] != nil:
+			d.patch(at, nil)
+			delete(d.told, at)
+		case !same:
+			d.patch(at, t)
+			d.told[at] = t
+		}
+	}
+	d.unshow()
+}
+
+// want has the ground of an edit a hand would make baked and drawn as soon as no bake of the
+// edits made waits, nil taking any projection back
+func (d *mapped) want(e *site.Edit) {
+	if e == nil {
+		d.wanted = nil
+		d.unshow()
+		return
+	}
+	if !d.wanted.of(*e, len(d.list)) {
+		d.wanted = &projection{edit: *e, base: len(d.list)}
+	}
+}
+
+// unshow takes the projection drawn back
+func (d *mapped) unshow() {
+	if d.shown == nil {
+		return
+	}
+	for _, at := range sortedTiles(d.shown.tiles) {
+		d.project(at, nil)
+	}
+	d.shown = nil
+}
+
+// projected has the projection a bake told drawn over the tiles told, the tiles a projection
+// before drew and this one does not drawn as told again; one of edits since made is let go
+func (d *mapped) projected(r regrounded) {
+	p := r.projection
+	if r.err != nil {
+		log.Printf("roads: the ground of the road in hand not baked: %v", r.err)
+		return
+	}
+	if p.base != len(d.list) || d.wanted == nil {
+		return
+	}
+	p.baked, p.tiles = r.tiles, map[[2]int]*mapfile.Ground{}
+	for _, at := range sortedTiles(r.tiles) {
+		was, err := d.ownTile(at)
+		if err != nil {
+			log.Printf("roads: the level's ground at %d_%d: %v", at[0], at[1], err)
+			continue
+		}
+		if t, ok := d.told[at]; ok {
+			was = t
+		}
+		p.tiles[at] = mergedGround(was, r.tiles[at])
+	}
+	if d.shown != nil {
+		for _, at := range sortedTiles(d.shown.tiles) {
+			if p.tiles[at] == nil {
+				d.project(at, nil)
 			}
 		}
 	}
-	return geom.NewAABB(geom.NewVec(box.TopLeft.X-bakeRound, box.TopLeft.Y-bakeRound),
-		geom.NewVec(box.BottomRight.X+bakeRound, box.BottomRight.Y+bakeRound))
+	for _, at := range sortedTiles(p.tiles) {
+		d.project(at, p.tiles[at])
+	}
+	d.shown = p
+}
+
+// showing reports whether the projection drawn is of the road a hand plans now
+func (d *mapped) showing(e site.Estimate) bool {
+	return d.shown.of(site.Edit{Line: e.Line, Highway: e.Highway, Level: e.Level, Raze: e.Razes},
+		len(d.list))
+}
+
+func (d *mapped) project(at [2]int, t *mapfile.Ground) {
+	if d.patcher != nil {
+		d.patcher.Project(at[0], at[1], t)
+	}
+}
+
+// sortedTiles are the tiles of a map by row, then column
+func sortedTiles[T any](tiles map[[2]int]T) [][2]int {
+	ats := make([][2]int, 0, len(tiles))
+	for at := range tiles {
+		ats = append(ats, at)
+	}
+	slices.SortFunc(ats, func(a, b [2]int) int {
+		return cmp.Or(cmp.Compare(a[1], b[1]), cmp.Compare(a[0], b[0]))
+	})
+	return ats
+}
+
+// touched is the boxes round what an edit along a line changes, each grown by a junction's
+// reach: the line's pieces, and every road's before it or after that meets it, laid anew along
+// all its length once a junction is put into it or taken out of it
+func touched(line []geom.Vec, roads ...[]mapfile.Road) []geom.AABB {
+	boxes := piecesOf(line, nil)
+	for _, rs := range roads {
+		for _, r := range rs {
+			if meets(r.Path, line) || meets(line, r.Path) {
+				boxes = piecesOf(r.Path, boxes)
+			}
+		}
+	}
+	return boxes
+}
+
+// piecesOf adds the boxes round a line's pieces grown by a junction's reach, a box every few
+// pieces, so a long line bending reaches the squares along it alone
+func piecesOf(line []geom.Vec, boxes []geom.AABB) []geom.AABB {
+	const each = 4
+	for k := 0; k+1 < len(line); k += each {
+		boxes = append(boxes, boxOf(line[k:min(k+each+1, len(line))], bakeRound))
+	}
+	if len(line) == 1 {
+		boxes = append(boxes, boxOf(line, bakeRound))
+	}
+	return boxes
 }
 
 // meets reports whether a point of one line lies on the other
@@ -139,17 +299,11 @@ func meets(a, b []geom.Vec) bool {
 	return false
 }
 
-func union(a, b geom.AABB) geom.AABB {
-	return geom.NewAABB(
-		geom.NewVec(min(a.TopLeft.X, b.TopLeft.X), min(a.TopLeft.Y, b.TopLeft.Y)),
-		geom.NewVec(max(a.BottomRight.X, b.BottomRight.X), max(a.BottomRight.Y, b.BottomRight.Y)))
-}
-
-func (d *mapped) reach(box geom.AABB) {
-	if d.waiting {
-		box = union(box, d.area)
+func (d *mapped) reach(boxes ...geom.AABB) {
+	if !d.waiting {
+		d.areas = d.areas[:0]
 	}
-	d.area, d.waiting = box, true
+	d.areas, d.waiting = append(d.areas, boxes...), true
 }
 
 // step has the tiles of a bake done drawn, and begins the next where edits wait for one
@@ -157,63 +311,100 @@ func (d *mapped) step() {
 	if d.bake != nil {
 		select {
 		case r := <-d.bake:
-			d.bake = nil
-			if r.bake == d.bakes {
+			d.bake, d.committing = nil, false
+			switch {
+			case r.bake != d.bakes:
+			case r.projection != nil:
+				d.projected(r)
+			default:
 				d.drawn(r)
 			}
 		default:
 		}
 	}
-	if d.bake != nil || !d.waiting {
-		return
+	switch {
+	case d.bake != nil:
+	case d.waiting:
+		d.bakes++
+		d.waiting, d.committing = false, true
+		d.bake = make(chan regrounded, 1)
+		go d.regrounded(d.bake, d.bakes, d.features, slices.Clone(d.areas), nil, nil)
+	case d.wanted != nil && !d.shown.of(d.wanted.edit, d.wanted.base):
+		d.bakes++
+		w := &projection{edit: d.wanted.edit, base: d.wanted.base}
+		features := site.Edited(d.own, append(slices.Clone(d.list), w.edit))
+		d.bake = make(chan regrounded, 1)
+		go d.regrounded(d.bake, d.bakes, features, nil, d.roads, w)
 	}
-	d.bakes++
-	d.waiting = false
-	d.bake = make(chan regrounded, 1)
-	go d.regrounded(d.bake, d.bakes, d.features, d.area)
 }
 
-// regrounded bakes anew the ground of the windows an area reaches over the roads of features
+// regrounded bakes anew the ground of the squares the areas reach over the roads of features:
+// for a projection, those its edit changes against the roads before it
 func (d *mapped) regrounded(out chan<- regrounded, bake uint64, features []mapfile.Feature,
-	area geom.AABB) {
+	areas []geom.AABB, before []mapfile.Road, p *projection) {
+	if p != nil {
+		after, _ := (&mapfile.File{Features: features}).Network()
+		areas = touched(p.edit.Line, before, after)
+	}
 	told, err := d.m.Retold(features)
 	var tiles map[[2]int]*mapfile.Ground
 	if err == nil {
-		tiles, err = mosaic.Reground(told, told.Roads, area, d.baking)
+		tiles, err = d.baking.Reground(told, told.Roads, areas...)
 	}
-	out <- regrounded{bake: bake, tiles: tiles, err: err}
+	out <- regrounded{bake: bake, tiles: tiles, err: err, projection: p}
 }
 
-// drawn has the tiles a bake told drawn: a tile the level's own to the word as the level keeps
-// it, any other in its place
+// drawn has the squares a bake told drawn, each in place of what its tile drew: a tile the
+// level's own to the word as the level keeps it, any other in its place
 func (d *mapped) drawn(r regrounded) {
 	if r.err != nil {
 		log.Printf("roads: the ground not baked anew: %v", r.err)
 		return
 	}
-	ats := make([][2]int, 0, len(r.tiles))
-	for at := range r.tiles {
-		ats = append(ats, at)
-	}
-	sort.Slice(ats, func(i, j int) bool {
-		return ats[i][1] < ats[j][1] || ats[i][1] == ats[j][1] && ats[i][0] < ats[j][0]
-	})
-	for _, at := range ats {
-		t := r.tiles[at]
+	for _, at := range sortedTiles(r.tiles) {
 		own, err := d.ownTile(at)
 		if err != nil {
 			log.Printf("roads: the level's ground at %d_%d: %v", at[0], at[1], err)
 			continue
 		}
+		was := own
+		if t, ok := d.told[at]; ok {
+			was = t
+		}
+		t := mergedGround(was, r.tiles[at])
 		switch same := sameGround(own, t); {
-		case same && d.told[at]:
+		case same && d.told[at] != nil:
 			d.patch(at, nil)
 			delete(d.told, at)
 		case !same:
 			d.patch(at, t)
-			d.told[at] = true
+			d.told[at] = t
 		}
 	}
+}
+
+// mergedGround is a tile's ground with the meshes of the squares baked anew in place of its own
+// there
+func mergedGround(was, baked *mapfile.Ground) *mapfile.Ground {
+	if was == nil {
+		return baked
+	}
+	squares := map[geom.AABB]bool{}
+	for i := range baked.Meshes {
+		squares[baked.Meshes[i].Square] = true
+	}
+	t := &mapfile.Ground{Origin: was.Origin, Step: was.Step}
+	for _, ms := range was.Meshes {
+		if !squares[ms.Square] {
+			t.Meshes = append(t.Meshes, ms)
+		}
+	}
+	t.Meshes = append(t.Meshes, baked.Meshes...)
+	slices.SortFunc(t.Meshes, func(a, b mapfile.GroundMesh) int {
+		return cmp.Or(cmp.Compare(a.Square.TopLeft.Y, b.Square.TopLeft.Y),
+			cmp.Compare(a.Square.TopLeft.X, b.Square.TopLeft.X), cmp.Compare(a.Finest, b.Finest))
+	})
+	return t
 }
 
 func (d *mapped) patch(at [2]int, t *mapfile.Ground) {
