@@ -72,7 +72,19 @@ func Crossed() cond.Word[Built] {
 	return cond.NewWord("crossed", func(b Built) bool { return len(b.Estimate.Crossings) > 0 })
 }
 
+// Razed is the moment of a road razed over a level whose roads lie as bands of their own, of
+// the plugin's own entity, once as it is razed: what was razed and what it cost.
+type Razed struct {
+	Self     uid.UID64
+	Estimate site.Estimate
+	Price    float32
+}
+
+// Who is the plugin's entity.
+func (r Razed) Who() uid.UID64 { return r.Self }
+
 var (
 	_ host.About = Estimated{}
 	_ host.About = Built{}
+	_ host.About = Razed{}
 )

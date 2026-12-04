@@ -7,6 +7,7 @@ import (
 
 	"github.com/kjkrol/goke/v3"
 	"github.com/kjkrol/gram"
+	"github.com/kjkrol/gram/control"
 	"github.com/kjkrol/gram/game"
 	"github.com/kjkrol/gram/game/stage"
 	"github.com/kjkrol/gram/lod"
@@ -22,6 +23,8 @@ import (
 	"github.com/kjkrol/gram/plugins/motion"
 	"github.com/kjkrol/gram/plugins/navigation"
 	"github.com/kjkrol/gram/plugins/players"
+	"github.com/kjkrol/gram/plugins/roads"
+	roadsite "github.com/kjkrol/gram/plugins/roads/site"
 	"github.com/kjkrol/gram/plugins/selection"
 	"github.com/kjkrol/gram/plugins/telemetry"
 	"github.com/kjkrol/gram/plugins/topography"
@@ -55,6 +58,7 @@ type arena struct {
 	board      *board.Plugin
 	gravity    *gravity.Plugin
 	topography *topography.Plugin
+	roads      *roads.Plugin
 	bridges    *bridges.Plugin
 	tunnels    *underground.Plugin
 	interiors  *interiors.Plugin
@@ -93,9 +97,12 @@ func main() {
 			"under a road's bridge. The ground's own cells lie whole under the roads (F10 " +
 			"shows the board's grid). A click selects a walker, a right click sends the " +
 			"selected, over the bridge and through the tunnel too; C follows one and V rides " +
-			"him, WSAD walking him then. The cursor at an edge scrolls the camera, in a corner " +
-			"turns it, a right drag with nobody selected moves the map, = and - draw it in " +
-			"and out; ~ shows the sectors' levels.",
+			"him, WSAD walking him then. Shift+R takes a road in hand: 1 to 6 or the window " +
+			"choose its kind, clicks mark its points, a road met joined; Build lays it, the " +
+			"ground baked anew under it a moment later. Shift+X razes the road clicked. The " +
+			"cursor at an edge scrolls the camera, in a corner turns it, a right drag with " +
+			"nobody selected moves the map, = and - draw it in and out; ~ shows the sectors' " +
+			"levels.",
 		ScreenWidth: ScreenWidth, ScreenHeight: ScreenHeight, Resizable: true,
 		TargetTPS: TPS,
 	}
@@ -115,6 +122,7 @@ func main() {
 		Plugins(a.makePlugins).
 		Figures(a.defineFigures).
 		Players(a.definePlayer).
+		Controls(a.bindKeys).
 		Spawn(a.spawn).
 		Scenes(a.defineScenes).
 		Shows(MainScene, telemetry.SceneName).
@@ -143,6 +151,12 @@ func (a *arena) makePlugins(w *world.Plugin) {
 		WithSurfaces(a.board.Read(0).Footing)
 	a.topography = topography.NewPlugin(a.world, a.board, a.light,
 		topography.Config{Under: underground.Roof})
+	a.roads = roads.NewPlugin(a.world, a.board, roads.Config{
+		Kind:   StreetHighway,
+		Kinds:  highways,
+		Tariff: tariff,
+		Baking: bakedBy(),
+	}).WithPatcher(a.topography.Write())
 	a.bridges = bridges.NewPlugin(a.world, a.board, bridges.Config{})
 	a.tunnels = underground.NewPlugin(a.world, a.board, underground.Config{})
 	a.interiors = interiors.NewPlugin(a.world, a.board)
@@ -163,7 +177,7 @@ func (a *arena) makePlugins(w *world.Plugin) {
 	})
 	a.tele = telemetry.NewPlugin(a.world).With(a.topography.Read(0).Reporter())
 	a.players = players.NewPlugin(a.world, a.collision, a.cameras, a.board, a.selection,
-		a.nav, a.driving, a.topography, a.light)
+		a.nav, a.driving, a.topography, a.light, a.roads)
 	a.light.WithDistant(sun)
 }
 
@@ -178,6 +192,34 @@ func (a *arena) defineFigures() {
 func (a *arena) definePlayer() error {
 	a.player = a.players.Local("player")
 	return a.player.Bind(a.players.Defaults()...)
+}
+
+// highways are the kinds of road the road tool lays, keys 1 to 6 in turn
+var highways = []string{StreetHighway, AvenueHighway, DualHighway, TrackHighway, RoadHighway,
+	PlainHighway}
+
+// tariff prices a road: its metres by how wide its kind runs, and the earth its bed moves; a
+// road razed for a fifth of that
+func tariff(e roadsite.Estimate) float32 {
+	perMetre := map[string]float32{StreetHighway: 12, AvenueHighway: 16, DualHighway: 20,
+		TrackHighway: 3, RoadHighway: 8, PlainHighway: 6}[e.Highway]
+	price := e.Length*perMetre + (e.Cut+e.Fill)/10
+	if e.Razes {
+		return price / 5
+	}
+	return price
+}
+
+// bindKeys binds the game's own keys: 1 to 6 choosing the kind of road in hand
+func (a *arena) bindKeys() error {
+	keys := []control.Key{control.Key1, control.Key2, control.Key3, control.Key4, control.Key5,
+		control.Key6}
+	var bindings []control.Binding
+	for i, name := range highways {
+		bindings = append(bindings, control.Give(control.KeyPress{Key: keys[i]},
+			"Lay a "+name, roads.Kind{Name: name}).With(roads.Tool))
+	}
+	return a.player.Bind(bindings...)
 }
 
 func (a *arena) spawn() error {
@@ -218,6 +260,7 @@ func (a *arena) update(ctx goke.RunCtx, d time.Duration) {
 	a.driving.RunPlan(ctx, d)
 	a.selection.RunPlan(ctx, d)
 	a.topography.RunPlan(ctx, d)
+	a.roads.RunPlan(ctx, d)
 	a.cameras.RunPlan(ctx, d)
 	a.players.RunPlan(ctx, d)
 	ctx.Sync()

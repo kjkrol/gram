@@ -89,8 +89,9 @@
 // network it is laid of is the level's own features' ([RoadsOf]). What is told from afar stays
 // till it is written again ([KeepAfar], [KeepLines]).
 //
-// A game that builds roads and razes them over a level whose roads are bands reads the
-// features they are laid by ([Map.Features]), tells the map of them as it changes them
+// A game that builds roads and razes them over a level whose roads are bands ([Map.Banded]),
+// its map made of the level it plays ([Of]), reads the features they are laid by
+// ([Map.Features]), tells the map of them as it changes them
 // ([Map.Retold]) and has the ground of the windows the change reaches baked anew in memory
 // ([Reground]): their tiles as a bake of the whole level over those roads would keep them, the
 // level's own to the word over its own roads, to be drawn in place of the level's.

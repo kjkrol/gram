@@ -34,6 +34,14 @@ type Estimate struct {
 	Cut, Fill float32
 	Lift      float32
 	Drop      float32
+	// Line is a road's line over a level whose roads lie as bands of their own, of the highway
+	// Highway on Level (0 the ground's, over it a bridge's, under it a tunnel's), its bed
+	// raised Lift and dug Drop at the most; where Razes, what of the level's roads runs along
+	// it razed. Nil, a road of cells.
+	Line    []geom.Vec
+	Highway string
+	Level   int
+	Razes   bool
 }
 
 // Levels reports whether the plan moves any corner.

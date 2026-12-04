@@ -44,6 +44,10 @@ type Map struct {
 	opened bool
 }
 
+// Banded reports whether the map lays its roads of the ground as bands of their own over the
+// ground's cells, the level's manifest saying mosaic: {roads: bands}.
+func (m Map) Banded() bool { return m.bands }
+
 // choosing is the heights the ground's points are chosen by: the level's own, its coasts aside
 func (m Map) choosing() func(at geom.Vec) float32 {
 	if m.heights != nil {

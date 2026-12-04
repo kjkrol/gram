@@ -21,6 +21,10 @@ type laidWay struct {
 // turned into a ramp fits only its new ones. Then every cell of its ways is graded in turn, as
 // site.Plan foresaw (the cells only rippled to follow), their fit checked and the rest laid.
 func (p *Plugin) lay(o Order, step time.Duration) {
+	if o.Estimate.Line != nil {
+		p.layLine(o, step)
+		return
+	}
 	ways, ok := p.waysOf(o.Estimate)
 	if !ok {
 		return

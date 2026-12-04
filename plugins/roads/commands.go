@@ -32,6 +32,20 @@ type Refuse struct{ Why string }
 // (Settings.Levelling).
 type Levelling struct{ On bool }
 
+// Kind has the road in a player's hand over a level whose roads lie as bands of their own lay
+// the highway Name, a section of the level's table.
+type Kind struct{ Name string }
+
+// Raze points a player's RazeTool at the road under At, over a level whose roads lie as bands
+// of their own; where Pick, the road is to be razed, its player asked.
+type Raze struct {
+	At   geom.Vec
+	Pick bool
+}
+
+// RazeTool is a player's hand razing roads, for control.Take.
+const RazeTool control.Tool = "raze"
+
 func (Aim) Command()       {}
 func (Mark) Command()      {}
 func (Piece) Command()     {}
@@ -39,6 +53,8 @@ func (Build) Command()     {}
 func (Cancel) Command()    {}
 func (Refuse) Command()    {}
 func (Levelling) Command() {}
+func (Kind) Command()      {}
+func (Raze) Command()      {}
 
 var (
 	_ command.Command = Aim{}
@@ -48,17 +64,22 @@ var (
 	_ command.Command = Cancel{}
 	_ command.Command = Refuse{}
 	_ command.Command = Levelling{}
+	_ command.Command = Kind{}
+	_ command.Command = Raze{}
 )
 
-// Queues are the plugin's command queues: Aim, Mark, Piece, Build, Cancel, Refuse and Levelling.
+// Queues are the plugin's command queues: Aim, Mark, Piece, Build, Cancel, Refuse, Levelling,
+// Kind and Raze.
 func (p *Plugin) Queues() []command.CommandQueue {
 	return []command.CommandQueue{&p.aims, &p.marks, &p.pieces, &p.builds, &p.cancels,
-		&p.refusals, &p.levels}
+		&p.refusals, &p.levels, &p.kinds, &p.razes}
 }
 
 // DefaultBindings are Shift+R taking the road in hand and, while it is held, the cursor aiming
 // it, a left click marking a point of its route, a left drag with Shift laying a piece toward a
-// neighbour, and a right click or Esc putting it down.
+// neighbour, and a right click or Esc putting it down; over a level whose roads lie as bands of
+// their own, Shift+X taking the RazeTool and, while it is held, the cursor pointing it at a
+// road, a left click picking the road to raze, and a right click or Esc putting it down.
 func (p *Plugin) DefaultBindings() []control.Binding {
 	aim := func(c control.Context) (Aim, bool) { return Aim{At: c.World(c.Cursor)}, true }
 	mark := func(c control.Context) (Mark, bool) { return Mark{At: c.World(c.Cursor)}, true }
@@ -67,7 +88,7 @@ func (p *Plugin) DefaultBindings() []control.Binding {
 	}
 	left, right := control.MouseButtonLeft, control.MouseButtonRight
 	shift := control.Mods{Shift: true}
-	return []control.Binding{
+	bindings := []control.Binding{
 		control.Give(control.KeyPress{Key: control.KeyR, Mods: shift}, "Build a road",
 			control.Take{Tool: Tool}),
 		control.Build(control.CursorOver{}, "Lay the road out", aim).With(Tool),
@@ -83,4 +104,21 @@ func (p *Plugin) DefaultBindings() []control.Binding {
 		control.Give(control.KeyPress{Key: control.KeyEscape}, "Put the road down",
 			control.Drop{}).With(Tool),
 	}
+	if p.mapped == nil {
+		return bindings
+	}
+	point := func(c control.Context) (Raze, bool) { return Raze{At: c.World(c.Cursor)}, true }
+	pick := func(c control.Context) (Raze, bool) {
+		return Raze{At: c.World(c.Cursor), Pick: true}, true
+	}
+	return append(bindings,
+		control.Give(control.KeyPress{Key: control.KeyX, Mods: shift}, "Raze a road",
+			control.Take{Tool: RazeTool}),
+		control.Build(control.CursorOver{}, "Point at the road to raze", point).With(RazeTool),
+		control.Build(control.Drag{Button: left}, "Raze the road here", pick).With(RazeTool),
+		control.Give(control.Drag{Button: right}, "Put the raze tool down", control.Drop{}).
+			With(RazeTool),
+		control.Give(control.KeyPress{Key: control.KeyEscape}, "Put the raze tool down",
+			control.Drop{}).With(RazeTool),
+	)
 }

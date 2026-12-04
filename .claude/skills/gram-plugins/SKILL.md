@@ -2056,6 +2056,18 @@ a level's board (`Map.Lay`), counts it (`CensusOf`) and bakes its ground into th
 - `Res.Orders` (roads confirmed, waiting for their step) and `Res.Receipts` (built, not read by
   the game yet) are saved with the settings; the hands are not: a load forgets a road in hand.
   The renderer draws the orders as waiting.
+- **Over a level whose roads lie as bands** (2026-12-04): `Res.Edits` (`site.Edit`: a road
+  laid along a line, or one razed between two meetings by its vertices) over the level's own
+  features (`mosaic.Map.Features`); `site.Edited` replays them, taking back a point it gave a
+  level's road once nothing shares it, so a road built and razed leaves the level's features to
+  the point and the bake its tiles to the word (the patch dropped, `Patch(nil)`). A junction put
+  into a road re-stations its whole stretch (the bank's feet move centimetres), so the area
+  baked anew is every road between meetings the edit meets, before and after, grown by 64 m.
+  One bake at a time on a goroutine of its own (`Retold` ~80 ms, `Reground` ~4.6 s for the
+  demo's one window), edits meanwhile gathered into the next; a load bakes the whole level.
+  `Config.Baking` must be the level's own bake's, or no tile matches. Snapping and the raze
+  tool's hit are over `mapfile` roads (between meetings); the estimate's earth is
+  `mosaic/site.Profile` over the level's relief (`Map.Ground`), never the drawn mesh.
 - `site.Rules` are what the game allows, zero allowing nothing (the user, 2026-11-02), but for
   `Longest`, a cap, 0 no limit. The price is the game's (`Config.Tariff`), the decision its
   rules': `Estimated` and `Built` are `host.StepRules` on the plugin's own entity, run in the

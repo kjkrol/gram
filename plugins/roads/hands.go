@@ -13,6 +13,7 @@ import (
 	"github.com/kjkrol/gram/plugins/board/cell"
 	"github.com/kjkrol/gram/plugins/board/grid"
 	"github.com/kjkrol/gram/plugins/board/ground"
+	"github.com/kjkrol/gram/plugins/board/mapfile"
 	"github.com/kjkrol/gram/plugins/roads/site"
 	"github.com/kjkrol/gram/plugins/world"
 	"github.com/kjkrol/uid"
@@ -45,6 +46,17 @@ type hand struct {
 	says    string // the estimate's words, made anew as the plan or the refusal changes
 	said    string
 	stale   bool
+
+	// over a level whose roads lie as bands of their own: the points marked, met with the
+	// roads, the last leg aimed at aimAt, the line as drawn, the highway laid and its level; or
+	// the road picked to raze, where the hand razes
+	line    []geom.Vec
+	aimAt   geom.Vec
+	drawn   []geom.Vec
+	highway string
+	level   int
+	razing  bool
+	razed   mapfile.Road
 }
 
 // forget is the ticks a hand nobody aims is kept: the cursor off the picture a moment
@@ -72,11 +84,21 @@ func (p *Plugin) carryOut(d time.Duration) {
 			p.replan(h)
 		}
 	})
-	p.aims.Drain(func(i command.Issued[Aim]) { p.aim(p.handOf(i.Issuer), i.Command.At) })
-	p.marks.Drain(func(i command.Issued[Mark]) { p.mark(p.handOf(i.Issuer), i.Command.At) })
-	p.pieces.Drain(func(i command.Issued[Piece]) { p.place(p.handOf(i.Issuer), i.Command) })
+	if p.mapped != nil {
+		p.carryOutLines()
+	} else {
+		p.kinds.Drain(func(command.Issued[Kind]) {})
+		p.razes.Drain(func(command.Issued[Raze]) {})
+		p.aims.Drain(func(i command.Issued[Aim]) { p.aim(p.handOf(i.Issuer), i.Command.At) })
+		p.marks.Drain(func(i command.Issued[Mark]) { p.mark(p.handOf(i.Issuer), i.Command.At) })
+		p.pieces.Drain(func(i command.Issued[Piece]) { p.place(p.handOf(i.Issuer), i.Command) })
+	}
 	p.builds.Drain(func(i command.Issued[Build]) {
-		if h := p.handFor(i.Issuer); h != nil && h.asked {
+		switch h := p.handFor(i.Issuer); {
+		case h == nil || !h.asked:
+		case p.mapped != nil:
+			p.buildLine(h)
+		default:
 			p.build(h)
 		}
 	})
@@ -374,6 +396,9 @@ func (p *Plugin) words(h *hand) string {
 	if !h.planned {
 		return ""
 	}
+	if h.plan.Line != nil {
+		return p.lineWords(h)
+	}
 	e := h.plan
 	var b strings.Builder
 	n := len(e.Cells)
@@ -420,8 +445,12 @@ func (t text) Text(uid.UID64, bool) (string, bool) {
 	return "", false
 }
 
-func askText(h *hand) (string, bool) { return "Build the road?", h.asked }
+func askText(h *hand) (string, bool) { return "Build the road?", h.asked && !h.razing }
 
-func estimateText(h *hand) (string, bool) { return h.says, h.asked && h.planned }
+func razeText(h *hand) (string, bool) { return "Raze the road?", h.asked && h.razing }
+
+func razedText(h *hand) (string, bool) { return h.says, h.asked && h.razing && h.planned }
+
+func estimateText(h *hand) (string, bool) { return h.says, h.asked && !h.razing && h.planned }
 
 func reasonText(h *hand) (string, bool) { return h.reason, h.err != nil }

@@ -121,7 +121,8 @@
 // its arms' ends, and a bed round each of its corners, the two arms' bands past their kerbs
 // led by kind from the one's end to the other's, one an arm lacks running out to nothing, a
 // kerb stepping across where a wide arm runs on into a narrow one run straight on to the
-// other instead.
+// other instead. [Profile] is how a road laid along a line climbs as its bed is laid: what a
+// game building one prices its earth by.
 //
 // A [Board] is plain values: its [Point]s, its [Cell]s with their lines and its masks are
 // written and read back as they are, and kept in a level's tiles as board/mapfile keeps a

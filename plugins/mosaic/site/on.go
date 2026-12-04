@@ -465,6 +465,31 @@ func bedOf(n *roads.Network, si int, g func(xy) float32, off *Off) (Bed, bool) {
 	return b, true
 }
 
+// Profile is how a road laid along a line on the ground climbs as its bed is laid: its
+// stations, metres along the line from its first point, the ground's height at each and the
+// bed's, evened along and no steeper than a bed climbs.
+func Profile(line []geom.Vec, ground func(geom.Vec) float32) (along, grounds, heights []float64) {
+	l := lineOf(xys(line))
+	if len(l.pts) < 2 || l.total <= 0 {
+		return nil, nil, nil
+	}
+	for k := 1; k < len(l.pts); k++ {
+		seg := l.at[k] - l.at[k-1]
+		parts := max(1, int(math.Ceil(seg/bedApart)))
+		for q := range parts {
+			along = append(along, l.at[k-1]+seg*float64(q)/float64(parts))
+		}
+	}
+	along = append(along, l.total)
+	grounds = make([]float64, len(along))
+	for i, a := range along {
+		grounds[i] = float64(ground(l.point(a).vec()))
+	}
+	evenly := slices.Clone(grounds)
+	evened(along, evenly)
+	return along, grounds, sloped(along, evenly, bedGrade)
+}
+
 // evened evens heights told at stations along a line, its ends kept: each drawn bedEven times
 // halfway to the line between its neighbours, where it stands between them
 func evened(along, h []float64) {

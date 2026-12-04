@@ -26,6 +26,13 @@
 // Estimate's corners are what grading the cells of its Ways in order leaves on the ground;
 // [Estimate.Levelled] is one cell's corners as the plan leaves them.
 //
+// # Edits
+//
+// An [Edit] is a road a game builds over a level's features or razes off them; [Edited] makes
+// the edits to the features in turn, a road laid sharing a point with the roads its ends lie on
+// and, on the ground, those it crosses, a road razed cutting the roads that ran along it. A road
+// laid and razed again leaves the level's own features as they were.
+//
 // # Network
 //
 // [NewNetwork] reads a level's roads (board/mapfile) under its [Table], the level's numbers for

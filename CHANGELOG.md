@@ -8,6 +8,21 @@
   the tube's inside; a headwall stands as high as the ground behind it.
 
 **Added**
+- `roads`: over a level whose roads lie as bands of their own the plugin builds roads and
+  razes them while the game runs. The road in hand lays a highway of the level's table
+  (`Config.Kind`, `Config.Kinds`, the command `Kind`, the window `Plugin.Kinds`) along a line
+  through the points marked, each taken to a road's end near it or onto the line of a road
+  under it, which the road joins; drawn green where it may lie and yellow where it may not, with
+  why; asked about with its length, the earth its bed moves and its price, built at the next
+  step. Shift+X takes the raze tool (`RazeTool`, the command `Raze`): the road between two
+  meetings under the cursor drawn red, picked, asked about (`Plugin.RazeWindow`) and razed at
+  the next step (the moment `Razed`). What was built and razed is saved with the game
+  (`Resources.Edits`, `site.Edit`); the ground of what a change reaches, the whole of every road
+  it meets, is baked anew on a goroutine of its own as the level was (`Config.Baking`) and drawn
+  on the topography (`Plugin.WithPatcher`), a road razed leaving the level's own ground to the
+  word. `site.Edited` makes the edits to a level's features; `site.Estimate.Line` is a road of a
+  line; `mosaic.Of` is a map of a level read, `Map.Banded` whether it lays its roads as bands;
+  `mosaic/site.Profile` how a road laid along a line climbs.
 - `mosaic`, `topography`, `board/ground`: the ground of a level whose roads lie as bands is
   baked anew in memory as a game changes its roads: the features they are laid by
   (`mosaic.Map.Features`), the map told of them changed (`Map.Retold`), the tiles of the windows

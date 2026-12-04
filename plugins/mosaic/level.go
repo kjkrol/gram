@@ -21,6 +21,15 @@ func Load(fsys fs.FS, name string) (Map, error) {
 	if err != nil {
 		return Map{}, err
 	}
+	return loaded(l, name)
+}
+
+// Of is the ground of a level already read, as Load tells it: what a game changing the roads of
+// a level it plays bakes them over.
+func Of(l *mapfile.File) (Map, error) { return loaded(l, "the level") }
+
+// loaded is the ground of a level read from the manifest name
+func loaded(l *mapfile.File, name string) (Map, error) {
 	var own struct {
 		Apart float32 `yaml:"apart"`
 		Rungs int     `yaml:"rungs"`
