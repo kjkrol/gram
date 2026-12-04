@@ -190,7 +190,8 @@ func carriagewayNear(g *mapfile.Ground, at geom.Vec) bool {
 // TestMapped_ARoadBuiltIsBakedIntoTheGroundAndRazedLeavesTheLevelsOwn builds a residential
 // road from the field south of the level's road onto it: once built and baked its lanes lie in
 // the ground drawn where they run and no tile far off is told anew; a game saved and loaded
-// draws the same; razed, every tile told anew is the level's own again.
+// draws the same, loaded over a game with a road of its own too; razed, every tile told anew
+// is the level's own again.
 func TestMapped_ARoadBuiltIsBakedIntoTheGroundAndRazedLeavesTheLevelsOwn(t *testing.T) {
 	dir := bandsLevel(t)
 	f, rec := mappedField(t, dir)
@@ -236,8 +237,28 @@ func TestMapped_ARoadBuiltIsBakedIntoTheGroundAndRazedLeavesTheLevelsOwn(t *test
 			t.Errorf("after a load the tile %v drawn otherwise", at)
 		}
 	}
+	other, more := mappedField(t, dir)
+	other.start()
+	other.give(roads.Mark{At: geom.NewVec(150, 150)})
+	other.give(roads.Mark{At: geom.NewVec(150, 297)})
+	other.give(roads.Build{})
+	other.ticks(2)
+	other.baked(more, 0)
+	calls := more.calls
+	other.load(f)
+	other.baked(more, calls)
+	for at, g := range more.tiles {
+		if !sameTile(g, built[at]) {
+			t.Errorf("after a load over a road of its own the tile %v drawn otherwise", at)
+		}
+	}
+	for at, g := range built {
+		if !sameTile(more.tiles[at], g) {
+			t.Errorf("after a load over a road of its own the tile %v not drawn as loaded", at)
+		}
+	}
 
-	calls := rec.calls
+	calls = rec.calls
 	f.give(roads.Raze{At: geom.NewVec(300, 220), Pick: true})
 	if e, _, ok := f.roads.Read(0).Estimate(1); !ok || !e.Razes || len(e.Line) != 2 {
 		t.Fatalf("the plan razing %v, want the road built", e)

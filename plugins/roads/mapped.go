@@ -47,6 +47,7 @@ type mapped struct {
 
 	features []mapfile.Feature
 	roads    []mapfile.Road
+	ownRoads []mapfile.Road
 	// how many edits the features hold, -1 none told yet
 	edits int
 	// the areas the edits not baked yet reach, if any; the bake running, nil none, and the
@@ -110,12 +111,12 @@ func newMapped(l *mapfile.File, b mosaic.Baking) (*mapped, error) {
 		kept: map[[2]int]*mapfile.Ground{}}
 	d.features = site.Edited(own, nil)
 	d.roads, _ = (&mapfile.File{Features: d.features}).Network()
-	d.edits = 0
+	d.ownRoads, d.edits = d.roads, 0
 	return d, nil
 }
 
-// restored has every tile baked anew over the edits a game loaded, any bake running let go
-// and any projection taken back
+// restored has what the edits a game loaded reach baked anew, and every tile told anew before,
+// any bake running let go and any projection taken back
 func (d *mapped) restored() {
 	d.edits = -1
 	d.bakes++
@@ -123,7 +124,8 @@ func (d *mapped) restored() {
 }
 
 // edited has the features and their roads follow the edits, and what the edits not told yet
-// reach waiting to be baked anew: the whole level after a load
+// reach waiting to be baked anew: after a load, what every edit loaded reaches and every tile
+// told anew before it, whole
 func (d *mapped) edited(edits []site.Edit) {
 	if d.edits == len(edits) {
 		return
@@ -137,7 +139,14 @@ func (d *mapped) edited(edits []site.Edit) {
 	case adopted:
 		d.adopt()
 	case d.edits < 0 || d.edits > len(edits):
-		d.reach(geom.NewAABB(geom.NewVec(0, 0), geom.NewVec(d.level.Width, d.level.Height)))
+		for _, e := range edits {
+			d.reach(touched(e.Line, d.ownRoads, d.roads)...)
+		}
+		side, _ := d.level.Tiled()
+		for at := range d.told {
+			d.reach(geom.NewAABB(geom.NewVec(float32(at[0])*side, float32(at[1])*side),
+				geom.NewVec(float32(at[0]+1)*side, float32(at[1]+1)*side)))
+		}
 	default:
 		for _, e := range edits[d.edits:] {
 			d.reach(touched(e.Line, before, d.roads)...)

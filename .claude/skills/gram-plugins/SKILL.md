@@ -2069,7 +2069,9 @@ a level's board (`Map.Lay`), counts it (`CensusOf`) and bakes its ground into th
   kept while the roads off the ground hold the same heights, `heldBy`; the window's surfaces cut
   to 128 m round the squares, the two levels, the squares and the corridors' cutting each on
   goroutines of their own, in turn). The demo: `Retold` ~80 ms, a first bake ~1.2 s (the
-  window laid), a road of 70 m meeting a street ~0.4 s; a load bakes the whole level. A road in
+  window laid), a road of 70 m meeting a street ~0.4 s; a load bakes what its edits reach
+  (`touched` over the level's own roads and the loaded ones) and every tile told before it,
+  whole, so a road the game had and the save has not is taken back. A road in
   hand planned (or one picked to raze, asked) is baked the same way as a projection
   (`mapped.want`, from `shownPlan`: the last order waiting first, so a Build between two steps
   keeps it) once no bake of the edits waits, the newest only, and drawn by `Patcher.Project`
