@@ -89,6 +89,12 @@
 // network it is laid of is the level's own features' ([RoadsOf]). What is told from afar stays
 // till it is written again ([KeepAfar], [KeepLines]).
 //
+// A game that builds roads and razes them over a level whose roads are bands reads the
+// features they are laid by ([Map.Features]), tells the map of them as it changes them
+// ([Map.Retold]) and has the ground of the windows the change reaches baked anew in memory
+// ([Reground]): their tiles as a bake of the whole level over those roads would keep them, the
+// level's own to the word over its own roads, to be drawn in place of the level's.
+//
 // A level's coastlines end the ground on their line, the sea beyond lying at zero, no cell of
 // the game's moved, and tell the sea's surf how far off the shore it lies as far as 20 m out: a
 // scene asking a longer reach has it stop there.

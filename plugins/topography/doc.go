@@ -32,7 +32,9 @@
 // the height at a place read through the triangle of the finest mesh read there, the ground
 // from afar where none is, a cell's level the map's own height at its middle whatever mesh is
 // read, a step's rise from middle to middle; nothing of it is worked out, seeded, shaped or
-// saved.
+// saved. A tile of it may be told anew while the game runs ([Write.Patch], the Write a
+// ground.Patcher: a road built or razed), a height read through it at once and the frame after
+// drawing it, and told none the level's own again.
 //
 // # Cage
 //

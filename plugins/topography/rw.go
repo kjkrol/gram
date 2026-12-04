@@ -6,6 +6,7 @@ import (
 	"github.com/kjkrol/gram/plugins/board"
 	"github.com/kjkrol/gram/plugins/board/cell"
 	"github.com/kjkrol/gram/plugins/board/ground"
+	"github.com/kjkrol/gram/plugins/board/mapfile"
 	"github.com/kjkrol/gram/plugins/cameras"
 	"github.com/kjkrol/gram/plugins/topography/painter"
 	"github.com/kjkrol/gram/render"
@@ -30,7 +31,10 @@ func (p *Plugin) Read(w int) *Read { return p.reads[w] }
 // Write changes the topography's state, on the game's goroutine.
 type Write struct{ p *Plugin }
 
-var _ ground.Shaper = (*Write)(nil)
+var (
+	_ ground.Shaper  = (*Write)(nil)
+	_ ground.Patcher = (*Write)(nil)
+)
 
 // Write changes the topography's state, on the game's goroutine.
 func (p *Plugin) Write() *Write { return &p.write }
@@ -54,6 +58,16 @@ func (w *Write) Relief() Relief { return w.p.relief }
 func (w *Write) Flatten(c cell.ID, h float32) bool {
 	p := w.p
 	return p.relief.KeepRoads(func() { p.relief.Level(c, h, p.cfg.Shaping.MaxStep) })
+}
+
+// Patch has the tile of a level's tier at a column and row drawn from t in place of what the
+// level keeps there, nil what it keeps again: a height is read through it at once, the frame
+// after draws it. Off a level's meshes it does nothing.
+func (w *Write) Patch(tier, col, row int, t *mapfile.Ground) error {
+	if w.p.tiles == nil {
+		return nil
+	}
+	return w.p.tiles.Patch(tier, col, row, t)
 }
 
 // Grade puts the cell c's corners at corners, in CellOutline's order, the ground round them

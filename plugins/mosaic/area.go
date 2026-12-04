@@ -115,7 +115,7 @@ func BakeArea(m Map, n *roads.Network, dir, name string, area geom.AABB, b Bakin
 		return told, err
 	}
 	defer os.RemoveAll(stage)
-	if err := k.windowsOf(stage, windows, board); err != nil {
+	if err := k.windowsOf(windows, board, keptInto(stage)); err != nil {
 		return told, err
 	}
 	dirty, err := k.retell(kept, c0, r0, c1, r1, &told)
@@ -165,25 +165,50 @@ func BakeArea(m Map, n *roads.Network, dir, name string, area geom.AABB, b Bakin
 // features give it: what Load works out for a level carrying none yet, for a map maker that
 // bakes more than once a level it only loaded.
 func RoadsOf(m Map) (*roads.Network, error) {
+	if m.level == nil {
+		return m.Roads, nil
+	}
+	features, err := m.Features()
+	if err != nil {
+		return nil, err
+	}
+	told, err := m.Retold(features)
+	if err != nil {
+		return nil, err
+	}
+	return told.Roads, nil
+}
+
+// Features are the features a level kept in tiles lays its roads by, as it keeps them: what a
+// game builds its roads and razes them over, Retold then telling the map of them.
+func (m Map) Features() ([]mapfile.Feature, error) {
 	l := m.level
 	if l == nil {
-		return m.Roads, nil
+		return nil, errors.New("mosaic: the features are read of a level kept in tiles")
 	}
 	tier := 0
 	if l.Tier(mapfile.Overview) {
 		tier = mapfile.Overview
 	}
-	features, err := roadFeatures(l, tier)
-	if err != nil {
-		return nil, err
+	return roadFeatures(l, tier)
+}
+
+// Retold is the map of a level kept in tiles with its roads laid by features in place of its
+// own (Features), Roads their network: what the ground is baked anew over (Reground) once a
+// game builds a road or razes one.
+func (m Map) Retold(features []mapfile.Feature) (Map, error) {
+	l := m.level
+	if l == nil {
+		return m, errors.New("mosaic: the roads are told anew of a level kept in tiles")
 	}
 	bare, _ := m.unheld()
-	_, features = m.roadsOf(l, features, bare)
+	opens, features := m.roadsOf(l, features, bare)
 	n, err := networkOf(l, features)
 	if err != nil {
-		return nil, fmt.Errorf("mosaic: %w", err)
+		return m, fmt.Errorf("mosaic: %w", err)
 	}
-	return n, nil
+	m.Roads, m.opens, m.opened = n, opens, true
+	return m, nil
 }
 
 // laid are the tiles a window is laid with, from lo up to hi: its core, its reach round it and
@@ -278,8 +303,8 @@ func (k *baking) boardHeights(c0, r0, c1, r1 int) ([]tileHeights, error) {
 }
 
 // windowsOf bakes the windows named over the board they are laid with, held in memory, a few at
-// a time, their tiles' ground kept in dir
-func (k *baking) windowsOf(dir string, windows [][2]int, board *site.Board) error {
+// a time, their tiles' ground handed to keep
+func (k *baking) windowsOf(windows [][2]int, board *site.Board, keep keeper) error {
 	next := make(chan [2]int, len(windows))
 	for _, w := range windows {
 		next <- w
@@ -292,7 +317,7 @@ func (k *baking) windowsOf(dir string, windows [][2]int, board *site.Board) erro
 			g.over(board)
 			g.beds = k.beds
 			for w := range next {
-				if err := k.window(g, w[0], w[1], dir); err != nil {
+				if err := k.window(g, w[0], w[1], keep); err != nil {
 					k.mu.Lock()
 					k.err = cmp.Or(k.err, err)
 					k.mu.Unlock()

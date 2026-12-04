@@ -643,3 +643,75 @@ func TestTheGroundPastACoastlineIsTheSeasWhereOnlyTheGroundFromAfarTellsIt(t *te
 		t.Fatalf("a mesh read tells %.2f m there, want its own %.2f", h, fine(sea.X, sea.Y))
 	}
 }
+
+// TestATileToldAnewIsReadInPlaceOfTheLevelsOwn tells the first tile anew, its finest mesh five
+// metres higher, and then the ground from afar's: the meshes read there are the told tile's at
+// once, a height read through them, those they stand in for let go as a frame begins, a mesh
+// asked for after read from it; the ground from afar's told from the next frame on; told none,
+// each reads the level's own again to the word.
+func TestATileToldAnewIsReadInPlaceOfTheLevelsOwn(t *testing.T) {
+	g, err := New(keepLevel(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	fineAt := unit{0, 0, false, 0}
+	read(t, g, fineAt)
+	read(t, g, unit{1, 0, false, 0})
+	kept := slices.Clone(g.meshesOf(fineAt, 1)[0].words)
+	raised, lowered := plane(5), plane(-3)
+	box := geom.NewAABB(geom.Vec{}, geom.NewVec(256, 256))
+	told := &mapfile.Ground{Step: step, Meshes: []mapfile.GroundMesh{
+		square(box, geom.Vec{}, raised, 2, 3),
+		square(box, geom.Vec{}, lowered, 4, 4),
+	}}
+	check := func(what string, p geom.Vec, want func(x, y float32) float32) {
+		t.Helper()
+		if got := g.HeightAt(p); !near(got, want(p.X, p.Y)) {
+			t.Errorf("%s: the ground at %v %v, want %v", what, p, got, want(p.X, p.Y))
+		}
+	}
+	if err := g.Patch(0, 0, 0, told); err != nil {
+		t.Fatal(err)
+	}
+	check("the first tile told anew", geom.NewVec(100, 50), raised)
+	check("the first tile told anew", geom.NewVec(300, 50), fine)
+	if len(g.retired) != 1 {
+		t.Errorf("%d meshes waiting to be let go, want the one read there", len(g.retired))
+	}
+	g.retire()
+	if len(g.retired) != 0 {
+		t.Errorf("%d meshes waiting to be let go after a frame began", len(g.retired))
+	}
+	read(t, g, unit{0, 0, true, 0})
+	if ws := g.meshesOf(unit{0, 0, true, 0}, 1)[0].words; !slices.Equal(ws,
+		told.Meshes[1].Vertices) {
+		t.Error("the strategic mesh asked for after is not the told tile's")
+	}
+	if err := g.Patch(0, 0, 0, nil); err != nil {
+		t.Fatal(err)
+	}
+	check("the first tile's own again", geom.NewVec(100, 50), fine)
+	if ws := g.meshesOf(fineAt, 1)[0].words; !slices.Equal(ws, kept) {
+		t.Error("the level's own mesh read again differs from the one first read")
+	}
+	g.forget(10)
+	check("from afar", geom.NewVec(100, 50), afar)
+	whole := geom.NewAABB(geom.NewVec(0, 0), geom.NewVec(512, 256))
+	farTold := &mapfile.Ground{Step: step, Meshes: []mapfile.GroundMesh{
+		square(whole, geom.Vec{}, raised, 5, 5),
+	}}
+	if err := g.Patch(3, 0, 0, farTold); err != nil {
+		t.Fatal(err)
+	}
+	check("from afar before a frame", geom.NewVec(100, 50), afar)
+	g.retire()
+	check("from afar told anew", geom.NewVec(400, 200), raised)
+	if g.afar == nil || len(g.afar.ranges) != 1 {
+		t.Errorf("the ground from afar joined anew %v, want its one mesh", g.afar)
+	}
+	if err := g.Patch(3, 0, 0, nil); err != nil {
+		t.Fatal(err)
+	}
+	g.retire()
+	check("from afar its own again", geom.NewVec(400, 200), afar)
+}

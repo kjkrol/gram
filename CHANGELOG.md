@@ -8,6 +8,14 @@
   the tube's inside; a headwall stands as high as the ground behind it.
 
 **Added**
+- `mosaic`, `topography`, `board/ground`: the ground of a level whose roads lie as bands is
+  baked anew in memory as a game changes its roads: the features they are laid by
+  (`mosaic.Map.Features`), the map told of them changed (`Map.Retold`), the tiles of the windows
+  a change reaches baked over them as a bake of the whole level would keep them
+  (`mosaic.Reground`; over the level's own roads its own tiles to the word), and drawn in place
+  of the level's own while the game runs (`topography.Write.Patch`, a `ground.Patcher`): a
+  height read through a tile told anew at once, the frame after drawing it and letting go of
+  what it stands in for.
 - `mosaic`, `topography`, `underground`, `board/mapfile`: in a level whose roads lie as bands a
   tunnel's floor is its road's, laid by the bake as a bridge's deck is: its lanes and their
   lines, its kerbs, pavements and verges, of the kinds and looks the road has outside, under

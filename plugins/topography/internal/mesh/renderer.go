@@ -274,6 +274,7 @@ func (r *Renderer) Compose(f *render.Frame, cam camera.Camera) {
 	s.side = b.BottomRight.X - b.TopLeft.X
 	s.fresh(grid.Len(), len(r.ground.steps))
 	s.top = grid.Ladder().Scales[lod.L4]
+	r.ground.retire()
 	r.ground.joinSteps(r.frame)
 	_, _, lined := r.lined()
 	r.takeLines()

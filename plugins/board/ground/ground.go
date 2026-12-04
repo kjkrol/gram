@@ -3,6 +3,7 @@ package ground
 import (
 	"github.com/kjkrol/aabbworld/geom"
 	"github.com/kjkrol/gram/plugins/board/cell"
+	"github.com/kjkrol/gram/plugins/board/mapfile"
 	"github.com/kjkrol/gram/plugins/world"
 )
 
@@ -49,4 +50,11 @@ type Surfaces interface {
 type Shaper interface {
 	Flatten(c cell.ID, h float32) bool
 	Grade(c cell.ID, corners []float32) bool
+}
+
+// Patcher is ground a level keeps in tiles (board/mapfile) whose tiles may be told anew while a
+// game runs: Patch has the tile of a tier at a column and row drawn from t in place of the
+// level's own, nil the level's own again.
+type Patcher interface {
+	Patch(tier, col, row int, t *mapfile.Ground) error
 }

@@ -233,7 +233,7 @@ func openGround(ground func(geom.Vec) float32, opens []opening) func(geom.Vec) f
 // openings are the open stretches of the level's tunnels: those found as its features were
 // read, or read anew of a level whose tiles carry its board
 func (m Map) openings(ground func(geom.Vec) float32) []opening {
-	if m.opens != nil || !m.bands || ground == nil {
+	if m.opened || m.opens != nil || !m.bands || ground == nil {
 		return m.opens
 	}
 	l := m.level

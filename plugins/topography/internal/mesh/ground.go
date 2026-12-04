@@ -56,7 +56,18 @@ type Ground struct {
 	// tick, a cell's middle by every unit stepping by it
 	found   [foundSlots]found
 	reading uint32
+	// the tiles told anew while the game runs, read in place of the level's own, and how many
+	// times each was, so a reading begun before is not kept; the meshes they stand in for, let
+	// go of their GPU's buffers as the next frame begins, and the coarsest step's tiles' meshes
+	// waiting for it
+	patched map[tileAt]*mapfile.Ground
+	patches map[tileAt]uint64
+	retired []*part
+	farNew  map[tileAt][]*part
 }
+
+// tileAt is a tile of a tier at a column and row
+type tileAt struct{ tier, col, row int }
 
 // foundSlots is how many heights a Ground keeps found, by foundBits of a hash of the place
 const (
@@ -89,6 +100,7 @@ type meshes struct {
 
 // part is a mesh read: what the GPU draws and what a height is read through
 type part struct {
+	from      tileAt
 	square    geom.AABB
 	reach     geom.AABB
 	low, high float32
@@ -118,7 +130,9 @@ func New(level *mapfile.File) (*Ground, error) {
 	g := &Ground{level: level, side: side, cols: int(f32.Ceil(level.Width / side)),
 		rows: int(f32.Ceil(level.Height / side)), read: map[unit]*meshes{},
 		asked: map[unit]bool{}, broken: map[unit]bool{}, jobs: make(chan unit, 4096),
-		steps: level.AfarTiers(), strays: level.AfarTolerances()}
+		steps: level.AfarTiers(), strays: level.AfarTolerances(),
+		patched: map[tileAt]*mapfile.Ground{}, patches: map[tileAt]uint64{},
+		farNew: map[tileAt][]*part{}}
 	g.changes, g.joins = make([]uint64, len(g.steps)), make([]stepJoin, len(g.steps))
 	for _, t := range g.strays[min(1, len(g.strays)):] {
 		g.stray = max(g.stray, t+g.strays[0])
@@ -231,6 +245,7 @@ func (g *Ground) heightAt(p geom.Vec) float32 {
 	}
 	best = nil
 	g.mu.Lock()
+	far := g.far
 	for k := 1; k < len(g.steps) && best == nil; k++ {
 		side := g.side * float32(int(1)<<g.steps[k-1])
 		if m := g.read[unit{int(p.X / side), int(p.Y / side), false, k}]; m != nil {
@@ -248,7 +263,7 @@ func (g *Ground) heightAt(p geom.Vec) float32 {
 			return h
 		}
 	}
-	for _, q := range g.far {
+	for _, q := range far {
 		if within(q.square, p) {
 			h, _ := q.heightAt(p)
 			return h
@@ -448,21 +463,18 @@ func (g *Ground) count() (read, asked int) {
 
 func (g *Ground) work() {
 	for u := range g.jobs {
-		tier := 0
-		if u.afar > 0 {
-			tier = g.steps[u.afar-1]
-		}
-		parts, err := g.parts(tier, u.col, u.row, func(m *mapfile.GroundMesh) bool {
-			switch {
-			case u.afar > 0:
-				return true
-			case u.coarse:
-				return lod.Level(m.Coarsest) >= lod.L4
-			}
-			return lod.Level(m.Finest) < lod.L4
-		})
+		at := g.tileOf(u)
+		g.mu.Lock()
+		patches := g.patches[at]
+		g.mu.Unlock()
+		parts, err := g.parts(at.tier, at.col, at.row, u.takes)
 		g.mu.Lock()
 		delete(g.asked, u)
+		if g.patches[at] != patches {
+			// told anew while it was read: asked again by a later frame
+			g.mu.Unlock()
+			continue
+		}
 		if err != nil {
 			g.broken[u] = true
 			log.Printf("topography: the ground from afar stands for a tile's: %v", err)
@@ -477,12 +489,37 @@ func (g *Ground) work() {
 	}
 }
 
-// parts are the meshes of a tile which takes, read
+// tileOf is the tile whose meshes u is
+func (g *Ground) tileOf(u unit) tileAt {
+	if u.afar > 0 {
+		return tileAt{g.steps[u.afar-1], u.col, u.row}
+	}
+	return tileAt{0, u.col, u.row}
+}
+
+// takes says whether u is drawn by a mesh of its tile
+func (u unit) takes(m *mapfile.GroundMesh) bool {
+	switch {
+	case u.afar > 0:
+		return true
+	case u.coarse:
+		return lod.Level(m.Coarsest) >= lod.L4
+	}
+	return lod.Level(m.Finest) < lod.L4
+}
+
+// parts are the meshes of a tile which takes, read: from what it was told anew, where it was
 func (g *Ground) parts(tier, col, row int, takes func(*mapfile.GroundMesh) bool) ([]*part,
 	error) {
-	t, err := g.level.GroundOf(tier, col, row)
-	if err != nil || t == nil {
-		return nil, err
+	at := tileAt{tier, col, row}
+	g.mu.Lock()
+	t, patched := g.patched[at]
+	g.mu.Unlock()
+	if !patched {
+		var err error
+		if t, err = g.level.GroundOf(tier, col, row); err != nil || t == nil {
+			return nil, err
+		}
 	}
 	var out []*part
 	for i := range t.Meshes {
@@ -490,17 +527,128 @@ func (g *Ground) parts(tier, col, row int, takes func(*mapfile.GroundMesh) bool)
 		if !takes(m) {
 			continue
 		}
-		if err := t.Read(i); err != nil {
-			return nil, fmt.Errorf("topography: the ground of tile %d %d_%d: %w", tier, col,
-				row, err)
+		if !patched {
+			if err := t.Read(i); err != nil {
+				return nil, fmt.Errorf("topography: the ground of tile %d %d_%d: %w", tier,
+					col, row, err)
+			}
 		}
-		p := &part{square: m.Square, words: m.Vertices, indices: m.Indices,
+		p := &part{from: at, square: m.Square, words: m.Vertices, indices: m.Indices,
 			tile: [4]float32{t.Origin.X, t.Origin.Y, t.Step, float32(m.Base)}}
 		p.measure(t, m)
-		m.Vertices, m.Indices = nil, nil
+		if !patched {
+			m.Vertices, m.Indices = nil, nil
+		}
 		out = append(out, p)
 	}
 	return out, nil
+}
+
+// Patch has the tile of a tier at a column and row drawn from t in place of what the level
+// keeps there, nil what it keeps again: its meshes read are read anew at once, a height read
+// through them from then on, the coarsest step's drawn from the next frame on. t is not
+// changed after.
+func (g *Ground) Patch(tier, col, row int, t *mapfile.Ground) error {
+	at := tileAt{tier, col, row}
+	g.mu.Lock()
+	if t == nil {
+		delete(g.patched, at)
+	} else {
+		g.patched[at] = t
+	}
+	g.patches[at]++
+	patches := g.patches[at]
+	var units []unit
+	for u := range g.read {
+		if g.tileOf(u) == at {
+			units = append(units, u)
+		}
+	}
+	for u := range g.broken {
+		if g.tileOf(u) == at {
+			delete(g.broken, u)
+		}
+	}
+	g.mu.Unlock()
+	fresh := make([][]*part, len(units))
+	for i, u := range units {
+		var err error
+		if fresh[i], err = g.parts(tier, col, row, u.takes); err != nil {
+			return err
+		}
+	}
+	var far []*part
+	coarsest := len(g.steps) > 0 && tier == g.steps[len(g.steps)-1]
+	if coarsest {
+		var err error
+		far, err = g.parts(tier, col, row, func(*mapfile.GroundMesh) bool { return true })
+		if err != nil {
+			return err
+		}
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.patches[at] != patches {
+		// told anew again meanwhile, which reads them itself
+		return nil
+	}
+	for i, u := range units {
+		if m := g.read[u]; m != nil {
+			g.retired = append(g.retired, m.parts...)
+			m.parts = fresh[i]
+			if u.afar > 0 && u.afar < len(g.steps) {
+				g.changes[u.afar]++
+			}
+		}
+	}
+	if coarsest {
+		g.farNew[at] = far
+	}
+	g.reading++
+	return nil
+}
+
+// retire lets go of the GPU's buffers of the meshes a tile told anew stands in for and has the
+// coarsest step's tiles told anew drawn: called as a frame begins, before it takes any
+func (g *Ground) retire() {
+	g.mu.Lock()
+	retired := g.retired
+	g.retired = nil
+	fresh := g.farNew
+	if len(fresh) > 0 {
+		g.farNew = map[tileAt][]*part{}
+		far := make([]*part, 0, len(g.far))
+		for _, p := range g.far {
+			if _, ok := fresh[p.from]; ok {
+				retired = append(retired, p)
+				continue
+			}
+			far = append(far, p)
+		}
+		for _, parts := range fresh {
+			far = append(far, parts...)
+		}
+		slices.SortFunc(far, func(a, b *part) int {
+			return cmp.Or(cmp.Compare(a.from.row, b.from.row),
+				cmp.Compare(a.from.col, b.from.col),
+				cmp.Compare(a.square.TopLeft.Y, b.square.TopLeft.Y),
+				cmp.Compare(a.square.TopLeft.X, b.square.TopLeft.X))
+		})
+		g.far = far
+		g.reading++
+	}
+	g.mu.Unlock()
+	if len(fresh) > 0 {
+		if g.afar != nil {
+			g.afar.vertices.Release()
+			g.afar.drawn.Release()
+		}
+		g.afar = join(g.far, geom.NewVec(f32.Round(g.level.Width/2),
+			f32.Round(g.level.Height/2)))
+	}
+	for _, p := range retired {
+		p.release()
+	}
 }
 
 // measure finds what p's triangles cover and how low and high they lie

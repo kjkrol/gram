@@ -91,6 +91,8 @@ type Plugin struct {
 	ground *terrain.Renderer
 	hexes  *hexes.Ground
 	meshes *mesh.Renderer
+	// a level's ground kept in tiles, nil off a level's meshes
+	tiles *mesh.Ground
 	// how each kind of a mapped level's ground looks, made once the board's atlas is, its
 	// details laid as the painter's sheet was last baked (one more than its count; 0 none)
 	kinds   *render.Image
@@ -308,6 +310,7 @@ func NewPlugin(worldPlugin *world.Plugin, boardPlugin *board.Plugin, lightPlugin
 			panic(err)
 		}
 		p.relief = irelief.Over(brd, ground, mapped)
+		p.tiles = ground
 	} else {
 		p.relief = irelief.New(brd, boardPlugin.Write().Board().Touch)
 	}

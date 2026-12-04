@@ -371,7 +371,7 @@ func (k *baking) windowOf(at geom.Vec) (int, int) {
 }
 
 // windows bakes every window, the rows shared among the workers, each window's tiles' ground
-// kept as it is done
+// kept in dir as it is done
 func (k *baking) windows(dir string) error {
 	var all sync.WaitGroup
 	rows := make(chan int, k.rows)
@@ -385,7 +385,7 @@ func (k *baking) windows(dir string) error {
 			g.beds = k.beds
 			for wy := range rows {
 				for wx := range k.cols {
-					if err := k.window(g, wx, wy, dir); err != nil {
+					if err := k.window(g, wx, wy, keptInto(dir)); err != nil {
 						k.mu.Lock()
 						k.err = cmp.Or(k.err, err)
 						k.mu.Unlock()
@@ -400,8 +400,9 @@ func (k *baking) windows(dir string) error {
 }
 
 // window lays a window's core in full with its reach on a plane of its own, finds the cells of
-// the game's anchored in its core and draws its sectors at each level baked
-func (k *baking) window(g *ground, wx, wy int, dir string) error {
+// the game's anchored in its core and draws its sectors at each level baked, each tile's ground
+// of its core handed to keep
+func (k *baking) window(g *ground, wx, wy int, keep keeper) error {
 	g.fresh()
 	lo := [2]int{max(wx*k.side-k.reach, 0), max(wy*k.side-k.reach, 0)}
 	hi := [2]int{min((wx+1)*k.side+k.reach, k.pcols), min((wy+1)*k.side+k.reach, k.prows)}
@@ -487,7 +488,7 @@ func (k *baking) window(g *ground, wx, wy int, dir string) error {
 				cmp.Compare(a.Square.TopLeft.X, b.Square.TopLeft.X),
 				cmp.Compare(a.Finest, b.Finest))
 		})
-		if err := mapfile.KeepGround(dir, 0, at[0], at[1], tile); err != nil {
+		if err := keep(at[0], at[1], tile); err != nil {
 			return err
 		}
 	}
@@ -498,6 +499,16 @@ func (k *baking) window(g *ground, wx, wy int, dir string) error {
 	}
 	k.mu.Unlock()
 	return nil
+}
+
+// keeper keeps a tile's ground of the finest tier a window baked
+type keeper func(col, row int, tile *mapfile.Ground) error
+
+// keptInto keeps a tile's ground of the finest tier in the level in tiles in dir
+func keptInto(dir string) keeper {
+	return func(col, row int, tile *mapfile.Ground) error {
+		return mapfile.KeepGround(dir, 0, col, row, tile)
+	}
 }
 
 // lean lets a tile keep a sector's mesh of the standard scale only where it draws some of the

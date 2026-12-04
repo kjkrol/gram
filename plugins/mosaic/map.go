@@ -38,8 +38,10 @@ type Map struct {
 	bands         bool
 	on            *site.On
 	bare, bareFar func(at geom.Vec) float32
-	// the stretches of its tunnels' lines the ground does not cover, laid as roads in cuttings
-	opens []opening
+	// the stretches of its tunnels' lines the ground does not cover, laid as roads in cuttings,
+	// and whether they were told with the roads, not to be found in the level's own features
+	opens  []opening
+	opened bool
 }
 
 // choosing is the heights the ground's points are chosen by: the level's own, its coasts aside
