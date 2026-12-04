@@ -1,8 +1,10 @@
 package roads_test
 
 import (
+	"math"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -235,4 +237,66 @@ func sameTile(a, b *mapfile.Ground) bool {
 		}
 	}
 	return true
+}
+
+// TestMapped_ACurveRoundsItsCornerAndOneFoldedBackIsRefused lays a road in curves from the
+// field onto the level's road round a corner: one folded back round its corner is refused, its
+// bend named; with its end marked anew the window asks once the end is marked, not at the
+// corner; its line runs from its start onto the road's line nearer the corner than the straight
+// way, no piece turning more than 5°, and it is baked into the ground where it bends.
+func TestMapped_ACurveRoundsItsCornerAndOneFoldedBackIsRefused(t *testing.T) {
+	dir := bandsLevel(t)
+	f, rec := mappedField(t, dir)
+	f.start()
+	f.give(roads.Curved{On: true})
+	start, corner, back := geom.NewVec(200, 120), geom.NewVec(300, 120), geom.NewVec(250, 121)
+	f.give(roads.Mark{At: start})
+	f.give(roads.Mark{At: corner})
+	if ask, _, reason := f.roads.Says(); ask != "" {
+		t.Fatalf("the window asks %q at the corner (%q), want nothing till the end", ask, reason)
+	}
+	f.give(roads.Mark{At: back})
+	if _, _, ok := f.roads.Read(0).Estimate(1); ok {
+		t.Error("a curve folded back round its corner planned, want it refused")
+	}
+	if _, _, reason := f.roads.Says(); !strings.Contains(reason, "bends 0 m round") {
+		t.Errorf("the curve folded back refused for %q, want its bend named", reason)
+	}
+	// marked again, the end folded back is taken back
+	f.give(roads.Mark{At: back})
+	f.give(roads.Mark{At: geom.NewVec(300, 297)})
+	e, _, ok := f.roads.Read(0).Estimate(1)
+	end := geom.NewVec(300, 296)
+	if !ok || e.Line[0] != start || e.Line[len(e.Line)-1] != end {
+		t.Fatalf("the curve planned %v, want one from %v onto the road's line at %v", e.Line,
+			start, end)
+	}
+	if ask, _, reason := f.roads.Says(); ask != "Build the road?" {
+		t.Fatalf("the window asks %q at the curve's end, the reason %q", ask, reason)
+	}
+	nearest := float32(1e9)
+	for k, p := range e.Line {
+		d := p.Sub(corner)
+		nearest = min(nearest, float32(math.Sqrt(float64(d.X*d.X+d.Y*d.Y))))
+		if k < 2 {
+			continue
+		}
+		a, b := e.Line[k-1].Sub(e.Line[k-2]), p.Sub(e.Line[k-1])
+		turn := math.Abs(math.Remainder(math.Atan2(float64(b.Y), float64(b.X))-
+			math.Atan2(float64(a.Y), float64(a.X)), 2*math.Pi))
+		if turn > math.Pi/36 {
+			t.Errorf("the curve turns %.2f° at %v, want 5° at the most", turn*180/math.Pi,
+				e.Line[k-1])
+		}
+	}
+	// the straight way from the start to the end passes the corner 87 m off, the curve 51 m
+	if nearest > 60 {
+		t.Errorf("the curve passes the corner %.0f m off, want it bowed toward it", nearest)
+	}
+	f.give(roads.Build{})
+	f.ticks(2)
+	f.baked(rec, 0)
+	if g := rec.tiles[[2]int{1, 0}]; g == nil || !carriagewayNear(g, geom.NewVec(275, 164)) {
+		t.Errorf("the tile the curve bends in drawn %v, want its lanes laid round the bend", g)
+	}
 }

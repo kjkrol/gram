@@ -321,6 +321,20 @@ func (d *mapped) roadAt(at geom.Vec) (mapfile.Road, bool) {
 	return d.roads[best], true
 }
 
+// bends says why a road of a highway on a level may not run in the curves of the points
+// marked, every second point a corner: a curve tighter than twice the road's half; nil where
+// it may
+func (d *mapped) bends(marks []geom.Vec, highway string, level int) error {
+	least := 2 * d.wide(highway, site.Edit{Highway: highway, Level: level}.Tags())
+	for k := 1; k+1 < len(marks); k += 2 {
+		if r := tightest(marks[k-1], marks[k], marks[k+1]); r < least {
+			return fmt.Errorf("bends %.0f m round, where a %s bends %.0f m round at the least",
+				r, highway, least)
+		}
+	}
+	return nil
+}
+
 // estimate is a road of a highway laid along a line on a level, its bed laid as the ground
 // lies: its length, the earth it digs and raises and how high and how deep it stands; or why
 // it may not lie there

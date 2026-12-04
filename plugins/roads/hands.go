@@ -48,10 +48,12 @@ type hand struct {
 	stale   bool
 
 	// over a level whose roads lie as bands of their own: the points marked, met with the
-	// roads, the last leg aimed at aimAt, the line as drawn, the highway laid and its level; or
-	// the road picked to raze, where the hand razes
+	// roads, the last leg aimed at aimAt, whether every second point is a corner its curve
+	// rounds, the line as drawn, the highway laid and its level; or the road picked to raze,
+	// where the hand razes
 	line    []geom.Vec
 	aimAt   geom.Vec
+	curved  bool
 	drawn   []geom.Vec
 	highway string
 	level   int
@@ -88,6 +90,7 @@ func (p *Plugin) carryOut(d time.Duration) {
 		p.carryOutLines()
 	} else {
 		p.kinds.Drain(func(command.Issued[Kind]) {})
+		p.curves.Drain(func(command.Issued[Curved]) {})
 		p.razes.Drain(func(command.Issued[Raze]) {})
 		p.aims.Drain(func(i command.Issued[Aim]) { p.aim(p.handOf(i.Issuer), i.Command.At) })
 		p.marks.Drain(func(i command.Issued[Mark]) { p.mark(p.handOf(i.Issuer), i.Command.At) })

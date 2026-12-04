@@ -23,6 +23,9 @@
   word. `site.Edited` makes the edits to a level's features; `site.Estimate.Line` is a road of a
   line; `mosaic.Of` is a map of a level read, `Map.Banded` whether it lays its roads as bands;
   `mosaic/site.Profile` how a road laid along a line climbs.
+- `roads`: a road in hand over a level whose roads lie as bands runs in curves (`Curved`, the
+  kinds' window's Straight and Curved, `Plugin.Curving`): every second point marked a corner
+  the curve rounds, a curve tighter than twice the road's half refused; board/streets binds B.
 - `mosaic`, `topography`, `board/ground`: the ground of a level whose roads lie as bands is
   baked anew in memory as a game changes its roads: the features they are laid by
   (`mosaic.Map.Features`), the map told of them changed (`Map.Retold`), the tiles of the windows

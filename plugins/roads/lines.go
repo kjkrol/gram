@@ -3,6 +3,7 @@ package roads
 import (
 	"fmt"
 	"maps"
+	"math"
 	"slices"
 	"strings"
 	"time"
@@ -17,6 +18,7 @@ import (
 // their own: a road laid along a line through the points marked, or a road razed
 func (p *Plugin) carryOutLines() {
 	p.kinds.Drain(func(i command.Issued[Kind]) { p.choose(p.handOf(i.Issuer), i.Command.Name) })
+	p.curves.Drain(func(i command.Issued[Curved]) { p.curve(p.handOf(i.Issuer), i.Command.On) })
 	p.razes.Drain(func(i command.Issued[Raze]) { p.razeAt(p.handOf(i.Issuer), i.Command) })
 	p.aims.Drain(func(i command.Issued[Aim]) { p.aimLine(p.handOf(i.Issuer), i.Command.At) })
 	p.marks.Drain(func(i command.Issued[Mark]) { p.markLine(p.handOf(i.Issuer), i.Command.At) })
@@ -60,8 +62,29 @@ func (p *Plugin) choose(h *hand, name string) {
 	p.replanLine(h)
 }
 
+func (p *Plugin) curve(h *hand, on bool) {
+	if h.asked || h.curved == on {
+		return
+	}
+	h.curved = on
+	p.replanLine(h)
+}
+
 // laying reports whether a hand lays a road and is not asked about it
 func laying(h *hand) bool { return !h.razing && !h.asked }
+
+// cornered reports whether the next point a hand marks is a corner its curve rounds, which
+// snaps to no road
+func cornered(h *hand) bool { return h.curved && len(h.line)%2 == 1 }
+
+// whole reports whether the points a hand marked end its road: two or more, or in curves a
+// corner and an end after every point but the first
+func whole(h *hand) bool {
+	if h.curved {
+		return len(h.line) >= 3 && len(h.line)%2 == 1
+	}
+	return len(h.line) > 1
+}
 
 func (p *Plugin) aimLine(h *hand, at geom.Vec) {
 	if h.razing {
@@ -71,7 +94,10 @@ func (p *Plugin) aimLine(h *hand, at geom.Vec) {
 	if h.asked || len(h.line) == 0 {
 		return
 	}
-	to, _ := p.mapped.snapped(at)
+	to := at
+	if !cornered(h) {
+		to, _ = p.mapped.snapped(at)
+	}
 	if h.aimed && dist(to, h.aimAt) < 0.5 {
 		return
 	}
@@ -84,7 +110,10 @@ func (p *Plugin) markLine(h *hand, at geom.Vec) {
 		return
 	}
 	h.razing = false
-	pt, _ := p.mapped.snapped(at)
+	pt := at
+	if !cornered(h) {
+		pt, _ = p.mapped.snapped(at)
+	}
 	if n := len(h.line); n > 0 && dist(pt, h.line[n-1]) < snapEnd {
 		h.line = h.line[:n-1]
 	} else {
@@ -92,7 +121,7 @@ func (p *Plugin) markLine(h *hand, at geom.Vec) {
 	}
 	h.aimed = false
 	p.replanLine(h)
-	h.asked = h.planned && len(h.line) > 1
+	h.asked = h.planned && whole(h)
 }
 
 func (p *Plugin) razeAt(h *hand, cmd Raze) {
@@ -126,16 +155,22 @@ func (p *Plugin) replanLine(h *hand) {
 		e = site.Estimate{Line: h.razed.Path, Highway: h.razed.Highway,
 			Level: levelOf(h.razed.Tags), Razes: true, Length: lengthOf(h.razed.Path)}
 	default:
-		line := h.line
+		marks := h.line
 		if h.aimed {
-			line = append(slices.Clone(line), h.aimAt)
+			marks = append(slices.Clone(marks), h.aimAt)
 		}
+		line := lineOf(marks, h.curved)
 		h.drawn = line
 		if len(line) < 2 {
 			h.asked = false
 			return
 		}
-		e, err = p.mapped.estimate(line, p.highwayOf(h), h.level)
+		if h.curved {
+			err = p.mapped.bends(marks, p.highwayOf(h), h.level)
+		}
+		if err == nil {
+			e, err = p.mapped.estimate(line, p.highwayOf(h), h.level)
+		}
 	}
 	if err != nil {
 		h.fail(fmt.Errorf("the road %w", err))
@@ -164,7 +199,7 @@ func (p *Plugin) buildLine(h *hand) {
 		p.Res.Orders = append(p.Res.Orders,
 			Order{Issuer: h.issuer, Estimate: h.plan, Price: h.price})
 		*h = hand{issuer: h.issuer, way: -1, seen: h.seen, stale: true, highway: h.highway,
-			level: h.level}
+			level: h.level, curved: h.curved}
 	}
 }
 
@@ -212,4 +247,76 @@ func (p *Plugin) lineWords(h *hand) string {
 		fmt.Fprintf(&b, " Refused: %s.", strings.TrimSuffix(h.refused, "."))
 	}
 	return b.String()
+}
+
+// lineOf is the line of a road through the points marked: straight from point to point, or in
+// curves, every second point a corner its curve rounds and a last corner aimed at straight
+func lineOf(marks []geom.Vec, curved bool) []geom.Vec {
+	if !curved || len(marks) < 3 {
+		return slices.Clone(marks)
+	}
+	line := []geom.Vec{marks[0]}
+	k := 1
+	for ; k+1 < len(marks); k += 2 {
+		line = append(line, bowed(marks[k-1], marks[k], marks[k+1])[1:]...)
+	}
+	if k < len(marks) {
+		line = append(line, marks[k])
+	}
+	return line
+}
+
+// bendStep is how far a curve's way turns from one of its points to the next, radians: 4°, so
+// no piece of its line turns more than 5° from the one before
+const bendStep = math.Pi / 45
+
+// bowed is the curve from one point to another rounding a corner, a Bézier curve of the second
+// degree: its points where its way has turned by equal steps of at most bendStep
+func bowed(from, corner, to geom.Vec) []geom.Vec {
+	ax, ay := float64(corner.X-from.X), float64(corner.Y-from.Y)
+	bx, by := float64(to.X-corner.X), float64(to.Y-corner.Y)
+	a0 := math.Atan2(ay, ax)
+	turn := math.Remainder(math.Atan2(by, bx)-a0, 2*math.Pi)
+	if ax*ax+ay*ay == 0 || bx*bx+by*by == 0 || math.Abs(turn) < 1e-9 ||
+		math.Abs(turn) > math.Pi-1e-6 {
+		return []geom.Vec{from, to}
+	}
+	n := max(2, int(math.Ceil(math.Abs(turn)/bendStep)))
+	line := make([]geom.Vec, 0, n+1)
+	line = append(line, from)
+	for k := 1; k < n; k++ {
+		// where the way (1-t)·a + t·b points along phi
+		phi := a0 + turn*float64(k)/float64(n)
+		dx, dy := math.Cos(phi), math.Sin(phi)
+		ca, cb := ax*dy-ay*dx, bx*dy-by*dx
+		t := ca / (ca - cb)
+		u := 1 - t
+		line = append(line, geom.NewVec(
+			float32(u*u*float64(from.X)+2*u*t*float64(corner.X)+t*t*float64(to.X)),
+			float32(u*u*float64(from.Y)+2*u*t*float64(corner.Y)+t*t*float64(to.Y))))
+	}
+	return append(line, to)
+}
+
+// tightest is the least radius of the curve from one point to another rounding a corner,
+// metres: where its way (1-t)·a + t·b is shortest, its curvature |a×b| / (2|way|³) the most
+func tightest(from, corner, to geom.Vec) float32 {
+	ax, ay := float64(corner.X-from.X), float64(corner.Y-from.Y)
+	bx, by := float64(to.X-corner.X), float64(to.Y-corner.Y)
+	cross := math.Abs(ax*by - ay*bx)
+	switch {
+	case cross == 0 && ax*bx+ay*by < 0:
+		// the corner behind: the curve folds back on itself
+		return 0
+	case cross == 0:
+		return math.MaxFloat32
+	}
+	dx, dy := ax-bx, ay-by
+	t := 0.0
+	if l := dx*dx + dy*dy; l > 0 {
+		t = min(max((ax*dx+ay*dy)/l, 0), 1)
+	}
+	wx, wy := (1-t)*ax+t*bx, (1-t)*ay+t*by
+	way := math.Sqrt(wx*wx + wy*wy)
+	return float32(min(2*way*way*way/cross, math.MaxFloat32))
 }

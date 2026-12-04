@@ -116,6 +116,7 @@ type Plugin struct {
 	refusals command.Queue[Refuse]
 	levels   command.Queue[Levelling]
 	kinds    command.Queue[Kind]
+	curves   command.Queue[Curved]
 	razes    command.Queue[Raze]
 }
 
@@ -217,9 +218,26 @@ func (p *Plugin) Kinds() *ui.Element {
 			}}, Kind{Name: name})))
 		}
 	}
+	shape := func(label string, curved bool) ui.Part {
+		return ui.Share(1, ui.ButtonOf(text{p: p, say: func(h *hand) (string, bool) {
+			if h.curved == curved {
+				return "> " + label, laying(h)
+			}
+			return label, laying(h)
+		}}, Curved{On: curved}))
+	}
+	if p.mapped != nil {
+		rows = append(rows, ui.Fit(ui.Columns(shape("Straight", false), shape("Curved", true))))
+	}
 	return ui.WindowOf(text{p: p, say: func(h *hand) (string, bool) {
 		return "Kind of road", p.mapped != nil && laying(h)
 	}}, ui.Rows(rows...))
+}
+
+// Curving reports whether the road in a player's hand runs in curves (Curved).
+func (p *Plugin) Curving(id command.Issuer) bool {
+	h := p.handFor(id)
+	return h != nil && h.curved
 }
 
 // RazeWindow is the window asking a player whether to raze the road it picked, with what it is

@@ -36,6 +36,11 @@ type Levelling struct{ On bool }
 // the highway Name, a section of the level's table.
 type Kind struct{ Name string }
 
+// Curved has the road in a player's hand over a level whose roads lie as bands of their own run
+// straight from point to point or, On, in curves: every second point marked a corner the curve
+// rounds, the next the curve's end.
+type Curved struct{ On bool }
+
 // Raze points a player's RazeTool at the road under At, over a level whose roads lie as bands
 // of their own; where Pick, the road is to be razed, its player asked.
 type Raze struct {
@@ -54,6 +59,7 @@ func (Cancel) Command()    {}
 func (Refuse) Command()    {}
 func (Levelling) Command() {}
 func (Kind) Command()      {}
+func (Curved) Command()    {}
 func (Raze) Command()      {}
 
 var (
@@ -65,14 +71,15 @@ var (
 	_ command.Command = Refuse{}
 	_ command.Command = Levelling{}
 	_ command.Command = Kind{}
+	_ command.Command = Curved{}
 	_ command.Command = Raze{}
 )
 
 // Queues are the plugin's command queues: Aim, Mark, Piece, Build, Cancel, Refuse, Levelling,
-// Kind and Raze.
+// Kind, Curved and Raze.
 func (p *Plugin) Queues() []command.CommandQueue {
 	return []command.CommandQueue{&p.aims, &p.marks, &p.pieces, &p.builds, &p.cancels,
-		&p.refusals, &p.levels, &p.kinds, &p.razes}
+		&p.refusals, &p.levels, &p.kinds, &p.curves, &p.razes}
 }
 
 // DefaultBindings are Shift+R taking the road in hand and, while it is held, the cursor aiming
