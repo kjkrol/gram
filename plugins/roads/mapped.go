@@ -59,12 +59,16 @@ type mapped struct {
 	// the tiles drawn told anew, and the level's own read to tell a tile baked anew from them
 	told map[[2]int]*mapfile.Ground
 	kept map[[2]int]*mapfile.Ground
-	// the edits the features hold; whether the bake running is theirs; what a hand would make
-	// now, shown on the ground once baked (a projection), and the projection drawn, nil none
+	// the edits the features hold; whether the bake running is theirs; the edit a hand would
+	// make now, its ground baked before it is made (a projection), drawn once it is made; the
+	// projection whose bake runs and the last baked, nil none; whether the bake running is of
+	// the edit made last, drawn as soon as it is done
 	list       []site.Edit
 	committing bool
 	wanted     *projection
-	shown      *projection
+	running    *projection
+	ready      *projection
+	adopting   bool
 	// lays the cells of the level's roads anew on the board, and how many of the edits the
 	// cells it holds are of, laid one edit after another so a load lays them as the game did
 	retell func([]mapfile.Cell) error
@@ -72,12 +76,11 @@ type mapped struct {
 }
 
 // projection is the ground of an edit a hand would make over the edits a game made (base of
-// them): the squares baked anew, by tile, and the tiles drawn, merged over those told; the
-// board's cells are not laid for it, only once it is built
+// them), baked before it is made so that it is drawn at once when it is: the squares baked
+// anew, by tile; the board's cells are laid for it only once it is made
 type projection struct {
 	edit  site.Edit
 	base  int
-	baked map[[2]int]*mapfile.Ground
 	tiles map[[2]int]*mapfile.Ground
 }
 
@@ -124,12 +127,12 @@ func newMapped(l *mapfile.File, b mosaic.Baking) (*mapped, error) {
 }
 
 // restored has what the edits a game loaded reach baked anew, and every tile told anew before,
-// any bake running let go and any projection taken back, and the level's cells laid anew over
-// the roads of each edit in turn
+// any bake running and any projection let go, and the level's cells laid anew over the roads of
+// each edit in turn
 func (d *mapped) restored() {
 	d.edits, d.celled = -1, 0
 	d.bakes++
-	d.unshow()
+	d.wanted, d.ready, d.adopting = nil, nil, false
 }
 
 // edited has the features and their roads follow the edits, and what the edits not told yet
@@ -140,13 +143,15 @@ func (d *mapped) edited(edits []site.Edit) {
 		return
 	}
 	before := d.roads
-	adopted := d.adopts(edits)
+	adopted, adopting := d.adopts(edits, d.ready), d.adopts(edits, d.running)
 	d.features = site.Edited(d.own, edits)
 	d.roads, _ = (&mapfile.File{Features: d.features}).Network()
 	d.list = slices.Clone(edits)
 	switch {
 	case adopted:
-		d.adopt()
+		d.drawn(regrounded{tiles: d.ready.tiles})
+	case adopting:
+		d.adopting = true
 	case d.edits < 0 || d.edits > len(edits):
 		for _, e := range edits {
 			d.reach(touched(e.Line, d.ownRoads, d.roads)...)
@@ -161,108 +166,36 @@ func (d *mapped) edited(edits []site.Edit) {
 			d.reach(touched(e.Line, before, d.roads)...)
 		}
 	}
-	d.edits = len(edits)
+	d.edits, d.ready = len(edits), nil
 }
 
-// adopts reports whether the ground of the one edit added is the projection drawn, baked over
-// the edits before it with no bake of theirs waiting
-func (d *mapped) adopts(edits []site.Edit) bool {
+// adopts reports whether the ground of the one edit added is the projection p, baked over the
+// edits before it with no bake of theirs waiting
+func (d *mapped) adopts(edits []site.Edit, p *projection) bool {
 	return d.edits >= 0 && len(edits) == d.edits+1 && !d.waiting && !d.committing &&
-		d.shown.of(edits[d.edits], d.edits)
+		!d.adopting && p.of(edits[d.edits], d.edits)
 }
 
-// adopt has the tiles of the projection drawn told anew, no bake of theirs waited for: the
-// board's cells are laid by the next job
-func (d *mapped) adopt() {
-	shown := d.shown
-	for _, at := range sortedTiles(shown.tiles) {
-		t := shown.tiles[at]
-		own, err := d.ownTile(at)
-		if err != nil {
-			log.Printf("roads: the level's ground at %d_%d: %v", at[0], at[1], err)
-			continue
-		}
-		switch same := sameGround(own, t); {
-		case same && d.told[at] != nil:
-			d.patch(at, nil)
-			delete(d.told, at)
-		case !same:
-			d.patch(at, t)
-			d.told[at] = t
-		}
-	}
-	d.unshow()
-}
-
-// want has the ground of an edit a hand would make baked and drawn as soon as no bake of the
-// edits made waits, nil taking any projection back
+// want has the ground of an edit a hand would make baked as soon as no bake of the edits made
+// waits, nil none
 func (d *mapped) want(e *site.Edit) {
-	if e == nil {
+	switch {
+	case e == nil:
 		d.wanted = nil
-		d.unshow()
-		return
-	}
-	if !d.wanted.of(*e, len(d.list)) {
+	case !d.wanted.of(*e, len(d.list)):
 		d.wanted = &projection{edit: *e, base: len(d.list)}
 	}
 }
 
-// unshow takes the projection drawn back
-func (d *mapped) unshow() {
-	if d.shown == nil {
-		return
-	}
-	for _, at := range sortedTiles(d.shown.tiles) {
-		d.project(at, nil)
-	}
-	d.shown = nil
-}
-
-// projected has the projection a bake told drawn over the tiles told, the tiles a projection
-// before drew and this one does not drawn as told again; one of edits since made is let go
+// projected keeps the ground a bake told of an edit a hand would make, unless edits were made
+// since
 func (d *mapped) projected(r regrounded) {
-	p := r.projection
 	if r.err != nil {
 		log.Printf("roads: the ground of the road in hand not baked: %v", r.err)
 		return
 	}
-	if p.base != len(d.list) || d.wanted == nil {
-		return
-	}
-	p.baked, p.tiles = r.tiles, map[[2]int]*mapfile.Ground{}
-	for _, at := range sortedTiles(r.tiles) {
-		was, err := d.ownTile(at)
-		if err != nil {
-			log.Printf("roads: the level's ground at %d_%d: %v", at[0], at[1], err)
-			continue
-		}
-		if t, ok := d.told[at]; ok {
-			was = t
-		}
-		p.tiles[at] = mergedGround(was, r.tiles[at])
-	}
-	if d.shown != nil {
-		for _, at := range sortedTiles(d.shown.tiles) {
-			if p.tiles[at] == nil {
-				d.project(at, nil)
-			}
-		}
-	}
-	for _, at := range sortedTiles(p.tiles) {
-		d.project(at, p.tiles[at])
-	}
-	d.shown = p
-}
-
-// showing reports whether the projection drawn is of the road a hand plans now
-func (d *mapped) showing(e site.Estimate) bool {
-	return d.shown.of(site.Edit{Line: e.Line, Highway: e.Highway, Level: e.Level, Raze: e.Razes},
-		len(d.list))
-}
-
-func (d *mapped) project(at [2]int, t *mapfile.Ground) {
-	if d.patcher != nil {
-		d.patcher.Project(at[0], at[1], t)
+	if p := r.projection; p.base == len(d.list) {
+		p.tiles, d.ready = r.tiles, p
 	}
 }
 
@@ -325,14 +258,18 @@ func (d *mapped) reach(boxes ...geom.AABB) {
 	d.areas, d.waiting = append(d.areas, boxes...), true
 }
 
-// step has the tiles of a bake done drawn, and begins the next where edits wait for one
+// step has the tiles of a bake done drawn, and begins the next where edits wait for one, else
+// the bake of what a hand would make
 func (d *mapped) step() {
 	if d.bake != nil {
 		select {
 		case r := <-d.bake:
-			d.bake, d.committing = nil, false
+			adopting := d.adopting
+			d.bake, d.committing, d.running, d.adopting = nil, false, nil, false
 			switch {
 			case r.bake != d.bakes:
+			case adopting:
+				d.drawn(regrounded{tiles: r.tiles, err: r.err})
 			case r.projection != nil:
 				d.projected(r)
 			default:
@@ -353,11 +290,11 @@ func (d *mapped) step() {
 		d.bake = make(chan regrounded, 1)
 		go d.regrounded(d.bake, d.bakes, d.features, areas, nil, nil, slices.Clone(d.list),
 			d.celled)
-	case d.wanted != nil && !d.shown.of(d.wanted.edit, d.wanted.base):
+	case d.wanted != nil && !d.ready.of(d.wanted.edit, d.wanted.base):
 		d.bakes++
 		w := &projection{edit: d.wanted.edit, base: d.wanted.base}
 		features := site.Edited(d.own, append(slices.Clone(d.list), w.edit))
-		d.bake = make(chan regrounded, 1)
+		d.bake, d.running = make(chan regrounded, 1), w
 		go d.regrounded(d.bake, d.bakes, features, nil, d.roads, w, nil, 0)
 	}
 }

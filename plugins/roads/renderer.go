@@ -89,11 +89,11 @@ func (r *renderer) Publish() {
 	}
 	for _, o := range r.p.Res.Orders {
 		if e := o.Estimate; e.Line != nil {
-			fill, line := liesFill, liesLine
+			fill := liesFill
 			if e.Razes {
-				fill, line = razedFill, blockedLine
+				fill = razedFill
 			}
-			r.lineShown(b, e, e.Line, fill, line)
+			r.lineBand(b, e.Line, r.halfOf(e.Highway, e.Level), fill)
 			continue
 		}
 		r.moves = r.p.movesOf(o.Estimate, r.moves)
@@ -106,12 +106,8 @@ func (r *renderer) Publish() {
 func (r *renderer) lineHand(b *handed, h *hand) {
 	if h.razing {
 		if len(h.razed.Path) >= 2 {
-			e := site.Estimate{Line: h.razed.Path, Highway: h.razed.Highway,
-				Level: levelOf(h.razed.Tags), Razes: true}
-			if h.planned {
-				e = h.plan
-			}
-			r.lineShown(b, e, h.razed.Path, razedFill, blockedLine)
+			half := r.halfOf(h.razed.Highway, levelOf(h.razed.Tags))
+			r.lineBand(b, h.razed.Path, half, razedFill)
 		}
 		return
 	}
@@ -120,48 +116,13 @@ func (r *renderer) lineHand(b *handed, h *hand) {
 		fill, line = refusedFill, refusedLine
 	}
 	if len(h.drawn) >= 2 {
-		e := site.Estimate{Line: h.drawn, Highway: r.p.highwayOf(h), Level: h.level}
-		if h.planned {
-			e = h.plan
-		}
-		r.lineShown(b, e, h.drawn, fill, line)
+		r.lineBand(b, h.drawn, r.halfOf(r.p.highwayOf(h), h.level), fill)
 	}
 	for _, p := range h.line {
 		r.point(b, p, line)
 	}
 	if h.aimed && len(h.line) > 1 {
 		r.point(b, h.aimAt, aimedLine)
-	}
-}
-
-// edge lays a line between two points over the ground as it is drawn
-func (r *renderer) edge(b *handed, from, to geom.Vec, line color.RGBA) {
-	heights := r.p.board.Read(0).Heights()
-	var zf, zt float32
-	if heights != nil {
-		zf, zt = heights.At(from), heights.At(to)
-	}
-	b.edges = append(b.edges, edge{from: from, to: to, zf: zf, zt: zt, line: line})
-}
-
-// lineShown lays the band of a road a plan lays or razes along a line, filled; once the
-// ground shown is the plan's own, its edges alone
-func (r *renderer) lineShown(b *handed, e site.Estimate, line []geom.Vec, fill,
-	edges color.RGBA) {
-	half := r.halfOf(e.Highway, e.Level)
-	if !r.p.mapped.showing(e) {
-		r.lineBand(b, line, half, fill)
-		return
-	}
-	for k := 1; k < len(line); k++ {
-		from, to := line[k-1], line[k]
-		length := dist(from, to)
-		if length == 0 {
-			continue
-		}
-		n := geom.NewVec(-(to.Y-from.Y)/length*half, (to.X-from.X)/length*half)
-		r.edge(b, from.Sub(n), to.Sub(n), edges)
-		r.edge(b, from.Add(n), to.Add(n), edges)
 	}
 }
 

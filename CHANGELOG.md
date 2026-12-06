@@ -37,11 +37,9 @@
   take numbers the grid keeps free, each of the kind its geography names, kept in `Laid.Board`),
   and every unit under orders searches its route anew from where it stands, a goal whose cell
   went found again at its place. `mapfile.Cell.Kept` is a cell as a level's tiles keep it.
-- `roads`, `topography`, `board/ground`: a road laid out over a level whose roads lie as bands,
-  or picked to raze, is shown on the ground as it will lie before it is built: its ground baked
-  anew as though built and drawn in place of the tiles' (`topography.Write.Project`,
-  `ground.Patcher.Project`: drawn alone, no height under a unit changed), the band in hand then
-  its edges alone; built as shown, the tiles shown are told anew at once.
+- `roads`: the ground of a road laid out over a level whose roads lie as bands, or picked to
+  raze, is baked before it is built, so that once built it is drawn at once, or as soon as that
+  bake is done; till then the road in hand is drawn as its band alone.
 - `mosaic`, `topography`, `board/ground`: the ground of a level whose roads lie as bands is
   baked anew in memory as a game changes its roads: the features they are laid by
   (`mosaic.Map.Features`), the map told of them changed (`Map.Retold`), the squares a change

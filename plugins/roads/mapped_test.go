@@ -76,29 +76,11 @@ func bandsLevel(t *testing.T) string {
 }
 
 // recorder notes the tiles of the finest tier told anew, last as each was told (nil the
-// level's own), and those projected, last as each was (nil taken back), and has the topography
-// draw them
+// level's own), and has the topography draw them
 type recorder struct {
 	g     ground.Patcher
 	tiles map[[2]int]*mapfile.Ground
 	calls int
-	shown map[[2]int]*mapfile.Ground
-}
-
-func (r *recorder) Project(col, row int, t *mapfile.Ground) {
-	r.shown[[2]int{col, row}] = t
-	r.g.Project(col, row, t)
-}
-
-// projecting is the tiles projected and not taken back
-func (r *recorder) projecting() map[[2]int]*mapfile.Ground {
-	out := map[[2]int]*mapfile.Ground{}
-	for at, t := range r.shown {
-		if t != nil {
-			out[at] = t
-		}
-	}
-	return out
 }
 
 func (r *recorder) Patch(tier, col, row int, t *mapfile.Ground) error {
@@ -148,8 +130,7 @@ func mappedField(t *testing.T, dir string) (*field, *recorder) {
 		t.Fatal(err)
 	}
 	f.topo = topography.NewPlugin(f.w, f.board, nil, topography.Config{})
-	rec := &recorder{g: f.topo.Write(), tiles: map[[2]int]*mapfile.Ground{},
-		shown: map[[2]int]*mapfile.Ground{}}
+	rec := &recorder{g: f.topo.Write(), tiles: map[[2]int]*mapfile.Ground{}}
 	f.roads = roads.NewPlugin(f.w, f.board, roads.Config{Kind: "residential"}).
 		WithPatcher(rec)
 	if err := f.w.Carry(f.roads); err != nil {
@@ -172,13 +153,13 @@ func (f *field) baked(rec *recorder, before int) {
 	}
 }
 
-// projected ticks f, the road tool held, till some tile is projected
-func (f *field) projected(rec *recorder) {
+// bakedAhead ticks f, the road tool held, till the ground of the road in hand is baked
+func (f *field) bakedAhead() {
 	f.t.Helper()
 	deadline := time.Now().Add(time.Minute)
-	for len(rec.projecting()) == 0 {
+	for !f.roads.BakedAhead() {
 		if time.Now().After(deadline) {
-			f.t.Fatal("the road in hand never shown on the ground")
+			f.t.Fatal("the ground of the road in hand never baked")
 		}
 		f.give(roads.Held{})
 		time.Sleep(5 * time.Millisecond)
@@ -329,9 +310,7 @@ func TestMapped_ARoadBuiltIsBakedIntoTheGroundAndRazedLeavesTheLevelsOwn(t *test
 			t.Errorf("the tile %v told anew once the road is razed, want the level's own", at)
 		}
 	}
-	if got := f.kindAt(geom.NewVec(300, 220)); got != "ground" {
-		t.Errorf("the road razed's line lies in a cell of %q, want the ground's", got)
-	}
+	f.celled(geom.NewVec(300, 220), "ground")
 }
 
 // sameTile reports whether two tiles keep the same ground to the word
@@ -446,51 +425,44 @@ func TestMapped_ARoadBendsThroughThePointsMarkedAfterItsEnds(t *testing.T) {
 	f.celled(bend, "road")
 }
 
-// TestMapped_ARoadInHandIsShownOnTheGroundAndBuiltAsShown lays a road out from the field onto
-// the level's road: its ground is projected where its lanes run before any tile is told anew or
-// any cell laid; built, the tiles shown are told anew as they were within two ticks, no bake
-// waited for, the projection is taken back and the cells follow; a road laid out, its window
-// cancelled and the tool put down, takes its projection back.
-func TestMapped_ARoadInHandIsShownOnTheGroundAndBuiltAsShown(t *testing.T) {
+// TestMapped_ARoadInHandIsBakedAheadAndDrawnOnlyOnceBuilt lays a road out from the field onto
+// the level's road: its ground is baked while it is in hand, no tile drawn anew and no cell
+// laid; built, its lanes are drawn within two ticks, no bake waited for, and the cells follow.
+// A road built while its ground is still baked waits for no bake of its own.
+func TestMapped_ARoadInHandIsBakedAheadAndDrawnOnlyOnceBuilt(t *testing.T) {
 	dir := bandsLevel(t)
 	f, rec := mappedField(t, dir)
 	f.start()
 	f.give(roads.Mark{At: geom.NewVec(300, 150)})
 	f.give(roads.Mark{At: geom.NewVec(300, 297)})
-	f.projected(rec)
-	f.give(roads.Done{})
-	shown := rec.projecting()
-	if got := f.kindAt(geom.NewVec(300, 220)); got != "ground" {
-		t.Errorf("the road in hand's line lies in a cell of %q before it is built", got)
-	}
+	f.bakedAhead()
 	if rec.calls != 0 {
 		t.Errorf("%d tiles told anew before the road is built", rec.calls)
 	}
-	if g := shown[[2]int{1, 0}]; g == nil || !carriagewayNear(g, geom.NewVec(300, 220)) {
-		t.Errorf("the tile the road runs in projected %v, want its lanes laid", g)
+	if got := f.kindAt(geom.NewVec(300, 220)); got != "ground" {
+		t.Errorf("the road in hand's line lies in a cell of %q before it is built", got)
 	}
+	f.give(roads.Done{})
 	f.give(roads.Build{})
 	f.ticks(2)
-	if len(rec.tiles) != len(shown) {
-		t.Errorf("%d tiles told anew two ticks after the road is built, want the %d shown",
-			len(rec.tiles), len(shown))
-	}
-	for at, g := range shown {
-		if !sameTile(rec.tiles[at], g) {
-			t.Errorf("the tile %v told otherwise than it was shown", at)
-		}
-	}
-	if left := rec.projecting(); len(left) != 0 {
-		t.Errorf("the tiles %d still projected once the road is built", len(left))
+	if g := rec.tiles[[2]int{1, 0}]; g == nil || !carriagewayNear(g, geom.NewVec(300, 220)) {
+		t.Errorf("the tile the road runs in drawn %v two ticks after it is built, want its "+
+			"lanes laid", g)
 	}
 	f.celled(geom.NewVec(300, 220), "road")
 
+	calls := rec.calls
 	f.give(roads.Mark{At: geom.NewVec(150, 150)})
 	f.give(roads.Mark{At: geom.NewVec(150, 297)})
-	f.projected(rec)
-	f.give(roads.Cancel{})
-	f.ticks(40)
-	if left := rec.projecting(); len(left) != 0 {
-		t.Errorf("the tiles %d still projected once the road in hand is put down", len(left))
+	f.give(roads.Done{})
+	f.give(roads.Build{})
+	f.ticks(2)
+	if f.roads.Waiting() {
+		t.Error("a road built while its ground is baked ahead waits for a bake of its own")
 	}
+	f.baked(rec, calls)
+	if g := rec.tiles[[2]int{0, 0}]; g == nil || !carriagewayNear(g, geom.NewVec(150, 220)) {
+		t.Errorf("the tile the second road runs in drawn %v, want its lanes laid", g)
+	}
+	f.celled(geom.NewVec(150, 220), "road")
 }

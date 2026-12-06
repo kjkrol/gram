@@ -34,8 +34,7 @@
 // read, a step's rise from middle to middle; nothing of it is worked out, seeded, shaped or
 // saved. A tile of it may be told anew while the game runs ([Write.Patch], the Write a
 // ground.Patcher: a road built or razed), a height read through it at once and the frame after
-// drawing it, and told none the level's own again; or drawn in place of what is told while the
-// heights stay ([Write.Project]: a road in hand shown on the ground before it is built).
+// drawing it, and told none the level's own again.
 //
 // # Cage
 //

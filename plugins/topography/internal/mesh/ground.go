@@ -64,9 +64,6 @@ type Ground struct {
 	patches map[tileAt]uint64
 	retired []*part
 	farNew  map[tileAt][]*part
-	// the tiles drawn in place of what is read while a game shows a change it may make, no
-	// height read through them
-	projected map[tileAt]*mapfile.Ground
 }
 
 // tileAt is a tile of a tier at a column and row
@@ -95,21 +92,10 @@ type unit struct {
 	afar     int
 }
 
-// meshes are the meshes of a unit read, those drawn in their place while its tile is projected,
-// and the frame they were last drawn in
+// meshes are the meshes of a unit read, and the frame they were last drawn in
 type meshes struct {
-	parts     []*part
-	shown     []*part
-	projected bool
-	used      uint64
-}
-
-// drawn is the meshes of a unit drawn: those projected over its tile where it is
-func (m *meshes) drawn() []*part {
-	if m.projected {
-		return m.shown
-	}
-	return m.parts
+	parts []*part
+	used  uint64
 }
 
 // part is a mesh read: what the GPU draws and what a height is read through
@@ -146,7 +132,7 @@ func New(level *mapfile.File) (*Ground, error) {
 		asked: map[unit]bool{}, broken: map[unit]bool{}, jobs: make(chan unit, 4096),
 		steps: level.AfarTiers(), strays: level.AfarTolerances(),
 		patched: map[tileAt]*mapfile.Ground{}, patches: map[tileAt]uint64{},
-		farNew: map[tileAt][]*part{}, projected: map[tileAt]*mapfile.Ground{}}
+		farNew: map[tileAt][]*part{}}
 	g.changes, g.joins = make([]uint64, len(g.steps)), make([]stepJoin, len(g.steps))
 	for _, t := range g.strays[min(1, len(g.strays)):] {
 		g.stray = max(g.stray, t+g.strays[0])
@@ -344,7 +330,7 @@ func (g *Ground) meshesOf(u unit, frame uint64) []*part {
 		return nil
 	}
 	m.used = frame
-	return m.drawn()
+	return m.parts
 }
 
 // meshesRead is the meshes of u read and whether they are, marked drawn in frame
@@ -356,7 +342,7 @@ func (g *Ground) meshesRead(u unit, frame uint64) ([]*part, bool) {
 		return nil, false
 	}
 	m.used = frame
-	return m.drawn(), true
+	return m.parts, true
 }
 
 // strategic is the box of tiles whose meshes at the strategic scale are read, the least column
@@ -385,9 +371,6 @@ func (g *Ground) forget(frame uint64) {
 	for u, m := range g.read {
 		if m.used < frame {
 			for _, p := range m.parts {
-				p.release()
-			}
-			for _, p := range m.shown {
 				p.release()
 			}
 			delete(g.read, u)
@@ -482,16 +465,12 @@ func (g *Ground) work() {
 	for u := range g.jobs {
 		at := g.tileOf(u)
 		g.mu.Lock()
-		patches, projected := g.patches[at], g.projected[at]
+		patches := g.patches[at]
 		g.mu.Unlock()
 		parts, err := g.parts(at.tier, at.col, at.row, u.takes)
-		var shown []*part
-		if err == nil && projected != nil {
-			shown = partsOf(projected, at, true, u.takes)
-		}
 		g.mu.Lock()
 		delete(g.asked, u)
-		if g.patches[at] != patches || g.projected[at] != projected {
+		if g.patches[at] != patches {
 			// told anew while it was read: asked again by a later frame
 			g.mu.Unlock()
 			continue
@@ -500,7 +479,7 @@ func (g *Ground) work() {
 			g.broken[u] = true
 			log.Printf("topography: the ground from afar stands for a tile's: %v", err)
 		} else {
-			g.read[u] = &meshes{parts: parts, shown: shown, projected: projected != nil}
+			g.read[u] = &meshes{parts: parts}
 			g.reading++
 			if u.afar > 0 && u.afar < len(g.steps) {
 				g.changes[u.afar]++
@@ -536,44 +515,33 @@ func (g *Ground) parts(tier, col, row int, takes func(*mapfile.GroundMesh) bool)
 	g.mu.Lock()
 	t, patched := g.patched[at]
 	g.mu.Unlock()
-	if patched {
-		return partsOf(t, at, true, takes), nil
-	}
-	t, err := g.level.GroundOf(tier, col, row)
-	if err != nil || t == nil {
-		return nil, err
-	}
-	for i := range t.Meshes {
-		if !takes(&t.Meshes[i]) {
-			continue
-		}
-		if err := t.Read(i); err != nil {
-			return nil, fmt.Errorf("topography: the ground of tile %d %d_%d: %w", tier, col,
-				row, err)
+	if !patched {
+		var err error
+		if t, err = g.level.GroundOf(tier, col, row); err != nil || t == nil {
+			return nil, err
 		}
 	}
-	return partsOf(t, at, false, takes), nil
-}
-
-// partsOf are the meshes of a tile which takes, read: their words let go of where the tile is
-// the level's own, kept where it was told
-func partsOf(t *mapfile.Ground, at tileAt, told bool, takes func(*mapfile.GroundMesh) bool,
-) []*part {
 	var out []*part
 	for i := range t.Meshes {
 		m := &t.Meshes[i]
 		if !takes(m) {
 			continue
 		}
+		if !patched {
+			if err := t.Read(i); err != nil {
+				return nil, fmt.Errorf("topography: the ground of tile %d %d_%d: %w", tier,
+					col, row, err)
+			}
+		}
 		p := &part{from: at, square: m.Square, words: m.Vertices, indices: m.Indices,
 			tile: [4]float32{t.Origin.X, t.Origin.Y, t.Step, float32(m.Base)}}
 		p.measure(t, m)
-		if !told {
+		if !patched {
 			m.Vertices, m.Indices = nil, nil
 		}
 		out = append(out, p)
 	}
-	return out
+	return out, nil
 }
 
 // Patch has the tile of a tier at a column and row drawn from t in place of what the level
@@ -638,44 +606,6 @@ func (g *Ground) Patch(tier, col, row int, t *mapfile.Ground) error {
 	}
 	g.reading++
 	return nil
-}
-
-// Project has the tile of a level's finest tier at a column and row drawn from t in place of
-// what is read there, its heights read as before; nil draws what is read again. t is not
-// changed after.
-func (g *Ground) Project(col, row int, t *mapfile.Ground) {
-	at := tileAt{0, col, row}
-	g.mu.Lock()
-	if t == nil {
-		delete(g.projected, at)
-	} else {
-		g.projected[at] = t
-	}
-	var units []unit
-	for u := range g.read {
-		if g.tileOf(u) == at {
-			units = append(units, u)
-		}
-	}
-	g.mu.Unlock()
-	fresh := make([][]*part, len(units))
-	if t != nil {
-		for i, u := range units {
-			fresh[i] = partsOf(t, at, true, u.takes)
-		}
-	}
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	if g.projected[at] != t {
-		// projected anew meanwhile, which reads them itself
-		return
-	}
-	for i, u := range units {
-		if m := g.read[u]; m != nil {
-			g.retired = append(g.retired, m.shown...)
-			m.shown, m.projected = fresh[i], t != nil
-		}
-	}
 }
 
 // retire lets go of the GPU's buffers of the meshes a tile told anew stands in for and has the

@@ -26,6 +26,16 @@ func (p *Plugin) Says() (ask, estimate, reason string) {
 	return ask, estimate, reason
 }
 
+// BakedAhead reports whether the ground of the road in hand is baked, to be drawn at once when
+// it is built.
+func (p *Plugin) BakedAhead() bool {
+	d := p.mapped
+	return d.wanted != nil && d.ready.of(d.wanted.edit, d.wanted.base)
+}
+
+// Waiting reports whether roads built or razed wait for their ground to be baked anew.
+func (p *Plugin) Waiting() bool { return p.mapped.waiting }
+
 // Bends is what the window of a road laid out says now: its title and its estimate, each empty
 // where nothing is said.
 func (p *Plugin) Bends() (title, estimate string) {

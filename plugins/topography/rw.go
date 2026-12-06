@@ -70,15 +70,6 @@ func (w *Write) Patch(tier, col, row int, t *mapfile.Ground) error {
 	return w.p.tiles.Patch(tier, col, row, t)
 }
 
-// Project has the tile of a level's finest tier at a column and row drawn from t in place of
-// what it draws there, nil what it drew again, a height read as before: a change a game may make
-// shown before it is made. Off a level's meshes it does nothing.
-func (w *Write) Project(col, row int, t *mapfile.Ground) {
-	if w.p.tiles != nil {
-		w.p.tiles.Project(col, row, t)
-	}
-}
-
 // Grade puts the cell c's corners at corners, in CellOutline's order, the ground round them
 // following within the Shaping's MaxStep, and reports whether they stand so. Nothing moves
 // where a road would be left lying as Transport Tycoon would not lay it.

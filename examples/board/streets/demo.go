@@ -100,9 +100,9 @@ func main() {
 			"him, WSAD walking him then. Shift+R takes a road in hand: 1 to 6 or the window " +
 			"choose its kind, a click marks its start and another its end, a road met joined, " +
 			"then every click a point it bends through, a click on a point taking it back; " +
-			"the road laid out is shown on the ground as it will lie a moment after the cursor " +
-			"stops, OK or Enter asks whether to build it, and Build lays it as shown at once, " +
-			"the walkers sent finding their ways along it from then on, those under way too. " +
+			"OK or Enter asks whether to build the road laid out, and Build lays it at once, " +
+			"its ground baked while it was in hand, the walkers sent finding their ways along " +
+			"it from then on, those under way too. " +
 			"Shift+X razes the road clicked. The " +
 			"cursor at an edge scrolls the camera, in a corner turns it, a right drag with " +
 			"nobody selected moves the map, = and - draw it in and out; ~ shows the sectors' " +

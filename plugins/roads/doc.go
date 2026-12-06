@@ -49,14 +49,14 @@
 // it at the next step. What was built and razed is kept in Resources.Edits and saved with the
 // game; once built or razed, or once a game is loaded, the ground of the squares it reaches is
 // baked anew on a goroutine of its own as the level was baked (Config.Baking) and drawn a moment
-// later on the ground [Plugin.WithPatcher] gives (the topography's Write). A road laid out and
-// planned, or picked to raze and asked about, is baked so before it is built and drawn on that
-// ground (projected: drawn alone, no height under a unit changed), the newest one a hand lays out
-// at a time, its band then its edges alone; built as shown, its ground is told anew at once, no
-// bake waited for. The level's cells are laid anew over the roads of each road built and razed in
-// turn, never for a road in hand (mosaic's Regrounding.Cells, the board's Write.Retell), a load
-// laying them as the game did: whoever is sent across the board from then on finds its way along
-// the roads built, and none along those razed.
+// later on the ground [Plugin.WithPatcher] gives (the topography's Write). The ground of a road
+// laid out and planned, or picked to raze and asked about, is baked so before it is built, one
+// at a time, and drawn only once it is: till then the road in hand is its band alone; built, its
+// ground is drawn at once, or as soon as that bake is done. The level's cells are laid anew over
+// the roads of each road built and razed in turn, never for a road in hand (mosaic's
+// Regrounding.Cells, the board's Write.Retell), a load laying them as the game did: whoever is
+// sent across the board from then on finds its way along the roads built, and none along those
+// razed.
 //
 // # Rules of the game
 //

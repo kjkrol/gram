@@ -2072,13 +2072,14 @@ a level's board (`Map.Lay`), counts it (`CensusOf`) and bakes its ground into th
   window laid), a road of 70 m meeting a street ~0.4 s; a load bakes what its edits reach
   (`touched` over the level's own roads and the loaded ones) and every tile told before it,
   whole, so a road the game had and the save has not is taken back. A road in
-  hand planned (or one picked to raze, asked) is baked the same way as a projection
-  (`mapped.want`, from `shownPlan`: the last order waiting first, so a Build between two steps
-  keeps it) once no bake of the edits waits, the newest only, and drawn by `Patcher.Project`
-  (the topography's mesh ground keeps the parts drawn apart from those a height is read
-  through); a Build of exactly it adopts its tiles (`adopts`: over the same edits, nothing of
-  theirs waiting or baking), else a bake as before. A projection of an older line is drawn till
-  the newer lands (the band follows the cursor at once).
+  hand laid out and planned (or one picked to raze, asked) is baked the same way before its
+  Build, never drawn (2026-12-06, the user: the band alone till it is built): `mapped.want` from
+  `planAhead`, the last order waiting first (a Build between two steps keeps it), else the hand
+  changed last while it is not aimed, its aim keeping what is wanted, so no line the cursor only
+  passes through is baked; once no bake of the edits waits, one at a time. A Build of exactly
+  it draws the tiles baked (`adopts` over `ready`: the same edits, nothing of theirs waiting or
+  baking) or the bake running of it as it ends (`adopting`), else a bake as before, after the
+  bake running ends (a bake is never cut short: `Regrounding` is one goroutine's at a time).
   The tool (2026-12-06, the user): its ends first, then points it bends through, a centripetal
   Catmull–Rom through them (an interpolating curve: with no preview a corner's control point
   could not be aimed), asked about at OK (`Done`), never at the second click. A hand was kept by
@@ -2090,8 +2091,8 @@ a level's board (`Map.Lay`), counts it (`CensusOf`) and bakes its ground into th
   (`Regrounding.Cells`: the ground's own as the level numbers them, their links to roads' cells
   stripped and laid again by `roadCells`; over the level's own roads its cells to the word, the
   widths in whole centimetres, `mapfile.Cell.Kept`), never a projection's (2026-12-06, the user:
-  the picture at once, the routes' refresh once built: a Build leaves `celled` behind and the
-  next job lays them, ~0.2 s), and `board.Write.Retell` lays them in turn (`celled`), so a load
+  the routes' refresh once built: a Build leaves `celled` behind and the next job lays them,
+  ~0.2 s), and `board.Write.Retell` lays them in turn (`celled`), so a load
   replays the game's numbering. The
   `Mosaic` grid is a `tiling` behind an atomic pointer (the frame and the lines' worker read it
   on other goroutines), keeps numbers free past a bands level's cells (1024 and a quarter of its

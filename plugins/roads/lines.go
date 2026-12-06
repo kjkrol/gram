@@ -268,27 +268,33 @@ func (p *Plugin) buildLine(h *hand) {
 	}
 }
 
-// shownPlan is what is shown on the ground before it is built or razed: the last road ordered
-// and not yet built, else what the hand changed last would build or raze, a road laid out and
-// planned or one picked to raze and asked about, neither refused; nil none
-func (p *Plugin) shownPlan() *site.Edit {
+// planAhead is the road whose ground is baked before it is built or razed, so that it is drawn
+// at once when it is: the last road ordered and not yet built, else what the hand changed last
+// would build as its points lay it out or raze once asked, neither refused; nil none. Kept is
+// true while that hand is aimed past its points: the road baked ahead stays the one before.
+func (p *Plugin) planAhead() (plan *site.Edit, kept bool) {
 	for i := len(p.Res.Orders) - 1; i >= 0; i-- {
 		if e := p.Res.Orders[i].Estimate; e.Line != nil {
-			return &site.Edit{Line: e.Line, Highway: e.Highway, Level: e.Level, Raze: e.Razes}
+			return &site.Edit{Line: e.Line, Highway: e.Highway, Level: e.Level,
+				Raze: e.Razes}, false
 		}
 	}
 	var last *hand
 	for _, h := range p.hands {
-		shown := h.planned && h.err == nil && h.refused == "" && (!h.razing || h.asked)
-		if shown && (last == nil || h.changed >= last.changed) {
+		if last == nil || h.changed >= last.changed {
 			last = h
 		}
 	}
-	if last == nil {
-		return nil
+	switch {
+	case last == nil:
+		return nil, false
+	case last.aimed:
+		return nil, laidOut(last)
+	case !last.planned || last.err != nil || last.refused != "" || last.razing && !last.asked:
+		return nil, false
 	}
 	e := last.plan
-	return &site.Edit{Line: e.Line, Highway: e.Highway, Level: e.Level, Raze: e.Razes}
+	return &site.Edit{Line: e.Line, Highway: e.Highway, Level: e.Level, Raze: e.Razes}, false
 }
 
 // sameLine reports whether b is the plan a was: its line, what it lays or razes and its earth
