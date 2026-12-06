@@ -150,6 +150,9 @@ func (t eventHandler) hold() {
 		if pl.in.over {
 			t.fire(pl, control.CursorOver{}, pl.in.last)
 		}
+		if pl.tool != "" {
+			t.fire(pl, control.ToolHeld{}, pl.in.last)
+		}
 	}
 }
 

@@ -113,10 +113,11 @@ type Plugin struct {
 	pieces   command.Queue[Piece]
 	builds   command.Queue[Build]
 	cancels  command.Queue[Cancel]
+	dones    command.Queue[Done]
+	helds    command.Queue[Held]
 	refusals command.Queue[Refuse]
 	levels   command.Queue[Levelling]
 	kinds    command.Queue[Kind]
-	curves   command.Queue[Curved]
 	razes    command.Queue[Raze]
 }
 
@@ -221,26 +222,19 @@ func (p *Plugin) Kinds() *ui.Element {
 			}}, Kind{Name: name})))
 		}
 	}
-	shape := func(label string, curved bool) ui.Part {
-		return ui.Share(1, ui.ButtonOf(text{p: p, say: func(h *hand) (string, bool) {
-			if h.curved == curved {
-				return "> " + label, laying(h)
-			}
-			return label, laying(h)
-		}}, Curved{On: curved}))
-	}
-	if p.mapped != nil {
-		rows = append(rows, ui.Fit(ui.Columns(shape("Straight", false), shape("Curved", true))))
-	}
 	return ui.WindowOf(text{p: p, say: func(h *hand) (string, bool) {
 		return "Kind of road", p.mapped != nil && laying(h)
 	}}, ui.Rows(rows...))
 }
 
-// Curving reports whether the road in a player's hand runs in curves (Curved).
-func (p *Plugin) Curving(id command.Issuer) bool {
-	h := p.handFor(id)
-	return h != nil && h.curved
+// Bending is the window of the road in a player's hand over a level whose roads lie as bands of
+// their own once its ends are marked: what it takes, and OK asking whether to build it (Done).
+func (p *Plugin) Bending() *ui.Element {
+	return ui.WindowOf(text{p: p, say: bendingText},
+		ui.LabelOf(text{p: p, say: bentText}),
+		ui.Label("A click bends it through the point clicked, a click on a point takes it back."),
+		ui.Button("OK", Done{}),
+	)
 }
 
 // RazeWindow is the window asking a player whether to raze the road it picked, with what it is

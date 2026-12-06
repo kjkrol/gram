@@ -20,7 +20,7 @@ var (
 	gradedLine  = color.RGBA{R: 200, G: 160, B: 60, A: 255}
 	blockedLine = color.RGBA{R: 230, G: 70, B: 50, A: 255}
 	razedFill   = color.RGBA{R: 230, G: 70, B: 50, A: 110}
-	cornerLine  = color.RGBA{R: 240, G: 240, B: 240, A: 200}
+	aimedLine   = color.RGBA{R: 240, G: 240, B: 240, A: 200}
 )
 
 // how long a piece of a band drawn along a road's line over a level whose roads lie as bands
@@ -126,18 +126,11 @@ func (r *renderer) lineHand(b *handed, h *hand) {
 		}
 		r.lineShown(b, e, h.drawn, fill, line)
 	}
-	marks := h.line
-	if h.aimed {
-		marks = append(marks[:len(marks):len(marks)], h.aimAt)
-	}
-	for k := 1; h.curved && k < len(marks); k += 2 {
-		r.edge(b, marks[k-1], marks[k], cornerLine)
-		if k+1 < len(marks) {
-			r.edge(b, marks[k], marks[k+1], cornerLine)
-		}
-	}
 	for _, p := range h.line {
 		r.point(b, p, line)
+	}
+	if h.aimed && len(h.line) > 1 {
+		r.point(b, h.aimAt, aimedLine)
 	}
 }
 

@@ -18,12 +18,26 @@ import (
 // their own: a road laid along a line through the points marked, or a road razed
 func (p *Plugin) carryOutLines() {
 	p.kinds.Drain(func(i command.Issued[Kind]) { p.choose(p.handOf(i.Issuer), i.Command.Name) })
-	p.curves.Drain(func(i command.Issued[Curved]) { p.curve(p.handOf(i.Issuer), i.Command.On) })
 	p.razes.Drain(func(i command.Issued[Raze]) { p.razeAt(p.handOf(i.Issuer), i.Command) })
 	p.aims.Drain(func(i command.Issued[Aim]) { p.aimLine(p.handOf(i.Issuer), i.Command.At) })
 	p.marks.Drain(func(i command.Issued[Mark]) { p.markLine(p.handOf(i.Issuer), i.Command.At) })
+	p.dones.Drain(func(i command.Issued[Done]) {
+		if h := p.handFor(i.Issuer); h != nil {
+			p.done(h)
+		}
+	})
 	p.pieces.Drain(func(command.Issued[Piece]) {})
+	for _, h := range p.hands {
+		if h.aimed && !h.asked && p.tick-h.aimTick > aimLapse {
+			h.aimed = false
+			p.replanLine(h)
+		}
+	}
 }
+
+// aimLapse is the ticks a point aimed at is kept with no aim after it: the cursor over a window
+// or off the picture
+const aimLapse = 3
 
 // highways are the highways a road in hand may lay: the Config's Kinds of the level's table, or
 // all of the table's by name
@@ -62,30 +76,11 @@ func (p *Plugin) choose(h *hand, name string) {
 	p.replanLine(h)
 }
 
-func (p *Plugin) curve(h *hand, on bool) {
-	if h.asked || h.curved == on {
-		return
-	}
-	h.curved = on
-	p.replanLine(h)
-}
-
 // laying reports whether a hand lays a road and is not asked about it
 func laying(h *hand) bool { return !h.razing && !h.asked }
 
-// cornered reports whether the next point a hand marks is a corner its curve rounds, which
-// snaps to no road
-func cornered(h *hand) bool { return h.curved && len(h.line)%2 == 1 }
-
-// whole reports whether the points a hand marked end its road: two or more, or in curves a
-// corner and an end after every point but the first
-func whole(h *hand) bool {
-	if h.curved {
-		return len(h.line) >= 3 && len(h.line)%2 == 1
-	}
-	return len(h.line) > 1
-}
-
+// aimLine aims a hand's road at a point: its end till the end is marked, then a point its curve
+// would run through, none over a point marked
 func (p *Plugin) aimLine(h *hand, at geom.Vec) {
 	if h.razing {
 		h.razing, h.razed = false, mapfile.Road{}
@@ -94,9 +89,17 @@ func (p *Plugin) aimLine(h *hand, at geom.Vec) {
 	if h.asked || len(h.line) == 0 {
 		return
 	}
+	h.aimTick = p.tick
 	to := at
-	if !cornered(h) {
+	switch {
+	case len(h.line) == 1:
 		to, _ = p.mapped.snapped(at)
+	case markedAt(h.line, at) >= 0:
+		if h.aimed {
+			h.aimed = false
+			p.replanLine(h)
+		}
+		return
 	}
 	if h.aimed && dist(to, h.aimAt) < 0.5 {
 		return
@@ -105,23 +108,88 @@ func (p *Plugin) aimLine(h *hand, at geom.Vec) {
 	p.replanLine(h)
 }
 
+// markLine marks a point of a hand's road: its start, its end, then every next one a point its
+// curve runs through, put among them where the road runs nearest it; a point marked again is
+// taken back, the end once no point of the curve is left, the start before the end is marked
 func (p *Plugin) markLine(h *hand, at geom.Vec) {
 	if h.asked {
 		return
 	}
 	h.razing = false
-	pt := at
-	if !cornered(h) {
-		pt, _ = p.mapped.snapped(at)
-	}
-	if n := len(h.line); n > 0 && dist(pt, h.line[n-1]) < snapEnd {
-		h.line = h.line[:n-1]
-	} else {
-		h.line = append(h.line, pt)
+	switch n := len(h.line); {
+	case n < 2:
+		pt, _ := p.mapped.snapped(at)
+		if n == 1 && dist(pt, h.line[0]) < snapEnd {
+			h.line = h.line[:0]
+		} else {
+			h.line = append(h.line, pt)
+		}
+	default:
+		switch k := markedAt(h.line, at); {
+		case k < 0:
+			h.line = slices.Insert(h.line, throughAt(h.line, at), at)
+		case k > 0 && k < n-1:
+			h.line = slices.Delete(h.line, k, k+1)
+		case k == 1 && n == 2:
+			h.line = h.line[:1]
+		}
 	}
 	h.aimed = false
 	p.replanLine(h)
-	h.asked = h.planned && whole(h)
+}
+
+// done asks a hand whose ends are marked whether to build its road as its points lay it out,
+// the point it was aimed at let go
+func (p *Plugin) done(h *hand) {
+	if !laidOut(h) {
+		return
+	}
+	if h.aimed {
+		h.aimed = false
+		p.replanLine(h)
+	}
+	h.asked = h.planned
+}
+
+// marks are the points a hand's road runs through: those marked, and the point aimed at, its
+// end till the end is marked, then one more its curve runs through
+func (h *hand) marks() []geom.Vec {
+	switch {
+	case !h.aimed:
+		return h.line
+	case len(h.line) < 2:
+		return append(slices.Clone(h.line), h.aimAt)
+	}
+	return slices.Insert(slices.Clone(h.line), throughAt(h.line, h.aimAt), h.aimAt)
+}
+
+// markedAt is the point of marks a point lies on, the nearest within a road end's reach; -1 for
+// none
+func markedAt(marks []geom.Vec, at geom.Vec) int {
+	best, nearest := -1, float32(snapEnd)
+	for k, m := range marks {
+		if l := dist(at, m); l < nearest {
+			best, nearest = k, l
+		}
+	}
+	return best
+}
+
+// throughAt is where among marks a point the road's curve runs through goes: after every point
+// the curve passes before it comes nearest the point, never before the start or past the end
+func throughAt(marks []geom.Vec, at geom.Vec) int {
+	c := curveOf(marks)
+	best, nearest := 0, float32(math.MaxFloat32)
+	for k := 0; k+1 < len(c.line); k++ {
+		if l := dist(at, closest(at, c.line[k], c.line[k+1])); l < nearest {
+			best, nearest = k, l
+		}
+	}
+	i := 1
+	for i < len(marks)-1 && c.marks[i] <= best {
+		i++
+	}
+	return i
 }
 
 func (p *Plugin) razeAt(h *hand, cmd Raze) {
@@ -155,21 +223,18 @@ func (p *Plugin) replanLine(h *hand) {
 		e = site.Estimate{Line: h.razed.Path, Highway: h.razed.Highway,
 			Level: levelOf(h.razed.Tags), Razes: true, Length: lengthOf(h.razed.Path)}
 	default:
-		marks := h.line
-		if h.aimed {
-			marks = append(slices.Clone(marks), h.aimAt)
-		}
-		line := lineOf(marks, h.curved)
-		h.drawn = line
-		if len(line) < 2 {
+		c := curveOf(h.marks())
+		h.drawn = c.line
+		if len(c.line) < 2 {
 			h.asked = false
 			return
 		}
-		if h.curved {
-			err = p.mapped.bends(marks, p.highwayOf(h), h.level)
-		}
-		if err == nil {
-			e, err = p.mapped.estimate(line, p.highwayOf(h), h.level)
+		highway := p.highwayOf(h)
+		if least := p.mapped.least(highway, h.level); c.tightest < least {
+			err = fmt.Errorf("bends %.0f m round, where a %s bends %.0f m round at the least",
+				c.tightest, highway, least)
+		} else {
+			e, err = p.mapped.estimate(c.line, highway, h.level)
 		}
 	}
 	if err != nil {
@@ -199,7 +264,7 @@ func (p *Plugin) buildLine(h *hand) {
 		p.Res.Orders = append(p.Res.Orders,
 			Order{Issuer: h.issuer, Estimate: h.plan, Price: h.price})
 		*h = hand{issuer: h.issuer, way: -1, seen: h.seen, stale: true, highway: h.highway,
-			level: h.level, curved: h.curved}
+			level: h.level}
 	}
 }
 
@@ -272,74 +337,112 @@ func (p *Plugin) lineWords(h *hand) string {
 	return b.String()
 }
 
-// lineOf is the line of a road through the points marked: straight from point to point, or in
-// curves, every second point a corner its curve rounds and a last corner aimed at straight
-func lineOf(marks []geom.Vec, curved bool) []geom.Vec {
-	if !curved || len(marks) < 3 {
-		return slices.Clone(marks)
-	}
-	line := []geom.Vec{marks[0]}
-	k := 1
-	for ; k+1 < len(marks); k += 2 {
-		line = append(line, bowed(marks[k-1], marks[k], marks[k+1])[1:]...)
-	}
-	if k < len(marks) {
-		line = append(line, marks[k])
-	}
-	return line
+// curve is the line of a road through points: straight from the first to the second, through
+// more a curve; where each point lies in it, and the least radius it bends round, metres
+type curve struct {
+	line     []geom.Vec
+	marks    []int
+	tightest float32
 }
 
-// bendStep is how far a curve's way turns from one of its points to the next, radians: 4°, so
-// no piece of its line turns more than 5° from the one before
+// bendStep is how far a curve's way turns from one of its points to the next at the most,
+// radians: 4°, so no piece of its line turns more than 5° from the one before
 const bendStep = math.Pi / 45
 
-// bowed is the curve from one point to another rounding a corner, a Bézier curve of the second
-// degree: its points where its way has turned by equal steps of at most bendStep
-func bowed(from, corner, to geom.Vec) []geom.Vec {
-	ax, ay := float64(corner.X-from.X), float64(corner.Y-from.Y)
-	bx, by := float64(to.X-corner.X), float64(to.Y-corner.Y)
-	a0 := math.Atan2(ay, ax)
-	turn := math.Remainder(math.Atan2(by, bx)-a0, 2*math.Pi)
-	if ax*ax+ay*ay == 0 || bx*bx+by*by == 0 || math.Abs(turn) < 1e-9 ||
-		math.Abs(turn) > math.Pi-1e-6 {
-		return []geom.Vec{from, to}
+// followStep is how far apart a curve is followed between two points it runs through, metres
+const followStep = 0.25
+
+// curveOf is the line of a road through marks: straight between two, through more a centripetal
+// Catmull–Rom curve, its ends' ways as though the marks ran on past them as far again; its
+// points where its way has turned by bendStep since the last, and the marks
+func curveOf(marks []geom.Vec) curve {
+	c := curve{tightest: math.MaxFloat32}
+	if len(marks) < 3 {
+		c.line = slices.Clone(marks)
+		for k := range marks {
+			c.marks = append(c.marks, k)
+		}
+		return c
 	}
-	n := max(2, int(math.Ceil(math.Abs(turn)/bendStep)))
-	line := make([]geom.Vec, 0, n+1)
-	line = append(line, from)
-	for k := 1; k < n; k++ {
-		// where the way (1-t)·a + t·b points along phi
-		phi := a0 + turn*float64(k)/float64(n)
-		dx, dy := math.Cos(phi), math.Sin(phi)
-		ca, cb := ax*dy-ay*dx, bx*dy-by*dx
-		t := ca / (ca - cb)
-		u := 1 - t
-		line = append(line, geom.NewVec(
-			float32(u*u*float64(from.X)+2*u*t*float64(corner.X)+t*t*float64(to.X)),
-			float32(u*u*float64(from.Y)+2*u*t*float64(corner.Y)+t*t*float64(to.Y))))
+	n := len(marks)
+	at := func(k int) vec64 {
+		switch {
+		case k < 0:
+			return v64(marks[0]).scale(2).sub(v64(marks[1]))
+		case k >= n:
+			return v64(marks[n-1]).scale(2).sub(v64(marks[n-2]))
+		}
+		return v64(marks[k])
 	}
-	return append(line, to)
+	c.line, c.marks = []geom.Vec{marks[0]}, []int{0}
+	// the last two points the curve was followed through, the way from the one to the other,
+	// how far the way turned since the last point kept, and whether it was followed at all
+	before, last := at(0), at(0)
+	way, turned, followed := 0.0, 0.0, false
+	for k := 0; k+1 < n; k++ {
+		a, b, cc, d := at(k-1), at(k), at(k+1), at(k+2)
+		t1 := knot(a, b)
+		t2 := t1 + knot(b, cc)
+		t3 := t2 + knot(cc, d)
+		steps := max(8, int(math.Ceil(b.sub(cc).length()/followStep)))
+		for s := 1; s <= steps; s++ {
+			p := cc
+			if s < steps {
+				p = spline(a, b, cc, d, t1, t2, t3, t1+(t2-t1)*float64(s)/float64(steps))
+			}
+			step := p.sub(last)
+			w := math.Atan2(step.y, step.x)
+			if followed {
+				c.tightest = min(c.tightest, radius(before, last, p))
+				turn := math.Abs(math.Remainder(w-way, 2*math.Pi))
+				if turned+turn > bendStep && s > 1 {
+					c.line = append(c.line, last.vec())
+					turned = 0
+				}
+				turned += turn
+			}
+			before, last, way, followed = last, p, w, true
+		}
+		c.line = append(c.line, cc.vec())
+		c.marks = append(c.marks, len(c.line)-1)
+		turned = 0
+	}
+	return c
 }
 
-// tightest is the least radius of the curve from one point to another rounding a corner,
-// metres: where its way (1-t)·a + t·b is shortest, its curvature |a×b| / (2|way|³) the most
-func tightest(from, corner, to geom.Vec) float32 {
-	ax, ay := float64(corner.X-from.X), float64(corner.Y-from.Y)
-	bx, by := float64(to.X-corner.X), float64(to.Y-corner.Y)
-	cross := math.Abs(ax*by - ay*bx)
-	switch {
-	case cross == 0 && ax*bx+ay*by < 0:
-		// the corner behind: the curve folds back on itself
-		return 0
-	case cross == 0:
+// knot is how far a centripetal Catmull–Rom curve's parameter runs from one point to the next
+func knot(a, b vec64) float64 { return math.Sqrt(max(b.sub(a).length(), 1e-6)) }
+
+// spline is the point at t of the centripetal Catmull–Rom curve from b (t1) to c (t2), a before
+// it (0) and d after it (t3)
+func spline(a, b, c, d vec64, t1, t2, t3, t float64) vec64 {
+	lerp := func(p, q vec64, ta, tb float64) vec64 {
+		return p.scale((tb - t) / (tb - ta)).add(q.scale((t - ta) / (tb - ta)))
+	}
+	a1, a2, a3 := lerp(a, b, 0, t1), lerp(b, c, t1, t2), lerp(c, d, t2, t3)
+	b1, b2 := lerp(a1, a2, 0, t2), lerp(a2, a3, t1, t3)
+	return lerp(b1, b2, t1, t2)
+}
+
+// radius is the radius of the circle through three points, metres; the most a float32 holds
+// for three in a line
+func radius(a, b, c vec64) float32 {
+	ab, ac := b.sub(a), c.sub(a)
+	cross := math.Abs(ab.x*ac.y - ab.y*ac.x)
+	if cross == 0 {
 		return math.MaxFloat32
 	}
-	dx, dy := ax-bx, ay-by
-	t := 0.0
-	if l := dx*dx + dy*dy; l > 0 {
-		t = min(max((ax*dx+ay*dy)/l, 0), 1)
-	}
-	wx, wy := (1-t)*ax+t*bx, (1-t)*ay+t*by
-	way := math.Sqrt(wx*wx + wy*wy)
-	return float32(min(2*way*way*way/cross, math.MaxFloat32))
+	r := ab.length() * c.sub(b).length() * ac.length() / (2 * cross)
+	return float32(min(r, math.MaxFloat32))
 }
+
+// vec64 is a point a curve is worked out with
+type vec64 struct{ x, y float64 }
+
+func v64(v geom.Vec) vec64 { return vec64{float64(v.X), float64(v.Y)} }
+
+func (a vec64) add(b vec64) vec64     { return vec64{a.x + b.x, a.y + b.y} }
+func (a vec64) sub(b vec64) vec64     { return vec64{a.x - b.x, a.y - b.y} }
+func (a vec64) scale(k float64) vec64 { return vec64{a.x * k, a.y * k} }
+func (a vec64) length() float64       { return math.Hypot(a.x, a.y) }
+func (a vec64) vec() geom.Vec         { return geom.NewVec(float32(a.x), float32(a.y)) }

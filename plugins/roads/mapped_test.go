@@ -5,6 +5,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -171,13 +172,26 @@ func (f *field) baked(rec *recorder, before int) {
 	}
 }
 
-// projected ticks f till some tile is projected
+// projected ticks f, the road tool held, till some tile is projected
 func (f *field) projected(rec *recorder) {
 	f.t.Helper()
 	deadline := time.Now().Add(time.Minute)
 	for len(rec.projecting()) == 0 {
 		if time.Now().After(deadline) {
 			f.t.Fatal("the road in hand never shown on the ground")
+		}
+		f.give(roads.Held{})
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+// celled ticks f till the board's cell at a place is of a kind
+func (f *field) celled(at geom.Vec, want string) {
+	f.t.Helper()
+	deadline := time.Now().Add(time.Minute)
+	for f.kindAt(at) != want {
+		if time.Now().After(deadline) {
+			f.t.Fatalf("the cell at %v never of %q, of %q still", at, want, f.kindAt(at))
 		}
 		f.ticks(1)
 		time.Sleep(5 * time.Millisecond)
@@ -230,6 +244,11 @@ func TestMapped_ARoadBuiltIsBakedIntoTheGroundAndRazedLeavesTheLevelsOwn(t *test
 		e.Highway != "residential" {
 		t.Fatalf("the road planned %v, want one onto the level's road's line at 300, 296", e)
 	}
+	if ask, _, reason := f.roads.Says(); ask != "" {
+		t.Fatalf("the window asks %q (%q) once the ends are marked, want nothing till OK", ask,
+			reason)
+	}
+	f.give(roads.Done{})
 	if ask, _, reason := f.roads.Says(); ask != "Build the road?" {
 		t.Fatalf("the window asks %q, the reason %q", ask, reason)
 	}
@@ -239,9 +258,7 @@ func TestMapped_ARoadBuiltIsBakedIntoTheGroundAndRazedLeavesTheLevelsOwn(t *test
 		t.Fatalf("the edits once built %v, want the road", edits)
 	}
 	f.baked(rec, 0)
-	if got := f.kindAt(geom.NewVec(300, 220)); got != "road" {
-		t.Errorf("the road built's line lies in a cell of %q, want a road's", got)
-	}
+	f.celled(geom.NewVec(300, 220), "road")
 	built := map[[2]int]*mapfile.Ground{}
 	for at, g := range rec.tiles {
 		built[at] = g
@@ -274,6 +291,7 @@ func TestMapped_ARoadBuiltIsBakedIntoTheGroundAndRazedLeavesTheLevelsOwn(t *test
 	other.start()
 	other.give(roads.Mark{At: geom.NewVec(150, 150)})
 	other.give(roads.Mark{At: geom.NewVec(150, 297)})
+	other.give(roads.Done{})
 	other.give(roads.Build{})
 	other.ticks(2)
 	other.baked(more, 0)
@@ -335,73 +353,104 @@ func sameTile(a, b *mapfile.Ground) bool {
 	return true
 }
 
-// TestMapped_ACurveRoundsItsCornerAndOneFoldedBackIsRefused lays a road in curves from the
-// field onto the level's road round a corner: one folded back round its corner is refused, its
-// bend named; with its end marked anew the window asks once the end is marked, not at the
-// corner; its line runs from its start onto the road's line nearer the corner than the straight
-// way, no piece turning more than 5°, and it is baked into the ground where it bends.
-func TestMapped_ACurveRoundsItsCornerAndOneFoldedBackIsRefused(t *testing.T) {
+// TestMapped_ARoadBendsThroughThePointsMarkedAfterItsEnds lays a road out from the field onto
+// the level's road by its ends, then bends it: the cursor shows it through the point aimed at
+// till the cursor leaves the picture; a point marked bends it through it, one marked nearer its
+// start goes before it and is taken back marked again, one bending it too tight is refused with
+// its bend named; the road is kept while its tool is held, asked about only at OK, and built and
+// walked as it bends.
+func TestMapped_ARoadBendsThroughThePointsMarkedAfterItsEnds(t *testing.T) {
 	dir := bandsLevel(t)
 	f, rec := mappedField(t, dir)
 	f.start()
-	f.give(roads.Curved{On: true})
-	start, corner, back := geom.NewVec(200, 120), geom.NewVec(300, 120), geom.NewVec(250, 121)
+	start, end := geom.NewVec(200, 120), geom.NewVec(300, 296)
 	f.give(roads.Mark{At: start})
-	f.give(roads.Mark{At: corner})
-	if ask, _, reason := f.roads.Says(); ask != "" {
-		t.Fatalf("the window asks %q at the corner (%q), want nothing till the end", ask, reason)
-	}
-	f.give(roads.Mark{At: back})
-	if _, _, ok := f.roads.Read(0).Estimate(1); ok {
-		t.Error("a curve folded back round its corner planned, want it refused")
-	}
-	if _, _, reason := f.roads.Says(); !strings.Contains(reason, "bends 0 m round") {
-		t.Errorf("the curve folded back refused for %q, want its bend named", reason)
-	}
-	// marked again, the end folded back is taken back
-	f.give(roads.Mark{At: back})
 	f.give(roads.Mark{At: geom.NewVec(300, 297)})
-	e, _, ok := f.roads.Read(0).Estimate(1)
-	end := geom.NewVec(300, 296)
-	if !ok || e.Line[0] != start || e.Line[len(e.Line)-1] != end {
-		t.Fatalf("the curve planned %v, want one from %v onto the road's line at %v", e.Line,
-			start, end)
+	if title, _ := f.roads.Bends(); title != "The road laid out" {
+		t.Fatalf("the window of the road laid out titled %q once its ends are marked", title)
 	}
-	if ask, _, reason := f.roads.Says(); ask != "Build the road?" {
-		t.Fatalf("the window asks %q at the curve's end, the reason %q", ask, reason)
-	}
-	nearest := float32(1e9)
-	for k, p := range e.Line {
-		d := p.Sub(corner)
-		nearest = min(nearest, float32(math.Sqrt(float64(d.X*d.X+d.Y*d.Y))))
-		if k < 2 {
-			continue
+	line := func() []geom.Vec {
+		t.Helper()
+		e, _, ok := f.roads.Read(0).Estimate(1)
+		if !ok {
+			_, _, reason := f.roads.Says()
+			t.Fatalf("no road planned: %q", reason)
 		}
-		a, b := e.Line[k-1].Sub(e.Line[k-2]), p.Sub(e.Line[k-1])
+		return e.Line
+	}
+	if l := line(); len(l) != 2 || l[0] != start || l[1] != end {
+		t.Fatalf("the road planned by its ends runs %v, want straight from %v to %v", l, start,
+			end)
+	}
+	bend := geom.NewVec(290, 150)
+	f.give(roads.Aim{At: bend})
+	if !slices.Contains(line(), bend) {
+		t.Errorf("the road aimed at %v runs %v, want it through the point", bend, line())
+	}
+	f.ticks(4)
+	if l := line(); len(l) != 2 {
+		t.Errorf("the road runs %v once the cursor left the picture, want straight again", l)
+	}
+	f.give(roads.Mark{At: bend})
+	l := line()
+	if l[0] != start || l[len(l)-1] != end || !slices.Contains(l, bend) {
+		t.Fatalf("the road bent runs %v, want it from %v through %v to %v", l, start, bend, end)
+	}
+	for k := 2; k < len(l); k++ {
+		a, b := l[k-1].Sub(l[k-2]), l[k].Sub(l[k-1])
 		turn := math.Abs(math.Remainder(math.Atan2(float64(b.Y), float64(b.X))-
 			math.Atan2(float64(a.Y), float64(a.X)), 2*math.Pi))
 		if turn > math.Pi/36 {
-			t.Errorf("the curve turns %.2f° at %v, want 5° at the most", turn*180/math.Pi,
-				e.Line[k-1])
+			t.Errorf("the road turns %.2f° at %v, want 5° at the most", turn*180/math.Pi,
+				l[k-1])
 		}
 	}
-	// the straight way from the start to the end passes the corner 87 m off, the curve 51 m
-	if nearest > 60 {
-		t.Errorf("the curve passes the corner %.0f m off, want it bowed toward it", nearest)
+	nearer := geom.NewVec(240, 125)
+	f.give(roads.Mark{At: nearer})
+	l = line()
+	if i, j := slices.Index(l, nearer), slices.Index(l, bend); i < 0 || j < 0 || i > j {
+		t.Errorf("a point marked nearer the start lies at %d of the road, the first at %d", i, j)
+	}
+	f.give(roads.Mark{At: nearer})
+	if l = line(); slices.Contains(l, nearer) || !slices.Contains(l, bend) {
+		t.Errorf("a point marked again left the road through %v, want it taken back", l)
+	}
+	tight := geom.NewVec(212, 112)
+	f.give(roads.Mark{At: tight})
+	if _, _, ok := f.roads.Read(0).Estimate(1); ok {
+		t.Error("a road bent too tight planned, want it refused")
+	}
+	if _, _, reason := f.roads.Says(); !strings.Contains(reason, "m round, where a") {
+		t.Errorf("the road bent too tight refused for %q, want its bend named", reason)
+	}
+	f.give(roads.Mark{At: tight})
+	for range 40 {
+		f.give(roads.Held{})
+	}
+	if l = line(); !slices.Contains(l, bend) {
+		t.Fatalf("the road held 40 ticks runs %v, want it bent still", l)
+	}
+	if ask, _, reason := f.roads.Says(); ask != "" {
+		t.Fatalf("the window asks %q (%q) before OK", ask, reason)
+	}
+	f.give(roads.Done{})
+	if ask, _, reason := f.roads.Says(); ask != "Build the road?" {
+		t.Fatalf("the window asks %q at OK, the reason %q", ask, reason)
 	}
 	f.give(roads.Build{})
 	f.ticks(2)
 	f.baked(rec, 0)
-	if g := rec.tiles[[2]int{1, 0}]; g == nil || !carriagewayNear(g, geom.NewVec(275, 164)) {
-		t.Errorf("the tile the curve bends in drawn %v, want its lanes laid round the bend", g)
+	if g := rec.tiles[[2]int{1, 0}]; g == nil || !carriagewayNear(g, bend) {
+		t.Errorf("the tile the road bends in drawn %v, want its lanes laid through %v", g, bend)
 	}
+	f.celled(bend, "road")
 }
 
 // TestMapped_ARoadInHandIsShownOnTheGroundAndBuiltAsShown lays a road out from the field onto
-// the level's road: its ground is projected where its lanes run before any tile is told anew;
-// built, the tiles shown are told anew as they were within two ticks, no bake waited for, and
-// the projection is taken back; a road laid out, its window cancelled and the tool put down,
-// takes its projection back.
+// the level's road: its ground is projected where its lanes run before any tile is told anew or
+// any cell laid; built, the tiles shown are told anew as they were within two ticks, no bake
+// waited for, the projection is taken back and the cells follow; a road laid out, its window
+// cancelled and the tool put down, takes its projection back.
 func TestMapped_ARoadInHandIsShownOnTheGroundAndBuiltAsShown(t *testing.T) {
 	dir := bandsLevel(t)
 	f, rec := mappedField(t, dir)
@@ -409,6 +458,7 @@ func TestMapped_ARoadInHandIsShownOnTheGroundAndBuiltAsShown(t *testing.T) {
 	f.give(roads.Mark{At: geom.NewVec(300, 150)})
 	f.give(roads.Mark{At: geom.NewVec(300, 297)})
 	f.projected(rec)
+	f.give(roads.Done{})
 	shown := rec.projecting()
 	if got := f.kindAt(geom.NewVec(300, 220)); got != "ground" {
 		t.Errorf("the road in hand's line lies in a cell of %q before it is built", got)
@@ -433,10 +483,7 @@ func TestMapped_ARoadInHandIsShownOnTheGroundAndBuiltAsShown(t *testing.T) {
 	if left := rec.projecting(); len(left) != 0 {
 		t.Errorf("the tiles %d still projected once the road is built", len(left))
 	}
-	if got := f.kindAt(geom.NewVec(300, 220)); got != "road" {
-		t.Errorf("the road built's line lies in a cell of %q two ticks after, want a road's",
-			got)
-	}
+	f.celled(geom.NewVec(300, 220), "road")
 
 	f.give(roads.Mark{At: geom.NewVec(150, 150)})
 	f.give(roads.Mark{At: geom.NewVec(150, 297)})

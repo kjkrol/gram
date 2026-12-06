@@ -47,13 +47,13 @@ type hand struct {
 	said    string
 	stale   bool
 
-	// over a level whose roads lie as bands of their own: the points marked, met with the
-	// roads, the last leg aimed at aimAt, whether every second point is a corner its curve
-	// rounds, the line as drawn, the highway laid and its level; or the road picked to raze,
-	// where the hand razes
+	// over a level whose roads lie as bands of their own: the points marked, its start, its end
+	// and those its curve runs through between them, its ends met with the roads; the point aimed
+	// at and the tick it last was, the line as drawn, the highway laid and its level; or the road
+	// picked to raze, where the hand razes
 	line    []geom.Vec
 	aimAt   geom.Vec
-	curved  bool
+	aimTick uint64
 	changed uint64
 	drawn   []geom.Vec
 	highway string
@@ -62,7 +62,7 @@ type hand struct {
 	razed   mapfile.Road
 }
 
-// forget is the ticks a hand nobody aims is kept: the cursor off the picture a moment
+// forget is the ticks a hand is kept once its player gives it nothing: its tool put down
 const forget = 30
 
 var errChanged = errors.New("the ground changed since: plan it anew")
@@ -78,6 +78,11 @@ func (p *Plugin) carryOut(d time.Duration) {
 	p.tick++
 	// a Refuse is the answer of the rules judging a hand, given while they judge it
 	p.refusals.Drain(func(command.Issued[Refuse]) {})
+	p.helds.Drain(func(i command.Issued[Held]) {
+		if h := p.handFor(i.Issuer); h != nil {
+			h.seen = p.tick
+		}
+	})
 	p.levels.Drain(func(i command.Issued[Levelling]) {
 		if p.Res.Settings.Levelling == i.Command.On {
 			return
@@ -91,7 +96,7 @@ func (p *Plugin) carryOut(d time.Duration) {
 		p.carryOutLines()
 	} else {
 		p.kinds.Drain(func(command.Issued[Kind]) {})
-		p.curves.Drain(func(command.Issued[Curved]) {})
+		p.dones.Drain(func(command.Issued[Done]) {})
 		p.razes.Drain(func(command.Issued[Raze]) {})
 		p.aims.Drain(func(i command.Issued[Aim]) { p.aim(p.handOf(i.Issuer), i.Command.At) })
 		p.marks.Drain(func(i command.Issued[Mark]) { p.mark(p.handOf(i.Issuer), i.Command.At) })
@@ -456,5 +461,12 @@ func razeText(h *hand) (string, bool) { return "Raze the road?", h.asked && h.ra
 func razedText(h *hand) (string, bool) { return h.says, h.asked && h.razing && h.planned }
 
 func estimateText(h *hand) (string, bool) { return h.says, h.asked && !h.razing && h.planned }
+
+// laidOut reports whether a hand lays a road whose ends are marked and is not asked about it
+func laidOut(h *hand) bool { return laying(h) && len(h.line) > 1 }
+
+func bendingText(h *hand) (string, bool) { return "The road laid out", laidOut(h) }
+
+func bentText(h *hand) (string, bool) { return h.says, laidOut(h) && h.planned }
 
 func reasonText(h *hand) (string, bool) { return h.reason, h.err != nil }

@@ -98,11 +98,12 @@ func main() {
 			"shows the board's grid). A click selects a walker, a right click sends the " +
 			"selected, over the bridge and through the tunnel too; C follows one and V rides " +
 			"him, WSAD walking him then. Shift+R takes a road in hand: 1 to 6 or the window " +
-			"choose its kind, clicks mark its points, a road met joined; B or the window lays " +
-			"it in curves, every second point a corner the curve rounds; the road laid out is " +
-			"shown on the ground as it will lie a moment after the cursor stops, and Build lays " +
-			"it as shown at once, the walkers sent finding their ways along it from then on, " +
-			"those under way too. Shift+X razes the road clicked. The " +
+			"choose its kind, a click marks its start and another its end, a road met joined, " +
+			"then every click a point it bends through, a click on a point taking it back; " +
+			"the road laid out is shown on the ground as it will lie a moment after the cursor " +
+			"stops, OK or Enter asks whether to build it, and Build lays it as shown at once, " +
+			"the walkers sent finding their ways along it from then on, those under way too. " +
+			"Shift+X razes the road clicked. The " +
 			"cursor at an edge scrolls the camera, in a corner turns it, a right drag with " +
 			"nobody selected moves the map, = and - draw it in and out; ~ shows the sectors' " +
 			"levels.",
@@ -213,8 +214,7 @@ func tariff(e roadsite.Estimate) float32 {
 	return price
 }
 
-// bindKeys binds the game's own keys: 1 to 6 choosing the kind of road in hand, B laying it
-// in curves or straight again
+// bindKeys binds the game's own keys: 1 to 6 choosing the kind of road in hand
 func (a *arena) bindKeys() error {
 	keys := []control.Key{control.Key1, control.Key2, control.Key3, control.Key4, control.Key5,
 		control.Key6}
@@ -223,11 +223,6 @@ func (a *arena) bindKeys() error {
 		bindings = append(bindings, control.Give(control.KeyPress{Key: keys[i]},
 			"Lay a "+name, roads.Kind{Name: name}).With(roads.Tool))
 	}
-	bend := func(c control.Context) (roads.Curved, bool) {
-		return roads.Curved{On: !a.roads.Curving(c.Player)}, true
-	}
-	bindings = append(bindings, control.Build(control.KeyPress{Key: control.KeyB},
-		"Lay the road in curves or straight", bend).With(roads.Tool))
 	return a.player.Bind(bindings...)
 }
 

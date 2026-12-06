@@ -2079,12 +2079,20 @@ a level's board (`Map.Lay`), counts it (`CensusOf`) and bakes its ground into th
   through); a Build of exactly it adopts its tiles (`adopts`: over the same edits, nothing of
   theirs waiting or baking), else a bake as before. A projection of an older line is drawn till
   the newer lands (the band follows the cursor at once).
+  The tool (2026-12-06, the user): its ends first, then points it bends through, a centripetal
+  Catmull–Rom through them (an interpolating curve: with no preview a corner's control point
+  could not be aimed), asked about at OK (`Done`), never at the second click. A hand was kept by
+  its aims alone (`forget`, 30 ticks), and `CursorOver` stops over any window, so its own OK
+  window lost it: `control.ToolHeld` (a binding `Held`) keeps it while the tool is, and an aim
+  not renewed for 3 ticks lapses (`aimLapse`), so the road OK accepts is the one shown.
   The board's cells follow the edits (2026-12-04, the user: a walker sent after a build ignored
   the road): every bake job lays the level's cells over the roads of each edit not yet told
   (`Regrounding.Cells`: the ground's own as the level numbers them, their links to roads' cells
   stripped and laid again by `roadCells`; over the level's own roads its cells to the word, the
-  widths in whole centimetres, `mapfile.Cell.Kept`), a projection over its edit, and
-  `board.Write.Retell` lays them in turn (`celled`), so a load replays the game's numbering. The
+  widths in whole centimetres, `mapfile.Cell.Kept`), never a projection's (2026-12-06, the user:
+  the picture at once, the routes' refresh once built: a Build leaves `celled` behind and the
+  next job lays them, ~0.2 s), and `board.Write.Retell` lays them in turn (`celled`), so a load
+  replays the game's numbering. The
   `Mosaic` grid is a `tiling` behind an atomic pointer (the frame and the lines' worker read it
   on other goroutines), keeps numbers free past a bands level's cells (1024 and a quarter of its
   roads' cells; `KindOf` false where none lies), and `Retell` matches a road's cell by anchor and

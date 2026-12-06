@@ -72,13 +72,13 @@ type mapped struct {
 }
 
 // projection is the ground of an edit a hand would make over the edits a game made (base of
-// them): the squares baked anew, by tile, and the tiles drawn, merged over those told
+// them): the squares baked anew, by tile, and the tiles drawn, merged over those told; the
+// board's cells are not laid for it, only once it is built
 type projection struct {
 	edit  site.Edit
 	base  int
 	baked map[[2]int]*mapfile.Ground
 	tiles map[[2]int]*mapfile.Ground
-	cells []mapfile.Cell
 }
 
 // of reports whether p is the ground of an edit over base edits
@@ -93,7 +93,7 @@ func sameEdit(a, b site.Edit) bool {
 
 // regrounded is what a bake told: the squares' meshes of the tiles it reached, or why it
 // failed; of a projection where it baked one; and the level's cells laid anew over the roads of
-// each edit past the first from, in turn, nil where they were not
+// each edit past the first from, in turn, nil where they were not, none for a projection
 type regrounded struct {
 	bake       uint64
 	tiles      map[[2]int]*mapfile.Ground
@@ -171,7 +171,8 @@ func (d *mapped) adopts(edits []site.Edit) bool {
 		d.shown.of(edits[d.edits], d.edits)
 }
 
-// adopt has the tiles of the projection drawn told anew, no bake of theirs waited for
+// adopt has the tiles of the projection drawn told anew, no bake of theirs waited for: the
+// board's cells are laid by the next job
 func (d *mapped) adopt() {
 	shown := d.shown
 	for _, at := range sortedTiles(shown.tiles) {
@@ -189,10 +190,6 @@ func (d *mapped) adopt() {
 			d.patch(at, t)
 			d.told[at] = t
 		}
-	}
-	if shown.cells != nil && d.celled == shown.base {
-		d.tell(shown.cells)
-		d.celled++
 	}
 	d.unshow()
 }
@@ -233,9 +230,6 @@ func (d *mapped) projected(r regrounded) {
 		return
 	}
 	p.baked, p.tiles = r.tiles, map[[2]int]*mapfile.Ground{}
-	if len(r.cells) == 1 {
-		p.cells = r.cells[0]
-	}
 	for _, at := range sortedTiles(r.tiles) {
 		was, err := d.ownTile(at)
 		if err != nil {
@@ -369,8 +363,8 @@ func (d *mapped) step() {
 }
 
 // regrounded bakes anew the ground of the squares the areas reach over the roads of features:
-// for a projection, those its edit changes against the roads before it, and the level's cells
-// over them; else the level's cells over the roads of each of the edits past the first from
+// for a projection, those its edit changes against the roads before it; else the level's cells
+// over the roads of each of the edits past the first from too
 func (d *mapped) regrounded(out chan<- regrounded, bake uint64, features []mapfile.Feature,
 	areas []geom.AABB, before []mapfile.Road, p *projection, edits []site.Edit, from int) {
 	if p != nil {
@@ -385,9 +379,6 @@ func (d *mapped) regrounded(out chan<- regrounded, bake uint64, features []mapfi
 	}
 	r := regrounded{bake: bake, tiles: tiles, err: err, projection: p, from: from}
 	if p != nil {
-		if err == nil {
-			r.cells = [][]mapfile.Cell{d.cellsOf(told, nil)}
-		}
 		out <- r
 		return
 	}
@@ -594,18 +585,10 @@ func (d *mapped) roadAt(at geom.Vec) (mapfile.Road, bool) {
 	return d.roads[best], true
 }
 
-// bends says why a road of a highway on a level may not run in the curves of the points
-// marked, every second point a corner: a curve tighter than twice the road's half; nil where
-// it may
-func (d *mapped) bends(marks []geom.Vec, highway string, level int) error {
-	least := 2 * d.wide(highway, site.Edit{Highway: highway, Level: level}.Tags())
-	for k := 1; k+1 < len(marks); k += 2 {
-		if r := tightest(marks[k-1], marks[k], marks[k+1]); r < least {
-			return fmt.Errorf("bends %.0f m round, where a %s bends %.0f m round at the least",
-				r, highway, least)
-		}
-	}
-	return nil
+// least is the least radius a road of a highway on a level bends round, metres: twice how far
+// either side of its line it is drawn
+func (d *mapped) least(highway string, level int) float32 {
+	return 2 * d.wide(highway, site.Edit{Highway: highway, Level: level}.Tags())
 }
 
 // estimate is a road of a highway laid along a line on a level, its bed laid as the ground

@@ -25,3 +25,11 @@ func (p *Plugin) Says() (ask, estimate, reason string) {
 	reason, _ = text{p: p, say: reasonText}.Text(0, false)
 	return ask, estimate, reason
 }
+
+// Bends is what the window of a road laid out says now: its title and its estimate, each empty
+// where nothing is said.
+func (p *Plugin) Bends() (title, estimate string) {
+	title, _ = text{p: p, say: bendingText}.Text(0, false)
+	estimate, _ = text{p: p, say: bentText}.Text(0, false)
+	return title, estimate
+}

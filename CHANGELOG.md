@@ -23,9 +23,13 @@
   word. `site.Edited` makes the edits to a level's features; `site.Estimate.Line` is a road of a
   line; `mosaic.Of` is a map of a level read, `Map.Banded` whether it lays its roads as bands;
   `mosaic/site.Profile` how a road laid along a line climbs.
-- `roads`: a road in hand over a level whose roads lie as bands runs in curves (`Curved`, the
-  kinds' window's Straight and Curved, `Plugin.Curving`): every second point marked a corner
-  the curve rounds, a curve tighter than twice the road's half refused; board/streets binds B.
+- `roads`, `control`, `players`: a road in hand over a level whose roads lie as bands is laid
+  out by its start and its end, then bent through every point clicked after them (a centripetal
+  Catmull–Rom curve, the cursor showing it through the point it rests on, a point clicked again
+  taken back, a curve tighter than twice the road's half refused), and asked about once the OK
+  of its window (`Plugin.Bending`) or Enter gives `Done`. A binding on `control.ToolHeld` fires
+  every tick its tool is held: the road in hand is kept by it (`Held`) while the cursor is over
+  a window. The board's cells are laid anew for a road once it is built, never for one in hand.
 - `roads`, `board`, `navigation`, `mosaic`: the roads built and razed over a level whose roads
   lie as bands are walked: their cells are laid anew on the board after each change, a load
   laying them as the game did (`mosaic.Regrounding.Cells`, `board.Write.Retell`,
