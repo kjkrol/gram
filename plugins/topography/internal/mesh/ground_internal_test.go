@@ -482,11 +482,12 @@ func TestTheStepsWordsFollowACameraAsLaidAfresh(t *testing.T) {
 		r.stepWords(s)
 		r.neighbours(s)
 	}
-	// the finer step's tile is held back till the test reads it: asked for by the frames before,
-	// a worker would read it between two of them as it pleased
+	// the finer step's tile is held back till the test reads it, the mesh of the sector seen at L4
+	// for good: asked for, a worker would read it between two sights compared as it pleased
 	held := unit{0, 0, false, 1}
 	g.mu.Lock()
 	g.asked[held] = true
+	g.asked[unit{0, 0, true, 0}] = true
 	g.mu.Unlock()
 	moving := &sight{cols: 8, rows: 4, side: 64}
 	for n, f := range frames {

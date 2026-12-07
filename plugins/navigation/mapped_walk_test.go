@@ -2,11 +2,15 @@ package navigation
 
 import (
 	"fmt"
+	"io/fs"
+	"maps"
 	"math"
 	"math/rand/v2"
 	"os"
+	"path/filepath"
 	"slices"
 	"sort"
+	"strings"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -35,45 +39,87 @@ import (
 )
 
 // funchal is the grid of the stretch of Funchal in roads/site's testdata (© OpenStreetMap
-// contributors, under the ODbL), cut into tiles of 256 m, its board kept and baked
+// contributors, under the ODbL), baked
 func funchal(t testing.TB) grid.Mapped {
 	t.Helper()
-	return readFunchal(t, bakeFunchal(t))
+	return readGrid(t, bakedFunchal(t))
 }
 
-// bakeFunchal bakes the stretch of Funchal into a level of its own, the folder it lies in
-func bakeFunchal(t testing.TB) string {
+func bakedFunchal(t testing.TB) fs.FS {
 	t.Helper()
+	return baked(t, sourceOf(t, "../roads/site/testdata/funchal"))
+}
+
+// sourceOf are the files of a level in one piece, kept in dir
+func sourceOf(t testing.TB, dir string) fstest.MapFS {
+	t.Helper()
+	files := fstest.MapFS{}
+	for _, f := range []string{"level.yaml", "heights.png", "features.geojson"} {
+		raw, err := os.ReadFile(filepath.Join(dir, f))
+		if err != nil {
+			t.Fatal(err)
+		}
+		files[f] = &fstest.MapFile{Data: raw}
+	}
+	return files
+}
+
+// the levels baked, by what they were baked of: one that several tests read is baked once
+var bakedLevels = map[string]fs.FS{}
+
+// baked is a level funchalSide a side cut into tiles of 256 m, its board kept and baked
+func baked(t testing.TB, level fstest.MapFS) fs.FS {
+	t.Helper()
+	var of strings.Builder
+	for _, f := range slices.Sorted(maps.Keys(level)) {
+		of.Write(level[f].Data)
+	}
+	if files, ok := bakedLevels[of.String()]; ok {
+		return files
+	}
 	dir := t.TempDir()
-	err := mosaic.Cut(os.DirFS("../roads/site/testdata/funchal"), "level.yaml", dir,
-		mosaic.Cutting{Tile: 256})
-	if err != nil {
+	if err := mosaic.Cut(level, "level.yaml", dir, mosaic.Cutting{Tile: 256}); err != nil {
 		t.Fatal(err)
 	}
 	m, err := mosaic.Load(os.DirFS(dir), "level.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
-	kept := m.Lay(funchalSide, funchalSide).Kept()
-	if err := mapfile.CutBoard(dir, "level.yaml", kept); err != nil {
+	brd := m.Lay(funchalSide, funchalSide)
+	if brd == nil {
+		brd = &site.Board{}
+	}
+	if err := mapfile.CutBoard(dir, "level.yaml", brd.Kept()); err != nil {
 		t.Fatal(err)
 	}
-	baked, err := mosaic.Load(os.DirFS(dir), "level.yaml")
+	laid, err := mosaic.Load(os.DirFS(dir), "level.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = mosaic.Bake(baked, m.Roads, funchalSide, funchalSide, dir, "level.yaml", mosaic.Baking{})
+	err = mosaic.Bake(laid, m.Roads, funchalSide, funchalSide, dir, "level.yaml", mosaic.Baking{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	return dir
+	files := fstest.MapFS{}
+	err = fs.WalkDir(os.DirFS(dir), ".", func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		raw, err := os.ReadFile(filepath.Join(dir, path))
+		files[path] = &fstest.MapFile{Data: raw}
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	bakedLevels[of.String()] = files
+	return files
 }
 
-// readFunchal is the grid of the level bakeFunchal baked into dir, read anew: none of its walks
-// worked out yet
-func readFunchal(t testing.TB, dir string) grid.Mapped {
+// readGrid is the grid of a level baked, read anew: none of its walks worked out yet
+func readGrid(t testing.TB, baked fs.FS) grid.Mapped {
 	t.Helper()
-	level, err := mapfile.Load(os.DirFS(dir), "level.yaml")
+	level, err := mapfile.Load(baked, "level.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}

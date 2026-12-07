@@ -6,8 +6,6 @@ import (
 	"fmt"
 	"image"
 	"image/png"
-	"os"
-	"path/filepath"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -29,7 +27,6 @@ import (
 	"github.com/kjkrol/gram/plugins/collision"
 	"github.com/kjkrol/gram/plugins/driving"
 	"github.com/kjkrol/gram/plugins/gravity"
-	"github.com/kjkrol/gram/plugins/mosaic"
 	"github.com/kjkrol/gram/plugins/motion"
 	"github.com/kjkrol/gram/plugins/navigation/internal/pathfind"
 	ownerpkg "github.com/kjkrol/gram/plugins/players/owner"
@@ -44,14 +41,7 @@ import (
 // ridge; north up, so its places' y run the other way
 func decked(t testing.TB) (grid.Mapped, *image.Gray16) {
 	t.Helper()
-	over := fstest.MapFS{}
-	for _, f := range []string{"level.yaml", "heights.png", "features.geojson"} {
-		raw, err := os.ReadFile(filepath.Join("../mosaic/testdata/decks", f))
-		if err != nil {
-			t.Fatal(err)
-		}
-		over[f] = &fstest.MapFile{Data: raw}
-	}
+	over := sourceOf(t, "../mosaic/testdata/decks")
 	var c map[string]any
 	if err := json.Unmarshal(over["features.geojson"].Data, &c); err != nil {
 		t.Fatal(err)
@@ -85,7 +75,7 @@ func decked(t testing.TB) (grid.Mapped, *image.Gray16) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return bakeDecked(t, over), img.(*image.Gray16)
+	return readGrid(t, baked(t, over)), img.(*image.Gray16)
 }
 
 // reshaped is the level's heights, pixels of 16 m, with a valley 8 m deep along the lane under
@@ -118,31 +108,6 @@ func reshaped(t testing.TB, raw []byte) []byte {
 		t.Fatal(err)
 	}
 	return out.Bytes()
-}
-
-func bakeDecked(t testing.TB, level fstest.MapFS) grid.Mapped {
-	t.Helper()
-	const side = 592
-	dir := t.TempDir()
-	if err := mosaic.Cut(level, "level.yaml", dir, mosaic.Cutting{Tile: 256}); err != nil {
-		t.Fatal(err)
-	}
-	worked, err := mosaic.Load(os.DirFS(dir), "level.yaml")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := mapfile.CutBoard(dir, "level.yaml", worked.Lay(side, side).Kept()); err != nil {
-		t.Fatal(err)
-	}
-	m, err := mosaic.Load(os.DirFS(dir), "level.yaml")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := mosaic.Bake(m, worked.Roads, side, side, dir, "level.yaml",
-		mosaic.Baking{}); err != nil {
-		t.Fatal(err)
-	}
-	return readFunchal(t, dir)
 }
 
 // the places of the decked level: the bridge's heads, the one over the lane, the east arm's
@@ -787,19 +752,12 @@ func TestStoreys_AWalkerOnTheRoadAlongTheHeadKeepsToTheGround(t *testing.T) {
 // 12 m deep, along which a residential road runs by x 300
 func valleyed(t testing.TB) (grid.Mapped, *image.Gray16) {
 	t.Helper()
-	over := fstest.MapFS{}
-	for _, f := range []string{"level.yaml", "heights.png", "features.geojson"} {
-		raw, err := os.ReadFile(filepath.Join("../mosaic/testdata/valley", f))
-		if err != nil {
-			t.Fatal(err)
-		}
-		over[f] = &fstest.MapFile{Data: raw}
-	}
+	over := sourceOf(t, "../mosaic/testdata/valley")
 	img, err := png.Decode(bytes.NewReader(over["heights.png"].Data))
 	if err != nil {
 		t.Fatal(err)
 	}
-	return bakeDecked(t, over), img.(*image.Gray16)
+	return readGrid(t, baked(t, over)), img.(*image.Gray16)
 }
 
 // a walker on the road in the valley under the bridge sent onto its deck goes up by a head and

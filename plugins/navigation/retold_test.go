@@ -2,11 +2,8 @@ package navigation
 
 import (
 	"bytes"
-	"os"
-	"path/filepath"
 	"slices"
 	"testing"
-	"testing/fstest"
 	"time"
 
 	"github.com/kjkrol/aabbworld/geom"
@@ -22,50 +19,20 @@ import (
 // 296 crossed by a bridge and a tunnel, its roads laid as bands, and the level's map
 func decksBands(t *testing.T) (grid.Mapped, mosaic.Map) {
 	t.Helper()
-	const side = 592
-	src := fstest.MapFS{}
-	for _, f := range []string{"level.yaml", "heights.png", "features.geojson"} {
-		raw, err := os.ReadFile(filepath.Join("../mosaic/testdata/decks", f))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if f == "level.yaml" && !bytes.Contains(raw, []byte("roads: bands")) {
-			raw = append(raw, "\nmosaic:\n  roads: bands\n"...)
-		}
-		src[f] = &fstest.MapFile{Data: raw}
+	src := sourceOf(t, "../mosaic/testdata/decks")
+	if raw := src["level.yaml"].Data; !bytes.Contains(raw, []byte("roads: bands")) {
+		src["level.yaml"].Data = append(raw, "\nmosaic:\n  roads: bands\n"...)
 	}
-	dir := t.TempDir()
-	if err := mosaic.Cut(src, "level.yaml", dir, mosaic.Cutting{Tile: 256}); err != nil {
-		t.Fatal(err)
-	}
-	worked, err := mosaic.Load(os.DirFS(dir), "level.yaml")
+	level, err := mapfile.Load(baked(t, src), "level.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
-	board := worked.Lay(side, side)
-	if board == nil {
-		board = &site.Board{}
-	}
-	if err := mapfile.CutBoard(dir, "level.yaml", board.Kept()); err != nil {
-		t.Fatal(err)
-	}
-	m, err := mosaic.Load(os.DirFS(dir), "level.yaml")
+	g, err := grid.DefaultGrids{}.Mosaic(level, site.Rules)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := mosaic.Bake(m, worked.Roads, side, side, dir, "level.yaml",
-		mosaic.Baking{}); err != nil {
-		t.Fatal(err)
-	}
-	read, err := mapfile.Load(os.DirFS(dir), "level.yaml")
+	m, err := mosaic.Of(level)
 	if err != nil {
-		t.Fatal(err)
-	}
-	g, err := grid.DefaultGrids{}.Mosaic(read, site.Rules)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if m, err = mosaic.Of(read); err != nil {
 		t.Fatal(err)
 	}
 	return g, m

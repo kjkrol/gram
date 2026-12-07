@@ -275,8 +275,8 @@ var funchalHierarchy = Hierarchy{Side: 4, From: 8}
 var walledAt = geom.NewVec(450, 120)
 
 func TestNavigation_AMapsOwnCellsClimbAHierarchyOfTheSquaresOfTheirIndex(t *testing.T) {
-	dir := bakeFunchal(t)
-	g := readFunchal(t, dir)
+	level := bakedFunchal(t)
+	g := readGrid(t, level)
 	cache := Cache{Dir: t.TempDir(), Keep: true, Version: "funchal"}
 	mw := newClimbWorld(t, g, funchalHierarchy, cache)
 	walled := mw.walled(walledAt)
@@ -365,7 +365,7 @@ func TestNavigation_AMapsOwnCellsClimbAHierarchyOfTheSquaresOfTheirIndex(t *test
 		hs.Flush()
 		// a run after, its grid read anew, its walks none: they are worked out off the tick for
 		// the hierarchy read too, or a group's field beside it worked them out in one tick
-		next := newClimbWorld(t, readFunchal(t, dir), funchalHierarchy, cache)
+		next := newClimbWorld(t, readGrid(t, level), funchalHierarchy, cache)
 		next.walled(walledAt)
 		if next.coord.Hierarchies().Expect(walkers); !next.coord.Hierarchies().Loading() {
 			t.Error("a hierarchy's file over a map's own cells is read on the tick")
@@ -564,14 +564,14 @@ func TestNavigation_ARouteOverAMapsOwnCellsGoesRoundAnEmbankmentTooSteepToClimb(
 // a hierarchy's file over a map's own cells is taken in whole however the ground is drawn round
 // the cameras as it is read, its cells' fingerprints found a cluster a Sweep while it is read
 func TestNavigation_AHierarchysFileOverAMapsOwnCellsHoldsHoweverTheGroundIsDrawn(t *testing.T) {
-	dir := bakeFunchal(t)
-	g := readFunchal(t, dir)
+	level := bakedFunchal(t)
+	g := readGrid(t, level)
 	cache := Cache{Dir: t.TempDir(), Keep: true, Version: "funchal"}
 	first := newClimbWorldOver(t, g, funchalHierarchy, cache, levelRelief{g})
 	first.built(t)
 	first.coord.Hierarchies().Store()
 	first.coord.Hierarchies().Flush()
-	next := readFunchal(t, dir)
+	next := readGrid(t, level)
 	mw := newClimbWorldOver(t, next, funchalHierarchy, cache, nearRelief{levelRelief{next}})
 	hs := mw.coord.Hierarchies()
 	hs.Finds(1)
