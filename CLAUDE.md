@@ -118,8 +118,9 @@ compare a copy of the tree from before the change with the working one, alternat
 the change has (steady, and the moment it works hardest): `gram-probe`, § Checking a change.
 
 CI (`.github/workflows/go.yml`) runs
-`xvfb-run -a go test -v -race -coverprofile=coverage.txt -covermode=atomic ./...` on Go 1.27.0,
-with `GOEXPERIMENT=simd` as the Makefile.
+`xvfb-run -a go test -v -race -coverprofile=coverage.txt -covermode=atomic` over every package
+but `plugins/mosaic`, whose tests bake whole levels and run in a job of their own without
+`-race`, on Go 1.27.0, with `GOEXPERIMENT=simd` as the Makefile.
 
 ## A stage in parts
 
