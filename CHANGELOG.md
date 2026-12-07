@@ -2,704 +2,103 @@
 
 ## Unreleased
 
-**Changed**
-- `mosaic`: a tunnel's mouth stands open onto its tube in every level: no bake lays a surface
-  over it (the kind `Mouth` stays for levels baked before), so no game paints one clear to see
-  the tube's inside; a headwall stands as high as the ground behind it.
+A map's ground laid as a mosaic of cells, baked ahead, drawn and played on, and its roads a
+network of their own over it, built and razed as a game runs.
 
 **Added**
-- `roads`: over a level whose roads lie as bands of their own the plugin builds roads and
-  razes them while the game runs. The road in hand lays a highway of the level's table
-  (`Config.Kind`, `Config.Kinds`, the command `Kind`, the window `Plugin.Kinds`) along a line
-  through the points marked, each taken to a road's end near it or onto the line of a road
-  under it, which the road joins; drawn green where it may lie and yellow where it may not, with
-  why; asked about with its length, the earth its bed moves and its price, built at the next
-  step. Shift+X takes the raze tool (`RazeTool`, the command `Raze`): the road between two
-  meetings under the cursor drawn red, picked, asked about (`Plugin.RazeWindow`) and razed at
-  the next step (the moment `Razed`). What was built and razed is saved with the game
-  (`Resources.Edits`, `site.Edit`); the ground of what a change reaches, the whole of every road
-  it meets, is baked anew on a goroutine of its own as the level was (`Config.Baking`) and drawn
-  on the topography (`Plugin.WithPatcher`), a road razed leaving the level's own ground to the
-  word. `site.Edited` makes the edits to a level's features; `site.Estimate.Line` is a road of a
-  line; `mosaic.Of` is a map of a level read, `Map.Banded` whether it lays its roads as bands;
-  `mosaic/site.Profile` how a road laid along a line climbs.
-- `roads`, `control`, `players`: a road in hand over a level whose roads lie as bands is laid
-  out by its start and its end, then bent through every point clicked after them (a centripetal
-  Catmull–Rom curve, the cursor showing it through the point it rests on, a point clicked again
-  taken back, a curve tighter than twice the road's half refused), and asked about once the OK
-  of its window (`Plugin.Bending`) or Enter gives `Done`. A binding on `control.ToolHeld` fires
-  every tick its tool is held: the road in hand is kept by it (`Held`) while the cursor is over
-  a window. The board's cells are laid anew for a road once it is built, never for one in hand.
-- `roads`, `board`, `navigation`, `mosaic`: the roads built and razed over a level whose roads
-  lie as bands are walked: their cells are laid anew on the board after each change, a load
-  laying them as the game did (`mosaic.Regrounding.Cells`, `board.Write.Retell`,
-  `grid.Mapped.Retell` and `Retold`: a road's cell lying as before keeps its number, the others
-  take numbers the grid keeps free, each of the kind its geography names, kept in `Laid.Board`),
-  and every unit under orders searches its route anew from where it stands, a goal whose cell
-  went found again at its place. `mapfile.Cell.Kept` is a cell as a level's tiles keep it.
-- `roads`: the ground of a road laid out over a level whose roads lie as bands, or picked to
-  raze, is baked before it is built, so that once built it is drawn at once, or as soon as that
-  bake is done; till then the road in hand is drawn as its band alone.
-- `mosaic`, `topography`, `board/ground`: the ground of a level whose roads lie as bands is
-  baked anew in memory as a game changes its roads: the features they are laid by
-  (`mosaic.Map.Features`), the map told of them changed (`Map.Retold`), the squares a change
-  reaches baked over them as a bake of the whole level would keep them (`mosaic.Regrounding`,
-  what of a window no road on the ground changes laid once and kept; over the level's own roads
-  its own meshes to the word; a road of 70 m meeting a street of the board/streets demo in
-  0.4 s), and drawn in place of the level's own while the game runs (`topography.Write.Patch`, a `ground.Patcher`): a
-  height read through a tile told anew at once, the frame after drawing it and letting go of
-  what it stands in for.
-- `mosaic`, `topography`, `underground`, `board/mapfile`: in a level whose roads lie as bands a
-  tunnel's floor is its road's, laid by the bake as a bridge's deck is: its lanes and their
-  lines, its kerbs, pavements and verges, of the kinds and looks the road has outside, under
-  the ground (`mapfile.GroundVertex.Under`). The topography lights what of a level's ground
-  lies under the ground by a roof of the game's (`topography.Config.Under`, a
-  `light.Shelter`: its sky's share and its lamp falling from over it, so a kerb's face is
-  darker than the pavement on top; none of the sun nor the clouds' shadow; a tunnel's,
-  `underground.Roof`), and a tube of a level whose ground lays its floors
-  (`mapfile.File.TubesFloored`, `KeepStoreyed`'s `floors`) stands without its own.
-- `render`: `Shelter.Burns`, how much a shelter's own lamp burns in an ambient light.
-- `mosaic`: in a level whose roads lie as bands a tunnel is one where it is covered alone, by
-  ground standing as high over its floor as its portal or by a road passing over it; what of
-  its line runs before and after is a road in a cutting at the tube's floor, its banks ending
-  on a face either side of the portal.
-- `navigation`, `board/grid`: on a level whose roads lie over the ground's cells
-  (`grid.Mapped.Overlaid`) a unit's route is priced as its cells are crossed: from the unit's
-  place in the first, to its goal's place in the last, each other from where the walk came into
-  it straight to the stretch it leaves by, round by the cell's middle where the straight way
-  leaves it (`Mapped.Across`, `Leaves`, `pathfind.Finder.Placed`); a cell with storeys and the
-  steps onto and off them from middle to middle as before. A walk off a road's cell onto the
-  ground under it ends a little past their stretch, and a road's cell is the one a place over
-  both lies in.
-- `mosaic`, `board/grid`, `navigation`: a road laid as bands meets a cell of the ground's
-  beside it only where no bank higher than a step (1.2 m) stands between them, its stretch a
-  metre and a half within the run of the edge that meets it; every link of a road's cell tells
-  how much higher the other stands there, the ground's by the map's ground
-  (`grid.Mapped.Kerb`), and over a level of such roads a route steps from a road onto the
-  ground or back over no kerb higher than a step: a street in a cutting is left where its
-  banks are low, a road's end by a tube's mouth crossed by the tube alone.
-- `mosaic`: the lanes of a road laid as bands are lined at the close and standard scales, on
-  the ground and on a bridge: an unbroken line along the middle of an even number of lanes,
-  dashes between two others, an unbroken line inside either edge; in the paint a level's
-  crossings are of (`Crossing`).
-- `mosaic`: a level whose manifest says `mosaic: {roads: bands}` lays its roads of the ground
-  as bands of their own over its ground, not as points of its board: the ground's cells are
-  the relief's alone, whole under the roads, and a window's bake lays each stretch's bed
-  (`site.OnGround`, `site.On`, `site.Bed`: its bands across between sections along its line,
-  at a height of its own evened along it, level across) and each junction's ground into the
-  surface, the ground's own cut away under them; a bank runs from a road's edge out to the
-  ground, under it where it falls and a lip over it where it rises, a wall where it meets
-  none; a corner's bands are led by kind from one arm's to the other's; a bridge stands on
-  piers, its edges of stone, and lies on the road's bank run on under it wherever the ground
-  lies near under it. A bed climbs no steeper than 12 %, over steeper ground as much banked
-  up over it as cut into it; a road lowered under a bridge climbs back no steeper, its banks
-  held under the bridge's slab, and ends on the line of the deck or the tube it goes on to; a
-  kerb stepping across where a wide road runs on into a narrow one at a fork runs straight on
-  to the other. Roads laid as bands have cells of their own over the ground's, which stay
-  whole and unmoved: a carriageway and each side's pavement cut along a bed, a junction's
-  ground cut by its arms, neighbours along, across a kerb, at a junction and of the ground's
-  cells beside them; a mapped grid tells a road's cell where one lies over the ground's, so a
-  unit walks a road at its pace and a route keeps to roads, over a bridge and through a
-  tunnel too. A level laid the old way bakes to a byte as before.
-- `roads/site`, `board/mapfile`: a road's section may keep a strip of green between a kerb
-  and its pavement (`Section.Green`, `site.Green`).
-- `examples/board/streets`: rolling ground laid as a mosaic and six kinds of road lying on it
-  as bands, a bridge over a valley, a tunnel through a hill, two roundabouts, a sharp fork,
-  hairpins and a street lowered under a road's bridge, walkers selected and sent over them
-  (`make demo-board-streets`, its level baked by `make level-board-streets`).
-- `mosaic.BakeArea`: a level baked before is baked anew an area at a time where the rules
-  moved its heights alone: the board of the windows the area reaches laid again with the board
-  round them, their tiles told the board's heights (`mapfile.KeepBoardHeights`), the ground's
-  meshes and their cells' heights as a bake of the whole tells them, to a byte, the cells the
-  level's own under their numbers; a board that differs in anything else is refused.
-  `mosaic.RoadsOf` is the network a level's own features give.
-- `forest`: a forest far off stands of its trees where no sheet of the world stands in for
-  them (a level's meshes): the trees its stands plant, the same places, kinds and turns, kept
-  by sector on the GPU and drawn as cards of their bodies in the cutout pass (in their
-  photographs' mean colour where a card is a few pixels), lit by the frame's light and the shade
-  over their feet, hazed as the ground (`Plugin.WithAir`); every
-  one at L4, at L3 where the forest is not unfolded yet, at L5 a share drawn larger to cover
-  as much, none under a quarter of L4's threshold (`NewPluginWith`, `Config`, `Far`).
-- `world`: `Read.FieldParts`, `Read.Unfolded`, `TurnOf` and `Bodied.Steep`, for a plugin
-  drawing a field's parts where they do not stand.
-- `telemetry`: the panel's basics tell the level of detail the first camera draws the place it
-  looks at and the shown pixels a world unit spans there, in a world cut into sectors
-  (`world.Read.Looked`, `view.View.Camera`).
-- `mosaic.Bake`: the ground's own cells take the covers a map maker tells them by their outline,
-  middle and heights (`Baking.Cover`), kept as kinds from `CoverCell` on; a triangle of the
-  ground's own, near and from afar, is drawn as the cover of the cell its own point lies in (a
-  surface from `Kinds` on), and a sector keeps its standard mesh only where the board's kinds
-  lie, covers or none.
-- `mosaic`: the ground is laid a part at a time, a part a square of the map's tile
-  (`Map.Tile`), a level in tiles read a tile at a time, its heights told from afar by its
-  overview (`Map.Far`).
-- `board/mapfile`: `File.Tiled`, `File.Tier`, `File.NetworkAt` and `File.Hold`, which bounds
-  the heights of the tiles kept read.
-- `board/mapfile`: a feature's kind by its tags and shape, as OpenStreetMap tells it
-  (`Feature.Kind`): a roadway, a pedestrian street, a pavement, a crossing (a line or a
-  point), steps, a square, a car park; `Keys`, the closed list of the tags the board's rules
-  read of them, and a road's own of them (`Road.Tags`): lanes, widths, one way, a ring, its
-  pavements, bridge, tunnel and layer, a service road's use, a track's grade.
-- `roads/site`: a level's roads as they lie on the ground, in metres (`NewNetwork`): each
-  road's cross-section from its highway's numbers and its tags (`Table.Across`: lanes by the
-  way their traffic runs, pavements by the kerb, a verge either side), the places its lines
-  meet, end or change at, the stretches between, and the junctions the places gather into
-  with the roads too short to stand between them, each shaped by the mosaic's meetings and
-  composed along its inner roads: arms' end lines, kerbs, outline, islands, a roundabout's
-  ring cut into sectors. A road over or under another runs on a level of its own; ways to
-  walk and car parks are left aside and counted.
-- `board/mapfile`: a highway's `sidewalk` in the level's road table, where its pavements are
-  when its tags say nothing.
-- `mosaic/site`: a network of roads in metres laid as the mosaic's board (`Lay`): the points
-  of its cells, each naming its group, and what each group is (`Cell`): a lane, a pavement or
-  the verge of a stretch's piece, a junction's middle, a roundabout's sector, an island. A
-  strip is one cell from junction to junction, cut every 400 m at the most; every cut across
-  (an end line, a change of the cross-section, a cut of its length) held by a pair of rows
-  mirrored in it; a point of one road giving way to another's by their rank; a cell left in
-  pieces mended; every cell's neighbours counted. A `Board` is plain values, written and read
-  back as it is.
-- `board/mapfile`: a board laid ahead and kept in a level's tiles (`CutBoard`): each tile of
-  the finest tier with the points lying in it, the masks reaching it and what their groups
-  are, the groups the level's, in a compact file of its own (`board.bin`, the README's), the
-  manifest saying the version of the rules that laid it. `File.Boarded` and
-  `File.BoardWithin` read it, refusing a board of other rules.
-- `mosaic`: a level whose tiles carry its board is laid from them a part at a time, nothing of
-  its roads worked out: the ground's own points alone are, as each part is laid. `Map.Lay` is
-  the board a map maker keeps, `CensusOf` counts it on the ground's own diagram (junctions not
-  laid, roundabouts open, cells in pieces or of more than 32 neighbours, lanes astray, cells by
-  kind). `mosaic/site`: `Rules`, the version of the rules, and `Board.Kept`.
-- `roads/site`: the land between the ground's kerbs (`Network.Lands`, `Kerb`, `Land`): an islet
-  where it is too narrow anywhere for a pavement and a verge along either side; and along every
-  kerb what lies across the land, a kerb or a square (`Facing`), the runs where it lies nearer
-  than both sides' room (`Network.Reaches`): side by side or to a tip, the pavements kept where
-  they have room, the two kerbs one line where no land is left, carriageways overlapping told.
-  The squares of the map (`Network.Squares`) and the pedestrian streets, one strip as wide as
-  the street (`Pedestrian`), where the level's table has a section for them, a piece of
-  pedestrian street across a square's ground the square's (`Aside.Squared`); a junction a
-  pedestrian street enters has it for an arm.
-- `mosaic/site`: the land between roads laid: a separator, one cell of a land's from its tips
-  and its noses where two roads part, held along both its edges whichever side's points stand
-  there, a pavement ending on a line across where it has no room; an islet, one cell; a small
-  block's verges one cell; a square, a cell within the map's outline, nothing of the ground's
-  own within it; a pedestrian street, one strip (`Separator`, `Islet`, `Square`, `Pedestrian`).
-  A road's points stand 2 m apart beside a square; a row folding back over its road on a
-  tight bend is none; a road's verge standing in the verge of one with the say is that verge's,
-  its kerb held still, with no bank between them. `mosaic`: `CensusOf` counts the squares'
-  edges against the map's lines (`Census.Edges`, `Off`).
-- `roads/site`: the exceptions of real maps met by general rules of geometry and tags: a
-  stretch between a junction and a joint where its cross-section changes keeps a body as long as
-  its carriageway is wide, or the junction takes it whole; a junction's ground ends at a portal
-  on the line across its road, never rounded on over what the bridge or the tunnel passes over
-  or under; an arm of a junction on another level ends where its carriageway begins to lie over
-  (under) a road of the ground it crosses, no nearer than its corners need; a stretch the
-  shaped junctions at its ends leave less than a metre of is theirs; two arms whose
-  carriageways reach into each other at their end lines meet at one place amid their lines; a
-  ring's carriageway is cut between two arms where the land between them comes nearest its
-  middle; a road coming back round to its own place closes round its island. `mosaic`:
-  `CensusOf` counts the junctions whose cells stray farther than `StrayMost` from their outline
-  (`Census.Strays`, `Stray`), and a roundabout of one arm whole where its one sector closes
-  round its island.
-- `mosaic/site`: a junction's cells held on its outline: a point of its middle near it mirrored
-  across it, a point of the land near a kerb into the middle; an end line held out to its kerbs,
-  nothing else of the middle nearer it than its rows; a kerb's row folding on a tight bend led
-  in nearer the kerb; nothing of the middle past the outline, nothing of the land within it,
-  its own or another road's; a junction no road leaves closed round by a verge of its own.
-- `roads/site`: the map's pavement lines laid as footways (`Network.Footways`, `Footway`,
-  `FootEnd`) where the level's table has a section for them: along the line, as wide as the map
-  or the section says; a road's side has its pavement by the kerb where such a line lies on the
-  kerb, none where one runs beside it farther off, the land between a green strip, and is cut
-  where that changes; `Walked.Stood` the pieces of lines another pavement stands for. A footway
-  is cut where it lies on what the ground keeps, its end standing on that kerb, footway,
-  pedestrian street or square; of three meeting one runs through, two alike are one.
-  `Network.Walked` tells what became of every metre of the lines.
-- `roads/site`: a section of the table for a highway's kind (`service/driveway`,
-  `track/grade1`, `Table.Section`); a track's way a strip of its own (`Track`).
-- `mosaic/site`: footways laid as the board's cells, one from end to end, cut where another ends
-  on it, with the green strip between them and the carriageways one cell along their land's
-  kerbs, cut where a footway's end comes onto a kerb; a footway's end on what it meets held
-  across its width and its verges', a road it meets standing its carriageway's rows there; a
-  track's way (`Footway`, `Green`, `Track`); a junction's middle of more than 32 neighbours cut
-  in two straight along its widest arms, held by a pair of rows (`Report.Split`). `mosaic`:
-  `CensusOf` counts the footways' ends short of what they meet (`Census.Ends`, `Short`,
-  `Pointed`), how far the pavement lines run with nothing walkable by them, a line another
-  pavement stands for walked by it as far as the rules let it stand (`Census.Unwalked`,
-  `Mouths`), and the middles cut (`Census.Split`); the ground's surface of a square, the land
-  between roads, a footway, a green strip and a track each a kind of its own (`Square`,
-  `Separator`, `Footway`, `Green`, `Track`).
-- `atmosphere`: the low clouds hang over a ground no board holds, their bands fitted to the
-  relief it tells (`Plugin.OverRelief`).
-- `camera.Reaching`, a camera bounding the boxes `Visible` shows (`ReachOf`): the cameras' views
-  from above, isometric, turned and tilted tell their reach, a perspective none.
-- `roads/site`, `mosaic/site`: the map's crossings laid across the carriageways where the level's
-  table has a section for them (`Network.Crossings`, `Crossing`, `Placed`, `CrossSide`,
-  `Crossed`): one cell across its stretch's whole carriageway, as wide along the road as the map
-  or the section says, at an arm's end line where the map draws it near one, no lane left
-  between, at the nearest end line of its road where the map draws it on a junction's inner
-  road, over the whole of a stretch too short for it; past a kerb the footway's own cell goes on
-  to it through a green strip, its own cell through the land between two carriageways. A
-  crossing meeting nothing to walk on past a kerb joins nothing and is none (`Crossed.Idle`),
-  and so is one that would cost the board more than two cells (`Crossed.Dear`).
-- `roads/site`, `mosaic/site`: the map's flights of steps laid as footways of their own kind,
-  their way and verges one cell, those meeting nothing to walk on at either end none
-  (`Flight`, `Footway.Flight`, `Footway.Laid`, `Steps`); its car parks one cell of
-  their outline past the roads' land, a service road within one its ground (`Network.Parks`,
-  `Aside.Aisles`, `CarPark`), those under the ground, in a building of storeys, on a roof, along
-  a carriageway's lane or beside it left out (`Aside.Parks`).
-- `mosaic.CensusOf` counts the flights' ends short of what they meet (`Census.Flights`,
-  `FlightsShort`, `FlightsPointed`), the crossings by the sides they reach a walkable cell on and
-  what they cost the board (`Census.Crossings`, `Cost`, `Costliest`), the parts the walkable
-  cells fall in with the crossings and with none (`Walks`, `Joined`, `WalksApart`,
-  `JoinedApart`) and the car parks' area (`Parked`); the ground's surface of a crossing, steps
-  and a car park each a kind of its own (`Crossing`, `Steps`, `CarPark`).
-- `mosaic.Bake`: the ground of a level whose tiles carry its board laid once in full, a window at
-  a time on every processor, and kept in its tiles as what a game draws and plays it by: the
-  cells of the game's, the ground's own and the sea's among them (`GroundCell`, `SeaCell`), with
-  their outlines, corners' heights, neighbours and portals; the ground's meshes a sector and
-  level, the triangles touching the sector grown by 16 m: the standard scale's at L3's
-  tolerance where they draw some of the board, the strategic scale's at L4's serving every level
-  elsewhere; the overview's tiles the ground told from afar, the relief's points no nearer than
-  about a pixel where the whole level is seen (`Baking.Far`), those of the nearer rung standing
-  only where the heights need them, the roads a game asks for over it as ribbons (`Baking`,
-  `MainRoad`).
-- `mosaic/site`: a station of a line's view's own points stands only to the tolerance the
-  drawing needs it at, as the ground's own points stand: how far its height and its rows lie
-  off the line through the game's stations either side; where a place of its rows would fall to
-  another cell without it, at `Detail`.
-- `board/mapfile`: a tile's cells of the game's (`cells.bin`: `Cell`, `Corner`, `Neighbour`,
-  `KeepCells`, `File.CellsOf`) and its ground's meshes in the layout a GPU draws them in
-  (`ground.bin`: `Ground`, `GroundMesh`, `GroundVertex`, `PackVertex`, `StepOf`, `KeepGround`,
-  `File.GroundOf`, `Ground.Read`), a vertex three 32-bit words, the triangles three indices
-  each; the manifest's `tiles.ground` (`KeepGrounded`, `File.GroundKept`) and
-  `File.HeightStep`.
-- `board/grid`: a grid of the cells round points a map laid in a level's tiles
-  (`DefaultGrids.Mosaic`, `Mapped`): each cell the level's own, numbered as the level numbers
-  it, its middle the level's, found at a place through squares of 32 m that are an index alone;
-  read on every processor at once, a level of other rules refused.
-- `board`: a level laid over such a grid lays every cell as the kind its geography's `board`
-  table names for the map's kind, and says which kind of cell each kind of the map's ground is
-  drawn as (`surfaces`, `Read.Surface`); the ground, the kinds and the ways are the map's alone.
-- `topography`: over a mapped grid the relief is the level's meshes of its ground: the height at
-  a place through the triangle of the finest mesh read there, the ground from afar where none
-  is, a cell's level the map's own height at its middle whatever mesh is read
-  (`grid.Mapped.HeightOf`), a step's rise from middle to middle; the ground
-  drawn sector by sector as the level keeps it, read on workers of its own as a camera first
-  sees it, the coarser drawn till it is and the ground from afar at L5 (its tiles one mesh,
-  drawn in one call), in the frame's light, the clouds' shade a pixel at a time and the haze;
-  nothing of it worked out at play.
-- `render`: a mesh's own vertices of 32-bit words kept on the GPU (`Vertices`, `NewVertices`,
-  `DrawMeshOptions.Mesh`, `Shader.Vertexed`), numbered by its indices.
-- `board`: a board over a map's cells is saved whole: what its level laid besides the cells
-  (`Laid`: the kinds its ground is drawn as) and the number of its cells (`grid.Mapped.Geometry`),
-  a game saved over other cells refused as it is read.
-- `board/grid`: every ring of a mapped cell's outline (`Mapped.Rings`).
-- `topography`: over a mapped grid the cells' edges are the board's grid, drawn at L2 and closer
-  under its setting and in its line, on the ground the frame drew.
-- `board`: units over a map's cells: a level's row names a cell by a place in it, `[x, y]` in
-  metres, as a lattice's by its column and row; a unit stands, walks and is driven on the
-  cell under its middle, on the ground drawn, and falls where its domain may not stand.
-- `board/mapfile`: what a level's cells carry of the way through them: a cell's middle, where
-  one stands in it and aims at, its height the ground's there (`Cell.Middle`); the line
-  through the middle of a strip's cell from its start to its end (`Cell.Way`, a board's
-  `BoardCell.Way`); how long the stretch a cell shares with a neighbour is along the edge
-  (`Neighbour.Width`) and where along the cell's line it lies (`Neighbour.Feet`).
-- `mosaic/site`: every strip's cell's line as its rows were laid (`Board.Ways`): a lane, a
-  pavement, a verge, a separator, a pedestrian street, a footway, a green strip, a track's way
-  and steps, at each station the place amid the cell's rows, in order along the path; a cell
-  standing at one station alone along the stretch of path its rows are laid along; cut where it
-  turns back within a metre of an end, without such a place elsewhere.
-- `mosaic.Bake`: a strip's cell keeps its line as far as it lies within the cell, led round
-  the outline where the rules' line leaves it, through a neck as narrow as the cell is there,
-  and thinned to the standard scale's tolerance, turning back by more than a right angle
-  within a metre nowhere going straight on keeps within; a cell's middle is halfway along its
-  line, else the place of its outline deepest within it. A stretch's feet keep short of its
-  line's end as the line's places summed in float32 make it: a foot a hair past it lay on no
-  piece of the line.
-- `board/grid`: a mapped grid's line of a cell (`Mapped.Way`), the width of a passage to a
-  neighbour (`Mapped.Width`), where it lies along the line (`Mapped.Feet`) and the ground's
-  height at a cell's middle as the level keeps it (`Mapped.HeightOf`).
-- `board/grid`: what every grid tells of the way between two neighbours: how wide it is
-  (`Grid.PassageWidth`) and the places a walk from a place in one cell to a place in the next,
-  or within a cell, passes (`Grid.Through`), and those a walk on its way passes into the next
-  (`Grid.Into`). A lattice's way has no bound, its walk runs straight to where it goes and on
-  its way to the next cell's middle; a mapped grid's way is as wide as the stretch the two
-  share, its walk keeps to a strip's line till abreast of where it goes, on its way only till
-  the stretch lies beside the walker, and crosses onto the next line within its stretch, a cell
-  of no line crossed straight through the stretch, by its middle where the straight way leaves
-  it and the ways by the middle do not.
-- `navigation`: the long routes over a map's own cells are climbed through a hierarchy as over
-  a lattice, its regions cut out of the squares the grid is indexed by, a cell in the square
-  its middle lies in; `Hierarchy.Side` and `From` are told in those squares there, a region 32
-  of them a side unless set, and the file a hierarchy is kept in names the level's cells, so a
-  file of another level is built anew.
-- `board`: a board's grid as a map laid it (`BoardRead.Mapped`); `board/grid`: a mapped grid's
-  cells listed by the square of its index their middles lie in (`Mapped.Squares`, `SquareOf`,
-  `Centred`), counted once as the grid is read; every walk of a mapped grid worked out on
-  workers at once (`Mapped.Warm`); a grid as a map laid it, or the one a board's read embeds
-  (`grid.MappedOf`).
-- `navigation`: over a map's own cells the grid's walks are worked out off the tick on one
-  goroutine from the first Update, kept in the `Cache`'s file beside the hierarchies and read
-  from it at the next start; the far routes, the parties' fields and a hierarchy's first build
-  wait for them, and a hierarchy's file is read off the tick, the far routes waiting till it
-  stands, so no tick works a walk out for a far route or a field.
-- `board/grid`: a mapped grid's walks written and read whole (`Mapped.WriteWalks`,
-  `ReadWalks`), refused where the cells or their corners' heights are other.
-- `topography`: over a mapped grid the ground looks as a lattice's: each kind of its surface
-  grained by its `painter.Detail`, the tile laid every `Detail.Metres` in two octaves, the near
-  one an eighth of the far one seen close, none where a pixel spans more than the far one's
-  texel; the grain leaning with the wind and lightening under its gusts where the kind sways;
-  lit as `WithShading` styles it and in the frame's baked shade where it has one.
-- `mosaic.Bake`: the map's open streams and channels drawn as their water (`Baking.Water`,
-  `DefaultWater`), the surfaces `Stream` and `Channel`, on rows of the picture's points along
-  their lines, no cell of the game's moved: a stream's summer water 1.5 m wide in the middle of
-  a bed as wide wall to wall as its map says, else 6 m, its floor the map maker's stone
-  (`Water.Stone`), the bed's bottom the lowest ground within 24 m either side, never rising
-  downstream and cut 5 m at the most into the ground, following the ground where it would be
-  cut deeper; a channel's water on the ground, 0.6 m wide; the bank rising across a corridor
-  the picture's own points give way in, the game's points there holding a station across from
-  them; a line breaking where a road's own strip lies over it, the land beside a road taken,
-  a road's strip nearer than a wall holding the bed itself.
-- `topography`: over a mapped grid a kind whose style runs (`painter.Style.Flow`) is drawn as
-  the lattice's rivers are, its ripples carried down its triangle's own slope at `Flow`·√fall,
-  alive as the sea is to L4.
-- `topography`: over a mapped grid the sea turns to its shallows as the lattice's does
-  (`painter.Sea`'s `Shallows` and `Shoal`, the formula shared as water's `SeaShallows`), as deep
-  as the level's sea's depths tell a pixel at a time, near and from afar; a level telling none
-  draws its sea as before.
-- `board/mapfile`: a level's sea's depths, told to the picture alone (`sea: {file, pixel,
-  step}`, an 8-bit grey image of a depth a corner, `File.Sea`, `Sea.At`), its ground keeping
-  its heights, laid into a level already written by `KeepSea`; a cut level keeps the image
-  whole beside its manifest.
-- `mosaic`, `mosaic/site`: the roads off the ground's level are drawn (`site.OffGround`,
-  `site.Rules` 15): a bridge's stretch a deck of its own cross-section in a sector's meshes, a
-  junction off the ground within its outline, a tunnel a headwall with its mouth at each portal
-  (the surface `Mouth`, after `Channel`: the covers' surfaces number one higher); the map's
-  heights are held under a deck, a road of the ground passing under it in a cutting along its
-  own corridor, and behind a portal, no cell of the game's moved. Nothing of them is walked yet.
-- `board/mapfile`, `mosaic`, `topography`: the roads and the open water told from afar as a
-  map's lines: pieces with their half width and rank kept in the overview's tiles
-  (`mapfile.LinePiece`, `mosaic.KeepLines`, which writes them alone into a level baked before,
-  `mosaic.LineRank`), drawn over the ground from afar no thinner than their rank's floor of
-  pixels, the least rank thinning away, a road in a tunnel a broken line over the ground above
-  it, its dashes counted from the line's start (`LinePiece.Under`, `LinePiece.Along`,
-  `painter.Lines`, `topography.Plugin.WithLines`; the defaults draw them unasked).
-- `board/mapfile`: `Land`, the land within a level's coastlines (`File.Land`, `Land.Holds`).
-- `mosaic`: `Baking.Cliff`, the cover a face down a step of the ground's own or of a road's
-  bank is drawn as where it stands a man's height.
-- `underground`: the tubes of a map's storeys are drawn from inside as a lattice's, by the same
-  shader: a stretch from a station of a way to the next, its walls mitred to the next's, its
-  lamps counted on along the tube, a frame at each head on the ground running in as far as the
-  ground drawn lies under the roof, a wall across a dead end; a roof sunk under ground lying low
-  over it, to 2.4 m over the floor at the least, fitted as its complex comes into view and as
-  the level it is drawn at changes, what of it stands over the ground drawn from outside as
-  its cover, concrete in the day's light; a complex drawn while a camera draws one of its
-  sectors at L4 or finer. Over a map's own cells no courses are marked from above.
-- `topography`: over a mapped grid a surface whose kind's look is clear is left out, what lies
-  behind it showing: a tunnel's mouth on its portal, where a game paints it so.
-- `board`: `BoardRead.DecksAt`, the floors over a place with their heights there, a map's
-  storey's at its ways'.
+- **Roads built and razed as a game runs** (`roads`), over a level that lays its roads as bands.
+  Shift+R takes a road of one of the level's kinds in hand (`Config.Kinds`, `Kind`): its start
+  and its end are clicked, then the points it bends through, and OK or Enter (`Done`) asks about
+  it, with its length, the earth it moves and its price. Shift+X takes the raze tool (`RazeTool`,
+  `Raze`, the moment `Razed`) to the road between two meetings. The road in hand is drawn as a
+  band, green where it may lie and yellow where it may not; its ground is baked beside the game
+  (`Config.Baking`) and drawn once it is built (`Plugin.WithPatcher`), and units find their ways
+  along it from then on. What was built and razed is saved with the game (`Resources.Edits`). The
+  windows are `Plugin.Kinds`, `Bending`, `Window` and `RazeWindow`.
+- **Roads laid as bands** (`mosaic`): a level whose manifest says `mosaic: {roads: bands}` lays
+  its roads over the ground, whose cells stay whole under them: level across and evened along,
+  on a bank or in a cutting, the lanes lined, a bridge on piers, a tunnel where the ground covers
+  it. They have cells of their own: a unit walks a road at its pace, leaves it where no bank or
+  kerb higher than a step stands in the way, and goes over its bridges and through its tunnels.
+- **A map's ground laid as a mosaic** (`mosaic`, `mosaic/site`): a map maker lays a level's roads,
+  junctions, roundabouts, pavements, crossings, steps, squares and car parks as cells whose edges
+  lie on the map's lines (`Map.Lay`), counts them (`CensusOf`) and bakes the ground once into the
+  level's tiles (`Bake`): the cells a game plays on and the meshes it draws at each level of
+  detail, with the covers a map maker tells (`Baking.Cover`), streams and channels
+  (`Baking.Water`), the coast, cliffs, bridges and tunnels, and the lines of roads and water for
+  the map seen from afar. `BakeArea` bakes an area anew where the rules moved its heights alone.
+- `roads/site`: a level's roads as a network in metres (`NewNetwork`): each road's cross-section
+  by the level's table and its own tags, the junctions and roundabouts they meet in, and the
+  pavements, crossings, steps, squares and car parks the map draws.
+- **A board of a map's own cells** (`board/grid`'s `DefaultGrids.Mosaic` and `Mapped`): cells of
+  any shape, each with neighbours of its own, 32 at the most, and the storeys over and under it.
+  A level's `geography:` names the kind of cell each of the map's is (`board`, `surfaces`), and
+  its rows name a cell by a place in it, in metres.
+- `navigation`: over such a board a unit walks along the lines of its roads and pavements, into
+  each cell from where it stands, and stops at the place it was told; the long routes are climbed
+  through a hierarchy as over a lattice, what they need worked out off the tick and kept in the
+  `Cache`.
+- `topography`: over such a board the ground is the level's own meshes, read as a camera first
+  sees them, in the looks a lattice has: the grain (`painter.Detail.Metres`), the shading, the
+  sea's shallows, running water, the grid. From afar the roads and the water are a map's lines
+  (`Plugin.WithLines`); what lies under the ground is lit by a roof the game says
+  (`Config.Under`).
+- `bridges`, `underground`: over such a board a level's row `{kind, storeys: true}` makes the
+  map's bridges or tunnels of that kind, a tunnel drawn from inside as a lattice's is, in the
+  light of `underground.Roof`.
+- `board/mapfile`: what a level's tiles keep of all this (its README.md), a feature's `Kind` by
+  its tags, the land within the coastlines (`Land`) and how deep the sea lies (`Sea`).
+- `forest`: far off a forest is its trees, drawn on the GPU as cards of their bodies, where no
+  sheet of the world stands in for them (`NewPluginWith`, `Config`, `Far`, `Plugin.WithAir`); a
+  stand plants by the hectare (`Stand.PerHectare`).
+- `telemetry`: the panel's basics tell the level of detail the first camera draws what it looks
+  at in, and the pixels a world unit spans there.
+- `board`: `Level.Join` takes the entities and units of a file a map maker writes beside a game's
+  own level.
+- For a plugin: `control.ToolHeld` (a binding firing every tick its tool is held),
+  `topography.Write.Patch` and `board.Write.Retell` (a level's ground and cells told anew as a
+  game runs), `world.Read.FieldParts` and `Unfolded`, `board.BoardRead.DecksAt`,
+  `atmosphere.Plugin.OverRelief`, `camera.Reaching`, `render.Vertices`.
+- `examples/board/streets`: rolling ground and six kinds of road lying on it as bands, a bridge
+  over a valley, a tunnel through a hill, roundabouts, a fork, hairpins and a street under a
+  bridge; walkers sent over them, roads built and razed (`make demo-board-streets`).
 
 **Fixed**
-- `mosaic`: a tunnel's mouth opens as wide as its tube and its room is cleared as wide, its
-  road's pavements and verges whole: the headwall covered them, open as wide as the
-  carriageway alone.
-- `board/mapfile`: a part of a level's manifest told again (its ground's, its lines', its
-  storeys') stays where it stood among the others: a level whose storeys are written twice is
-  the same file to a byte.
-- `mosaic/site`: a tube whose room a road of the ground lay in, where the ground rises too
-  little over it, is sunk under that road, its mouths as deep as the roads going on from them
-  can be lowered to them, each in a cutting falling off at 12 % (`Deck.Sunk`, `Deck.Short`,
-  `Cut.Mouth`); the ground of its own is raised over its room all along it, where it was behind
-  a portal alone and falling off 40 m in, and left as it lies where the tube stands over it.
-  Whoever walked such a road was stopped by the tube's walls, and the tube showed through the
-  ground. No cell of the game's moved.
-- `navigation`: a route climbed through a hierarchy told some of its steps on upper storeys, the
-  levels a route found before had: each step's level is its own.
-- `mosaic/site`: a road told plainly, as a level's ground draws it where a metre spans under
-  2.5 pixels, keeps no bank on another road's rows: of two carriageways side by side each
-  one's bank was drawn as the land on the other's lanes, and a dual carriageway lay in shreds
-  there. A bank told plainly within another road's rows, on a junction's ground or within a
-  square is let go.
-- `mosaic/site`: a track and a pedestrian street are told plainly in their own kind, where
-  they turned to a carriageway from afar; a square and a car park laid are told plainly too,
-  pairs across the outline and a sparse filling, where they vanished there.
-- `mosaic`: a deck told plainly stands clear of the coarse ground under it, as much higher at
-  each cross-section as the stretches either side need: a bridge's ends lay hidden under the
-  ground of the strategic scale.
-- `mosaic/site`: beside a line the picture's own points will stand along (`Config.Beside`,
-  within `BesideReach`), a road's stations of the view's own stand 2 m apart, all of them at
-  the standard scale; `mosaic.Map.Lay` gives the level's open streams and channels. A bed's
-  points, laid when the ground is baked, toothed a road's kerb between its stations 12 m
-  apart.
-- `mosaic`: the ground's own is cut clear of a tube's room as it is drawn: its triangles are
-  parted along the tube's cross-section, its floor and its roof, whole as far in from a mouth
-  as the ground is shaped over it (`site.Deck.Portal`) and as high as its roof stands at the
-  least beyond (`underground/site.RoofLeast`, which the tube's drawing keeps to too), and what
-  lies in the room is not drawn; a board's road over a shallow tube stays. Seen through its
-  mouth, a tube showed the hillside's grass.
-- `mosaic`: a road's line from afar runs at its bridge's deck's height, where it dipped to the
-  ground under the bridge.
-- `topography`: through a camera with an eye a level's ground far off is no flat colour: where
-  a kind's detail is too small to see whole, its tile is laid eight times wider, up to three
-  times over, the wider octave giving way as the finer comes whole; a mountainside kilometres
-  off before a walker was one tone a kind. From above the ground far off stays its kinds'
-  colours alone, as a map's.
-- `topography`: the cage held the room over a map's storey at the storey's middle's height
-  along its whole length, and to its full room under ground lying lower: an eye riding a walker
-  in a tunnel climbing or falling away from the middle, or in a shallow one, was put over the
-  ground or into the rock. The room ends 0.6 m under the ground drawn, and a line of sight
-  steps through that cover finely enough to stop in it.
-- `topography`: a height asked of a level's ground past a coastline, where only the ground
-  from afar was read, lay metres over the sea, and a forest planted trees on the water: such a
-  place is the sea's, at zero.
-- `topography`: a face down a step of a level's ground (a cliff, a bank's wall, a tunnel's
-  headwall) drew one row of its detail's tile drawn out up it, in stripes: its grain lies along
-  the face and up it.
-- `mosaic`: land standing apart from the land in a cell of the sea's is drawn as the islet's
-  cover (`Baking.Islet`) whatever land lies beside its cell: a rock off a shore was a block of
-  the shore's own cover. From afar a triangle whose point lies out at sea is drawn as the
-  shore it reaches, and the land of a cell of the sea's beside a board's cells alone as the
-  ground's own: a town's front was drawn the islet's from afar, in blocks.
-- `mosaic/site`: a bank's foot keeps to its own ground (`Rules` 12): none folds over its road's
-  bend, comes within a row's spacing of a car park or stands nearer another road's bank than its
-  own crest; on the inside of a tight bend, by a car park and between two roads on a hillside
-  it toothed the verge's and the car park's edges.
-- `mosaic/site`: a crossing drops a footway's kerb too (`Rules` 11): a footway's point on a
-  crossing's way stands at the carriageway's height as a pavement's does, where its kerb stood
-  over the crossing's end.
-- `mosaic/site`: a road's bank meets the ground at one in one (`Rules` 10): where the ground
-  beside lies higher or lower than the road, a foot of the bank stands on it as far past the
-  bank as it lies off, within the road's mask.
-- `mosaic/site`: a crossing's kerbs are dropped (`Rules` 9): the pavement across its way stands
-  at the carriageway's height and rises to its kerb along a ramp of one in ten either side, an
-  end line's rows of a junction's middle at its arm's height across it; a walker met a kerb at
-  both ends of every crossing. It needs the mosaic's corner beside a step read from the cells
-  meeting at it.
-- `mosaic/site`: the edges between a road's strips stay on their lines (`Rules` 8): a mirror of a
-  junction's middle across a corner's kerb comes with the corner's whole station of rows at its
-  foot, where a lone point of the land toothed the pavement's and the verge's edges up to a
-  metre deep; a narrow land's edges are held by pairs as deep from either side and square to
-  the edge, none from across where that kerb keeps its pavement, where the lanes sawed into a
-  separator; a road's end meeting nothing, a cap, a loose footway's end, a square's and a car
-  park's closing row and a junction's closing verge are closed by a row of the bank, where the
-  cell ran on in a wedge to the ground's own points.
-- `mosaic/site`: a road told plainly, as the strategic scale draws it, takes stations closer
-  wherever another road's plain points stand near enough its carriageway's edge to take it
-  between its stations (rules 8): beside another road a few metres off it broke into dashes.
-- `mosaic.Bake` welds a mesh's corners, its standard, strategic and far meshes alike: one
-  vertex a place and height of the ground (`board/mapfile`'s `PlaceUnit` apart, places nearer
-  than two one), its way up of every face meeting there by the ground each covers, a triangle's
-  kind its first vertex's; a corner on another cell's straight edge put in it. The ground shaded
-  in blotches cell by cell and in streaks of slivers, showed pinholes along long edges, and a
-  step's face was lit as the cell numbered first faced: it faces its lower side.
-- `mosaic.Bake`: a cell's portal is the longest stretch of edge its outline and its
-  neighbour's share, each end a corner of one lying on the other, worked out once for the pair:
-  either tells the same two ends, in the order its own outline runs; a neighbour met at points
-  alone, or along two centimetres whose ends are pulled to one corner, has the least of them,
-  one all round a ring, or round it but for a gap its ends are pulled across, the ring from its
-  least corner to the one farthest from it, an end within a centimetre of several corners the
-  least of them. A
-  stretch's last edge reached past where the two part, and a neighbour met at a point had the
-  cell's corner nearest its anchor, up to 260 m off on the island; the two of a pair told
-  different ends where a ring ran all round, the cells met at several points or an end lay
-  among corners a centimetre apart.
-- `mosaic.Bake` writes the same files on every run where a window's plane holds few points too,
-  the mosaic library walking a plane's squares in order: the faces of the kerbs went to either
-  cell beside them.
-- `mosaic.CensusOf` lays a window as far as the cells it counts reach: a cell reaching more
-  than half a kilometre past its window failed the census.
-- `roads/site`: junctions whose outlines crossed themselves are shaped. A road ending loose
-  shorter than it is wide is a crumb of the map, no road; two arms of a junction of several
-  places meet amid them where either reaches into the other at its end line and the outline
-  would cross itself, an outline crossing itself still keeping its widest loop; a road coming
-  back to its place, a turning loop, has its kerbs read on each of its passes apart.
-- `roads/site`: a roundabout whose kerbs close round no island has for one the ground its
-  carriageway's inner edge closes round.
-- `mosaic/site`: every cut of a ring is held by a pair of rows however narrow its carriageway,
-  an island too small for its rows stands its innermost point, and a junction's middle and
-  islands are filled from their own corner, not the world's, so a junction is laid alike
-  wherever it lies.
-- `mosaic.CensusOf`: a roundabout's sector or island the board leaves in pieces standing apart
-  is all its cells: a ring closing round its island was counted open where a piece of a sector
-  stood off it.
-- `roads/site`, `mosaic/site`: a board is the same wherever its map lies in the world. A place
-  the network or the board works out is kept on a grid of 1/256 m, each place's meeting and a
-  line's rows are worked out in their own frame, a station's way left read off the frame's own
-  points, the points near a junction's mirrors met in the board's order and a square filled
-  from its own corner: a map moved across the world gave other separators, pavements, verges
-  and sectors, and opened a ring.
-- `roads/site`: a roundabout is cut only where the land between two arms is its own: a kerb
-  between two places of the junction farther on cut a sector that never reached the island.
-- `mosaic`: a board laid a block at a time leaves no cell in pieces. A cell is told by its
-  least point of the game's, not the picture's, and a point takes what the block holding its
-  cell's least point made of it, that block having laid the cell with the ground round it:
-  two blocks mending one cell apart joined pieces far off. `mosaic/site` judges a cell's pieces
-  and counts its neighbours as the plane gives them, among the ground's own points of the
-  game's of every rung, as the census does.
-- `mosaic/site`: the narrow land two kerbs face each other across is one land's cells however
-  the network walked it, open where a road leaves the ground: a median between two such
-  carriageways was two cells chopped into dozens, a lane of 80 neighbours. A land's cells are
-  cut along the network's longest stretch of it, alike in every block.
-- `mosaic/site`: a road's strip's cell of more than 32 neighbours is cut amid its stations into
-  the fewest runs that bring each under, none of its points moved, so a cut lane stays on its
-  line; a junction's middle is cut through one of its places where a cut through their mean
-  leaves it over.
-- `navigation`: a hierarchy's file kept over a map's own cells is taken in whole at the next
-  start on the same board: a cell's fingerprint (`board.BoardRead.CellFingerprint`) holds the
-  height under its middle as the level keeps it, not the ground drawn there, read finer round a
-  camera, so every start built again the regions round where the camera stood as the file was
-  written. The regions' fingerprints are found a Sweep's worth of cells at a time as the file is
-  read off the tick and as a first build goes, not all in one tick.
-- `world`: a camera whose lines of sight converge holds a sector at the scale it shows the
-  sector's point nearest its viewpoint at on the world's ground (`Write.SetGround`), read at the
-  sectors' corners, where it took that point at sea level: over high ground a perspective held
-  its picture a level or more too coarse and unfolded no field there.
-- `topography`, `board`: the world's sheets of what stands are opened by a ground that lays them
-  alone, the lattice's; over a level's meshes every field was previewed and photographed for
-  sheets nothing drew, the island demo's whole view standing 37 s at 6 frames a second.
-- `navigation`: on a map's own cells a walker's route is passed cell by cell on their levels:
-  the ground under a bridge is not its deck, and a walker crossing a deck's cell on the ground
-  on its way round to the deck's head was told it stood on the deck its route ended on; at a
-  head as high as the ground the route takes the walker onto the storey its feet stand on. A
-  walk is rejoined short of where it goes onto another level, so a deck further on passing
-  nearer than the way to its head no longer leads the walker under it, nor a way under a bridge
-  one on its deck off the side.
-- `navigation`: a route onto a storey of a cell the route crosses on its ground first, a deck
-  reached by the road at its head past its own cell's field, is found; a goal on a deck over a
-  road's cell is placed on the deck.
-- `board/grid`: a walk into a cell whose line begins at the edge it is entered by, a road at a
-  bridge's head, ends past the edge, so the walker stands in it; a walk off a road's cell onto
-  the ground under it keeps to the road's line till abreast of their stretch, never grazing the
-  edge short of it.
+- `navigation`: a route climbed through a hierarchy told some of its steps on upper storeys.
+- `world`: over high ground a camera with an eye held its picture a level of detail or more too
+  coarse, and no forest unfolded before it.
 
 **Changed**
-- `mosaic`: the covers' surfaces begin at 17, after `Stream` and `Channel`; `board/mapfile`'s
-  `ground.bin` is of format 3, a level baked before refused: bake it anew.
-- `topography`: over a mapped grid a sector the frame budget's shift draws at L5 is drawn in its
-  strategic mesh where that is read, so the shift keeps the roads under the camera; a sector the
-  world sees at L5 is the ground from afar, as before.
-- `board/mapfile`: `cells.bin` of format 3, a pair's one portal on both cells' outlines, the
-  cells' middles, lines and widths in it; `board.bin` of format 2, a cell's line in it: a level
-  baked or laid before is refused, to be laid and baked anew.
-- `board`: a mapped grid's middle of a cell (`CellCenter`) is the level's middle, no longer its
-  anchor: a step (`StepOf`), its cost and the distance run between middles, a cell's height
-  and a step's rise are read there. A game saved over a level of before is refused
-  (`Mapped.Geometry` counts the middles, lines, portals, widths and feet).
-- `navigation`: over a map's own cells a unit walks its route into each cell in turn as the grid
-  tells it from where the unit stands, never by a cell's middle, the walk to the goal's place the
-  last; a waypoint is passed as the unit walks into its cell, one cut through on the way with it,
-  and the far mode from L4 walks the same places; one beside the step it is on, a turn or a leg
-  having crossed a third cell, walks back onto it, its route kept. A goal's places are looked for
-  round the place told, within its cell's box, so a unit stops where it was told on a strip of
-  400 m. A body is held against the passage between two cells as against a deck's band, a
-  passage narrower than it, a point among them, taken as a lattice takes a slantwise step. Routes
-  are drawn along the walks, a formation's field read along them; a lattice's walks, routes and
-  crowds are as were.
-- `board`: over a map's own cells the standing pass paces a unit by the step it walks the way
-  of along the grid's walk into the next cell, not within a quarter turn of the straight way
-  between two middles.
-- Breaking: `board/grid.Grid` asks `PassageWidth`, `Through` and `Into` of a grid of a game's
-  own. A mapped grid's step costs the length of its walk from middle to middle
-  (`NeighborCost`), worked out as a cell is first asked for, its distance still the straight
-  way between them.
-- Breaking: `board/grid.Grid` is what every grid answers, its directions apart: a cell's
-  neighbours one by one, `Degree(c)` of them (`Toward(c, i)` for `i` below it), which of its
-  neighbour's own a cell is (`Back`), the step between their middles (`StepOf`) and the edge
-  they share (`Portal`); `Directions` is the most a cell has. `Opposite`, `Offset`, `Step`,
-  `Corner`, `Flanks`, `DiagonalNeighbors`, `At` and `Coords` are `grid.Lattice`'s, the square
-  grid's and the hex one's, found by `grid.LatticeOf` (a board's read says its own,
-  `BoardRead.Lattice`, `look.Board.Lattice`); `DefaultGrids.Square` and `Hex` return one.
-  `grid.Nearest` takes the cell it starts from; `Direction`, `Exit`, `Rim`, `Straight` and
-  `ground.RoadFits` take a lattice.
+- Breaking: a game saved before is refused, in words naming the component and the field that
+  differ: goke's saves carry each component's layout.
+- Breaking: `board/grid.Grid` is what every grid answers: a cell's neighbours one by one
+  (`Degree`, `Toward`, `Back`, `StepOf`, `Portal`) and the walk between two (`PassageWidth`,
+  `Through`, `Into`). What squares and hexes alone answer (`Opposite`, `Offset`, `Step`, `Corner`,
+  `Flanks`, `DiagonalNeighbors`, `At`, `Coords`) is `grid.Lattice`'s, found by `grid.LatticeOf` or
+  `BoardRead.Lattice`. `grid.Nearest` takes the cell it starts from; `Direction`, `Exit`, `Rim`,
+  `Straight` and `ground.RoadFits` take a lattice.
 - Breaking: `cell.Links` is 32 bits, bit i the way out to a cell's i-th neighbour.
-- Breaking: a game saved before is refused. goke's saves carry each component's field layout
-  (its save format 2): a save of an older format, or one holding a component whose layout
-  differs from its type's, is refused as it is loaded in the game's words, naming the
-  component and its field, goke's `FormatError` or `LayoutError` beneath them. The board no
-  longer tells the width of the links in a save.
-- `board`: the grid of a level's own cells (`DefaultGrids.Mosaic`) answers every cell's
-  neighbours as the level lists them, the way back, the step between their middles and the
-  portal it keeps; a level of a cell with more neighbours than 32 is refused. The bridges',
-  roads' and tunnels' planners refuse its cells, laying on a lattice alone.
-- `board`: `WithCollision` over a map's own cells, no lattice, gives collision no field: nothing
-  of such a cell is solid ground, bodies kept apart by collision among themselves alone.
-- `mosaic/site.Rules` is 7: a board kept by older rules is laid anew. A group of the board with
-  no point of the game's is none: the picture's own points of it are of no group.
-- `mosaic.Load` of a level in tiles reads the pavement lines, crossings, steps and car parks of
-  the finest tier beside the overview's roads.
-- `mosaic.Kind`: a junction's carriageway is `Middle`; `Crossing` is a pedestrian crossing's.
-- **`mosaic.Map.Roads` is a network of roads in metres (`roads/site`), laid as the board by
-  `mosaic/site`**; `Section`, `Road` and `Junction` are gone. `Load` lays a level's roads of
-  every section its table has, meeting at any angle, a roundabout and a junction of several
-  places among them. A road's strips are each a cell from junction to junction, 400 m at the
-  most, where its cells stood 96 m apart: a kilometre of a straight road of two lanes is 18
-  cells where it was some 50. A cell lies in every part of the ground its points do; a road is
-  no longer cut where it leaves a part.
-- `mosaic.Cut` gives every road to the overview, whatever `Cutting.Overview` says: `Load` reads
-  the roads from there.
-- `board/mapfile`: the network is the roadways and the pedestrian streets: a pavement, a
-  crossing and steps cut, join and meet no road, and two lines are joined only of the same
-  tags. `Cut` gives every road and every square to the overview and no way to walk, whatever
-  `Cutting.Overview` says.
-- `examples/look/ground` is eight kilometres a side, drawn by the board and the topography from
-  its level baked into the user's cache (`make level-look-ground`).
-- mosaic v0.2.0: the ground's points differ from before, scattered rung by rung so a part of
-  the ground is the same part of the whole.
-- `mosaic`: the flat ground is one cell of the game's a square of 256 m, of the ground's own
-  points in it, where its heights lie within the relief's tolerance and nothing of the board
-  lies in it, no cell of it wider than 384 m: an island's sea in some 15 cells a square
-  kilometre where it had some 130. `CensusOf` counts such a cell once and judges the ground's
-  own cells, in pieces or of more than 32 neighbours, as it judges the board's.
-
+- Breaking: `mosaic.Map.Roads` is a network of `roads/site`; `Section`, `Road` and `Junction` are
+  gone.
+- `board/mapfile`: a level's roads are its roadways and pedestrian streets: a pavement, a crossing
+  and steps cut, join and meet none, and two lines are joined only of the same tags. `Cut` gives
+  every road and square to the overview, whatever `Cutting.Overview` says.
 - `navigation`: a party's routes are read off its field on a board of up to `1<<19` cells,
-  `1<<18` before: a map's own cells of an island fill one.
+  `1<<18` before.
+- `examples/look/ground` is eight kilometres a side, its level baked ahead into the user's cache
+  (`make level-look-ground`).
+- goke v3.7.0, mosaic v0.2.0.
 
 **Removed**
-- `mosaic`'s plugin and all it worked out as a game ran (`Plugin`, `NewPlugin`, `Config`,
-  `Look`, `DefaultLook`, `Read`, `Write`, `Haze`, `Settings`, `Resources`): a game plays and
-  draws a mosaic's level through the board and the topography, from what `Bake` keeps in its
-  tiles. `DefaultTolerances` is `Baking`'s.
+- `mosaic`'s plugin (`Plugin`, `NewPlugin`, `Config`, `Look`, `Read`): a game plays and draws a
+  mosaic's level through the board and the topography, from what `mosaic.Bake` keeps in its tiles.
 
 **Improved**
-- `roads/site.NewNetwork`: the meetings of the places, the junctions' and what lies across
-  each kerb are worked out on every processor, the same network: an island's of 26 000
-  stretches in 1 min 45 s where it took 4 min on eight.
-- `board`: a mapped grid's walk worked out twice as fast, to the same bits: the pieces of an
-  outline lying off a place's reach are passed by their boxes.
-- `navigation`: a hierarchy of several classes reads a step through a passage wider than its
-  widest class's body once for all of them: over a map's own cells every passage has a width.
-- `roads/site`: a footway's end is led on to what it meets straight on among the footways near
-  it alone, found by place: each probe read every footway of the map, and the island's network
-  with its flights of steps took some 23 minutes (a window of 6 km: 3.7 minutes, 1.2 so).
-- `mosaic.Map.Lay` keeps every tile of a level read while it lays and works each square's
-  relief out once for all the blocks round it: the blocks asking heights all over themselves
-  read the tiles' images again and again, an 8 km board taking minutes to start.
-- `mosaic`: a ground wider than two kilometres is laid as its board a block at a time, a few
-  blocks at once, each with half a kilometre round it, a cell told by its least point: the
-  board is the one laid whole (`Map.Lay`), an island's in a block's memory. `CensusOf` counts
-  a window of the ground's parts at a time, and the ground's own cells of the game's too
-  (`Census.Ground`). `mosaic/site.Lay` lays nothing of the network far off its `Config.Area`.
-- `board`: a level's areas are laid onto the cells a row at a time, each row's middles read
-  against where the area's edges cross it: an island's coast over its millions of cells took
-  minutes, it takes a second.
-- `board/grid`: a map's own cells (`DefaultGrids.Mosaic`) tell the cell at a place asked for
-  again from the places asked lately, and test a cell's outline by its edges across the index's
-  square alone, their corners kept together, the answers those of the whole rings: a thousand
-  walkers on the island, half of them walking, spent 5 ms of a tick finding their cells, 0.6 now.
-- `topography`: over a mapped grid the height at a place asked for again is told from the
-  heights found lately while the meshes read stay as they were, and a square of a mesh keeps its
-  triangles' corners together as a height in it is first read: the same walkers spent 6.5 ms a
-  tick on the ground's heights, 1.6 now; the tick of them all, 17.3 ms, is 8.1.
-- `world`: a camera's view of a world cut into sectors asks the camera of the sectors within its
-  reach alone, along a row of a world that does not wrap of the first and the last it shows, the
-  sectors seen and their levels the same: over the island demo's 40 200 sectors a refresh as it
-  opens took 3.1 ms and takes 0.05, framing the whole island 5.3 ms and 2.8. A perspective is
-  asked of every sector as before.
-- `world`: the aggregates' step walks a field only where something may come of it: a block of
-  fields marked L6, or L4 and L5 where no sheets are photographed, is passed over but for its
-  fields covering a sector besides their own and those of a stretch standing, where every field
-  was walked every step; and a field's part a view sees at a level its look declares nothing at
-  is published no more.
-
+- `world`: a camera from above asks of the sectors within its reach alone: a refresh over 40 200
+  sectors took 3.1 ms and takes 0.05. The aggregates' step passes by the fields nothing can come
+  of.
+- `board`: a level's areas are laid onto the cells a row at a time: over millions of cells a
+  second, minutes before.
 
 ## v0.27.0 — 2026-11-22
 
