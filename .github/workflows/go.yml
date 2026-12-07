@@ -6,6 +6,7 @@ on:
   pull_request:
     branches: [main, master]
 
+# the race detector and the count of coverage run apart: together they take ten times as long
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -26,19 +27,11 @@ jobs:
       - name: Install dependencies
         run: go mod download
 
-      - name: Run Tests with Coverage
-        run: >
-          xvfb-run -a go test -v -race -coverprofile=coverage.txt -covermode=atomic
-          $(go list ./... | grep -v '/plugins/mosaic$')
+      # plugins/mosaic's tests bake whole levels: an hour of them under the race detector
+      - name: Run Tests under the Race Detector
+        run: xvfb-run -a go test -v -race $(go list ./... | grep -v '/plugins/mosaic$')
 
-      - name: Upload coverage reports to Codecov
-        uses: codecov/codecov-action@v5
-        with:
-          token: ${{ secrets.CODECOV_TOKEN }}
-          slug: kjkrol/gram
-
-  # its tests bake whole levels: minutes as they are, an hour under the race detector
-  mosaic:
+  coverage:
     runs-on: ubuntu-latest
     env:
       GOEXPERIMENT: simd
@@ -57,7 +50,7 @@ jobs:
         run: go mod download
 
       - name: Run Tests with Coverage
-        run: go test -v -timeout 30m -coverprofile=coverage.txt -covermode=atomic ./plugins/mosaic
+        run: xvfb-run -a go test -v -timeout 30m -coverprofile=coverage.txt ./...
 
       - name: Upload coverage reports to Codecov
         uses: codecov/codecov-action@v5
