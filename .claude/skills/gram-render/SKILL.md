@@ -137,7 +137,19 @@ CLAUDE.md's; what a frame costs is `gram-perf-picture`.
   standing), the faces built in the vertex stage from the vertex index, opaque, lit by a share
   of the air's light, the frame's lamps and its own strips under the roof, none of the sun. The
   ground over a mouth is the terrain's to cut (`mouthed` in `mesh.wgsl`, in `fs_prime` too, so
-  the primed depth has the hole).
+  the primed depth has the hole); over a mapped grid the mesh ground leaves out a surface whose
+  kind's look is clear (`meshClear` in the shade's float, discarded beside `meshDrawn`; the
+  island paints its portals' mouth so), its opaque pass the one it draws in. A stretch's roof
+  sinks under its room at either end by 7 bits each in the faces' float (`sinkShift`); past them
+  a map's stretch's bit (`outer`) has a face seen from outside drawn as its cover, the frame's
+  concrete in the day's light (the flat `frame` 2, a triangle whole): the eye on the face's
+  outer side, or in a parallel projection the way its depth grows (the clip's z row); the
+  floor's and the roof's ways out lean as they climb and sink, else a sunk roof ahead was taken
+  for seen from outside from within. Left out (2026-12-01, a morning), a tube over ground lower
+  than its roof stood open, its road in a cutting, which the user took for the tunnel piercing
+  the ground: a tube with no cover is the map's to lay under the ground, the cover only what
+  its portal shows. Told a depth a metre under itself, so a road just under the roof showed,
+  the cover let the top of the tube's own far wall show along its edge.
 - A stage is readied before its first frame (`render.Prepare`, then a frame drawn and thrown
   away): nothing is compiled or baked in a frame shown.
 
@@ -267,7 +279,11 @@ CLAUDE.md's; what a frame costs is `gram-perf-picture`.
   frame: a `[]float32` put into a map is boxed anew, an allocation a call.
 - All pipelines share one layout, so `bindFrame` sets group 3 once a pass. A draw has four image
   slots of its own, the terrain using all four. A mesh drawn in parts goes by
-  `DrawMeshOptions.Ranges`, one call.
+  `DrawMeshOptions.Ranges`, one call. A mesh's own vertices (`render.Vertices`,
+  `Shader.Vertexed(words)`, 2026-11-26) take the first vertex buffer, u32 vectors at locations 0
+  up, an instance's vec4s after them in the second; drawn without them, or given them unasked,
+  the draw panics. A buffer is uploaded at its first draw: upload what a frame takes as it takes
+  it, never all at once.
 - **The sky is the game's look** (a `backdrop.Dome`'s parts an `atmosphere.Sky` sets) **and its
   colours come from one place** (2026-10-15, `skyAt`): a vault far from the air's colour at the
   horizon shows a seam with the fog; the water reflects the air, never the vault; the clouds'

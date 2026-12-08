@@ -19,6 +19,15 @@ var (
 	liesLine    = color.RGBA{R: 60, G: 200, B: 80, A: 255}
 	gradedLine  = color.RGBA{R: 200, G: 160, B: 60, A: 255}
 	blockedLine = color.RGBA{R: 230, G: 70, B: 50, A: 255}
+	razedFill   = color.RGBA{R: 230, G: 70, B: 50, A: 110}
+	aimedLine   = color.RGBA{R: 240, G: 240, B: 240, A: 200}
+)
+
+// how long a piece of a band drawn along a road's line over a level whose roads lie as bands
+// is at the most, and how far either side of a point marked its square reaches, metres
+const (
+	linePiece = 4
+	pointHalf = 1
 )
 
 // how far over the ground a road in hand lies among what lies there: its band over the routes
@@ -72,12 +81,113 @@ func (r *renderer) Publish() {
 	b := r.drawn.Back()
 	b.bands, b.marks, b.edges = b.bands[:0], b.marks[:0], b.edges[:0]
 	for _, h := range r.p.hands {
+		if r.p.mapped != nil {
+			r.lineHand(b, h)
+			continue
+		}
 		r.hand(b, h)
 	}
 	for _, o := range r.p.Res.Orders {
+		if e := o.Estimate; e.Line != nil {
+			fill := liesFill
+			if e.Razes {
+				fill = razedFill
+			}
+			r.lineBand(b, e.Line, r.halfOf(e.Highway, e.Level), fill)
+			continue
+		}
 		r.moves = r.p.movesOf(o.Estimate, r.moves)
 		r.road(b, o.Estimate, r.moves, liesFill)
 	}
+}
+
+// lineHand lays a hand over a level whose roads lie as bands: the road it lays along its line,
+// green where it may lie and yellow where it may not, its points marked; or the road it razes
+func (r *renderer) lineHand(b *handed, h *hand) {
+	if h.razing {
+		if len(h.razed.Path) >= 2 {
+			half := r.halfOf(h.razed.Highway, levelOf(h.razed.Tags))
+			r.lineBand(b, h.razed.Path, half, razedFill)
+		}
+		return
+	}
+	fill, line := liesFill, liesLine
+	if h.err != nil || h.refused != "" {
+		fill, line = refusedFill, refusedLine
+	}
+	if len(h.drawn) >= 2 {
+		r.lineBand(b, h.drawn, r.halfOf(r.p.highwayOf(h), h.level), fill)
+	}
+	for _, p := range h.line {
+		r.point(b, p, line)
+	}
+	if h.aimed && len(h.line) > 1 {
+		r.point(b, h.aimAt, aimedLine)
+	}
+}
+
+// halfOf is how far either side of its line a road of a highway on a level is drawn
+func (r *renderer) halfOf(highway string, level int) float32 {
+	return r.p.mapped.wide(highway, site.Edit{Highway: highway, Level: level}.Tags())
+}
+
+// lineBand lays a band half either side of a line in pieces over the ground as it is drawn
+func (r *renderer) lineBand(b *handed, line []geom.Vec, half float32, fill color.RGBA) {
+	heights := r.p.board.Read(0).Heights()
+	at := func(v geom.Vec) float32 {
+		if heights == nil {
+			return 0
+		}
+		return heights.At(v)
+	}
+	for k := 1; k < len(line); k++ {
+		from, to := line[k-1], line[k]
+		length := dist(from, to)
+		if length == 0 {
+			continue
+		}
+		n := geom.NewVec(-(to.Y-from.Y)/length*half, (to.X-from.X)/length*half)
+		pieces := max(1, int(f32.Ceil(length/linePiece)))
+		for q := range pieces {
+			t0, t1 := float32(q)/float32(pieces), float32(q+1)/float32(pieces)
+			a := geom.NewVec(from.X+(to.X-from.X)*t0, from.Y+(to.Y-from.Y)*t0)
+			c := geom.NewVec(from.X+(to.X-from.X)*t1, from.Y+(to.Y-from.Y)*t1)
+			corners := [4]geom.Vec{
+				geom.NewVec(a.X-n.X, a.Y-n.Y),
+				geom.NewVec(c.X-n.X, c.Y-n.Y),
+				geom.NewVec(a.X+n.X, a.Y+n.Y),
+				geom.NewVec(c.X+n.X, c.Y+n.Y),
+			}
+			q := quad{at: corners, middle: geom.NewVec((a.X+c.X)/2, (a.Y+c.Y)/2), fill: fill}
+			for i, v := range corners {
+				q.z[i] = at(v)
+				q.top = max(q.top, q.z[i])
+			}
+			b.bands = append(b.bands, q)
+		}
+	}
+}
+
+// point lays a point marked of a road over a level whose roads lie as bands
+func (r *renderer) point(b *handed, p geom.Vec, line color.RGBA) {
+	heights := r.p.board.Read(0).Heights()
+	var z float32
+	if heights != nil {
+		z = heights.At(p)
+	}
+	s := float32(pointHalf)
+	b.marks = append(b.marks, quad{
+		at: [4]geom.Vec{
+			geom.NewVec(p.X-s, p.Y-s),
+			geom.NewVec(p.X+s, p.Y-s),
+			geom.NewVec(p.X-s, p.Y+s),
+			geom.NewVec(p.X+s, p.Y+s),
+		},
+		z:      [4]float32{z, z, z, z},
+		middle: p,
+		top:    z,
+		fill:   line,
+	})
 }
 
 // Swap has what was published last drawn.
@@ -143,7 +253,10 @@ func (r *renderer) road(b *handed, e site.Estimate, moves map[corner]float32, fi
 		r.middles(b, e.Cells, moves, fill)
 		return
 	}
-	g := r.p.board.Read(0).Board().Grid
+	g, ok := r.p.board.Read(0).Board().Lattice()
+	if !ok {
+		return
+	}
 	half := r.p.width() / 2
 	for k, c := range e.Cells {
 		links := e.Links[k]

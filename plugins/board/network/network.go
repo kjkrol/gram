@@ -70,10 +70,10 @@ func (n *Network) Lead(a, b cell.ID) bool {
 
 // Flow has from run down on to its neighbour to, linked back where the network runs through to;
 // a river's last cell runs on to the sea, which is no part of it. It is false where they are no
-// neighbours.
+// neighbours, and where to already runs down to from: a flow never comes back.
 func (n *Network) Flow(from, to cell.ID) bool {
 	l, ok := grid.Link(n.grid, from, to)
-	if !ok {
+	if !ok || n.reaches(to, from) {
 		return false
 	}
 	n.links[from] |= l
@@ -117,6 +117,21 @@ func (n *Network) Along(c cell.ID) float64 {
 		return 1
 	}
 	return float64(r[0]) / float64(r[0]+r[1])
+}
+
+// reaches is whether the flow down from c comes to d
+func (n *Network) reaches(c, d cell.ID) bool {
+	for range len(n.down) + 1 {
+		if c == d {
+			return true
+		}
+		next, ok := n.down[c]
+		if !ok {
+			return false
+		}
+		c = next
+	}
+	return false
 }
 
 func (n *Network) run(c cell.ID) [2]int {

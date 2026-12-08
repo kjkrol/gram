@@ -106,7 +106,13 @@ type asked struct {
 	round    [4]cell.ID
 	n        uint8
 	around   bool
+	// on a map's own cells where the route sets off from, to placeApart, and the goal's place
+	at   [2]int32
+	spot geom.Vec
 }
+
+// how near two units' places lie, metres, for a route searched for one to be the other's
+const placeApart = 2
 
 type answer struct {
 	path order.Path
@@ -136,6 +142,15 @@ func (a *avoiding) find(f *Finder, m bodies.Member, from cell.ID, o *order.MoveO
 	around bool) (order.Path, bool) {
 	q := asked{from: from, to: o.Target, end: o.Level, domain: m.Domain, body: f.bodyOf(m),
 		around: around}
+	start, spot := m.Pos.Center(), o.Spot
+	if f.lattice == nil {
+		if spot == (geom.Vec{}) {
+			spot = f.grid.CellCenter(o.Target)
+		}
+		q.at = [2]int32{int32(f32.Round(start.X / placeApart)),
+			int32(f32.Round(start.Y / placeApart))}
+		q.spot = spot
+	}
 	if around {
 		for _, c := range o.Avoid[:o.Avoids] {
 			if c != o.Target {
@@ -149,6 +164,12 @@ func (a *avoiding) find(f *Finder, m bodies.Member, from cell.ID, o *order.MoveO
 	if known {
 		return p, ok
 	}
+	// on a map's own cells a route is searched for as its cells are crossed, from the unit's
+	// place to its goal's
+	if f.lattice == nil {
+		f.Placed(start, spot, true)
+		defer f.Placed(geom.Vec{}, geom.Vec{}, false)
+	}
 	if around {
 		a.target, a.known, a.n = o.Target, o.Avoid, o.Avoids
 		p, ok = f.findPathAround(m.ID, m.Domain, q.body, from, o.Target, o.Level, a.blocked)
@@ -157,7 +178,10 @@ func (a *avoiding) find(f *Finder, m bodies.Member, from cell.ID, o *order.MoveO
 			p, ok = f.walkField(m.Field, m, q.body, from, o)
 		}
 		if !ok && m.Hierarchy != nil {
+			// the hierarchy's regions are crossed from middle to middle
+			f.Placed(geom.Vec{}, geom.Vec{}, false)
 			p, ok = f.climbPath(m.Hierarchy, m.ID, m.Domain, q.body, from, o.Target, o.Level)
+			f.Placed(start, spot, f.lattice == nil)
 		}
 		if !ok {
 			p, ok = f.FindPath(m.ID, m.Domain, q.body, from, o.Target, o.Level)
@@ -458,7 +482,7 @@ func (k *CellKeeping) aside(m bodies.Member, from cell.ID, way geom.Vec) []score
 	home := m.Cell
 	hc := grid.CellCenter(home)
 	out := k.asides[:0]
-	for i := range grid.Directions() {
+	for i := range grid.Degree(home) {
 		n, ok := grid.Toward(home, i)
 		if !ok || n == from {
 			continue
@@ -474,8 +498,10 @@ func (k *CellKeeping) aside(m bodies.Member, from cell.ID, way geom.Vec) []score
 			continue
 		}
 		score := f32.Abs(dot)
-		if _, _, diagonal := grid.DiagonalNeighbors(home, n); diagonal {
-			score++
+		if l := k.finder.lattice; l != nil {
+			if _, _, diagonal := l.DiagonalNeighbors(home, n); diagonal {
+				score++
+			}
 		}
 		out = append(out, scored{n, score})
 	}

@@ -1,6 +1,7 @@
 package forest_test
 
 import (
+	"fmt"
 	"image/color"
 	"math"
 	"strings"
@@ -59,7 +60,7 @@ func (g oneStageGame) Stages() (map[string]game.Stage, string) {
 }
 
 // ramp is a board whose ground rises a unit every four eastwards, flat to the eye
-type ramp struct{ g grid.Grid }
+type ramp struct{ g grid.Lattice }
 
 func (ramp) Look() look.Look               { return look.Flat }
 func (ramp) Heights() ground.Heights       { return rise{} }
@@ -175,6 +176,15 @@ func (g *grove) SetupSystems() []goke.System {
 // newGrove is the grove of the forest f, its board's cells laid as lay says (all land where nil)
 func newGrove(t *testing.T, f woods, lay func(b *board.Plugin)) *grove {
 	t.Helper()
+	return newGroveOver(t, f, lay, lod.Ladder{
+		Scales: [lod.Levels - 1]float32{0, 0, 0.8, 0.4},
+		Fold:   float32(foldAfter.Seconds()),
+	})
+}
+
+// newGroveOver is newGrove on the ladder of levels ladder
+func newGroveOver(t *testing.T, f woods, lay func(b *board.Plugin), ladder lod.Ladder) *grove {
+	t.Helper()
 	g := &grove{t: t}
 	for _, tr := range f.trees {
 		g.kinds = append(g.kinds, tr.name)
@@ -189,10 +199,7 @@ func newGrove(t *testing.T, f woods, lay func(b *board.Plugin)) *grove {
 			Entities: world.EntitiesCfg{MaxCount: 8192, MinSize: 1, MaxSize: cellSize},
 			Heights:  true,
 			Sectors:  world.SectorsCfg{Buckets: 8},
-			LOD: lod.Ladder{
-				Scales: [lod.Levels - 1]float32{0, 0, 0.8, 0.4},
-				Fold:   float32(foldAfter.Seconds()),
-			},
+			LOD:      ladder,
 		}).
 		Plugins(func(w *world.Plugin) {
 			g.w = w
@@ -344,13 +351,13 @@ func TestStands_PlantNoTreeOnARoadNorWithinItsMargin(t *testing.T) {
 	road := func(b *board.Plugin) {
 		bd := b.Read(0).Board()
 		for x := range uint32(cols) {
-			c := bd.Grid.At(x, row)
+			c := bd.Grid.(grid.Lattice).At(x, row)
 			var links cell.Links
 			for _, nx := range []uint32{x - 1, x + 1} {
 				if nx >= cols {
 					continue
 				}
-				if l, ok := grid.Link(bd.Grid, c, bd.Grid.At(nx, row)); ok {
+				if l, ok := grid.Link(bd.Grid, c, bd.Grid.(grid.Lattice).At(nx, row)); ok {
 					links |= l
 				}
 			}
@@ -392,7 +399,7 @@ func TestStands_PlantTheirDensityOnTheirCells(t *testing.T) {
 		bd := b.Write().Board()
 		for y := range uint32(rows) {
 			for x := range uint32(cols / 2) {
-				bd.Set(b.Read(0).Board().Grid.At(x, y), grove)
+				bd.Set(b.Read(0).Board().Grid.(grid.Lattice).At(x, y), grove)
 			}
 		}
 	}
@@ -420,6 +427,53 @@ func TestStands_PlantTheirDensityOnTheirCells(t *testing.T) {
 				got, want)
 		}
 	}
+}
+
+func TestStands_PlantTheirTreesAHectareOverAHectaresSquares(t *testing.T) {
+	grove := cell.Kind{Name: cell.Named(groveCell), Pace: 1, Allows: cell.Land}
+	half := func(b *board.Plugin) {
+		bd := b.Write().Board()
+		for y := range uint32(rows) {
+			for x := range uint32(cols / 2) {
+				bd.Set(b.Read(0).Board().Grid.(grid.Lattice).At(x, y), grove)
+			}
+		}
+	}
+	// the grove's world counts a unit a metre
+	hectares := float32(rows*cols/2*cellSize*cellSize) / 10_000
+	for _, perHectare := range []float32{10, 40} {
+		g := newGrove(t, planting(forest.Stand{
+			Cells:      []string{groveCell},
+			PerHectare: perHectare,
+			Jitter:     0.25,
+			Mix:        []forest.Share{{Tree: "oak"}},
+		}, tree{"oak", oak}), half)
+		g.run(2)
+		at := g.planted()["oak"]
+		for _, p := range at {
+			if p.X >= width/2 {
+				t.Fatalf("%v a hectare: an oak at %v, off the grove's cells", perHectare, p)
+			}
+		}
+		if got := float32(len(at)) / hectares; got < perHectare*0.9 || got > perHectare*1.1 {
+			t.Errorf("%v a hectare: %.2f trees a hectare of the grove, want it within 10%%",
+				perHectare, got)
+		}
+	}
+}
+
+func TestStands_PlantTreesACellOrAHectareNotBoth(t *testing.T) {
+	defer func() {
+		if r := recover(); r == nil || !strings.Contains(fmt.Sprint(r), "a cell and a hectare") {
+			t.Errorf("a stand of trees a cell and a hectare: %v, want it refused", r)
+		}
+	}()
+	newGrove(t, planting(forest.Stand{
+		Cells:      []string{groveCell},
+		Density:    1,
+		PerHectare: 10,
+		Mix:        []forest.Share{{Tree: "oak"}},
+	}, tree{"oak", oak}), nil)
 }
 
 func TestStands_TheTreesFoldInWithTheirSectors(t *testing.T) {
@@ -533,7 +587,7 @@ func TestTypes_ATreeIsABodyAtL2OnlyWhereItsSpecSaysBody(t *testing.T) {
 	body.Body = true
 	g := newGrove(t, planting(forest.Stand{Mix: []forest.Share{{Tree: "oak"}, {Tree: "pine"}}},
 		tree{"oak", oak}, tree{"pine", body}), func(b *board.Plugin) {
-		b.WithMap(bare{ramp{b.Read(0).Board().Grid}})
+		b.WithMap(bare{ramp{b.Read(0).Board().Grid.(grid.Lattice)}})
 	})
 	look := stood{
 		Look:   g.w.Read(0).Look(),
@@ -606,7 +660,7 @@ func TestTypes_ATreeWithPartsStandsAsItsBodyInReliefAndAsItsSpriteFromAbove(t *t
 	bodied.Parts = oakParts
 	g := newGrove(t, planting(forest.Stand{Mix: []forest.Share{{Tree: "oak"}, {Tree: "pine"}}},
 		tree{"oak", bodied}, tree{"pine", pine}), func(b *board.Plugin) {
-		b.WithMap(bare{ramp{b.Read(0).Board().Grid}})
+		b.WithMap(bare{ramp{b.Read(0).Board().Grid.(grid.Lattice)}})
 	})
 	_, oaks, _, _ := g.w.Kinds().Lookup("oak")
 	_, pines, _, _ := g.w.Kinds().Lookup("pine")
@@ -677,7 +731,7 @@ func TestTypes_ATreeSwaysAsMuchAsItsSpecSays(t *testing.T) {
 	supple.Sway = 0.7
 	g := newGrove(t, planting(forest.Stand{Mix: []forest.Share{{Tree: "oak"}, {Tree: "pine"}}},
 		tree{"oak", oak}, tree{"pine", supple}), func(b *board.Plugin) {
-		b.WithMap(bare{ramp{b.Read(0).Board().Grid}})
+		b.WithMap(bare{ramp{b.Read(0).Board().Grid.(grid.Lattice)}})
 	})
 	look := stood{
 		Look:   g.w.Read(0).Look(),
@@ -782,7 +836,9 @@ func (g giving) Sprite(_ *render.Frame, _ camera.Camera, _ plane.AABB, _ world.Z
 func TestTypes_ATreeGivesWayToWhatIsUncovered(t *testing.T) {
 	f := planting(forest.Stand{Mix: []forest.Share{{Tree: "oak"}}}, tree{"oak", oak})
 	f.walked = true
-	g := newGrove(t, f, func(b *board.Plugin) { b.WithMap(bare{ramp{b.Read(0).Board().Grid}}) })
+	g := newGrove(t, f, func(b *board.Plugin) {
+		b.WithMap(bare{ramp{b.Read(0).Board().Grid.(grid.Lattice)}})
+	})
 	look := giving{Look: g.w.Read(0).Look(), on: new(bool), gave: map[render.SpriteID]bool{}}
 	g.w.Write().SetLook(look)
 	g.w.Write().NewView(g.cam)

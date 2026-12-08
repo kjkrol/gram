@@ -35,7 +35,7 @@ type placeWorld struct {
 
 func newPlaceWorld(
 	t *testing.T,
-	grid grid.Grid,
+	grid grid.Lattice,
 	withUnit bool,
 	hook func(pw *placeWorld) []act.Rule,
 ) *placeWorld {
@@ -115,7 +115,7 @@ func (pw *placeWorld) under(e effect.Effect) map[cell.ID]bool {
 	return out
 }
 
-func within(grid grid.Grid, seed []cell.ID, n int) map[cell.ID]bool {
+func within(grid grid.Lattice, seed []cell.ID, n int) map[cell.ID]bool {
 	out := map[cell.ID]bool{}
 	edge := seed
 	for _, c := range seed {
@@ -148,8 +148,8 @@ func sameCells(a, b map[cell.ID]bool) bool {
 	return true
 }
 
-func placeGrids() map[string]grid.Grid {
-	return map[string]grid.Grid{
+func placeGrids() map[string]grid.Lattice {
+	return map[string]grid.Lattice{
 		"square": grid.DefaultGrids{}.Square(7, 7, boardtest.CellSize),
 		"hex":    grid.DefaultGrids{}.Hex(7, 7, boardtest.CellSize/2),
 	}
@@ -182,7 +182,7 @@ func TestAround_ReachesTheRingsRoundTheCellsUnderTheUnit(t *testing.T) {
 }
 
 // the cells from c on in the grid's direction way, n at most, none past the edge
-func ahead(g grid.Grid, c cell.ID, way, n int) map[cell.ID]bool {
+func ahead(g grid.Lattice, c cell.ID, way, n int) map[cell.ID]bool {
 	out := map[cell.ID]bool{}
 	for range n {
 		var ok bool

@@ -95,7 +95,7 @@ func (s *placeSystem) Update(_ *goke.CmdBuf, d time.Duration) {
 			if size := bases[i].Pos.Size; max(size.X, size.Y) > s.span {
 				p = unit.LaidFrom(s.grid, size, p)
 			}
-			c, level, _, ok := s.footing(p, feet, reach)
+			c, level, _, ok := s.footing(p, feet, reach, 0, cell.OnGround, false)
 			if !ok || s.holds(c, id) || s.holds(ats[i].Cell, id) {
 				continue
 			}

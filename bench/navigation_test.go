@@ -44,7 +44,7 @@ type navRow struct{ At cell.ID }
 type navScene struct {
 	ecs     *goke.ECS
 	w       *world.Plugin
-	g       grid.Grid
+	g       grid.Lattice
 	query   *goke.Query
 	base    goke.Comp[world.Base]
 	ids     []uid.UID64

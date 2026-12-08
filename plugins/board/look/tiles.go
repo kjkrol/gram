@@ -184,7 +184,7 @@ func (g *tiles) refresh(l *Renderer, sheet render.AtlasSource) {
 		}
 	}
 	for i := range n {
-		c := l.board.At(uint32(i%cols), uint32(i/cols))
+		c := l.lattice.At(uint32(i%cols), uint32(i/cols))
 		if v := l.board.CellVersion(c) + 1; v == g.vers[i] {
 			continue
 		}
@@ -201,7 +201,7 @@ func (g *tiles) refresh(l *Renderer, sheet render.AtlasSource) {
 	}
 	for _, i := range g.changed {
 		x, y := i%cols, i/cols
-		g.fill(l, l.board.At(uint32(x), uint32(y)), i)
+		g.fill(l, l.lattice.At(uint32(x), uint32(y)), i)
 		b := &g.block
 		g.cells.SubImage(image.Rect(2*x, 2*y, 2*x+2, 2*y+2)).WritePixels(b[:])
 	}
@@ -217,7 +217,7 @@ func (g *tiles) writeAll(l *Renderer, cols, rows int) {
 	for y := range rows {
 		for x := range cols {
 			i := y*cols + x
-			g.fill(l, l.board.At(uint32(x), uint32(y)), i)
+			g.fill(l, l.lattice.At(uint32(x), uint32(y)), i)
 			at := 2*y*stride + 8*x
 			copy(g.buf[at:at+8], g.block[:8])
 			copy(g.buf[at+stride:at+stride+8], g.block[8:])
@@ -324,7 +324,7 @@ func (g *tiles) instances(l *Renderer, cols int) {
 			continue
 		}
 		bits := g.covered[i]
-		l.eachRound(l.board.At(uint32(i%cols), uint32(i/cols)), func(n cell.ID, ok bool) {
+		l.eachRound(l.lattice.At(uint32(i%cols), uint32(i/cols)), func(n cell.ID, ok bool) {
 			if k, on := l.board.Ordinal(n); ok && on {
 				bits |= g.covered[k]
 			}

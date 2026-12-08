@@ -78,6 +78,12 @@ reguły, efekty, znaczniki) i planszę (grunt, wysokość, stanie).
   przy 25 pokazanych, 20–25 tys. drzew); od tego dnia sektor poza kadrem (plus pół sektora) nie
   schodzi poniżej L4 poza sektorem punktu widzenia i ośmioma wokół, więc tick L2 nad wyspą to
   lasy w kadrze i pierścień sektorów wokół nich (stopniowanie o jeden poziom).
+- **Pole kosztuje zero tam, gdzie nic z niego nie wyjdzie** (2026-11-28): pole (`Field`) stoi
+  `Fixed` jak wszystko, co stoi (inaczej warstwa ruchoma przestrzeni indeksuje każde pole co
+  tik; gra kładzie to w rodzaju pola), a `wholes.findFields` omija blok pól oznaczony L6 albo
+  L4–L5 bez arkuszy, poza polami sięgającymi poza swój sektor (trzymanymi po bloku: ids, archetyp,
+  `TableVer`) i polami z rozciągiem. Pułapka: pudło pola liczone od środka we float32 wystaje o
+  ulp za brzeg sektora, więc pola rozlane trzyma się po miejscu w bloku, nie po bloku.
 - Budżet rozwijania (`wholes.go`, `t/budget`, 2026-11-07): `open` rozwija najwyżej
   `Ladder.Unfolds` odcinków na krok (zero = 16), najbliższe punktom widzenia kamer
   (`sectors.cams`) pierwsze, krótszą drogą przez zawijaną oś; `nearest()` liczy się tylko, gdy
@@ -96,6 +102,16 @@ reguły, efekty, znaczniki) i planszę (grunt, wysokość, stanie).
   marszu; jego cena nad reliefem (`Map.Rise` i `exp` na jednostkę na krok) przyjęta jako cena
   strategii (`gram-perf-navigation`).
 
+- **Widok kamery pyta tylko sektory w zasięgu kamery** (`view.see`, 2026-11-26): kamera
+  `camera.Reaching` (z góry, ortogonalna) mówi prostokąt, który spotyka każdy sektor pokazany
+  przez `Visible`, a na świecie niezawijanym wiersz pokazuje jednym biegiem, więc pyta się o
+  pierwszy i ostatni; wyspa (40 200 sektorów bez `Sight`): odświeżenie 3,1 ms → 0,05 ms na
+  starcie, cała wyspa z góry 5,3 → 2,8 ms (zostają zapytania przestrzeni, jedno na sektor
+  pokazany). Perspektywa zasięgu nie mówi i pyta każdy sektor (13,5 ms na wyspie w
+  `World_SectorsSeen/persp`). Pułapka: na torusie `Visible` kamery z góry nie pokazuje biegu
+  (okno prawie wielkości świata gubi sektor przy swojej lewej krawędzi), więc tam pyta się
+  każdego kandydata. Następna dźwignia to nadzorca: `sectors.hold` liczy co tick dla każdego
+  sektora `Grid.Nearest`, `ScaleShown` i `Ladder.Hold`, ~2,7 ms na wyspie.
 - **Komórkę planszy gorąca ścieżka czyta w miejscu** (`terrain.Read.BuiltOf`,
   `BoardRead.built`), nigdy kopią `cell.Built`: pola pokoju (`Standing`, `Door`) urosły `Floor`
   z 40 do 56 B, `Built` do 192 B, a kopia przez wartość przy każdym odczycie kosztowała przejście

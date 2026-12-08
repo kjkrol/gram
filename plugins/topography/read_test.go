@@ -37,7 +37,7 @@ func TestRead_TheWorkersReadTheCageAtOnceAsTheGameDoes(t *testing.T) {
 	qw := topotest.NewQuasiWorld(
 		t,
 		false,
-		func(*board.Units[topotest.Recruit], grid.Grid) []kind.Entry {
+		func(*board.Units[topotest.Recruit], grid.Lattice) []kind.Entry {
 			return nil
 		},
 	)

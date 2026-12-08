@@ -166,10 +166,12 @@
 // viewpoint lies in and the eight round it, whole whichever way the camera looks) or a
 // sector.Keen entity in it or beside it keeps it at, and marks each entity with its
 // sector's level and how many levels coarser that is than the finest any observer sees (package
-// sector); what lies at L6 (lod.Omitted) is out of the space. An entity gives itself [Keen] to keep
-// its sector so, [Calm] to keep it so no more. With no observer every sector is ticked at the
-// ladder's Unobserved level, L4 unless set. An entity travelling the abstract graph far from every
-// camera carries sector.Abstract, saved with the game. A system adds the pace of its lod.Paces
+// sector); what lies at L6 (lod.Omitted) is out of the space. A camera sees a sector at the scale
+// it shows the sector's point nearest its viewpoint at, on the ground the world is given
+// ([Write.SetGround]). An entity gives itself [Keen] to keep its sector so, [Calm] to keep it so
+// no more. With no observer every sector is ticked at the ladder's Unobserved level, L4 unless
+// set. An entity travelling the abstract graph far from every camera carries sector.Abstract,
+// saved with the game. A system adds the pace of its lod.Paces
 // ([Plugin.Pace]) to its query and walks it with goke.Query.Paced, in full on the finest level
 // seen, so a world with no observer goes in full everywhere; the world's plans and effects go
 // lod.Slowing(2, 4, 8). [Plugin.Within] keeps a query to the sectors of one scale: a system of the
@@ -214,9 +216,12 @@
 // middle of that Box, so the plots a rule plants, picked by words over lod.Seed and the
 // aggregate's effects, lie in the sector. A field is drawn by sector, asleep too, wherever a
 // camera sees its part there: its look at the level of that sector stretched over the part,
-// from L4 in the sector's sheet where it declares none; a sector it is unfolded in has its
-// parts drawn alone, till they have gone the step after its Fold. Drawn so, it lies on the ground,
-// under the figures standing over it.
+// from L4 in the sector's sheet where it declares none, nothing where it declares nothing; a
+// sector it is unfolded in has its parts drawn alone, till they have gone the step after its
+// Fold. Drawn so, it lies on the ground, under the figures standing over it. [Read.FieldParts]
+// cuts a field by sector as its Unfolds are told, [Read.Unfolded] says whether a stretch's parts
+// stand, and [TurnOf] is how the world turns a body that stands: for a plugin drawing the parts
+// a field would hold where they do not stand.
 //
 // A field's stretch a sheet draws, of a kind declaring no look of its own at L4, with none of its
 // parts kept (never unfolded, or not since the game was loaded), is previewed before its sector

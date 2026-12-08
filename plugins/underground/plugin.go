@@ -196,7 +196,7 @@ func (p *Plugin) tunnel(ty Type, t site.Tunnel, g *boardGround) (kind.Entry, []k
 
 // chamber is the chamber ch of the kind ty under g: its handle and its pieces
 func (p *Plugin) chamber(ty Type, ch site.Chamber, g *boardGround) (kind.Entry, []kind.Entry) {
-	gr := g.Grid()
+	gr, _ := grid.LatticeOf(g.Grid())
 	var out []kind.Entry
 	lo, hi := gr.CellCenter(ch.Cells[0]), gr.CellCenter(ch.Cells[0])
 	in := make(map[cell.ID]bool, len(ch.Cells))
@@ -271,7 +271,8 @@ func (p *Plugin) dig(o Order) {
 				continue
 			}
 			if !p.shaper.Flatten(h, plan.Ends[i]) {
-				x, y, _ := g.Grid().Coords(h)
+				l, _ := grid.LatticeOf(g.Grid())
+				x, y, _ := l.Coords(h)
 				log.Printf("underground: not dug: the head at [%d, %d] could not be levelled "+
 					"without breaking a road", x, y)
 				return

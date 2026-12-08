@@ -24,7 +24,7 @@ type reading struct {
 	veiled                   int
 }
 
-func readAll(r *board.Read, g grid.Grid, out []reading) {
+func readAll(r *board.Read, g grid.Lattice, out []reading) {
 	brd := r.Board()
 	g.EachCell(func(c cell.ID) {
 		i, _ := brd.Ordinal(c)

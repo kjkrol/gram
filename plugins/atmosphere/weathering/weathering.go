@@ -14,6 +14,7 @@ import (
 	"github.com/kjkrol/gram/plugins/atmosphere/calendar"
 	"github.com/kjkrol/gram/plugins/board"
 	"github.com/kjkrol/gram/plugins/board/cell"
+	"github.com/kjkrol/gram/plugins/board/grid"
 )
 
 // Config is what the weather does to the board, in the game's own kinds: Snowy names, for each
@@ -63,6 +64,7 @@ const (
 type Weathering struct {
 	cfg      Config
 	board    *board.Plugin
+	lattice  grid.Lattice // the board's columns and rows the drifts lie by; nil, a map's cells
 	air      func() air.Weather
 	effects  *cgoke.Effects
 	calendar *calendar.Calendar
@@ -99,9 +101,11 @@ func New(
 ) (*Weathering, error) {
 	cfg = cfg.withDefaults()
 	space := brd.Read(0).World().Res.Config.Space
+	lattice, _ := brd.Read(0).Board().Lattice()
 	ww := &Weathering{
 		cfg:      cfg,
 		board:    brd,
+		lattice:  lattice,
 		air:      weather,
 		effects:  fx,
 		calendar: cal,
@@ -306,7 +310,10 @@ func (w *Weathering) nextTo(c cell.ID) bool {
 
 // 0 to 1; where it is low, snow lies first and longest
 func (w *Weathering) drift(c cell.ID) float32 {
-	x, y, _ := w.board.Read(0).Board().Coords(c)
+	var x, y uint32
+	if w.lattice != nil {
+		x, y, _ = w.lattice.Coords(c)
+	}
 	fx, fy := float64(x)/driftSize, float64(y)/driftSize
 	ix, iy := math.Floor(fx), math.Floor(fy)
 	u, v := smooth(fx-ix), smooth(fy-iy)

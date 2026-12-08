@@ -1,267 +1,593 @@
 package mosaic
 
 import (
+	"encoding/binary"
+	"fmt"
 	"math"
+	"runtime"
+	"sync"
+	"sync/atomic"
 
 	"github.com/kjkrol/aabbworld/geom"
-	"github.com/kjkrol/gram/internal/f32"
+	"github.com/kjkrol/gram/plugins/board/mapfile"
+	"github.com/kjkrol/gram/plugins/mosaic/site"
+	roads "github.com/kjkrol/gram/plugins/roads/site"
 	"github.com/kjkrol/mosaic/plane"
 )
 
 const (
-	// the tolerances a road lies in full up to, with its own fine points up to detailed, and as
-	// a ribbon from
+	// the tolerances a road lies in full up to, the game's, with its own fine points up to
+	// detailed, and plainly from
 	fullUpTo = 1
 	detailed = 0.25
 	plainly  = 1.5
-	// how far apart a road's cells lie along it, in full and as a ribbon, how near its lines
-	// keep to a bend's curve for the game and in the picture, and how long its last stretch
-	// before a junction is
-	fullApart   = 12
-	ribbonApart = 24
-	strays      = 0.5
-	smooth      = 0.05
-	lead        = 3.5
-	// how far past a road's outer row the ground's own points give way
-	margin = 6.5
-	// the side of the plane's own buckets, a road's cell at the most
+	// how far the ground between the game's cells may lie from the map's heights: a board
+	// needs few cells, and the picture has its own points for the hills
+	within = 4
+	// the side of the plane's own buckets
 	bucket = 10
 )
 
+// kindBits are the low bits of an origin the kind of what is laid takes
+const kindBits = 5
+
 // originOf is the plane's origin of the n-th thing laid, of a kind: the kind in its low bits
-func originOf(n int, k Kind) plane.Origin { return plane.Origin(n+1)<<3 | plane.Origin(k) }
-
-func kindOf(tag uint64) Kind { return Kind(tag & 7) }
-
-// build lays m over a ground width by height: its points as fine as its heights ask, every
-// road in full for the fine tolerances and as a ribbon for the coarse
-func build(m Map, width, height float32) *plane.Plane {
-	if m.Apart == 0 {
-		m.Apart = 2
-	}
-	if m.Rungs == 0 {
-		m.Rungs = 6
-	}
-	edge := geom.NewAABB(geom.NewVec(0, 0), geom.NewVec(width, height))
-	p := plane.New(edge, bucket, fullUpTo)
-	p.Show(edge, float32(math.Inf(1)))
-	ground := m.Ground
-	if ground == nil {
-		ground = func(geom.Vec) float32 { return 0 }
-	}
-	p.Put(plane.Terrain, plane.Relief(edge, m.Apart, m.Seed, ground, m.Rungs)...)
-	b := builder{p: p, s: m.Section, grade: graded(ground), seed: m.Seed}
-	meetings := make([]plane.Meeting, len(m.Junctions))
-	for k, j := range m.Junctions {
-		arms := make([]plane.Arm, len(j.Ways))
-		for i, way := range j.Ways {
-			arms[i] = plane.Arm{Away: unit(way), Half: b.half()}
-		}
-		meetings[k] = plane.Meet(j.At, arms, j.Radius, lead)
-	}
-	for n, r := range m.Roads {
-		path, head, tail := trimmed(r.Path, m.Junctions, meetings)
-		b.road(n, path, head, tail)
-	}
-	for k, j := range m.Junctions {
-		b.junction(len(m.Roads)+k, j, meetings[k])
-	}
-	return p
+func originOf(n uint64, k Kind) plane.Origin {
+	return plane.Origin(n+1)<<kindBits | plane.Origin(k)
 }
 
-type builder struct {
-	p     *plane.Plane
-	s     Section
-	grade func(geom.Vec) float32
-	seed  uint64
+func kindOf(tag uint64) Kind { return Kind(tag & (1<<kindBits - 1)) }
+
+// shownAs is the kind of surface a point of the board is drawn as
+func shownAs(k site.Kind) Kind {
+	switch k {
+	case site.Lane:
+		return Carriageway
+	case site.Pavement:
+		return Pavement
+	case site.Square, site.Pedestrian:
+		return Square
+	case site.Verge, site.Island:
+		return Verge
+	case site.Separator, site.Islet:
+		return Separator
+	case site.Bank:
+		return Roadside
+	case site.Footway:
+		return Footway
+	case site.Green:
+		return Green
+	case site.Track:
+		return Track
+	case site.Crossing:
+		return Crossing
+	case site.Steps:
+		return Steps
+	case site.CarPark:
+		return CarPark
+	}
+	return Middle
 }
 
-func (b builder) half() float32 { return float32(b.s.Lanes) * b.s.Lane / 2 }
-
-// verge is how far from the kerb the verge's row lies: as far past the pavement's outer line
-// as the pavement's own row lies short of it
-func (b builder) verge() float32 { return 2*b.s.Walk - b.s.Lane/2 }
-
-// bank is how far from the kerb the row closing the verge lies, the ground's own again: as far
-// past the verge's outer line as the verge's row lies short of it
-func (b builder) bank() float32 { return 2*(b.s.Walk+b.s.Verge) - b.verge() }
-
-func (b builder) road(n int, path []geom.Vec, head, tail float32) {
-	half := b.half()
-	b.p.Mask(originOf(n, Carriageway), corridor(path, half+b.bank()+margin))
-	full := plane.Line{
-		Path: path, Spacing: fullApart, Fine: b.s.Lane, Within: strays, Smooth: smooth,
-		Reach: half + b.bank(), Head: head, Tail: tail, Height: b.grade,
-		Keep: fullUpTo, Detail: detailed,
-	}
-	full.Step = 1
-	for i := 0; i < b.s.Lanes; i++ {
-		full.Offsets = append(full.Offsets, (float32(i)+0.5)*b.s.Lane-half)
-	}
-	b.p.Lay(originOf(n, Carriageway), full)
-	full.Step, full.Lift = 0, b.s.Kerb
-	full.Offsets = []float32{-half - b.s.Lane/2, half + b.s.Lane/2}
-	b.p.Lay(originOf(n, Pavement), full)
-	full.Offsets = []float32{-half - b.verge(), half + b.verge()}
-	b.p.Lay(originOf(n, Verge), full)
-	full.Offsets, full.Lift, full.Drawn = []float32{-half - b.bank(), half + b.bank()}, 0, true
-	b.p.Lay(originOf(n, Roadside), full)
-
-	plain := plane.Line{
-		Path: path, Spacing: ribbonApart, Within: strays, Reach: 1.5 * half,
-		Head: head, Tail: tail, Height: b.grade, From: plainly,
-	}
-	plain.Offsets = []float32{-half / 2, half / 2}
-	b.p.Lay(originOf(n, Carriageway), plain)
-	plain.Offsets = []float32{-1.5 * half, 1.5 * half}
-	b.p.Lay(originOf(n, Roadside), plain)
+// laying is what a part of the ground is made of, worked out apart from the plane: the
+// terrain's points, the masks over it and the board's points by kind
+type laying struct {
+	terrain []plane.Point
+	steps   []step
+	posts   []geom.Vec
 }
 
-func (b builder) junction(n int, j Junction, m plane.Meeting) {
-	half := b.half()
-	hub := originOf(n, Crossing)
-	// across each road's end from its lanes that run beside no kerb
-	for k, way := range j.Ways {
-		d := unit(way)
-		for i := 1; i < b.s.Lanes-1; i++ {
-			aside := (float32(i)+0.5)*b.s.Lane - half
-			forth := m.Ends[k] - lead/2
-			at := geom.NewVec(j.At.X+d.X*forth-d.Y*aside, j.At.Y+d.Y*forth+d.X*aside)
-			b.p.Put(hub, plane.Point{At: at, Height: b.grade(at), Keep: fullUpTo, Step: 1})
-		}
-	}
-	for k, path := range m.Corners {
-		b.p.Mask(hub, m.Block(k, b.bank()+margin))
-		full := plane.Line{
-			Path: path, Spacing: fullApart, Fine: b.s.Lane, Within: strays, Smooth: smooth,
-			Reach: b.bank(), Head: lead, Tail: lead, Height: b.grade,
-			Keep: fullUpTo, Detail: detailed,
-		}
-		full.Offsets, full.Step = []float32{b.s.Lane / 2}, 1
-		b.p.Lay(hub, full)
-		full.Step, full.Lift = 0, b.s.Kerb
-		full.Offsets = []float32{-b.s.Lane / 2}
-		b.p.Lay(originOf(n, Pavement), full)
-		full.Offsets = []float32{-b.verge()}
-		b.p.Lay(originOf(n, Verge), full)
-		full.Offsets, full.Lift, full.Drawn = []float32{-b.bank()}, 0, true
-		b.p.Lay(originOf(n, Roadside), full)
+// step is a mask over the terrain, or the points of a kind
+type step struct {
+	kind    Kind
+	outline []geom.Vec
+	points  []plane.Point
+	mask    bool
+}
 
-		plain := plane.Line{
-			Path: path, Spacing: ribbonApart, Within: strays, Reach: half / 2,
-			Head: lead, Tail: lead, Height: b.grade, From: plainly,
-		}
-		plain.Offsets = []float32{half / 2}
-		b.p.Lay(hub, plain)
-		plain.Offsets = []float32{-half / 2}
-		b.p.Lay(originOf(n, Roadside), plain)
+// the rules run where a level carries no board of its own, which the tests of a level that
+// does hold to running none
+var (
+	networkOf = func(l *mapfile.File, features []mapfile.Feature) (*roads.Network, error) {
+		return roads.NewNetwork(features, roads.TableOf(l))
 	}
-	outline := m.Outline()
+	layOf = site.Lay
+)
+
+// beside are the lines of the level's open streams and channels, whose beds the bake lays in
+// the picture beside the board's roads; none of a map of no tiles
+func (m Map) beside(width, height float32) [][]geom.Vec {
+	if m.tiles == nil {
+		return nil
+	}
+	all, err := m.tiles.Within(geom.NewAABB(geom.NewVec(0, 0), geom.NewVec(width, height)), 0)
+	if err != nil {
+		return nil
+	}
+	var out [][]geom.Vec
+	for _, f := range all {
+		if k := f.Kind(); (k == mapfile.Stream || k == mapfile.Channel) && !underground(f.Tags) &&
+			len(f.Path) > 1 {
+			out = append(out, f.Path)
+		}
+	}
+	return out
+}
+
+// Lay is the board the map's roads are laid as over a ground width by height, a block at a
+// time where the ground is wider than one (the board laid whole, but telling no Report): what
+// a map maker keeps in the level's tiles, and the census lays where they keep none. A map of
+// no roads has none.
+func (m Map) Lay(width, height float32) *site.Board {
+	if m.Roads == nil {
+		return nil
+	}
+	if m.bands {
+		return &site.Board{}
+	}
+	// the blocks ask the heights all over themselves at once: every tile is kept read while they
+	// do, the few a level holds read again and again otherwise
+	if m.tiles != nil {
+		m.tiles.Hold(0)
+		defer m.tiles.Hold(heldTiles)
+	}
+	cfg := m.laying(width, height)
+	if width <= layBlock && height <= layBlock {
+		return layOf(m.Roads, cfg)
+	}
+	return layBlocks(m.Roads, cfg, width, height)
+}
+
+// laying is what the rules lay the map's roads by over a ground width by height: its heights
+// before its roads off the ground hold them, those roads, and the ground's own points of the
+// game's
+func (m Map) laying(width, height float32) site.Config {
+	m = m.filled().held(m.Roads)
+	ground, far := m.unheld()
+	// the ground's own points of the game's, every rung of them as a part laid in full holds
+	// them: the cells' pieces judged among the sparser alone were not the game's. Each square
+	// is worked out once, the blocks round it asking it too.
+	var mu sync.Mutex
+	squares := map[geom.AABB]*reliefOf{}
+	return site.Config{
+		Ground: ground,
+		Far:    far,
+		Off:    m.off,
+		Terrain: func(area geom.AABB) []plane.Point {
+			mu.Lock()
+			r, ok := squares[area]
+			if !ok {
+				r = &reliefOf{}
+				squares[area] = r
+			}
+			mu.Unlock()
+			r.once.Do(func() {
+				for _, p := range plane.Relief(area, m.Apart, m.Seed, m.choosing(), m.Rungs) {
+					if p.Keep >= within {
+						p.Height = m.Ground(p.At)
+						r.points = append(r.points, p)
+					}
+				}
+			})
+			return r.points
+		},
+		Area:   geom.NewAABB(geom.NewVec(0, 0), geom.NewVec(width, height)),
+		Beside: m.beside(width, height),
+		Keep:   fullUpTo,
+		Detail: detailed,
+		Plain:  plainly,
+	}
+}
+
+// reliefOf is a square's ground points of the game's, worked out once
+type reliefOf struct {
+	once   sync.Once
+	points []plane.Point
+}
+
+// a ground wider than layBlock is laid a block of it at a time, with layReach round it laid
+// too, the most a cell reaches past the block its least point lies in and what it meets
+// there, metres: the memory of the rules is a block's, a few blocks laid at once
+var (
+	layBlock float32 = 2048
+	layReach float32 = 512
+)
+
+// layBlocks lays a network's board over a ground width by height a block at a time, each laid
+// with the ground round it and keeping what lies in it: a cell is told by its least point of
+// the game's, and a point takes what the block holding its cell's least point made of it, that
+// block having laid the cell with the ground round it
+func layBlocks(n *roads.Network, cfg site.Config, width, height float32) *site.Board {
+	cores, cols, rows := blockCores(width, height)
+	// the blocks are laid on a few goroutines and taken a row at a time once the rows either
+	// side are laid, each let go once the rows that ask it are taken
+	workers := max(1, runtime.GOMAXPROCS(0)/2)
+	m := newMerging(cores, layBlock, cols, rows)
+	done := make([]chan struct{}, len(cores))
+	for i := range done {
+		done[i] = make(chan struct{})
+	}
+	slots := make(chan struct{}, workers+3*cols)
+	var next atomic.Int64
+	for range workers {
+		go func() {
+			for i := int(next.Add(1)) - 1; i < len(cores); i = int(next.Add(1)) - 1 {
+				slots <- struct{}{}
+				m.blocks[i].b = layOne(n, cfg, cores[i], width, height)
+				close(done[i])
+			}
+		}()
+	}
+	for row := range rows + 1 {
+		if row < rows {
+			for i := row * cols; i < (row+1)*cols; i++ {
+				<-done[i]
+			}
+		}
+		if row == 0 {
+			continue
+		}
+		for i := (row - 1) * cols; i < row*cols; i++ {
+			m.take(i)
+		}
+		if row >= 2 {
+			for i := (row - 2) * cols; i < (row-1)*cols; i++ {
+				m.blocks[i] = block{}
+				<-slots
+			}
+		}
+	}
+	return m.out
+}
+
+// blockCores are the blocks a ground width by height is laid by, cols by rows of them
+func blockCores(width, height float32) (cores []geom.AABB, cols, rows int) {
+	cols, rows = int(math.Ceil(float64(width/layBlock))), int(math.Ceil(float64(height/layBlock)))
+	cores = make([]geom.AABB, cols*rows)
+	for i := range cores {
+		x, y := float32(i%cols)*layBlock, float32(i/cols)*layBlock
+		cores[i] = geom.NewAABB(geom.NewVec(x, y),
+			geom.NewVec(min(x+layBlock, width), min(y+layBlock, height)))
+	}
+	return cores, cols, rows
+}
+
+// layOne lays a block of a ground width by height with layReach round it
+func layOne(n *roads.Network, cfg site.Config, core geom.AABB,
+	width, height float32) *site.Board {
+	cfg.Area = geom.NewAABB(
+		geom.NewVec(max(core.TopLeft.X-layReach, 0), max(core.TopLeft.Y-layReach, 0)),
+		geom.NewVec(min(core.BottomRight.X+layReach, width),
+			min(core.BottomRight.Y+layReach, height)))
+	return layOf(n, cfg)
+}
+
+// layRound lays the board of the blocks of a ground width by height that reach a box, each
+// with the blocks round it, which hold the least points of the cells reaching into it: what of
+// the board lies within the box grown by layReach is as the board laid whole has it, its cells
+// numbered as they are met here.
+func layRound(n *roads.Network, cfg site.Config, width, height float32,
+	box geom.AABB) *site.Board {
+	cores, cols, rows := blockCores(width, height)
+	span := func(lo, hi float32, most int) (int, int) {
+		return min(max(int((lo-2*layReach)/layBlock), 0), most-1),
+			min(max(int((hi+2*layReach)/layBlock), 0), most-1)
+	}
+	c0, c1 := span(box.TopLeft.X, box.BottomRight.X, cols)
+	r0, r1 := span(box.TopLeft.Y, box.BottomRight.Y, rows)
+	var want []int
+	for row := r0; row <= r1; row++ {
+		for col := c0; col <= c1; col++ {
+			want = append(want, row*cols+col)
+		}
+	}
+	m := newMerging(cores, layBlock, cols, rows)
+	var all sync.WaitGroup
+	var next atomic.Int64
+	for range max(1, runtime.GOMAXPROCS(0)/2) {
+		all.Go(func() {
+			for k := int(next.Add(1)) - 1; k < len(want); k = int(next.Add(1)) - 1 {
+				m.blocks[want[k]].b = layOne(n, cfg, cores[want[k]], width, height)
+			}
+		})
+	}
+	all.Wait()
+	for _, i := range want {
+		m.take(i)
+	}
+	return m.out
+}
+
+// merging is a board taken a block at a time: the cells by their least points, the cells of
+// land no road's numbered by kind, the masks taken by their corners
+type merging struct {
+	out        *site.Board
+	groups     map[geom.Vec]plane.Group
+	numbers    map[site.Kind]int
+	masks      map[string]bool
+	cores      []geom.AABB
+	side       float32
+	cols, rows int
+	blocks     []block
+}
+
+// block is a block's board as it is taken: each group's least point, the merged group it is,
+// and its points by place
+type block struct {
+	b      *site.Board
+	least  map[plane.Group]geom.Vec
+	mapped map[plane.Group]plane.Group
+	at     map[geom.Vec]int
+}
+
+// newMerging is a board to take blocks of a side into, cols by rows of them
+func newMerging(cores []geom.AABB, side float32, cols, rows int) *merging {
+	return &merging{out: &site.Board{}, groups: map[geom.Vec]plane.Group{},
+		numbers: map[site.Kind]int{}, masks: map[string]bool{}, cores: cores, side: side,
+		cols: cols, rows: rows, blocks: make([]block, len(cores))}
+}
+
+// blockAt is the block whose core holds a place
+func (m *merging) blockAt(at geom.Vec) int {
+	x := min(max(int(at.X/m.side), 0), m.cols-1)
+	y := min(max(int(at.Y/m.side), 0), m.rows-1)
+	return y*m.cols + x
+}
+
+// leastOf is a block's groups' least points of the game's, the view's for a group of none,
+// worked out once: a cell's view's own points follow none of its pieces
+func (m *merging) leastOf(i int) map[plane.Group]geom.Vec {
+	bl := &m.blocks[i]
+	if bl.least == nil {
+		bl.least = map[plane.Group]geom.Vec{}
+		bl.mapped = map[plane.Group]plane.Group{}
+		drawn := map[plane.Group]geom.Vec{}
+		for _, p := range bl.b.Points {
+			if p.Group == 0 {
+				continue
+			}
+			to := bl.least
+			if p.Drawn {
+				to = drawn
+			}
+			if l, ok := to[p.Group]; !ok || before(p.At, l) {
+				to[p.Group] = p.At
+			}
+		}
+		for g, at := range drawn {
+			if _, ok := bl.least[g]; !ok {
+				bl.least[g] = at
+			}
+		}
+	}
+	return bl.least
+}
+
+// group is the merged group a block's group is: the cell of the same least point
+func (m *merging) group(i int, g plane.Group) plane.Group {
+	if g == 0 {
+		return 0
+	}
+	bl := &m.blocks[i]
+	least := m.leastOf(i)
+	if to, ok := bl.mapped[g]; ok {
+		return to
+	}
+	to, ok := m.groups[least[g]]
+	if !ok {
+		c := bl.b.Cells[g-1]
+		// a cell of land no road's is numbered among its kind's on the board
+		if c.Stretch < 0 && c.Junction < 0 {
+			c.Piece = m.numbers[c.Kind]
+			m.numbers[c.Kind]++
+		}
+		m.out.Cells = append(m.out.Cells, c)
+		m.out.Ways = append(m.out.Ways, nil)
+		to = plane.Group(len(m.out.Cells))
+		m.groups[least[g]] = to
+	}
+	// the line of the block holding the cell's least point, which laid it whole
+	if m.blockAt(least[g]) == i && int(g) <= len(bl.b.Ways) {
+		m.out.Ways[to-1] = bl.b.Ways[g-1]
+	}
+	bl.mapped[g] = to
+	return to
+}
+
+// owned is a point as the block holding its cell's least point made it, where that block is
+// another and laid it: the block laying the point saw its cell's ground near its own edge
+func (m *merging) owned(i int, p site.Point) (site.Point, int) {
+	if p.Group == 0 {
+		return p, i
+	}
+	o := m.blockAt(m.leastOf(i)[p.Group])
+	if o == i || m.blocks[o].b == nil {
+		return p, i
+	}
+	bo := &m.blocks[o]
+	if bo.at == nil {
+		bo.at = make(map[geom.Vec]int, len(bo.b.Points))
+		for k, q := range bo.b.Points {
+			bo.at[q.At] = k
+		}
+	}
+	k, ok := bo.at[p.At]
+	if !ok || bo.b.Points[k].Group == 0 || bo.b.Points[k].Drawn != p.Drawn {
+		return p, i
+	}
+	return bo.b.Points[k], o
+}
+
+// take takes what of a block's board lies in its core, the ground's far edges the last
+// blocks' own
+func (m *merging) take(i int) {
+	b, core := m.blocks[i].b, m.cores[i]
+	lastCol, lastRow := i%m.cols == m.cols-1, i/m.cols == m.rows-1
+	own := func(at geom.Vec) bool {
+		return at.X >= core.TopLeft.X && at.Y >= core.TopLeft.Y &&
+			(at.X < core.BottomRight.X || lastCol) && (at.Y < core.BottomRight.Y || lastRow)
+	}
+	for _, p := range b.Points {
+		if own(p.At) {
+			q, o := m.owned(i, p)
+			q.Group = m.group(o, q.Group)
+			m.out.Points = append(m.out.Points, q)
+		}
+	}
+	for _, p := range b.Plain {
+		if own(p.At) {
+			p.Group = m.group(i, p.Group)
+			m.out.Plain = append(m.out.Plain, p)
+		}
+	}
+	for _, mask := range b.Masks {
+		if key := maskKey(mask); !m.masks[key] && reaches(mask, core) {
+			m.masks[key] = true
+			m.out.Masks = append(m.out.Masks, mask)
+		}
+	}
+}
+
+// before reports whether a place comes before another, by x and then y
+func before(a, b geom.Vec) bool { return a.X < b.X || a.X == b.X && a.Y < b.Y }
+
+// maskKey is an outline's corners as they are, a mask's name among the blocks laying it
+func maskKey(outline []geom.Vec) string {
+	key := make([]byte, 0, 8*len(outline))
+	for _, v := range outline {
+		key = binary.LittleEndian.AppendUint32(key, math.Float32bits(v.X))
+		key = binary.LittleEndian.AppendUint32(key, math.Float32bits(v.Y))
+	}
+	return string(key)
+}
+
+// layBoard lays the map's roads as the board, once, and gives each part the board's points that
+// lie in it and the masks that reach it: a cell may lie in several parts. A board the level's
+// tiles carry is read a part at a time instead.
+func (g *ground) layBoard() {
+	if b := g.m.Lay(g.width, g.height); b != nil {
+		g.over(b)
+	}
+}
+
+// over has the ground lay a board held in memory, whatever the level's tiles carry: each part
+// is given the board's points that lie in it and the masks that reach it
+func (g *ground) over(b *site.Board) {
+	g.board = b
+	for i := range g.parts {
+		g.parts[i].points, g.parts[i].plain, g.parts[i].masks = nil, nil, nil
+	}
+	for i, p := range b.Points {
+		at := &g.parts[g.partAt(p.At)]
+		at.points = append(at.points, i)
+	}
+	for i, p := range b.Plain {
+		at := &g.parts[g.partAt(p.At)]
+		at.plain = append(at.plain, i)
+	}
+	for i, outline := range b.Masks {
+		lo, hi := outline[0], outline[0]
+		for _, v := range outline {
+			lo = geom.NewVec(min(lo.X, v.X), min(lo.Y, v.Y))
+			hi = geom.NewVec(max(hi.X, v.X), max(hi.Y, v.Y))
+		}
+		// the parts the outline's box overlaps, and those it may touch along an edge
+		c0, c1 := max(int(lo.X/g.tile)-1, 0), min(int(hi.X/g.tile)+1, g.pcols-1)
+		r0, r1 := max(int(lo.Y/g.tile)-1, 0), min(int(hi.Y/g.tile)+1, g.prows-1)
+		for row := r0; row <= r1; row++ {
+			for col := c0; col <= c1; col++ {
+				if k := row*g.pcols + col; reaches(outline, g.parts[k].box) {
+					g.parts[k].masks = append(g.parts[k].masks, i)
+				}
+			}
+		}
+	}
+}
+
+// reaches reports whether an outline's box and another box overlap, their edges counted
+func reaches(outline []geom.Vec, b geom.AABB) bool {
 	lo, hi := outline[0], outline[0]
 	for _, v := range outline {
 		lo = geom.NewVec(min(lo.X, v.X), min(lo.Y, v.Y))
 		hi = geom.NewVec(max(hi.X, v.X), max(hi.Y, v.Y))
 	}
-	box := geom.NewAABB(lo, hi)
-	fine := plane.Fill(box, 2.5, b.seed+11, b.grade, 0, fullUpTo)
-	for i := range fine {
-		fine[i].Step, fine[i].Keep = 1, min(fine[i].Keep, fullUpTo)
-	}
-	b.p.Put(hub, b.p.Inside(outline, fine, fullUpTo)...)
-	coarse := plane.Fill(box, 6, b.seed+12, b.grade)
-	for i := range coarse {
-		coarse[i].From, coarse[i].Keep = plainly, float32(math.Inf(1))
-	}
-	b.p.Put(hub, b.p.Inside(outline, coarse, 2*plainly)...)
+	return lo.X <= b.BottomRight.X && hi.X >= b.TopLeft.X && lo.Y <= b.BottomRight.Y &&
+		hi.Y >= b.TopLeft.Y
 }
 
-// graded is a road's height where it passes at: the ground's, evened over a stretch round it
-func graded(ground func(geom.Vec) float32) func(geom.Vec) float32 {
-	return func(at geom.Vec) float32 {
-		var sum float32
-		n := 0
-		for dx := float32(-12); dx <= 12; dx += 6 {
-			for dy := float32(-12); dy <= 12; dy += 6 {
-				sum += ground(geom.NewVec(at.X+dx, at.Y+dy))
-				n++
-			}
+// partBoard is what of the board a part holds: its points in full, its roads told plainly and
+// the masks reaching it, in the board's order
+type partBoard struct {
+	points, plain []site.Point
+	masks         [][]geom.Vec
+}
+
+// boardOf is what of the board a part holds, read from the level's tiles where they carry it
+func (g *ground) boardOf(i int) partBoard {
+	p := &g.parts[i]
+	var out partBoard
+	if g.board != nil || g.m.level == nil {
+		if g.board == nil {
+			return out
 		}
-		return sum / float32(n)
-	}
-}
-
-func unit(v geom.Vec) geom.Vec {
-	l := f32.Sqrt(v.X*v.X + v.Y*v.Y)
-	return geom.NewVec(v.X/l, v.Y/l)
-}
-
-// trimmed is a road's path short of the junctions its ends stand at, and how long its first
-// and last stretch must be to stand across a junction's end
-func trimmed(
-	path []geom.Vec, js []Junction, ms []plane.Meeting,
-) (out []geom.Vec, head, tail float32) {
-	out = append(out, path...)
-	cut := func(end, next geom.Vec) (geom.Vec, bool) {
-		for k, j := range js {
-			if f32.Abs(j.At.X-end.X) > 1 || f32.Abs(j.At.Y-end.Y) > 1 {
-				continue
-			}
-			d := unit(next.Sub(end))
-			for i, way := range j.Ways {
-				w := unit(way)
-				if w.X*d.X+w.Y*d.Y > 0.99 {
-					by := ms[k].Ends[i]
-					return geom.NewVec(j.At.X+w.X*by, j.At.Y+w.Y*by), true
-				}
-			}
+		for _, k := range p.points {
+			out.points = append(out.points, g.board.Points[k])
 		}
-		return end, false
-	}
-	// the path's points the junction takes go, its end put where the junction's begins
-	shorten := func(pts []geom.Vec) ([]geom.Vec, bool) {
-		at, ok := cut(pts[0], pts[1])
-		if !ok {
-			return pts, false
+		for _, k := range p.plain {
+			out.plain = append(out.plain, g.board.Plain[k])
 		}
-		reach := at.Sub(pts[0])
-		far := reach.X*reach.X + reach.Y*reach.Y
-		k := 1
-		for k < len(pts)-1 {
-			d := pts[k].Sub(pts[0])
-			if d.X*d.X+d.Y*d.Y > far {
-				break
-			}
-			k++
+		for _, k := range p.masks {
+			out.masks = append(out.masks, g.board.Masks[k])
 		}
-		return append([]geom.Vec{at}, pts[k:]...), true
+		return out
 	}
-	var ok bool
-	if out, ok = shorten(out); ok {
-		head = lead
+	kept, err := g.m.level.BoardWithin(p.box, site.Rules)
+	if err != nil {
+		// a tile failing to read is a level damaged on the disk, as its heights failing are
+		panic(fmt.Sprintf("mosaic: %v", err))
 	}
-	reverse(out)
-	if out, ok = shorten(out); ok {
-		tail = lead
+	for _, bp := range kept.Points {
+		if g.partAt(bp.At) == i {
+			out.points = append(out.points, pointOf(bp))
+		}
 	}
-	reverse(out)
-	return out, head, tail
+	for _, bp := range kept.Plain {
+		if g.partAt(bp.At) == i {
+			out.plain = append(out.plain, pointOf(bp))
+		}
+	}
+	for _, outline := range kept.Masks {
+		if reaches(outline, p.box) {
+			out.masks = append(out.masks, outline)
+		}
+	}
+	return out
 }
 
-func reverse(pts []geom.Vec) {
-	for i, j := 0, len(pts)-1; i < j; i, j = i+1, j-1 {
-		pts[i], pts[j] = pts[j], pts[i]
-	}
+// pointOf is a point of the board as a level's tiles keep it
+func pointOf(p mapfile.BoardPoint) site.Point {
+	return site.Point{Point: plane.Point{At: p.At, Height: p.Height, Keep: p.Keep, From: p.From,
+		Drawn: p.Drawn, Step: p.Step, Group: plane.Group(p.Group)}, Kind: site.Kind(p.Kind)}
 }
 
-// corridor is the outline of the ground within half of a path
-func corridor(path []geom.Vec, half float32) []geom.Vec {
-	var left, right []geom.Vec
-	for k := range path {
-		a, b := path[max(k-1, 0)], path[min(k+1, len(path)-1)]
-		d := unit(b.Sub(a))
-		left = append(left, geom.NewVec(path[k].X-d.Y*half, path[k].Y+d.X*half))
-		right = append(right, geom.NewVec(path[k].X+d.Y*half, path[k].Y-d.X*half))
+// stepsOf are the steps that lay what of the board a part holds: the masks, then the board's
+// points and the roads told plainly
+func stepsOf(b partBoard) []step {
+	var steps []step
+	for _, outline := range b.masks {
+		steps = append(steps, step{outline: outline, mask: true})
 	}
-	reverse(right)
-	return append(left, right...)
+	var by [Kinds][]plane.Point
+	for _, pt := range b.points {
+		by[shownAs(pt.Kind)] = append(by[shownAs(pt.Kind)], pt.Point)
+	}
+	for _, pt := range b.plain {
+		by[shownAs(pt.Kind)] = append(by[shownAs(pt.Kind)], pt.Point)
+	}
+	for k, pts := range by {
+		if len(pts) > 0 {
+			steps = append(steps, step{kind: Kind(k), points: pts})
+		}
+	}
+	return steps
 }

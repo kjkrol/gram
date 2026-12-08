@@ -8,11 +8,13 @@ import (
 	"github.com/kjkrol/aabbworld/geom"
 	"github.com/kjkrol/ceremony/act"
 	"github.com/kjkrol/ceremony/cond"
+	"github.com/kjkrol/ceremony/tag"
 	"github.com/kjkrol/gram/entity/kind"
 	"github.com/kjkrol/gram/internal/f32"
 	"github.com/kjkrol/gram/lod"
 	"github.com/kjkrol/gram/plugins/board"
 	"github.com/kjkrol/gram/plugins/board/cell"
+	"github.com/kjkrol/gram/plugins/board/grid"
 	"github.com/kjkrol/gram/plugins/world"
 	"github.com/kjkrol/uid"
 )
@@ -27,8 +29,12 @@ type Stand struct {
 	// No tree stands on a way's band or under a deck, nor within half the widest crown of the Mix
 	// and a quarter of the way's width of its band.
 	Cells []string
-	// Density is how many trees a cell it plants, DefaultDensity where it is zero.
+	// Density is how many trees a cell it plants, DefaultDensity where it is zero and PerHectare
+	// is too.
 	Density float32
+	// PerHectare is how many trees a hectare it plants, its plots on a hectare's square cut as a
+	// cell is; zero, Density a cell. A grid of no lattice, a map's cells, wants it.
+	PerHectare float32
 	// Jitter is how far a tree strays from its plot each way, a share of the plots' spacing up to
 	// a half.
 	Jitter float32
@@ -64,6 +70,7 @@ type Stands struct {
 // plays to plant its trees as stand says in each sector of it come down to L3.
 func (s *Stands) Define(name string, stand Stand, rules ...act.Rule) {
 	pl := s.planting(name, stand)
+	pl.when = stand.When != nil
 	s.made = append(s.made, pl)
 	all := make([]act.Rule, 0, len(pl.plots)+len(rules))
 	for k := range pl.plots {
@@ -74,6 +81,7 @@ func (s *Stands) Define(name string, stand Stand, rules ...act.Rule) {
 		})
 	}
 	s.p.worldPlugin.Roles().Define(name, append(all, rules...)...)
+	pl.role = s.p.worldPlugin.Roles().Named(name).Tag()
 }
 
 // Felled is the word of a stretch of a forest folding with fewer trees than stand plants there:
@@ -109,6 +117,9 @@ type planting struct {
 	mix    []Share
 	banded bool
 	crown  float32 // the widest crown of the mix, read once the kinds are defined
+	// the role planting so, and whether it plants only while an effect of the forest's holds
+	role tag.Tag[cond.Roles]
+	when bool
 }
 
 func (s *Stands) planting(name string, stand Stand) *planting {
@@ -123,8 +134,23 @@ func (s *Stands) planting(name string, stand Stand) *planting {
 	if density == 0 {
 		density = DefaultDensity
 	}
-	if density < 0 {
-		panic(fmt.Sprintf("forest: stand %q plants %v trees a cell", name, density))
+	if density < 0 || stand.PerHectare < 0 {
+		panic(fmt.Sprintf("forest: stand %q plants %v trees a cell, %v a hectare", name,
+			stand.Density, stand.PerHectare))
+	}
+	// the square the plots are cut over: a cell's, or a hectare's
+	g := s.p.board.Read(0).Board().Grid
+	cw, ch := g.CellBounds()
+	switch _, lattice := grid.LatticeOf(g); {
+	case stand.PerHectare > 0 && stand.Density > 0:
+		panic(fmt.Sprintf("forest: stand %q plants trees a cell and a hectare", name))
+	case stand.PerHectare > 0:
+		density = stand.PerHectare
+		cw = s.p.worldPlugin.Read(0).Scale().Units(100)
+		ch = cw
+	case !lattice:
+		panic(fmt.Sprintf("forest: stand %q over a map's cells, no lattice's, tells its trees "+
+			"a hectare: PerHectare", name))
 	}
 	pl := &planting{p: s.p, name: name}
 	for _, c := range stand.Cells {
@@ -140,14 +166,13 @@ func (s *Stands) planting(name string, stand Stand) *planting {
 		pl.banded = pl.banded || sh.From != 0 || sh.To != 0
 		pl.mix = append(pl.mix, sh)
 	}
-	// a cell cut in k by k squares, the plots on every other square as the black ones of a
+	// the square cut in k by k squares, the plots on every other square as the black ones of a
 	// chessboard: the least even k sowing density
 	k := 2
 	for float32(k*k)/2 < density {
 		k += 2
 	}
 	pl.share = uint64(min(f32.Round(density/(float32(k*k)/2)*(1<<16)), 1<<16))
-	cw, ch := s.p.board.Read(0).Board().Grid.CellBounds()
 	pl.lay(sectorSide(s.p.worldPlugin), cw/float32(k), ch/float32(k), stand.Jitter)
 	return pl
 }
@@ -253,11 +278,12 @@ func (pl *planting) grows(at geom.Vec) bool {
 		return false
 	}
 	q := at.Sub(bd.Grid.CellCenter(c))
-	if pl.onWay(bd, bd.Way(c), q) {
+	if pl.onWay(bd, c, bd.Way(c), q) {
 		return false
 	}
-	for j := range bd.Grid.Directions() {
-		if m, ok := bd.Grid.Toward(c, j); ok && pl.onWay(bd, bd.Way(m), q.Sub(bd.Grid.Step(j))) {
+	for j := range bd.Grid.Degree(c) {
+		if m, ok := bd.Grid.Toward(c, j); ok &&
+			pl.onWay(bd, m, bd.Way(m), q.Sub(bd.Grid.StepOf(c, j))) {
 			return false
 		}
 	}
@@ -266,9 +292,9 @@ func (pl *planting) grows(at geom.Vec) bool {
 	return !decked
 }
 
-// onWay reports whether q, seen from the middle of the cell way runs across, lies within the
+// onWay reports whether q, seen from the middle of the cell c way runs across, lies within the
 // stand's margin of the way's band: its hub and the strip out to each neighbour it links
-func (pl *planting) onWay(bd *board.BoardRead, way cell.Way, q geom.Vec) bool {
+func (pl *planting) onWay(bd *board.BoardRead, c cell.ID, way cell.Way, q geom.Vec) bool {
 	if !way.Runs() {
 		return false
 	}
@@ -276,11 +302,11 @@ func (pl *planting) onWay(bd *board.BoardRead, way cell.Way, q geom.Vec) bool {
 	if q.X*q.X+q.Y*q.Y <= half*half {
 		return true
 	}
-	for i := range bd.Grid.Directions() {
+	for i := range bd.Grid.Degree(c) {
 		if !way.Links.Has(i) {
 			continue
 		}
-		s := bd.Grid.Step(i)
+		s := bd.Grid.StepOf(c, i)
 		l := f32.Hypot(s.X, s.Y)
 		ux, uy := s.X/l, s.Y/l
 		along := q.X*ux + q.Y*uy

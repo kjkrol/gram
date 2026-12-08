@@ -44,6 +44,15 @@ fn SeaGlintAt(p: vec2<f32>, shine: f32, lit: f32, shore: vec4<f32>, pixel: f32, 
     return vec4<f32>(rgb, 1.0 - clamp(shade, 0.0, 1.0) * (1.0 - mirror) * (1.0 - foam));
 }
 
+// SeaShallows is the colour of the sea's water over ground deep under it: water turned to
+// shallows, all but 1/e of them gone shoal deep (none where that is 0).
+fn SeaShallows(water: vec3<f32>, shallows: vec3<f32>, deep: f32, shoal: f32) -> vec3<f32> {
+    if shoal <= 0.0 {
+        return water;
+    }
+    return mix(water, shallows, exp(-deep / shoal));
+}
+
 // Sea is the sea's surface at a point: the way it faces and how much foam covers it.
 struct Sea {
     normal: vec3<f32>,

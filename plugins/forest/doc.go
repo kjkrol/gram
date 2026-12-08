@@ -13,9 +13,10 @@
 // folds. At L2 it stands in relief as a billboard of its Side, its top leaning with the wind's
 // gusts as far as its Sway says, or as a body of it on the four sides and over the top of its box
 // where its Spec says Body, at L3 as a billboard of its Top; from L4 out the world's sheets hold it
-// as planted. A look left out is drawn of its [Colours]. A Spec with Parts is a tree with a body
-// (world.Body), its parts in the paints [Leaves] and [Wood]: it stands whole in relief as far as
-// the world's bodies reach and as a card of itself beyond, its Side and its Top photographed of it.
+// as planted, or, where they lie nowhere, the plugin draws it far off. A look left out is drawn of
+// its [Colours]. A Spec with Parts is a tree with a body (world.Body), its parts in the paints
+// [Leaves] and [Wood]: it stands whole in relief as far as the world's bodies reach and as a card
+// of itself beyond, its Side and its Top photographed of it.
 // Its looks are whole, drawn in render's cutout pass (world.Slot.Cutout), and give way
 // (world.Slot.GivesWay): what a game's look has uncovered (world.Slot.Uncovered) shows through
 // the tree before it or over it, which is left out in part round it, before the cameras the
@@ -26,12 +27,24 @@
 //
 // A forest is a game's kind with world.Aggregate and world.Field playing a role the plugin makes
 // in the Rules section ([Plugin.Stands], [Stands.Define] a [Stand]): each of its sectors come down
-// to L3 plants trees over the kinds of cells the Stand names, as many a cell as its Density, each
-// plot sown by the forest's seed (lod.Seed) and its tree drawn by weight among the [Share]s of the
+// to L3 plants trees over the kinds of cells the Stand names, as many a cell as its Density or,
+// over any grid and over a map's cells alone, a hectare as its PerHectare, each plot sown by the
+// forest's seed (lod.Seed) and its tree drawn by weight among the [Share]s of the
 // Mix growing at the height of the ground there. A forest plants the same trees each time, and
 // the world previews them into its sheets before anyone comes near. A Stand's When has an effect
 // of the forest's choose between two stands; [Stands.Felled] tells a forest folding short of its
 // trees.
+//
+// # Far off
+//
+// Where no sheet of the world stands in for them (a level's meshes lay none), the plugin draws
+// the trees past their entities itself, in the Stage's picture: the trees the stands plant, in
+// the same places, of the same kinds and turned the same, kept by sector, never as entities, as
+// cards of their bodies' photographs facing the eye, in their photographs' mean colour where a
+// card is a few pixels, lit by the frame's light and hazed by the air of [Plugin.WithAir]'s sky
+// where its ground is. Every tree is drawn at lod.L4, in a sector
+// of lod.L3 or finer while its forest's part there is not unfolded yet, and at lod.L5 a share of
+// them drawn larger to cover as much, thinning as the [Far] of [NewPluginWith]'s [Config] says.
 //
 // # Figures
 //

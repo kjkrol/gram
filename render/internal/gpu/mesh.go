@@ -176,6 +176,48 @@ func (x *Indices) Release() {
 	}
 }
 
+// Vertices are a Vertexed program's vertices, its words each, kept on the GPU.
+type Vertices struct {
+	data []uint32
+	buf  *wgpu.Buffer
+}
+
+// NewVertices keeps the vertices of words, going to the GPU at their first draw.
+func NewVertices(words []uint32) *Vertices {
+	return &Vertices{data: append([]uint32(nil), words...)}
+}
+
+func (x *Vertices) gpuBuffer(d *device) *wgpu.Buffer {
+	if x.buf != nil {
+		return x.buf
+	}
+	data := make([]byte, 0, 4*len(x.data))
+	for _, w := range x.data {
+		data = binary.LittleEndian.AppendUint32(data, w)
+	}
+	buf, err := d.dev.CreateBuffer(&wgpu.BufferDescriptor{
+		Label: "mesh vertices",
+		Size:  uint64(max(len(data), 4)),
+		Usage: wgpu.BufferUsageVertex | wgpu.BufferUsageCopyDst,
+	})
+	if err != nil {
+		panic(fmt.Errorf("gpu: a mesh's vertices: %w", err))
+	}
+	if err := d.queue.WriteBuffer(buf, 0, data); err != nil {
+		panic(fmt.Errorf("gpu: writing a mesh's vertices: %w", err))
+	}
+	x.buf, x.data = buf, nil
+	return buf
+}
+
+// Release frees the vertices on the GPU.
+func (x *Vertices) Release() {
+	if x.buf != nil {
+		retire(x.buf.Release) // a draw gathered or submitted may still read it
+		x.buf = nil
+	}
+}
+
 // Instances are an Instanced program's instances, its vec4s each, kept on the GPU.
 type Instances struct {
 	data   []float32
@@ -242,6 +284,8 @@ type MeshDraw struct {
 	// drawn, at one go; none, every one
 	Kept  *Instances
 	Spans []Range
+	// a Vertexed program's vertices, which its Indices number
+	Mesh  *Vertices
 	Blend Blend
 	// ReadDepth is a depth buffer the program reads (depthAt), another than Depth, at the size it
 	// was drawn at.
@@ -335,6 +379,13 @@ func Mesh(dw *MeshDraw) {
 	group3 := d.frame(dw.Frame)
 	if dw.Indices != nil {
 		dw.Indices.gpuBuffer(d)
+	}
+	if (dw.Program.words > 0) != (dw.Mesh != nil) {
+		panic(fmt.Sprintf("gpu: the %s program drawn with vertices of its own and none, or the "+
+			"other way round", dw.Program.label))
+	}
+	if dw.Mesh != nil {
+		dw.Mesh.gpuBuffer(d)
 	}
 	d.ensure((4*len(dw.Instances)+vertexSize-1)/vertexSize, 0)
 	in := instanced{buf: d.vbuf, off: uint64(len(d.verts)), count: instances}
@@ -523,19 +574,25 @@ type instanced struct {
 }
 
 func (in instanced) draw(pass *wgpu.RenderPassEncoder, dw *MeshDraw, count uint32) {
+	// a program's own vertices take the first slot, its instances the one after
+	slot := uint32(0)
+	if dw.Mesh != nil {
+		pass.SetVertexBuffer(0, dw.Mesh.buf, 0)
+		slot = 1
+	}
 	if dw.Program.instance == 0 {
 		draw(pass, dw.Indices, dw.Ranges, count, 1)
 		return
 	}
 	if len(in.spans) == 0 {
-		pass.SetVertexBuffer(0, in.buf, in.off)
+		pass.SetVertexBuffer(slot, in.buf, in.off)
 		draw(pass, dw.Indices, dw.Ranges, count, in.count)
 		return
 	}
 	for _, r := range in.spans {
 		first := min(r.First, in.all)
 		if n := min(r.Count, in.all-first); n > 0 {
-			pass.SetVertexBuffer(0, in.buf, uint64(first)*in.stride)
+			pass.SetVertexBuffer(slot, in.buf, uint64(first)*in.stride)
 			draw(pass, dw.Indices, dw.Ranges, count, n)
 		}
 	}

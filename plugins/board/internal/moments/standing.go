@@ -43,23 +43,30 @@ type standingSystem struct {
 	states []tag.Tags[unit.States]
 	about  func(i int) unit.Standing // bound once
 	cols   *cgoke.Columns
-	dirs   []geom.Vec // the grid's directions, each of length 1
+	dirs   []geom.Vec // a lattice's directions, each of length 1; nil on a map's own cells
+	walk   []geom.Vec // the places of a walk the grid tells, kept for the next
 	span   float32    // a cell's, past which a unit's footprint may be laid off its middle
 }
 
 func newStandingSystem(r *Rules) *standingSystem {
 	s := &standingSystem{r: r, span: r.grid.CellSpan()}
 	s.about = s.standing
-	for i := range r.grid.Directions() {
-		step := r.grid.Step(i)
-		length := f32.Hypot(step.X, step.Y)
-		s.dirs = append(s.dirs, geom.NewVec(step.X/length, step.Y/length))
+	if l, ok := grid.LatticeOf(r.grid); ok {
+		for i := range l.Directions() {
+			step := l.Step(i)
+			length := f32.Hypot(step.X, step.Y)
+			s.dirs = append(s.dirs, geom.NewVec(step.X/length, step.Y/length))
+		}
 	}
 	return s
 }
 
-// the direction nearest the way v points, as grid.Nearest finds it, over the unit vectors kept
-func (s *standingSystem) nearest(v geom.Vec) int {
+// the neighbour of c nearest the way v points, as grid.Nearest finds it, over a lattice's unit
+// vectors kept
+func (s *standingSystem) nearest(c cell.ID, v geom.Vec) int {
+	if s.dirs == nil {
+		return grid.Nearest(s.r.grid, c, v)
+	}
 	best, most := 0, f32.Inf(-1)
 	for i, d := range s.dirs {
 		if dot := d.X*v.X + d.Y*v.Y; dot > most {
@@ -162,7 +169,7 @@ func (s *standingSystem) share(i int) float32 {
 		}
 		n, led := s.led(i, c, dir)
 		if !led {
-			n, led = s.r.grid.Toward(c, s.nearest(dir))
+			n, led = s.r.grid.Toward(c, s.nearest(c, dir))
 		}
 		if led && n != c {
 			step.Slope = s.r.rise(c, n, level)
@@ -172,7 +179,8 @@ func (s *standingSystem) share(i int) float32 {
 }
 
 // the cell the i-th unit is led into from c: c itself for a step within it, on the level as the
-// planner prices it, or a neighbour within a quarter turn of the way the unit goes
+// planner prices it, or a neighbour it goes the way of: within a quarter turn of the step on a
+// lattice, of the walk the grid tells from where it stands on a map's own cells
 func (s *standingSystem) led(i int, c cell.ID, dir geom.Vec) (cell.ID, bool) {
 	next := s.ats[i].Next
 	switch next {
@@ -182,10 +190,57 @@ func (s *standingSystem) led(i int, c cell.ID, dir geom.Vec) (cell.ID, bool) {
 		return c, true
 	}
 	k, ok := grid.Way(s.r.grid, c, next)
-	if !ok || s.dirs[k].X*dir.X+s.dirs[k].Y*dir.Y <= 0 {
+	if !ok {
+		return 0, false
+	}
+	if s.dirs == nil {
+		return next, s.walks(i, c, k, next, dir)
+	}
+	d := s.dirOf(c, k)
+	if d.X*dir.X+d.Y*dir.Y <= 0 {
 		return 0, false
 	}
 	return next, true
+}
+
+// walks reports whether the way dir points lies within a quarter turn of the walk from the i-th
+// unit's place in c into its k-th neighbour next: of the way to one of the walk's first places
+// past where it stands, the line it keeps to among them
+func (s *standingSystem) walks(i int, c cell.ID, k int, next cell.ID, dir geom.Vec) bool {
+	at := s.bases[i].Pos.Center()
+	s.walk = s.r.grid.Into(c, at, k, s.walk[:0])
+	tried := 0
+	for _, p := range s.walk {
+		d := p.Sub(at)
+		if d.X*d.X+d.Y*d.Y < walkNear*walkNear {
+			continue
+		}
+		if d.X*dir.X+d.Y*dir.Y > 0 {
+			return true
+		}
+		if tried++; tried == walkAhead {
+			break
+		}
+	}
+	return len(s.walk) > 0 && tried == 0
+}
+
+// how many of a walk's places a unit may go the way of and be led along it: the first may lie
+// across the line from where it stands
+const walkAhead = 2
+
+// how near a place of the walk lies to the unit, world units, to tell no way: the place of the
+// line it stands on
+const walkNear = 0.5
+
+// the way from c to its k-th neighbour, of length 1
+func (s *standingSystem) dirOf(c cell.ID, k int) geom.Vec {
+	if s.dirs != nil {
+		return s.dirs[k]
+	}
+	step := s.r.grid.StepOf(c, k)
+	length := f32.Hypot(step.X, step.Y)
+	return geom.NewVec(step.X/length, step.Y/length)
 }
 
 func (s *standingSystem) logFall(i int) {

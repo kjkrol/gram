@@ -6,6 +6,9 @@ import (
 	"testing"
 
 	"github.com/kjkrol/aabbworld/geom"
+	"github.com/kjkrol/gram/plugins/board/mapfile"
+	roads "github.com/kjkrol/gram/plugins/roads/site"
+	"github.com/kjkrol/uid"
 )
 
 const testSide = 384
@@ -29,11 +32,11 @@ func uncovered(g *ground, sector, side float32) (int, geom.Vec) {
 	for sx := float32(0); sx < side; sx += sector {
 		for sy := float32(0); sy < side; sy += sector {
 			box := geom.NewAABB(geom.NewVec(sx, sy), geom.NewVec(sx+sector, sy+sector))
-			tris := g.surface(box)
-			for t := 0; t+triangleFloats <= len(tris); t += triangleFloats {
+			tris := g.plane.Surface(box, nil).Positions
+			for t := 0; t+9 <= len(tris); t += 9 {
 				ax, ay := float64(tris[t]), float64(tris[t+1])
-				bx, by := float64(tris[t+4]), float64(tris[t+5])
-				cx, cy := float64(tris[t+8]), float64(tris[t+9])
+				bx, by := float64(tris[t+3]), float64(tris[t+4])
+				cx, cy := float64(tris[t+6]), float64(tris[t+7])
 				x0 := int(math.Floor(min(ax, bx, cx) / every))
 				x1 := int(math.Ceil(max(ax, bx, cx) / every))
 				y0 := int(math.Floor(min(ay, by, cy) / every))
@@ -74,7 +77,8 @@ func uncovered(g *ground, sector, side float32) (int, geom.Vec) {
 func testMapCut(t *testing.T) Map {
 	t.Helper()
 	dir := t.TempDir()
-	if err := Cut(os.DirFS("../board/mapfile/testdata"), "level/level.yaml", dir, Cutting{Tile: 128}); err != nil {
+	source := os.DirFS("../board/mapfile/testdata")
+	if err := Cut(source, "level/level.yaml", dir, Cutting{Tile: 128}); err != nil {
 		t.Fatal(err)
 	}
 	m, err := Load(os.DirFS(dir), "level.yaml")
@@ -86,7 +90,11 @@ func testMapCut(t *testing.T) Map {
 
 func TestTheGroundIsWholeAtEveryTolerance(t *testing.T) {
 	for name, m := range map[string]Map{"in one piece": testMap(t), "in tiles": testMapCut(t)} {
-		g := newGround(m, testSide, testSide, Config{}.filled())
+		g := newGround(m, testSide, testSide)
+		if want := map[string]int{"in one piece": 1, "in tiles": 9}[name]; len(g.parts) != want {
+			t.Fatalf("%s: the ground is laid in %d parts, want %d", name, len(g.parts), want)
+		}
+		whole(g)
 		edge := geom.NewAABB(geom.NewVec(0, 0), geom.NewVec(testSide, testSide))
 		for _, tol := range []float32{4, 2, 0.25, 0} {
 			g.plane.Show(edge, tol)
@@ -104,9 +112,75 @@ func TestTheGroundIsWholeAtEveryTolerance(t *testing.T) {
 			t.Errorf("%s, with a fine middle the ground has %d holes, the first at %v",
 				name, holes, at)
 		}
-		if len(m.Roads) != 4 || len(m.Junctions) != 1 {
-			t.Errorf("%s: %d roads and %d junctions, want 4 and 1", name, len(m.Roads),
-				len(m.Junctions))
+		if n := m.Roads; len(n.Stretches) != 4 || len(n.Junctions) != 1 {
+			t.Errorf("%s: %d stretches and %d junctions, want 4 and 1", name,
+				len(n.Stretches), len(n.Junctions))
+		}
+	}
+}
+
+// cellsOf is how many cells of the game's a ground of one road has laid in full, and how many
+// of its board's
+func cellsOf(t *testing.T, path []geom.Vec) (all, board int) {
+	t.Helper()
+	m := Map{Tile: 4096}
+	if path != nil {
+		m.Roads = network(t, path)
+	}
+	g := newGround(m, 1200, 1000)
+	whole(g)
+	g.plane.Update(math.MaxInt)
+	seen := map[uid.UID64]bool{}
+	if g.board != nil {
+		for _, p := range g.board.Points {
+			if p.Group == 0 || p.Drawn {
+				continue
+			}
+			if id, ok := g.plane.CellAt(p.At); ok {
+				seen[id] = true
+			}
+		}
+	}
+	return g.plane.Cells(), len(seen)
+}
+
+// network is the network of a road along a path, as a level's residential road of two lanes,
+// a pavement and a verge either side
+func network(t *testing.T, path []geom.Vec) *roads.Network {
+	t.Helper()
+	n, err := roads.NewNetwork(
+		[]mapfile.Feature{{Tags: map[string]string{"highway": "residential"},
+			Shape: mapfile.Line, Path: path}},
+		roads.Table{Sections: map[string]mapfile.Section{
+			"residential": {Lanes: 2, Lane: 3.5, Walk: 2.5, Kerb: 0.15, Verge: 1.5},
+		}, Corner: 8},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+func TestARoadIsFewCellsOfTheGames(t *testing.T) {
+	straight := []geom.Vec{geom.NewVec(100, 500), geom.NewVec(1100, 500)}
+	bend := []geom.Vec{geom.NewVec(100, 300)}
+	for a := 0.0; a <= math.Pi/2+1e-9; a += math.Pi / 2 / 48 {
+		bend = append(bend, geom.NewVec(570+60*float32(math.Sin(a)), 360-60*float32(math.Cos(a))))
+	}
+	bend = append(bend, geom.NewVec(630, 800))
+	for _, c := range []struct {
+		name string
+		path []geom.Vec
+	}{
+		{"a kilometre straight", straight},
+		{"a kilometre with a quarter turn of 60 m", bend},
+	} {
+		// two lanes, two pavements and the verges closing them, each a cell from end to end
+		// and cut every 400 m at the most
+		_, got := cellsOf(t, c.path)
+		if got != 18 {
+			t.Errorf("%s is %d cells of the game's, want 18: its six strips in three pieces",
+				c.name, got)
 		}
 	}
 }

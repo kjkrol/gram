@@ -11,7 +11,7 @@ DIRTY       := $(shell git diff --quiet || echo "-dirty")
 RESULT_FILE := bench_results/bench_$(COMMIT_DATE)_$(COMMIT_HASH)$(DIRTY).txt
 BENCH_COUNT ?= 5
 
-.PHONY: all demo-start-minimal demo-start-scenes demo-start-split-screen demo-look-animation demo-look-material demo-look-sky demo-look-light demo-look-ground demo-rules-dialog demo-rules-effect demo-rules-guard demo-rules-mechanisms demo-rules-vision demo-board-atlas demo-board-custom-map demo-board-mine demo-board-roads demo-board-buildings demo-board-forest-army demo-navigation-hex demo-navigation-spawn demo-navigation-square demo-motion-bullet demo-motion-collision demo-motion-expanse demo-motion-platformer deps tidy build test bench bench-save clean
+.PHONY: all demo-start-minimal demo-start-scenes demo-start-split-screen demo-look-animation demo-look-material demo-look-sky demo-look-light demo-look-ground level-look-ground demo-rules-dialog demo-rules-effect demo-rules-guard demo-rules-mechanisms demo-rules-vision demo-board-atlas demo-board-custom-map demo-board-mine demo-board-roads demo-board-streets level-board-streets demo-board-buildings demo-board-forest-army demo-navigation-hex demo-navigation-spawn demo-navigation-square demo-motion-bullet demo-motion-collision demo-motion-expanse demo-motion-platformer deps tidy build test bench bench-save clean
 
 all: demo-motion-collision
 
@@ -34,8 +34,13 @@ demo-look-sky: deps
 	$(GO) run ./examples/look/sky
 demo-look-light: deps
 	$(GO) run ./examples/look/light
-demo-look-ground: deps
+demo-look-ground: deps level-look-ground
 	$(GO) run ./examples/look/ground
+
+## level-look-ground: bakes examples/look/ground's level into the user's cache where it does not
+## lie baked by these rules: cut into tiles, its board laid, its ground's meshes kept in them
+level-look-ground:
+	$(GO) run ./examples/look/ground -bake
 
 # rules
 demo-rules-dialog: deps
@@ -58,6 +63,13 @@ demo-board-mine: deps
 	$(GO) run ./examples/board/mine
 demo-board-roads: deps
 	$(GO) run ./examples/board/roads
+demo-board-streets: deps level-board-streets
+	$(GO) run ./examples/board/streets
+
+## level-board-streets: bakes examples/board/streets's level into the user's cache where it does
+## not lie baked by these rules: its ground's meshes with its roads laid as bands over them
+level-board-streets:
+	$(GO) run ./examples/board/streets -bake
 demo-board-buildings: deps
 	$(GO) run ./examples/board/buildings
 demo-board-forest-army: deps

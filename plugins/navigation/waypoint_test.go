@@ -19,7 +19,7 @@ import (
 )
 
 type commandWorld struct {
-	grid      grid.Grid
+	grid      grid.Lattice
 	moves     *command.Queue[MoveTo]
 	ecs       *goke.ECS
 	orderComp goke.OptComp[MoveOrder]

@@ -21,6 +21,10 @@ type laidWay struct {
 // turned into a ramp fits only its new ones. Then every cell of its ways is graded in turn, as
 // site.Plan foresaw (the cells only rippled to follow), their fit checked and the rest laid.
 func (p *Plugin) lay(o Order, step time.Duration) {
+	if o.Estimate.Line != nil {
+		p.layLine(o, step)
+		return
+	}
 	ways, ok := p.waysOf(o.Estimate)
 	if !ok {
 		return
@@ -99,7 +103,7 @@ func (p *Plugin) cornersOf(e site.Estimate, ways []laidWay) ([][]float32, bool) 
 func (p *Plugin) graded(ways []laidWay, corners [][]float32) bool {
 	for k, c := range corners {
 		if !p.shaper.Grade(ways[k].at, c) {
-			x, y, _ := p.board.Read(0).Board().Coords(ways[k].at)
+			x, y := p.coords(ways[k].at)
 			log.Printf("roads: not built: the ground at [%d, %d] could not be levelled without "+
 				"breaking a road", x, y)
 			return false
@@ -113,7 +117,7 @@ func (p *Plugin) graded(ways []laidWay, corners [][]float32) bool {
 func (p *Plugin) fits(ways []laidWay) bool {
 	for _, w := range ways {
 		if !p.fit(w.at, w.way) {
-			x, y, _ := p.board.Read(0).Board().Coords(w.at)
+			x, y := p.coords(w.at)
 			log.Printf("roads: not built: the ground at [%d, %d] lies as no road may", x, y)
 			return false
 		}
@@ -125,8 +129,20 @@ func (p *Plugin) fit(c cell.ID, w cell.Way) bool {
 	if !w.Kind.Graded || p.board.Read(0).Heights() == nil {
 		return true
 	}
+	l, ok := p.board.Read(0).Board().Lattice()
+	if !ok {
+		return false
+	}
 	p.outline, p.heights = p.heightsOf(c, nil, p.outline, p.heights)
-	return ground.RoadFits(p.board.Read(0).Board().Grid, c, p.heights, w.Links)
+	return ground.RoadFits(l, c, p.heights, w.Links)
+}
+
+// coords is c's column and row, where a road is laid: on a lattice alone
+func (p *Plugin) coords(c cell.ID) (x, y uint32) {
+	if l, ok := p.board.Read(0).Board().Lattice(); ok {
+		x, y, _ = l.Coords(c)
+	}
+	return x, y
 }
 
 // restore lays back the roads a build that failed extended, each where it still fits the ground

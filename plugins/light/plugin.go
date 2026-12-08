@@ -358,11 +358,13 @@ type lightsStamp struct {
 // over its box from its Altitude up, and raises the version of each set standing other than at the
 // last publish; it reports whether any block stands. The blocks are gathered anew only as a chunk
 // of them came, went or moved or the world's Restills moved: in the frames between, b keeps
-// the blocks it holds and takes the sets' versions as they stand.
+// the blocks and the sets' versions it holds, no set walked.
 func (p *Plugin) standing(b *render.Lights) bool {
 	r := p.w.Read(0)
 	n := max(r.SectorsLen(), 1)
-	if len(b.Casts) != n {
+	// sets made anew hold nothing of the last publish
+	fresh := len(b.Casts) != n
+	if fresh {
 		b.Casts = slices.Grow(b.Casts[:0], n)[:n]
 	}
 	for len(p.casts) < n {
@@ -377,7 +379,7 @@ func (p *Plugin) standing(b *render.Lights) bool {
 	if stamp.b != b && (p.stamps[1].b == b || stamp.b != nil) {
 		stamp = &p.stamps[1]
 	}
-	if stamp.b != b || stamp.at != p.changes {
+	if fresh || stamp.b != b || stamp.at != p.changes {
 		stamp.b, stamp.at = b, p.changes
 		for i := range b.Casts {
 			b.Casts[i].Blocks = b.Casts[i].Blocks[:0]
@@ -392,11 +394,8 @@ func (p *Plugin) standing(b *render.Lights) bool {
 				was.version++
 				was.box, was.top = bounds(c.Blocks)
 			}
+			c.Box, c.Top, c.Version = was.box, was.top, was.version
 		}
-	}
-	for i := range b.Casts {
-		c, was := &b.Casts[i], &p.casts[i]
-		c.Box, c.Top, c.Version = was.box, was.top, was.version
 	}
 	return p.stands
 }

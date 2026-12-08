@@ -34,6 +34,7 @@ func (r *saveTestResourceB) Persisted() []any { return []any{&r.S} }
 type ecsAccessor struct {
 	ecs   *goke.ECS
 	setup func(*goke.SysInit)
+	comps []goke.CompToken
 }
 
 func (a *ecsAccessor) Name() string { return "test.ecs-accessor" }
@@ -47,6 +48,7 @@ func (a *ecsAccessor) Install(ctx plugin.Installer) error {
 func (a *ecsAccessor) SetupSystems() []goke.System {
 	return []goke.System{goke.SystemFn{OnInit: a.setup}}
 }
+func (a *ecsAccessor) LoadComps() []goke.CompToken        { return a.comps }
 func (a *ecsAccessor) RunPlan(goke.RunCtx, time.Duration) {}
 func (a *ecsAccessor) EventHandler() control.EventHandler { return nil }
 func (a *ecsAccessor) Serializable() plugin.Serializable  { return nil }
@@ -54,6 +56,7 @@ func (a *ecsAccessor) Serializable() plugin.Serializable  { return nil }
 type saveLoadTestGame struct {
 	acc     *ecsAccessor
 	setup   func(*goke.SysInit)
+	comps   []goke.CompToken
 	define  func(*world.Kinds) []kind.Entry
 	world   *world.Plugin
 	tracked []plugin.Serializable // the game's own state, saved beside the plugins'
@@ -72,7 +75,7 @@ func (g *saveLoadTestGame) Init(ctx game.Initializer) error {
 			return err
 		}
 	}
-	g.acc = &ecsAccessor{setup: g.setup}
+	g.acc = &ecsAccessor{setup: g.setup, comps: g.comps}
 	return ctx.Use(g.acc)
 }
 func (g *saveLoadTestGame) Loaded() error                     { return nil }

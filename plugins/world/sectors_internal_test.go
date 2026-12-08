@@ -4,6 +4,7 @@ import (
 	"maps"
 	"reflect"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -19,6 +20,7 @@ import (
 	"github.com/kjkrol/gram/lod"
 	"github.com/kjkrol/gram/plugins/cameras/cameratest"
 	"github.com/kjkrol/gram/plugins/world/sector"
+	"github.com/kjkrol/gram/plugins/world/view"
 	"github.com/kjkrol/uid"
 )
 
@@ -933,6 +935,24 @@ func (r *sectorRig) travelling() []float32 {
 	return found
 }
 
+// TestRead_LookedIsTheLevelAndTheScaleWhereTheFirstCameraLooks holds what the panel says of
+// the level of detail to the first camera made: a pixel a world unit at (100, 256), L2 by the
+// ladder; nothing before a camera is.
+func TestRead_LookedIsTheLevelAndTheScaleWhereTheFirstCameraLooks(t *testing.T) {
+	r := sectorWorld(t, twoLevels)
+	read := &r.p.read
+	if _, _, ok := read.Looked(); ok {
+		t.Fatal("a world no camera sees tells where one looks")
+	}
+	r.p.write.NewView(r.watch.cams[0])
+	r.run()
+	level, scale, ok := read.Looked()
+	if !ok || level != lod.L2 || scale != 1 {
+		t.Errorf("the first camera looks at %v, %g px a unit, %v: want L2, 1, true", level,
+			scale, ok)
+	}
+}
+
 func TestRead_LevelAtIsTheLevelTicked(t *testing.T) {
 	r := sectorWorld(t, twoLevels)
 	r.p.write.Spawn(r.keens.Entry(keenThing{x: 3500}))
@@ -1261,5 +1281,107 @@ func TestSectors_GoCoarserPastALevelsRingWhateverTheScale(t *testing.T) {
 	plain.run()
 	if got := plain.at(lod.L2); !same(got, 100, 550) {
 		t.Errorf("without a ring at L2 %v, want both", got)
+	}
+}
+
+func TestSectors_TellTheLevelsACameraDrawsAtToManyAskingAtOnce(t *testing.T) {
+	above, persp := cameratest.NewFromAbove(islandW, islandH),
+		cameratest.NewWithPerspective(islandW, islandH)
+	cameratest.Switch(persp)
+	for _, cam := range []camera.Camera{above, persp} {
+		cam.SetViewport(1280, 800)
+		cam.CenterOn(39_150, 30_560, 0)
+	}
+	s := islandSectors(&watchers{cams: []camera.Camera{above, persp}})
+	s.level = make([]lod.Level, s.grid.Len())
+	for i := range s.level {
+		s.level[i] = lod.Omitted
+	}
+	s.observe()
+	persp.(camera.Snapped).Snap()
+	drawn, none := persp.(camera.Snapped).Drawn(), cameratest.NewFromAbove(islandW, islandH)
+	// the views refreshing on the tick's goroutine as a drawer asks on the frame's: two
+	// observers, the copy of one drawn, and a camera that is none
+	asked := []camera.Camera{above, persp, drawn, none}
+	rows := []int{0, 1, 1, -1}
+	var wg sync.WaitGroup
+	for g := range 8 {
+		wg.Go(func() {
+			for n := range 4000 {
+				i, k := (g*4000+n)%s.grid.Len(), (g+n)%len(asked)
+				want := s.level[i]
+				if rows[k] >= 0 {
+					want = s.graded[rows[k]][i]
+				}
+				if got := s.seenBy(asked[k], i); got != want {
+					t.Errorf("camera %d asked of sector %d: L%d, want L%d", k, i, got, want)
+					return
+				}
+			}
+		})
+	}
+	wg.Wait()
+}
+
+func TestSectors_ADrawerReadsTheLevelsOfItsViewsCopyAsTheTickRefreshesTheView(t *testing.T) {
+	cam := cameratest.NewFromAbove(islandW, islandH)
+	cam.SetViewport(1280, 800)
+	cam.CenterOn(39_150, 30_560, 0)
+	cam.(camera.Shifted).SetLevelShift(1)
+	s := islandSectors(&watchers{cams: []camera.Camera{cam}})
+	space, err := aabbworld.NewSpace(aabbworld.Config{Width: islandW, Height: islandH,
+		BucketSize: islandSide})
+	if err != nil {
+		t.Fatal(err)
+	}
+	space.Rebuild(nil)
+	v := view.NewSeen(cam, seenSectors{s})
+	views := []*view.View{v}
+	refresh := view.NewSystem(space, &views, islandW, islandH)
+	s.observe()
+	refresh.Update(nil, 0)
+	var drawn view.View
+	want := make([]lod.Level, s.grid.Len())
+	shifted, moved := 0, 0
+	for step := range 24 {
+		// the publish, on the barrier between the ticks and the frame
+		v.CopyInto(&drawn)
+		for i := range want {
+			want[i] = lod.Omitted
+		}
+		v.Sectors(func(i int, _ geom.AABB, _ lod.Level) { want[i] = s.seenBy(cam, i) })
+		var wg sync.WaitGroup
+		by := float32(2)
+		if step%2 == 0 {
+			by = 0.5
+		}
+		wg.Go(func() {
+			x, y := cam.ToScreen(39_150, 30_560)
+			cam.ZoomIn(by, x, y)
+			s.observe()
+			refresh.Update(nil, 0)
+		})
+		wg.Go(func() {
+			for i, w := range want {
+				if got := drawn.Unshifted(i); got != w {
+					t.Errorf("step %d: the copy tells sector %d at L%d before the shift, want L%d",
+						step, i, got, w)
+					return
+				}
+			}
+		})
+		wg.Wait()
+		drawn.Sectors(func(i int, _ geom.AABB, level lod.Level) {
+			if level != drawn.Unshifted(i) {
+				shifted++
+			}
+			if v.Unshifted(i) != drawn.Unshifted(i) {
+				moved++
+			}
+		})
+	}
+	if shifted == 0 || moved == 0 {
+		t.Errorf("%d sectors drawn shifted and %d told anew by the tick, want some of each",
+			shifted, moved)
 	}
 }

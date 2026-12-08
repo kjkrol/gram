@@ -30,6 +30,8 @@ import (
 type System struct {
 	Pace       goke.Opt
 	grid       grid.Grid
+	lattice    grid.Lattice // nil for a map's own cells: no step there cuts a corner
+	mapped     grid.Mapped  // a map's own cells, whose storeys are walked along their ways
 	terrain    cell.Terrain
 	occupancy  cell.Occupancy
 	space      *aabbworld.Space
@@ -55,6 +57,7 @@ type System struct {
 	pace    goke.OptComp[steering.Pace]
 	levels  bodies.Levels
 	route   []geom.Vec
+	walked  []geom.Vec // a walk the grid tells, apart from route
 
 	owners      goke.OptComp[tag.Tags[owner.Family]]
 	lastOrder   goke.OptComp[order.LastOrder]
@@ -98,6 +101,8 @@ type System struct {
 
 	terrainSeen uint64
 	span        float32 // a cell's, past which a unit's footprint may be laid off its middle
+	// how many times the map's cells were laid anew when last seen
+	retold uint64
 
 	abstract    goke.OptComp[sector.Abstract]
 	whole       goke.OptComp[world.Aggregate]
@@ -134,6 +139,8 @@ func NewSystem(
 ) *System {
 	s := &System{
 		grid:       grid,
+		lattice:    latticeOf(grid),
+		mapped:     mappedOf(grid),
 		span:       grid.CellSpan(),
 		terrain:    terrain,
 		occupancy:  occupancy,
@@ -142,6 +149,32 @@ func NewSystem(
 	}
 	s.gathering, s.taken = s.gather, s.isTaken
 	return s
+}
+
+// latticeOf is g's lattice, nil for a map's own cells: NewSystem's grid shadows the package
+func latticeOf(g grid.Grid) grid.Lattice {
+	l, _ := grid.LatticeOf(g)
+	return l
+}
+
+// keepHeld has w keep, on a map's own cells, to the ground it holds while that takes its feet,
+// as the board's keep has it: a storey's head as high as the ground is either
+func (s *System) keepHeld(w *walker, at geom.Vec, z *world.Z) {
+	h, ok := s.terrain.(interface {
+		LevelHeld(p geom.Vec, feet, reach float32, entity uid.UID64,
+			held cell.ID) (cell.ID, cell.Level, bool)
+	})
+	if s.mapped == nil || z == nil || !ok {
+		return
+	}
+	if c, on, ok := h.LevelHeld(at, z.Altitude, z.Reach(), w.id, w.at.Cell); ok {
+		w.actual, w.on = c, on
+	}
+}
+
+func mappedOf(g grid.Grid) grid.Mapped {
+	m, _ := grid.MappedOf(g)
+	return m
 }
 
 // WithKeeping has k keep the units apart.
@@ -195,6 +228,10 @@ func (s *System) Update(cb *goke.CmdBuf, d time.Duration) {
 	changed := false
 	if v, ok := s.terrain.(interface{ Passage() uint64 }); ok && v.Passage() != s.terrainSeen {
 		s.terrainSeen, changed = v.Passage(), true
+	}
+	if s.mapped != nil && s.mapped.Retold() != s.retold {
+		s.retold = s.mapped.Retold()
+		s.headAnew()
 	}
 	s.keep.Begin(s.gathering)
 	if len(s.formed) > 0 && s.Formations != nil {
@@ -314,14 +351,18 @@ type walker struct {
 	domain          cell.Domain
 	current, actual cell.ID
 	on              cell.Level
-	m               bodies.Member
-	entered         bool
-	arrived         bool
-	off             geom.Vec // how far off its cells' middles it stands
-	level           lod.Level
-	far             bool // marked in the far mode, as the Update left it so far
-	aggregate       bool
-	whole           bool // an aggregate its parts stand for: unfolded, or ticked finer than L4
+	// the cell and the level its feet stand on by the floors alone, the ground it holds aside:
+	// a storey's head as high as the ground is either
+	stoodAt   cell.ID
+	stood     cell.Level
+	m         bodies.Member
+	entered   bool
+	arrived   bool
+	off       geom.Vec // how far off its cells' middles it stands
+	level     lod.Level
+	far       bool // marked in the far mode, as the Update left it so far
+	aggregate bool
+	whole     bool // an aggregate its parts stand for: unfolded, or ticked finer than L4
 }
 
 func ref[T any](s []T, i int) *T {
@@ -340,10 +381,12 @@ func (s *System) begin(w *walker, z *world.Z, mover *unit.Mover, owners *tag.Tag
 	}
 	var ok bool
 	w.off = s.offOf(w.base.Pos.Size)
-	if w.actual, w.on, ok = spacing.LevelOf(s.grid, s.terrain, s.from(w.base.Pos.Center(),
-		w.off), z); !ok {
+	at := s.from(w.base.Pos.Center(), w.off)
+	if w.actual, w.on, ok = spacing.LevelOf(s.grid, s.terrain, at, z); !ok {
 		w.actual = w.current
 	}
+	w.stoodAt, w.stood = w.actual, w.on
+	s.keepHeld(w, at, z)
 	w.m = bodies.Member{ID: w.id, Cell: w.current, From: w.current, Leg: w.o.Leg, Domain: w.domain,
 		Pos: w.base.Pos, Vel: w.base.Vel.Delta(), Facing: w.base.Vel.Dir, Order: w.o,
 		Brake: w.st.Braking(), Share: 1, MaxSpeed: w.st.MaxSpeed, Level: w.level}
@@ -424,7 +467,8 @@ func (s *System) head(w *walker, changed bool, d time.Duration) stepped {
 	if changed && p.Index < p.Length && !s.admitsAll(p.Steps[p.Index:p.Length], w.domain) {
 		p.Length = 0
 	}
-	if !leg.Active && p.Index < p.Length && w.actual != order.At(p) {
+	if !leg.Active && p.Index < p.Length && w.actual != order.At(p) && !s.onRoute(w) &&
+		!s.beside(w.actual, order.At(p), p.Steps[p.Index]) {
 		p.Length = 0 // moved off its route by another, the board following it
 	}
 
@@ -466,7 +510,8 @@ func (s *System) head(w *walker, changed bool, d time.Duration) stepped {
 		*leg = order.Leg{}
 		p.Length = 0
 		st.RequestSpeed(0)
-	case leg.Active && !order.Covers(*leg, w.actual):
+	case leg.Active && !order.Covers(*leg, w.actual) && !s.onRoute(w) &&
+		!s.beside(w.actual, leg.From, leg.To):
 		s.releaseLeg(*leg, w.id)
 		s.occupancy.Enter(w.actual, w.on, w.id, w.domain)
 		s.moveTo(w, w.actual)
@@ -656,6 +701,12 @@ func (s *System) tail(w *walker, d time.Duration) {
 		leg.FromOn, leg.ToOn = leg.ToOn, leg.FromOn
 	}
 
+	if s.lattice == nil {
+		s.catchUp(w)
+		if !leg.Active && p.Length > 0 && p.Index >= p.Length && w.actual != target {
+			return // its route spent short of the goal: the next head asks the rest
+		}
+	}
 	waypoint, aloft := target, cell.OnGround
 	switch {
 	case leg.Active:
@@ -707,17 +758,32 @@ func (s *System) tail(w *walker, d time.Duration) {
 	if final {
 		want = s.unwrap(have, end)
 	}
+	reach := lookaheadReach(st, dt)
+	var route []geom.Vec // on a map's own cells, the walk on
+	if s.lattice == nil {
+		var first int
+		route, first = s.walkInto(have, s.walkFrom(w), p, target, end, reach)
+		if !final {
+			want = route[first]
+		}
+	}
 	dx, dy := want.X-have.X, want.Y-have.Y
 	dist := f32.Hypot(dx, dy)
 	if dist > 0 {
 		o.Way = geom.NewVec(dx/dist, dy/dist)
 	}
-	s.keep.Watch(w.m, o, waypoint, want, d)
+	watched := want
+	// near its goal's place a unit goes straight at it: the walk might lead it along a line
+	// away and back
+	if s.lattice == nil && dist > 0 && (!final || dist > 2*reach+aheadSlack) {
+		o.Way = wayOf(have, route, reach)
+		watched = s.walkedTo(have, route, want)
+	}
+	s.keep.Watch(w.m, o, waypoint, watched, d)
 
-	reach := lookaheadReach(st, dt)
 	if final && o.Queued > 0 && o.Linger > 0 {
 		if within := s.keep.Within(w.m); dist > within {
-			dir := geom.NewVec(dx, dy)
+			dir := s.heading(geom.NewVec(dx, dy), o.Way)
 			s.keep.Steer(w.m, st, dir, approach(st, dist, within)*turnFactor(w.base.Vel.Dir, dir))
 			return
 		}
@@ -737,9 +803,11 @@ func (s *System) tail(w *walker, d time.Duration) {
 		if leg.Active {
 			from = leg.From
 		}
-		if !passed(have, want, s.unwrap(have, s.place(from, w.off)), reach) {
-			s.drive(w.m, st, w.base.Vel.Dir, have, s.ahead(have, want, p, waypoint, target, end,
-				w.off), reach, st.MaxSpeed)
+		if !passed(have, want, s.planeFrom(have, from, waypoint, want, w.off), reach) {
+			if s.lattice != nil {
+				route, _ = s.ahead(have, want, p, waypoint, target, end, w.off)
+			}
+			s.drive(w.m, st, w.base.Vel.Dir, have, route, s.steering(reach), st.MaxSpeed)
 			return
 		}
 		if leg.Active && w.actual != leg.To {
@@ -762,22 +830,27 @@ func (s *System) tail(w *walker, d time.Duration) {
 		return
 	}
 
+	if !final && s.lattice == nil {
+		// a waypoint is passed as the unit walks into its cell (catchUp)
+		s.drive(w.m, st, w.base.Vel.Dir, have, route, s.steering(reach), st.MaxSpeed)
+		return
+	}
 	if !final {
 		from := w.at.Cell
 		if leg.Active {
 			from = leg.From
 		}
 		if !passed(have, want, s.unwrap(have, s.place(from, w.off)), reach) {
-			s.drive(w.m, st, w.base.Vel.Dir, have, s.ahead(have, want, p, waypoint, target, end,
-				w.off), reach, st.MaxSpeed)
+			route, _ := s.ahead(have, want, p, waypoint, target, end, w.off)
+			s.drive(w.m, st, w.base.Vel.Dir, have, route, reach, st.MaxSpeed)
 			return
 		}
 		if leg.Active && w.actual != leg.To {
 			// passed by the lookahead, not yet entered: a wide turner looks further ahead
 			// than half a cell, and let go the next tick finds it short of its cell and
 			// plans again
-			s.drive(w.m, st, w.base.Vel.Dir, have,
-				s.ahead(have, want, p, waypoint, target, end, w.off)[1:], reach, st.MaxSpeed)
+			route, past := s.ahead(have, want, p, waypoint, target, end, w.off)
+			s.drive(w.m, st, w.base.Vel.Dir, have, route[past+1:], reach, st.MaxSpeed)
 			return
 		}
 		if leg.Active {
@@ -793,13 +866,13 @@ func (s *System) tail(w *walker, d time.Duration) {
 		if p.Index < p.Length {
 			w.at.Next = p.Steps[p.Index]
 		}
-		s.drive(w.m, st, w.base.Vel.Dir, have,
-			s.ahead(have, want, p, waypoint, target, end, w.off)[1:], reach, st.MaxSpeed)
+		route, past := s.ahead(have, want, p, waypoint, target, end, w.off)
+		s.drive(w.m, st, w.base.Vel.Dir, have, route[past+1:], reach, st.MaxSpeed)
 		return
 	}
 
 	if within := s.keep.Within(w.m); dist > within {
-		dir := geom.NewVec(dx, dy)
+		dir := s.heading(geom.NewVec(dx, dy), o.Way)
 		s.keep.Steer(w.m, st, dir, approach(st, dist, within)*turnFactor(w.base.Vel.Dir, dir))
 		return
 	}
@@ -885,10 +958,13 @@ type arrival struct {
 	cell cell.ID
 }
 
-// a unit vector, the short way round
+// a unit vector, the short way round: along the walk from a's middle on a map's own cells
 func (s *System) wayBetween(a, b cell.ID) geom.Vec {
 	from := s.grid.CellCenter(a)
 	to := s.unwrap(from, s.grid.CellCenter(b))
+	if s.lattice == nil {
+		return s.wayAlong(from, a, b, to, 0)
+	}
 	d := geom.NewVec(to.X-from.X, to.Y-from.Y)
 	if l := f32.Hypot(d.X, d.Y); l > 0 {
 		d = geom.NewVec(d.X/l, d.Y/l)
@@ -1187,10 +1263,13 @@ func (s *System) stepAside(m bodies.Member, o *order.MoveOrder, of uid.UID64) {
 	*o = aside
 }
 
-// a unit vector
+// a unit vector: along the walk from where m stands on a map's own cells
 func (s *System) wayTo(m bodies.Member, c cell.ID) geom.Vec {
 	have := m.Centre()
 	to := s.unwrap(have, s.place(c, s.offOf(m.Pos.Size)))
+	if s.lattice == nil {
+		return s.wayAlong(have, m.Cell, c, to, 0)
+	}
 	d := geom.NewVec(to.X-have.X, to.Y-have.Y)
 	if l := f32.Hypot(d.X, d.Y); l > 0 {
 		d = geom.NewVec(d.X/l, d.Y/l)
@@ -1317,28 +1396,6 @@ func (s *System) unwrap(have, to geom.Vec) geom.Vec {
 	)
 }
 
-func (s *System) ahead(have, want geom.Vec, p *order.Path, waypoint, target cell.ID, end,
-	off geom.Vec) []geom.Vec {
-	s.route = append(s.route[:0], want)
-	if waypoint == target && !order.Through(p, waypoint) {
-		return s.route
-	}
-	k := int(p.Index)
-	if k < int(p.Length) && p.Steps[k] == waypoint {
-		k++
-	}
-	last := want
-	for ; k < int(p.Length) && len(s.route) < maxAhead; k++ {
-		c := s.place(p.Steps[k], off)
-		if p.Steps[k] == target && k == int(p.Length)-1 {
-			c = end
-		}
-		last = s.unwrap(last, c)
-		s.route = append(s.route, last)
-	}
-	return s.route
-}
-
 const maxAhead = 8
 
 func (s *System) drive(
@@ -1432,8 +1489,10 @@ type refusal struct {
 func (s *System) reserveLeg(from, to order.Spot, id uid.UID64,
 	domain cell.Domain) (order.Leg, refusal) {
 	leg := order.Leg{From: from.C, To: to.C, FromOn: from.On, ToOn: to.On, Active: true}
-	if c1, c2, diag := s.grid.DiagonalNeighbors(from.C, to.C); diag {
-		leg.C1, leg.C2, leg.Diagonal, leg.Decked = c1, c2, true, s.decked(from.C, to.C)
+	if s.lattice != nil {
+		if c1, c2, diag := s.lattice.DiagonalNeighbors(from.C, to.C); diag {
+			leg.C1, leg.C2, leg.Diagonal, leg.Decked = c1, c2, true, s.decked(from.C, to.C)
+		}
 	}
 	held, n := order.Held(leg)
 	for _, h := range held[1:n] {
@@ -1453,6 +1512,57 @@ func (s *System) reserveLeg(from, to order.Spot, id uid.UID64,
 func (s *System) decked(from, to cell.ID) bool {
 	r, ok := s.terrain.(interface{ Reaches(c, n cell.ID) bool })
 	return ok && (r.Reaches(from, to) || r.Reaches(to, from))
+}
+
+// headAnew has every unit under orders, however its sector is ticked, go for its goals anew once
+// the map's cells were laid anew: the step it takes let go where it stands, a goal whose cell
+// lies no more in the cell now at the spot it stops on or at the place it was given for, its
+// route searched again and what it learnt of the cells round it let go
+func (s *System) headAnew() {
+	for s.query.All(); s.query.Next(); {
+		cur := s.query.Cursor()
+		orders := s.order.Slice(cur)
+		if orders == nil {
+			continue
+		}
+		cells, movers, far := s.cell.Slice(cur), s.mover.Slice(cur), s.abstract.Present(cur)
+		for i, id := range cur.IDs {
+			o := &orders[i]
+			if leg := &o.Leg; leg.Active && !far {
+				on := leg.FromOn
+				if cells[i].Cell == leg.To {
+					on = leg.ToOn
+				}
+				s.releaseLeg(*leg, id)
+				s.occupancy.Enter(cells[i].Cell, on, id, unit.DomainAt(movers, i))
+				*leg = order.Leg{}
+			}
+			o.Target = s.found(o.Target, o.Spot, o.At)
+			for k := range int(o.Queued) {
+				g := &o.Waypoints[k]
+				g.Cell = s.found(g.Cell, g.Spot, g.At)
+			}
+			o.Path.Length, o.Ask, o.Waited = 0, order.AskNone, 0
+			o.Avoids, o.Toward, o.Stalled, o.Stalls = 0, 0, 0, 0
+			order.Found(o)
+		}
+	}
+}
+
+// found is c where a cell lies there, else the cell at spot or at, the first of them given
+func (s *System) found(c cell.ID, spot, at geom.Vec) cell.ID {
+	if _, ok := s.mapped.KindOf(c); ok {
+		return c
+	}
+	for _, p := range [2]geom.Vec{spot, at} {
+		if p == (geom.Vec{}) {
+			continue
+		}
+		if n, ok := s.grid.CellAt(p); ok {
+			return n
+		}
+	}
+	return c
 }
 
 func (s *System) admitsAll(cells []cell.ID, domain cell.Domain) bool {

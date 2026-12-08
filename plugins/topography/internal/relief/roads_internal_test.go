@@ -35,7 +35,7 @@ func TestRelief_KeepRoadsTakesBackWhatBreaksARoad(t *testing.T) {
 }
 
 func TestRelief_KeepRoadsTakesBackAGradeThatBreaksARoad(t *testing.T) {
-	for name, g := range map[string]grid.Grid{
+	for name, g := range map[string]grid.Lattice{
 		"square": grid.DefaultGrids{}.Square(5, 3, 32),
 		"hex":    grid.DefaultGrids{}.Hex(6, 4, 16),
 	} {

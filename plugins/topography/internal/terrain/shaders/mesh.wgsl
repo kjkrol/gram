@@ -159,7 +159,7 @@ fn fs_main(g: Ground) -> @location(0) vec4<f32> {
             lit = groundShadeOf(p.xy).r;
         }
     }
-    let light = lightOn(n, sun, p, lit, taken);
+    let light = lightOn(n, sun, p, lit, LEVEL <= 3u && takes(taken, takesLamps));
     var ground = levelAlbedo(p.xy);
     if LEVEL <= 4u && U.DetailPx > 0.0 && inside {
         let show = detailShow(span);

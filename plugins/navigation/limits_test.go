@@ -42,7 +42,7 @@ func limitedWorld(t *testing.T, lay func(brd *board.Plugin, w *world.Plugin), wa
 // walkerWorld is a board of grass over g, of cells 32 wide, with collision, the walker alone sent
 // from from to to, the board and the navigation as configure has them; lay lays the board and
 // stands what it builds on it
-func walkerWorld(t *testing.T, g grid.Grid, from, to cell.ID,
+func walkerWorld(t *testing.T, g grid.Lattice, from, to cell.ID,
 	lay func(brd *board.Plugin, w *world.Plugin), walker limited,
 	configure ...func(*board.Plugin, *Plugin)) (*goke.ECS, func() geom.Vec, *Plugin) {
 	t.Helper()

@@ -9,15 +9,18 @@ import (
 	"github.com/kjkrol/goke/v3"
 	"github.com/kjkrol/gram/control"
 	"github.com/kjkrol/gram/plugin"
+	"github.com/kjkrol/gram/plugins/atmosphere/air"
 	"github.com/kjkrol/gram/plugins/board"
 	"github.com/kjkrol/gram/plugins/world"
+	"github.com/kjkrol/gram/render"
 )
 
 // TreeRole is the role every tree plays, the plugin's own: a tree goes as its sector folds.
 const TreeRole = "forest.tree"
 
 // Plugin plants forests over the board: the kinds of trees a game defines on its Types, planted
-// by the rules its Stands make as a forest's sectors come near and gone as they fold.
+// by the rules its Stands make as a forest's sectors come near and gone as they fold, and drawn
+// past them where no sheet of the world stands in for them.
 type Plugin struct {
 	*world.Self
 
@@ -25,19 +28,66 @@ type Plugin struct {
 	board       *board.Plugin
 	types       Types
 	stands      Stands
+	far         Far
+	farTrees    *far
+	sky         Sky
+	ground      Ground
 }
 
 var _ plugin.Plugin = (*Plugin)(nil)
 
+// Config is how the forest plugin draws its trees: Far, those past its entities.
+type Config struct{ Far Far }
+
+// Far is how the trees of the forests are drawn past their entities, from the strategic scale
+// on, where no sheet of the world stands in for them: every one at its first level and, from the
+// scale From on, a share of them as the square of the scale's part of From, drawn larger to
+// cover as much, none under Least of From.
+type Far struct {
+	// From is the shown pixels a world unit spans where the trees begin to thin, the threshold
+	// of lod.L4 on the world's ladder where it is zero.
+	From float32
+	// Least is the share of From under which no tree is drawn far off, a quarter where it is
+	// zero.
+	Least float32
+}
+
+// Sky is the sky over the trees drawn far off: its air hazes them.
+type Sky interface{ Air() air.Weather }
+
+// Ground says whether the air hazes what stands on it, the topography's Read.
+type Ground interface{ Hazes() bool }
+
 // NewPlugin builds the forest plugin over w and the board brd, which a forest's cells and heights
-// are read off.
+// are read off, drawing its trees far off as a zero Config says.
 func NewPlugin(w *world.Plugin, brd *board.Plugin) *Plugin {
-	p := &Plugin{worldPlugin: w, board: brd}
+	return NewPluginWith(w, brd, Config{})
+}
+
+// NewPluginWith is NewPlugin drawing the trees far off as cfg says.
+func NewPluginWith(w *world.Plugin, brd *board.Plugin, cfg Config) *Plugin {
+	if cfg.Far.From < 0 || cfg.Far.Least < 0 || cfg.Far.Least > 1 {
+		panic(fmt.Sprintf("forest: far trees thin from %v pixels a unit to %v of it",
+			cfg.Far.From, cfg.Far.Least))
+	}
+	p := &Plugin{worldPlugin: w, board: brd, far: cfg.Far}
 	p.types.p, p.stands.p = p, p
 	p.Self = world.NewSelf(w, p)
+	p.farTrees = newFar(p)
 	w.Figures(trees{p: p})
 	return p
 }
+
+// WithAir has the trees drawn far off hazed by the air of sky where ground is hazed, and clear
+// where it is not.
+func (p *Plugin) WithAir(sky Sky, ground Ground) *Plugin {
+	p.sky, p.ground = sky, ground
+	return p
+}
+
+// Reporter is the plugin's part of the telemetry panel: the trees the first camera made draws far
+// off, of how many sectors, and how many sectors' trees are kept.
+func (p *Plugin) Reporter() render.Reporter { return p.farTrees }
 
 // Types is the plugin's register of the kinds of trees.
 func (p *Plugin) Types() *Types { return &p.types }
@@ -47,8 +97,12 @@ func (p *Plugin) Stands() *Stands { return &p.stands }
 
 func (p *Plugin) Name() string { return "gram.forest" }
 
-// Install wires nothing: the trees grow and fold by the world's moments.
-func (p *Plugin) Install(plugin.Installer) error { return nil }
+// Install gives the Stage's picture the trees drawn far off: the trees grow and fold by the
+// world's moments.
+func (p *Plugin) Install(ctx plugin.Installer) error {
+	ctx.Draws(p.farTrees)
+	return nil
+}
 
 // RunPlan does nothing: the forest has no pass of its own.
 func (p *Plugin) RunPlan(goke.RunCtx, time.Duration) {}

@@ -27,6 +27,13 @@ func NewFromAbove(width, height uint32) camera.Camera {
 	return made(width, height, 0, camera.Config{})
 }
 
+// NewWithPerspective is NewFromAbove's camera reaching the perspective too: one to Switch into it
+// and to ride Inside.
+func NewWithPerspective(width, height uint32) camera.Camera {
+	made := stick.Maker(stick.Config{Cell: 32, Perspective: true}, stick.FromAbove, nil, nil, 0)
+	return made(width, height, 0, camera.Config{})
+}
+
 // Switch has cam, a camera of a Config seeing in relief, switch its projection as View does, and
 // is false for any other camera.
 func Switch(cam camera.Camera) bool { return stick.Switch(cam) }
@@ -38,6 +45,12 @@ func Turn(cam camera.Camera, angle float32) bool { return stick.Turn(cam, angle)
 // Tilt tilts cam, a camera of a Config seeing in relief, by angle radians as cameras.Tilt does,
 // and is false for any other camera.
 func Tilt(cam camera.Camera, angle float32) bool { return stick.Tilt(cam, angle) }
+
+// Inside has cam, a camera of a Config seeing in relief, look from eye in first person turned to
+// heading, as riding an entity does, and is false for any other camera.
+func Inside(cam camera.Camera, eye [3]float32, heading float32) bool {
+	return stick.Inside(cam, eye, heading)
+}
 
 // Showing is cam with a picture showing every box, the rest as cam has it: for a test of what
 // rests on the scale and the distance alone, which the picture would bound.

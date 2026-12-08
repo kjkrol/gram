@@ -18,6 +18,13 @@ const keptFields = 8
 // on its way
 const fieldMargin = 1.5
 
+// FieldAtOnce is the most cells a board may have for its fields to be filled in the Update that
+// asks for them; over a larger one they grow over Updates, FieldBudget nodes an Update.
+const FieldAtOnce = 1 << 16
+
+// FieldBudget is how many nodes the fields growing settle in an Update, all of them together.
+const FieldBudget = 5000
+
 // what a field is filled for: the goal of a group, the level it ends on, the domain and the body
 // of the class its units are planned as, its feet left out
 type fieldAsked struct {
@@ -33,6 +40,7 @@ const (
 	fieldFree     fieldState = iota
 	fieldExpected            // asked for this Update, its seeds gathered, not yet filled
 	fieldBuilding
+	fieldGrowing // over a board past FieldAtOnce, filled over Updates (Grow)
 	fieldDone
 )
 
@@ -42,6 +50,7 @@ type fieldEntry struct {
 	seeds []cell.ID
 	state fieldState
 	used  uint64 // the Update it was last asked for
+	begun uint64 // the order in which its growing began
 }
 
 // Fields are the fields of the groups' goals whose routes are read off them, at most keptFields,
@@ -56,6 +65,7 @@ type Fields struct {
 	classes *pathfind.Classes
 	passage uint64
 	update  uint64
+	begun   uint64
 	entries [keptFields]fieldEntry
 }
 
@@ -112,8 +122,11 @@ func (fs *Fields) Expect(q fieldAsked, seed cell.ID) {
 	for i := range fs.entries {
 		e := &fs.entries[i]
 		if e.state != fieldFree && e.key == q {
-			if e.state == fieldExpected {
+			switch e.state {
+			case fieldExpected:
 				e.seeds = append(e.seeds, seed)
+			case fieldGrowing:
+				e.field.Seed(seed)
 			}
 			e.used = fs.update
 			return
@@ -143,7 +156,8 @@ func (fs *Fields) sparer(e, spare *fieldEntry) bool {
 }
 
 // Take is q's field this Update: filled, or once another fills it, or with build to fill (Fill)
-// and give (Give) itself; nil where q has none.
+// and give (Give) itself, or growing (Grow), to be read where it Settled; nil where q has none
+// or, over a board whose fields grow, none has begun yet.
 func (fs *Fields) Take(q fieldAsked) (f *pathfind.Field, build bool) {
 	fs.mu.Lock()
 	defer fs.mu.Unlock()
@@ -155,6 +169,9 @@ func (fs *Fields) Take(q fieldAsked) (f *pathfind.Field, build bool) {
 		for e.state == fieldBuilding {
 			fs.worked.Wait()
 		}
+		if e.state == fieldExpected && fs.Grows() {
+			return nil, false // Grow begins it
+		}
 		if e.state == fieldExpected {
 			e.state = fieldBuilding
 			return &e.field, true
@@ -162,6 +179,50 @@ func (fs *Fields) Take(q fieldAsked) (f *pathfind.Field, build bool) {
 		return &e.field, false
 	}
 	return nil, false
+}
+
+// Grows says the fields of the board fs is bound to grow over Updates: it has more cells than
+// are filled at once.
+func (fs *Fields) Grows() bool { return fs.grid != nil && fs.grid.CellCount() > FieldAtOnce }
+
+// Grow has the fields expected over a board that Grows begin filling through finder, and those
+// growing settle FieldBudget nodes between them, the one begun first first; called before any
+// ask of the Update is answered, as the fields are read.
+func (fs *Fields) Grow(finder *Finder) {
+	if !fs.Grows() {
+		return
+	}
+	fs.mu.Lock()
+	defer fs.mu.Unlock()
+	for i := range fs.entries {
+		e := &fs.entries[i]
+		if e.state != fieldExpected {
+			continue
+		}
+		if !finder.StartField(&e.field, e.key.goal, pathfind.Level(e.key.end), e.key.domain,
+			e.key.body, e.seeds, fieldMargin) {
+			e.state = fieldDone
+			continue
+		}
+		fs.begun++
+		e.state, e.begun = fieldGrowing, fs.begun
+	}
+	for budget := FieldBudget; budget > 0; {
+		var first *fieldEntry
+		for i := range fs.entries {
+			e := &fs.entries[i]
+			if e.state == fieldGrowing && (first == nil || e.begun < first.begun) {
+				first = e
+			}
+		}
+		if first == nil {
+			return
+		}
+		budget -= finder.GrowField(&first.field, budget)
+		if !first.field.Growing() {
+			first.state = fieldDone
+		}
+	}
 }
 
 // Fill fills f, taken to build, through finder for what it is asked for, from its seeds.

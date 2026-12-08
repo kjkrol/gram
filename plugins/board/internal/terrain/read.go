@@ -9,6 +9,17 @@ import (
 type Read struct {
 	t     *Cells
 	store *store // nil before the cells are made: the seed is read
+	// the storeys of a map's own cells found over a place, by a method bound once: a closure
+	// handed the grid would take every visitor of DecksOver onto the heap with it
+	found   []toldStorey
+	finding func(c cell.ID, level uint8, height, off float32) bool
+}
+
+// a storey of a map's own cells found over a place
+type toldStorey struct {
+	c           cell.ID
+	level       uint8
+	height, off float32
 }
 
 // Read is the cells' own Read, on the queries they were made with.

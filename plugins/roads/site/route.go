@@ -41,7 +41,7 @@ func Route(g Ground, r Rules, from, to cell.ID, graded, levelling bool, leaps Le
 // route asked again allocates nothing; one goroutine asks it at a time.
 type Planner struct {
 	g         Ground
-	grid      grid.Grid
+	grid      grid.Lattice // nil over a map's own cells, which it routes no road over
 	r         Rules
 	graded    bool
 	levelling bool
@@ -106,7 +106,10 @@ const (
 // NewPlanner is the Planner of a graded road, or a track, over g under r, levelling the ground
 // or not, over the leaps leaps makes.
 func NewPlanner(g Ground, r Rules, graded, levelling bool, leaps Leaps) *Planner {
-	gr := g.Grid()
+	gr, ok := grid.LatticeOf(g.Grid())
+	if !ok {
+		return &Planner{g: g, r: r}
+	}
 	p := &Planner{
 		g:         g,
 		grid:      gr,
@@ -167,6 +170,9 @@ func NewPlanner(g Ground, r Rules, graded, levelling bool, leaps Leaps) *Planner
 
 // Route is the cheapest way from from to to, written into dst, as the package's Route finds it.
 func (p *Planner) Route(from, to cell.ID, dst []cell.ID) ([]cell.ID, error) {
+	if p.grid == nil {
+		return dst[:0], Refuse(p.g.Grid(), from, offLattice)
+	}
 	p.begin()
 	if err := p.lies(from); err != nil {
 		return dst[:0], err
@@ -226,7 +232,7 @@ func (p *Planner) unit() float64 {
 }
 
 // a board's read says the shape of the grid it embeds
-func shapeOf(g grid.Grid) (grid.Shape, bool) {
+func shapeOf(g grid.Lattice) (grid.Shape, bool) {
 	if s, ok := g.(interface{ Shape() (grid.Shape, bool) }); ok {
 		return s.Shape()
 	}

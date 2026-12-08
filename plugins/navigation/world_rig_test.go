@@ -72,7 +72,7 @@ type navUnit struct {
 }
 
 type navWorld struct {
-	grid      grid.Grid
+	grid      grid.Lattice
 	board     testBoard
 	occupancy *cell.SingleOccupancy
 	nav       *Plugin

@@ -1,0 +1,48 @@
+package main
+
+const (
+	StreetsStage = "board-streets"
+	MainScene    = "main"
+)
+
+const (
+	WalkerKind = "walker"
+	BridgeKind = "bridge"
+	TunnelKind = "tunnel"
+)
+
+const PlayerSide = "player"
+
+// the kinds of road the road tool lays, sections of the level's table
+const (
+	StreetHighway = "street"
+	AvenueHighway = "avenue"
+	DualHighway   = "dual"
+	TrackHighway  = "track"
+	RoadHighway   = "road"
+	PlainHighway  = "plain"
+)
+
+// the kinds of the level's cells: the board's (mosaic/site's), then the ground's own and the
+// sea's, as the level numbers them
+const (
+	LaneCell       = "lane"
+	PavementCell   = "pavement"
+	VergeCell      = "verge"
+	MiddleCell     = "middle"
+	SectorCell     = "sector"
+	IslandCell     = "island"
+	BankCell       = "bank"
+	SeparatorCell  = "separator"
+	IsletCell      = "islet"
+	SquareCell     = "square"
+	PedestrianCell = "pedestrian"
+	FootwayCell    = "footway"
+	GreenCell      = "green"
+	TrackCell      = "track"
+	CrossingCell   = "crossing"
+	StepsCell      = "steps"
+	CarParkCell    = "car park"
+	GroundCell     = "ground"
+	SeaCell        = "sea"
+)

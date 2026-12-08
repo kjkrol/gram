@@ -32,7 +32,7 @@ import (
 var Hill = cell.Kind{Name: cell.Named("hill"), Pace: 1, Allows: cell.Land | cell.Air}
 
 // RaiseHills puts the hill cells at 12 and the rest at 0, each corner at the mean of its cells.
-func RaiseHills(r topography.Relief, grid grid.Grid, hills ...cell.ID) {
+func RaiseHills(r topography.Relief, grid grid.Lattice, hills ...cell.ID) {
 	r.SetHeights(ground.MeanOfCells(grid, func(c cell.ID) float32 {
 		for _, h := range hills {
 			if c == h {
@@ -78,7 +78,7 @@ type QuasiWorld struct {
 	Motion *motion.Plugin
 	Board  *board.Plugin
 	Topo   *topography.Plugin
-	Grid   grid.Grid
+	Grid   grid.Lattice
 	// Later runs in every tick's plan after the topography's RunPlan, as a plugin made after it
 	// would; nil, nothing.
 	Later func(ctx goke.RunCtx, d time.Duration)
@@ -88,7 +88,7 @@ type QuasiWorld struct {
 func NewQuasiWorld(
 	t *testing.T,
 	collide bool,
-	define func(units *board.Units[Recruit], grid grid.Grid) []kind.Entry,
+	define func(units *board.Units[Recruit], grid grid.Lattice) []kind.Entry,
 ) *QuasiWorld {
 	t.Helper()
 	withWorld := func(qw *QuasiWorld, units *board.Units[Recruit]) []kind.Entry {
@@ -122,7 +122,7 @@ func NewQuasiWorldUpTo(
 // NewQuasiWorldOn is NewQuasiWorldUpTo over g, of 4x4 cells, in a world as big as its board.
 func NewQuasiWorldOn(
 	t *testing.T,
-	g grid.Grid,
+	g grid.Lattice,
 	collide bool,
 	size uint32,
 	define func(qw *QuasiWorld, units *board.Units[Recruit]) []kind.Entry,
@@ -134,7 +134,7 @@ func NewQuasiWorldOn(
 // NewQuasiWorldIn is NewQuasiWorldOn in a world as config changes its own; nil, none.
 func NewQuasiWorldIn(
 	t *testing.T,
-	g grid.Grid,
+	g grid.Lattice,
 	config func(*world.Config),
 	collide bool,
 	size uint32,
@@ -288,7 +288,7 @@ func Camera(w *world.Plugin, cfg cameras.Config) camera.Camera {
 }
 
 // LevelBoard is a 4x4 board of level grass over w.
-func LevelBoard(w *world.Plugin) (*board.Plugin, grid.Grid) {
+func LevelBoard(w *world.Plugin) (*board.Plugin, grid.Lattice) {
 	grid := grid.DefaultGrids{}.Square(4, 4, 32)
 	b := board.NewPlugin(grid, &cell.MultipleOccupancy{}, w)
 	b.Write().Board().SetAll(cell.Kind{Pace: 1, Allows: cell.Land})
@@ -296,7 +296,7 @@ func LevelBoard(w *world.Plugin) (*board.Plugin, grid.Grid) {
 }
 
 // IsometricIsland is a world with a level board in relief, seen isometrically.
-func IsometricIsland() (*world.Plugin, *board.Plugin, grid.Grid, *topography.Plugin) {
+func IsometricIsland() (*world.Plugin, *board.Plugin, grid.Lattice, *topography.Plugin) {
 	w := NewWorld(0)
 	b, grid := LevelBoard(w)
 	p := topography.NewPlugin(w, b, nil, topography.Config{})

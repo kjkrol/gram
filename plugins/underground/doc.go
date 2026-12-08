@@ -22,14 +22,24 @@
 // own lamps, lit by none of the sun, in its kind's Look: a road's tunnel, concrete and asphalt,
 // unless the kind gives colours of its own, rough rock and timber sets for a mine. Each structure
 // is a room of the interiors plugin (interiors.Room) under a light.Shelter letting none of the sun
-// in, its lamps burning by day and night, so whoever walks in it is lit as it is drawn.
+// in, its lamps burning by day and night ([Roof]), so whoever walks in it is lit as it is drawn;
+// a game lighting what of a level's ground lies in its tubes the same hands [Roof] to the
+// topography.
 //
 // # A level's structures
 //
 // A line of a level's file `{kind: tunnel, from: [x, y], to: [x, y], via: [[x, y]]}` is a tunnel
 // from head to head turning at the cells via, `{kind: cave, from: [x, y], to: [x, y], depth: d}`
 // a chamber under a rectangle of cells: [Write.Spawn] digs every one in the Spawn section and
-// fails with the line of one that may not lie.
+// fails with the line of one that may not lie. On a board of a map's own cells `{kind: tunnel,
+// storeys: true}` lays the map's tubes, the storeys its level keeps, as pieces of that kind, a
+// whole a complex, walled along their ways, and drawn from inside as a lattice's are where a
+// camera draws them at lod.L4 or finer: framed at each head on the ground, walled across at a
+// dead end, a roof kept under the ground drawn over it as far as a man's height lets, what
+// stands over lower ground drawn from outside as its cover of concrete, and a frame running in
+// as far as the ground lies under its roof. A mouth stands open onto the tube: a level lays no
+// surface over it. Where the level's ground lays its tubes' floors, its roads' bands under the
+// ground (mapfile.File.TubesFloored), a tube stands without a floor of its own.
 //
 // # A tunnel in a player's hand
 //
@@ -44,7 +54,7 @@
 //
 // From over the ground the courses of the tunnels and the units in them are marks over the world,
 // as deep as they lie, where the setting says ([Courses], under the settings' section Game;
-// Settings.HideCourses).
+// Settings.HideCourses); over a map's own cells the courses are its level's lines from afar.
 //
 // # Figures
 //
@@ -56,6 +66,6 @@
 // # Vocabulary
 //
 // Marks: world.Whole on a structure's handle, world.PieceOf on its pieces, world.Unseen on those
-// under the ground. Commands, a player's with the tunnel in hand: [Aim], [Mark], [Dig],
-// [Cancel]; a setting's: [Courses].
+// under the ground. Knobs: light.Shelter on a structure's handle, [Roof]. Commands, a player's
+// with the tunnel in hand: [Aim], [Mark], [Dig], [Cancel]; a setting's: [Courses].
 package underground

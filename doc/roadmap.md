@@ -196,8 +196,9 @@ What is left to do. Take an item out when it lands.
   prime and colour phases split across passes without polluting the ground's readable depth: the
   bigger lever the cutout pass left); the board's standing things (houses) as cutouts, measured;
   what stands far off through a camera with an eye as billboards of the kinds' Side sprites in
-  place of points (the GPU scene of stage `v`); a road built through a standing forest felling
-  its trees (#57).
+  place of points (the GPU scene of stage `v`; the forest's own far trees do it where no sheet
+  lies, a lattice's sheets still stand in for them there); a road built through a standing
+  forest felling its trees (#57).
 - **The shade in tiles, what is left** (2026-11-07) — the trees' `Baked` shadow is a look
   decision (`NoShadow` on the demo's trees is the other); a tile fades not, and overwrites the
   band's "before" where a band of the same frame overlaps it; the frame budget's `Coarse`
@@ -264,7 +265,12 @@ What is left to do. Take an item out when it lands.
   sheet; its lamps are the shader's own, no `light.Source`; on a hex board no mouth is cut and no
   chamber walled (`topography.mouths`, `tubes.room` read a square grid); `cell.Built` grew by two
   floors a cell (to measure against a component apart for the storeys past the first); the mouths
-  were looked at from outside on shots of every one, the ride through (V) by the user alone.
+  were looked at from outside on shots of every one, the ride through (V) by the user alone. Over
+  a map's own cells: the level's ground lies in a tube's room for the first metres behind its
+  portal, the map holding it only further in, so the mouth shows that ground; a landing (a tube
+  ending on the ground within its own cell) stands open; a hub's floor under the ground is not
+  drawn, its legs alone; a roof poking out of ground lower than a man's height over its floor
+  stays; the far points (a tree's, a walker's) show through a tube's roof.
 - **Winter without the slowdown** — snow and ice on Madeira (`weathering`) slow the game down
   badly; a lead: `weathering` asks `air.FallsAt` of every cell once a second of game time, and
   since the clouds came in two layers it works out both layers' noise on the CPU.
@@ -275,19 +281,14 @@ What is left to do. Take an item out when it lands.
   low at night and at dawn.
 - **The weather over a unit, for rules** — the board's cells hear the air over them
   (`weathering.Overhead`); a rule about the rain over a unit (taking shelter) needs it too.
-- **The mosaic, what is left** — the ground laid as a mosaic (`plugins/mosaic`) is drawn and
-  nothing more: its baked shade, its height image for the other plugins' shaders and the air's
-  haze; settings (the cells' lines, the sectors' levels); the ground built tile by tile as the
-  camera moves over a level in tiles (`mosaic.Cut` cuts one, read whole as the game starts yet),
-  what is derived from a tile kept beside it, and `gramap` writing levels so, a square or hex
-  board's geography too (`board/mapfile`, read by a level's `geography:`), from a repository of
-  its own; the level's other features on the mosaic (areas, buildings, what stands), roads of
-  several sections and junctions open wider than a straight angle; smooth shading across cells;
-  the close scale's own detail. Then the third grid itself: the grid's contract without shared
-  directions (`grid.Grid`: a cell's i-th neighbour, wider `Links`), the board on the mosaic (cells
-  entities from the standard scale, born and gone while the game runs, the tables by ordinal on a
-  pool's indices, a save refused across geometry versions), and roads laid and removed with the
-  tool, HPA* without a rectangle, clearance in place of footprints.
+- **The mosaic, what is left** — the ground of a mapped grid (`grid.Mapped`, the topography's
+  meshes) is drawn in the frame's light and air, grained and lit in bands as the kinds' styles
+  say, and nothing more: its baked shade and its height image for the other plugins' shaders;
+  the level's other features on the mosaic (other areas, buildings, what stands); the walkable
+  cells round the junctions' corners, across the mouths of the roads with no pavement and to the
+  crossings meeting nothing on a side; the close scale's own detail. Then on the third grid:
+  roads laid and removed with the tool, HPA* without a rectangle, a step through a portal,
+  clearance in place of footprints.
 
 ## Open questions
 

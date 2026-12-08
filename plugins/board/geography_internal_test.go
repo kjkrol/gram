@@ -8,6 +8,7 @@ import (
 	"image/png"
 	"io/fs"
 	"math"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -53,7 +54,7 @@ func lineOf(id, tags string, points ...[2]float32) string {
 
 // through is a line of the map through the middles of cells of g, a map high metres north
 // to south, a unit of the world units a metre
-func through(g grid.Grid, id, tags string, high, units float32, cells ...[2]uint32) string {
+func through(g grid.Lattice, id, tags string, high, units float32, cells ...[2]uint32) string {
 	var at [][2]float32
 	for _, c := range cells {
 		mid := g.CellCenter(g.At(c[0], c[1]))
@@ -168,7 +169,7 @@ geography:
 `
 
 func TestLay_WaysFromLinesAreTheWaysOfPaths(t *testing.T) {
-	for name, g := range map[string]grid.Grid{
+	for name, g := range map[string]grid.Lattice{
 		"square": grid.DefaultGrids{}.Square(6, 6, 10),
 		"hex":    grid.DefaultGrids{}.Hex(6, 6, 10),
 	} {
@@ -427,7 +428,7 @@ type fordRow struct {
 	Way [2]int  `yaml:"way"`
 }
 
-func newCrossingBoard(t *testing.T, g grid.Grid) *Plugin {
+func newCrossingBoard(t *testing.T, g grid.Lattice) *Plugin {
 	t.Helper()
 	p := newLevelBoard(t, g, 0)
 	kinds := p.worldPlugin.Kinds()
@@ -581,7 +582,7 @@ func TestLay_ACrossingTheGeographyCannotLaySaysWhy(t *testing.T) {
 }
 
 func TestLay_ARiversWidthIsItsLinesOwnPointByPoint(t *testing.T) {
-	for name, g := range map[string]grid.Grid{
+	for name, g := range map[string]grid.Lattice{
 		"square": grid.DefaultGrids{}.Square(6, 8, 10),
 		"hex":    grid.DefaultGrids{}.Hex(6, 8, 10),
 	} {
@@ -637,6 +638,53 @@ geography:
 		_, err := newLevelBoard(t, g, 0).Lay(files, "level.yaml")
 		if err == nil || !strings.Contains(err.Error(), c.says) {
 			t.Errorf("%s: the error is %v, want one saying %q", c.tags, err, c.says)
+		}
+	}
+}
+
+// TestCrossings_TellAPlaceAsTheEvenOddRuleAgainstEveryEdgeDoes holds an outline's crossings of
+// a line to the even-odd rule tried edge by edge, at places on its corners' lines too, and the
+// joined insides of several outlines to any of them holding the place.
+func TestCrossings_TellAPlaceAsTheEvenOddRuleAgainstEveryEdgeDoes(t *testing.T) {
+	evenOdd := func(p geom.Vec, outline []geom.Vec) bool {
+		in := false
+		for k, a := range outline {
+			b := outline[(k+len(outline)-1)%len(outline)]
+			if (a.Y > p.Y) != (b.Y > p.Y) && p.X < (b.X-a.X)*(p.Y-a.Y)/(b.Y-a.Y)+a.X {
+				in = !in
+			}
+		}
+		return in
+	}
+	r := rand.New(rand.NewPCG(1, 2))
+	// corners on a half-metre grid, so lines run through them and outlines cross themselves
+	corner := func() geom.Vec {
+		return geom.NewVec(float32(r.IntN(41))/2, float32(r.IntN(41))/2)
+	}
+	for range 300 {
+		outlines := make([][]geom.Vec, 3)
+		for k := range outlines {
+			for range 3 + r.IntN(10) {
+				outlines[k] = append(outlines[k], corner())
+			}
+		}
+		for y := float32(-1); y <= 21; y += 0.25 {
+			xs := crossings(nil, outlines[0], y)
+			var holes [][2]float32
+			for _, o := range outlines[1:] {
+				holes = insides(holes, crossings(nil, o, y))
+			}
+			holes = joined(holes)
+			for x := float32(-1); x <= 21; x += 0.25 {
+				p := geom.NewVec(x, y)
+				if within(x, xs) != evenOdd(p, outlines[0]) {
+					t.Fatalf("%v within %v: %v by the crossings %v", p, outlines[0],
+						within(x, xs), xs)
+				}
+				if among(x, holes) != (evenOdd(p, outlines[1]) || evenOdd(p, outlines[2])) {
+					t.Fatalf("%v among the insides %v of %v", p, holes, outlines[1:])
+				}
+			}
 		}
 	}
 }

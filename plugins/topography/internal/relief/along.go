@@ -12,11 +12,11 @@ var _ ground.Profile = (*Relief)(nil)
 // Along calls visit with every point of the ray from origin along the unit dir, up to length,
 // where the ground's slope changes, and with length itself: the ground.Profile contract.
 func (r *Relief) Along(origin, dir geom.Vec, length float32, visit func(d, alt float32) bool) {
-	if !r.square {
+	if r.points == nil && !r.square {
 		r.hexAlong(origin, dir, length, visit)
 		return
 	}
-	if r.sq.Cell == 0 {
+	if r.points != nil || r.sq.Cell == 0 {
 		step := r.Step()
 		for d := step; d < length; d += step {
 			if !visit(d, r.GroundAt(geom.NewVec(origin.X+dir.X*d, origin.Y+dir.Y*d))) {

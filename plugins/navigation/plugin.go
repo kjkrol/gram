@@ -152,7 +152,7 @@ func (p *Plugin) Install(ctx plugin.Installer) error {
 		coordinator.Router(keeping(answers))
 	}
 	if p.hierarchy = p.hierarchy.resolve(p.worldPlugin, brd); !p.hierarchy.Off {
-		coordinator.Hierarchy(int(p.hierarchy.Side), float64(p.hierarchy.From))
+		coordinator.Hierarchy(int(p.hierarchy.Side), p.hierarchy.reach(brd))
 		coordinator.Cache(spacing.Cache(p.cache))
 	}
 	p.finder, p.coordinator = finder, coordinator
@@ -225,10 +225,11 @@ func (p *Plugin) WithRouters(k int) *Plugin {
 
 // Hierarchy is how the long routes are planned: climbed through a hierarchy of square regions
 // of the board's cells kept for each domain, serving the classes of its units' bodies, not
-// searched cell by cell. The zero value is the default.
+// searched cell by cell. The zero value is the default; over a map's own cells a cell is told
+// as a square of the grid's index (grid.Grid.CellSpan).
 type Hierarchy struct {
 	// Side is a region's side in cells; zero, the side of the world's sectors where they span
-	// whole cells of a square grid, else 16.
+	// whole cells of a square grid, 32 over a map's own cells, else 16.
 	Side uint16
 	// From is how many cells apart a route's ends lie at least for it to be climbed; zero,
 	// MaxPathLength, past which a route is followed a Path at a time.
@@ -239,6 +240,10 @@ type Hierarchy struct {
 
 // the side of a hierarchy's regions, in cells, where the world's sectors give none
 const hierarchySide = 16
+
+// the side of a hierarchy's regions over a map's own cells, in the squares of its index: a step
+// between two of its cells, as long as the map maker lets them be, leaps over no region
+const mappedSide = 32
 
 // resolve is h with its zero Side and From as the plugin takes them over the world w and the
 // board b
@@ -255,9 +260,21 @@ func (h Hierarchy) resolve(w *world.Plugin, b *board.BoardRead) Hierarchy {
 	return h
 }
 
+// reach is how far apart by b's Distance a route's ends lie at least for it to be climbed: From
+// cells, over a map's own cells From squares of its index
+func (h Hierarchy) reach(b *board.BoardRead) float64 {
+	if _, mapped := b.Mapped(); mapped {
+		return float64(h.From) * float64(b.CellSpan())
+	}
+	return float64(h.From)
+}
+
 // sectorSide is the side of w's sectors in b's cells, where they span whole cells of a square
-// grid; else hierarchySide
+// grid; mappedSide over a map's own cells, else hierarchySide
 func sectorSide(w *world.Plugin, b *board.BoardRead) uint16 {
+	if _, mapped := b.Mapped(); mapped {
+		return mappedSide
+	}
 	sectors := w.Res.Config.Sectors
 	shape, square := b.Shape()
 	if sectors.Buckets <= 0 || !square || shape.Hex || shape.Cell <= 0 {

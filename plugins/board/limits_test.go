@@ -22,7 +22,7 @@ var gap = cell.Gap{Width: 6, Height: 2}
 
 // walled is a board of grass, 5 cells by 3 of 10, a wall keeping Land off down column 2, its
 // middle cell's wall with g in it
-func walled(t *testing.T, g cell.Gap) (*board.BoardRead, collision.Field, grid.Grid) {
+func walled(t *testing.T, g cell.Gap) (*board.BoardRead, collision.Field, grid.Lattice) {
 	t.Helper()
 	gr := grid.DefaultGrids{}.Square(5, 3, 10)
 	wd := world.NewPlugin(world.Config{

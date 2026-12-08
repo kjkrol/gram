@@ -8,8 +8,9 @@
 // [Land], [Water] and [Air], a game adding bits of its own), the share of its top speed a unit
 // keeps on it (Pace, [Kind.PaceFor] by domain), whether it is solid, how much it veils sight; a
 // board's [Kinds] holds those a game defined, by [Name]. [Ground] is the cell's kind on its
-// entity, beside its [Plot], and a [Way] (a road, a river) runs across it. [Terrain] is what a
-// cell answers about its kind: a board is one.
+// entity, beside its [Plot], and a [Way] (a road, a river) runs across it, out towards the
+// neighbours its [Links] name, bit i the grid's i-th (grid.Grid.Toward). [Terrain] is what a cell
+// answers about its kind: a board is one.
 //
 // # Mobility
 //

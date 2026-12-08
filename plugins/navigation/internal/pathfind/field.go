@@ -16,13 +16,23 @@ type Field struct {
 	// a fill reached a storey's node: those are to be cleared before the next
 	storeyed bool
 	next     []uint8 // by node: the direction of its step and, under it, the level stepped onto
+	// a fill under way (StartField, GrowField): its front, the seeds it has yet to settle marked
+	// by ordinal, how many it wants and has, and what it fills for
+	growing          bool
+	front            frontier
+	seeds            []uint64
+	want, reached    int
+	farthest, margin float32
+	end              Level
+	domain           cell.Domain
+	body             Body
 }
 
 // the next of the goal's own nodes
 const fieldEnd = 0xff
 
 // the most cells a board may have for a fill: a group on a larger one searches its routes
-const fieldCells = 1 << 18
+const fieldCells = 1 << 19
 
 // how near its own target, by the grid's distance, a walk leaves the field for a search
 const fieldLastLeg = 2
@@ -58,6 +68,41 @@ func (f *Field) Next(c cell.ID, l Level) (cell.ID, Level, bool) {
 func (f *Field) Reached(c cell.ID) bool {
 	_, ok := f.at(c, Either)
 	return ok
+}
+
+// Growing says a fill of f is under way, GrowField settling its nodes.
+func (f *Field) Growing() bool { return f.growing }
+
+// Settled reports whether the fill reached c for good: done, or under way with every node of c
+// it reached settled, so that the way from c to the goal no longer changes.
+func (f *Field) Settled(c cell.ID) bool {
+	s, ok := f.at(c, Either)
+	if !ok {
+		return false
+	}
+	least, any := f.front.least()
+	if !f.growing || !any {
+		return true
+	}
+	count := len(f.cost) / cell.Levels
+	o, _ := f.grid.Ordinal(c)
+	for level := range uint8(cell.Levels) {
+		if v := f.cost[slotOf(count, o, level)]; !f32.IsInf(v, 1) && v > least {
+			return false
+		}
+	}
+	return f.cost[s] <= least
+}
+
+// Seed has a fill under way settle c too before it ends; one it settled already is reached.
+func (f *Field) Seed(c cell.ID) {
+	if !f.growing || f.Settled(c) {
+		return
+	}
+	if o, ok := f.grid.Ordinal(c); ok && f.seeds[o/64]&(1<<(o%64)) == 0 {
+		f.seeds[o/64] |= 1 << (o % 64)
+		f.want++
+	}
 }
 
 // the bits of a step's next holding the level stepped onto, under its direction
@@ -98,38 +143,47 @@ func (f *Field) node(n node) (int, bool) {
 	return s, true
 }
 
-// the nodes a fill has yet to settle, the cheapest first: one gone cheaper is pushed again and
-// its dearer entry skipped as it comes up; a sift compares as hpastar's heap does, so ties break
-// as there
+// the nodes a fill has yet to settle, the cheapest first, with their cells: one gone cheaper is
+// pushed again and its dearer entry skipped as it comes up; a sift compares as hpastar's heap
+// does, so ties break as there
 type frontier struct {
-	keys []float32
-	ids  []int32
+	keys  []float32
+	ids   []int32
+	cells []cell.ID
 }
 
-func (h *frontier) push(id int32, key float32) {
-	h.keys, h.ids = append(h.keys, key), append(h.ids, id)
+func (h *frontier) push(id int32, key float32, c cell.ID) {
+	h.keys, h.ids, h.cells = append(h.keys, key), append(h.ids, id), append(h.cells, c)
 	j := len(h.keys) - 1
 	for j > 0 {
 		i := (j - 1) / 2
 		if !(key < h.keys[i]) {
 			break
 		}
-		h.keys[j], h.ids[j] = h.keys[i], h.ids[i]
+		h.keys[j], h.ids[j], h.cells[j] = h.keys[i], h.ids[i], h.cells[i]
 		j = i
 	}
-	h.keys[j], h.ids[j] = key, id
+	h.keys[j], h.ids[j], h.cells[j] = key, id, c
 }
 
-func (h *frontier) pop() (int32, float32, bool) {
+// least is the cheapest key on the front; false where none is left
+func (h *frontier) least() (float32, bool) {
+	if len(h.keys) == 0 {
+		return 0, false
+	}
+	return h.keys[0], true
+}
+
+func (h *frontier) pop() (int32, float32, cell.ID, bool) {
 	last := len(h.keys) - 1
 	if last < 0 {
-		return 0, 0, false
+		return 0, 0, 0, false
 	}
-	id, top := h.ids[0], h.keys[0]
-	key, node := h.keys[last], h.ids[last]
-	h.keys, h.ids = h.keys[:last], h.ids[:last]
+	id, top, at := h.ids[0], h.keys[0], h.cells[0]
+	key, node, c := h.keys[last], h.ids[last], h.cells[last]
+	h.keys, h.ids, h.cells = h.keys[:last], h.ids[:last], h.cells[:last]
 	if last == 0 {
-		return id, top, true
+		return id, top, at, true
 	}
 	i := 0
 	for {
@@ -143,11 +197,11 @@ func (h *frontier) pop() (int32, float32, bool) {
 		if !(h.keys[j] < key) {
 			break
 		}
-		h.keys[i], h.ids[i] = h.keys[j], h.ids[j]
+		h.keys[i], h.ids[i], h.cells[i] = h.keys[j], h.ids[j], h.cells[j]
 		i = j
 	}
-	h.keys[i], h.ids[i] = key, node
-	return id, top, true
+	h.keys[i], h.ids[i], h.cells[i] = key, node, c
+	return id, top, at, true
 }
 
 // FillField fills f with the way to goal, ending on its level end, for a body of body's class
@@ -156,12 +210,24 @@ func (h *frontier) pop() (int32, float32, bool) {
 // many seeds it reached; a Finder without levels or a board past fieldCells cells fills none.
 func (p *Finder) FillField(f *Field, goal cell.ID, end Level, domain cell.Domain, body Body,
 	seeds []cell.ID, margin float32) int {
-	f.grid, f.goal = p.grid, goal
+	if !p.StartField(f, goal, end, domain, body, seeds, margin) {
+		return 0
+	}
+	p.GrowField(f, -1)
+	return f.reached
+}
+
+// StartField begins the fill FillField makes, its nodes settled by GrowField: f grows over as
+// many calls as its budgets take, the same field to the bit as one filled at once. False where
+// it fills none.
+func (p *Finder) StartField(f *Field, goal cell.ID, end Level, domain cell.Domain, body Body,
+	seeds []cell.ID, margin float32) bool {
+	f.grid, f.goal, f.growing = p.grid, goal, false
 	count := p.grid.CellCount()
 	o, on := p.grid.Ordinal(goal)
 	if p.levels == nil || count > fieldCells || !on {
 		f.cost, f.next = f.cost[:0], f.next[:0]
-		return 0
+		return false
 	}
 	p.fills++
 	p.entity, p.blocked = 0, nil
@@ -184,9 +250,20 @@ func (p *Finder) FillField(f *Field, goal cell.ID, end Level, domain cell.Domain
 	for i := range clearing {
 		clearing[i] = f32.Inf(1)
 	}
-	want := p.stampSeeds(seeds)
-	h := &p.frontier
-	h.keys, h.ids = h.keys[:0], h.ids[:0]
+	if words := (count + 63) / 64; len(f.seeds) != words {
+		f.seeds = make([]uint64, words)
+	} else {
+		clear(f.seeds)
+	}
+	f.want, f.reached, f.farthest = 0, 0, 0
+	for _, c := range seeds {
+		if o, ok := p.grid.Ordinal(c); ok && f.seeds[o/64]&(1<<(o%64)) == 0 {
+			f.seeds[o/64] |= 1 << (o % 64)
+			f.want++
+		}
+	}
+	h := &f.front
+	h.keys, h.ids, h.cells = h.keys[:0], h.ids[:0], h.cells[:0]
 	levels := p.levelsOf(p.at(goal))
 	if len(levels) == 1 {
 		end = Either
@@ -196,56 +273,56 @@ func (p *Finder) FillField(f *Field, goal cell.ID, end Level, domain cell.Domain
 			s := slotOf(count, o, l)
 			f.storeyed = f.storeyed || l != ground
 			f.cost[s], f.next[s] = 0, fieldEnd
-			h.push(int32(s), 0)
+			h.push(int32(s), 0, goal)
 		}
 	}
-	reached, farthest := 0, float32(0)
-	for {
-		s, key, ok := h.pop()
+	f.end, f.domain, f.body, f.margin, f.growing = end, domain, body, margin, true
+	return true
+}
+
+// GrowField settles at most budget more nodes of the fill f StartField began, all it takes
+// where budget is negative, and reports how many; the fill is done once f no longer Grows.
+// Each node settled reads its cell anew, so other searches may run between two calls.
+func (p *Finder) GrowField(f *Field, budget int) int {
+	if !f.growing {
+		return 0
+	}
+	p.entity, p.blocked = 0, nil
+	p.begin(f.domain)
+	p.as(f.body)
+	count, h, settled := len(f.cost)/cell.Levels, &f.front, 0
+	for budget < 0 || settled < budget {
+		s, key, c, ok := h.pop()
 		if !ok {
+			f.growing = false
 			break
 		}
 		if key > f.cost[s] {
 			continue
 		}
-		if reached == want && key > farthest*margin {
+		if f.reached == f.want && key > f.farthest*f.margin {
 			f.cost[s] = f32.Inf(1)
+			f.growing = false
 			break
 		}
-		// every node pushed had its cell read this fill
 		at, level := nodeAt(count, int(s))
-		if p.seeded[at] == p.seeding {
-			p.seeded[at] = 0
-			reached, farthest = reached+1, key
+		if f.seeds[at/64]&(1<<(at%64)) != 0 {
+			f.seeds[at/64] &^= 1 << (at % 64)
+			f.reached, f.farthest = f.reached+1, key
 		}
-		p.into(f, node{p.reads[at].c, level}, key)
+		p.into(f, node{c, level}, key)
+		settled++
 	}
-	// what was left on the front is a cost not yet the least: unreached
-	for i, s := range h.ids {
-		if h.keys[i] == f.cost[s] {
-			f.cost[s] = f32.Inf(1)
+	if !f.growing {
+		// what was left on the front is a cost not yet the least: unreached
+		for i, s := range h.ids {
+			if h.keys[i] == f.cost[s] {
+				f.cost[s] = f32.Inf(1)
+			}
 		}
+		h.keys, h.ids, h.cells = h.keys[:0], h.ids[:0], h.cells[:0]
 	}
-	return reached
-}
-
-// stampSeeds marks the cells of seeds, each once, for this fill and reports how many
-func (p *Finder) stampSeeds(seeds []cell.ID) int {
-	if len(p.seeded) != p.grid.CellCount() {
-		p.seeded = make([]uint32, p.grid.CellCount())
-	}
-	if p.seeding++; p.seeding == 0 {
-		clear(p.seeded)
-		p.seeding = 1
-	}
-	n := 0
-	for _, c := range seeds {
-		if o, ok := p.grid.Ordinal(c); ok && p.seeded[o] != p.seeding {
-			p.seeded[o] = p.seeding
-			n++
-		}
-	}
-	return n
+	return settled
 }
 
 // into has each node a step from which reaches t, settled at cost, go there if that is its
@@ -254,7 +331,7 @@ func (p *Finder) stampSeeds(seeds []cell.ID) int {
 // slower.
 func (p *Finder) into(f *Field, t node, cost float32) {
 	rt := p.at(t.c)
-	for i := range p.grid.Directions() {
+	for i := range p.grid.Degree(t.c) {
 		n, ok := p.grid.Toward(t.c, i)
 		if !ok {
 			continue
@@ -264,7 +341,7 @@ func (p *Finder) into(f *Field, t node, cost float32) {
 			continue
 		}
 		rn := p.at(n)
-		back := p.grid.Opposite(i)
+		back := p.grid.Back(t.c, i)
 		c := p.cornerOf(n, t.c, back)
 		cut := c.diagonal && p.cutOff(c)
 		for _, level := range p.levelsOf(rn) {
@@ -276,7 +353,7 @@ func (p *Finder) into(f *Field, t node, cost float32) {
 			if v := float32(float64(cost) + price); v < f.cost[s] {
 				f.storeyed = f.storeyed || level != ground
 				f.cost[s], f.next[s] = v, uint8(back)<<levelBits|t.level
-				p.frontier.push(int32(s), v)
+				f.front.push(int32(s), v, n)
 			}
 		}
 	}

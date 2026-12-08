@@ -282,6 +282,23 @@ func (r *Read) Unfolding(stretch uid.UID64) (Unfolding, bool) {
 	return Unfolding{}, false
 }
 
+// FieldParts appends to dst the parts of the field f standing over b as the world cuts it, one
+// a sector it covers, each what an Unfold there tells of (Unfold.Sector, Unfold.Box).
+func (r *Read) FieldParts(b *Base, f Field, dst []sector.Part) []sector.Part {
+	return r.p.module.sectors.cover(fieldOver(b, f), dst)
+}
+
+// Unfolded reports whether the stretch of the aggregate whole in sector stood unfolded as the
+// last step began, its parts spawned, and has not folded.
+func (r *Read) Unfolded(whole uid.UID64, sector int) bool {
+	s := r.p.module.wholes
+	lo, hi := s.holdingOf(whole)
+	if k := s.holdingIn(lo, hi, sector); k >= 0 {
+		return !s.holding[k].folded
+	}
+	return false
+}
+
 // SectorSide is the side of the world's square sectors, in world units; 0 in a world of no
 // sectors.
 func (r *Read) SectorSide() float32 {
@@ -332,6 +349,26 @@ func (r *Read) Sight(cam camera.Camera) float32 {
 // Seen is the world's part of the telemetry panel about the first camera made: how many sectors
 // it sees at each level.
 func (r *Read) Seen() render.Reporter { return seenReport{r.p.module} }
+
+// Looked is the level the first camera made draws the place it looks at, and the shown pixels a
+// world unit spans there; false in a world not cut into sectors or with no camera.
+func (r *Read) Looked() (lod.Level, float32, bool) {
+	views := r.p.module.views
+	if len(views) == 0 || views[0].Camera() == nil {
+		return 0, 0, false
+	}
+	cam := views[0].Camera()
+	x, y, ok := camera.Viewpoint(cam)
+	if f, is := cam.(camera.Focused); is {
+		x, y, _ = f.Focus()
+		ok = true
+	}
+	if !ok {
+		return 0, 0, false
+	}
+	z := r.GroundAt(geom.NewVec(x, y))
+	return views[0].Level(x, y), camera.ScaleShown(cam, x, y, z), true
+}
 
 // Write changes the world's state, on the game's goroutine.
 type Write struct{ p *Plugin }
@@ -416,8 +453,10 @@ func (w *Write) SetLook(look Look) { w.p.look = look }
 func (w *Write) GivesWay() { w.p.renderer.othersGive = true }
 
 // SetGround has the ground's height under a world point read off ground (Read.GroundAt), the
-// plugin's laying the ground in relief.
-func (w *Write) SetGround(ground func(at geom.Vec) float32) { w.p.module.ground = ground }
+// plugin's laying the ground in relief, and the sectors' levels worked out on it.
+func (w *Write) SetGround(ground func(at geom.Vec) float32) {
+	w.p.module.ground, w.p.module.sectors.ground = ground, ground
+}
 
 // SetLighting has the world's entities marked by l as they are published, the light plugin's.
 // Before Install.

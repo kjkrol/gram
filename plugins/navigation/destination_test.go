@@ -16,7 +16,7 @@ import (
 	"github.com/kjkrol/uid"
 )
 
-func chebyshev(grid grid.Grid, a, b cell.ID) float32 {
+func chebyshev(grid grid.Lattice, a, b cell.ID) float32 {
 	ca, cb := grid.CellCenter(a), grid.CellCenter(b)
 	return max(abs(ca.X-cb.X), abs(ca.Y-cb.Y)) / float32(grid.CellSpan())
 }

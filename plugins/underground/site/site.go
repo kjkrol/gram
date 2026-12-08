@@ -55,7 +55,10 @@ type Chamber struct {
 // Plan is the tunnel clear high from the head from to the head to through the cells via, or a
 // Refusal saying why none may lie there. A head on a cell of a chamber opens into it.
 func Plan(g Ground, r Rules, clear float32, from, to cell.ID, via ...cell.ID) (Tunnel, error) {
-	gr := g.Grid()
+	gr, ok := grid.LatticeOf(g.Grid())
+	if !ok {
+		return Tunnel{}, refusal(g.Grid(), from, offLattice)
+	}
 	t := Tunnel{From: from, To: to}
 	turns := append(append([]cell.ID{from}, via...), to)
 	for k := 1; k < len(turns); k++ {
@@ -126,7 +129,7 @@ func Plan(g Ground, r Rules, clear float32, from, to cell.ID, via ...cell.ID) (T
 	if free == 0 {
 		return Tunnel{}, refusal(gr, from, "crosses floors on every storey of a cell")
 	}
-	if err := beside(g, r, clear, t); err != nil {
+	if err := beside(g, gr, r, clear, t); err != nil {
 		return Tunnel{}, err
 	}
 	t.Storey = first(free)
@@ -135,8 +138,7 @@ func Plan(g Ground, r Rules, clear float32, from, to cell.ID, via ...cell.ID) (T
 
 // beside refuses t where it crosses a cell's corner under ground lower than its roof: half its
 // width either side of the corner it runs under the two cells beside, none of them its own
-func beside(g Ground, r Rules, clear float32, t Tunnel) error {
-	gr := g.Grid()
+func beside(g Ground, gr grid.Lattice, r Rules, clear float32, t Tunnel) error {
 	if r.Width <= 0 {
 		return nil
 	}
@@ -183,7 +185,11 @@ func level(g grid.Grid, c cell.ID, heights []float32, at geom.Vec) float32 {
 // Square is the cells a tunnel from the head from straight to the head to turns at to leave
 // both across an edge and run straight under either mouth: none where it does already, or lies
 // along no way of the grid.
-func Square(g grid.Grid, from, to cell.ID) []cell.ID {
+func Square(gr grid.Grid, from, to cell.ID) []cell.ID {
+	g, ok := grid.LatticeOf(gr)
+	if !ok {
+		return nil
+	}
 	x0, y0, ok0 := g.Coords(from)
 	x1, y1, ok1 := g.Coords(to)
 	shape, ok := grid.ShapeOf(g)
@@ -202,7 +208,7 @@ func Square(g grid.Grid, from, to cell.ID) []cell.ID {
 }
 
 // straight says whether the neighbours a, b and c lie along one way of the grid
-func straight(g grid.Grid, a, b, c cell.ID) bool {
+func straight(g grid.Lattice, a, b, c cell.ID) bool {
 	for way := range g.Directions() {
 		if n, ok := g.Toward(a, way); ok && n == b {
 			m, ok := g.Toward(b, way)
@@ -213,7 +219,7 @@ func straight(g grid.Grid, a, b, c cell.ID) bool {
 }
 
 // edged says whether the neighbours a and b lie across an edge, not a corner
-func edged(g grid.Grid, a, b cell.ID) bool {
+func edged(g grid.Lattice, a, b cell.ID) bool {
 	shape, ok := grid.ShapeOf(g)
 	if !ok || shape.Hex {
 		return true
@@ -226,7 +232,10 @@ func edged(g grid.Grid, a, b cell.ID) bool {
 // Room is the chamber clear high under the rectangle of cells from from to to, its floor depth
 // under the lowest ground over it, or a Refusal saying why none may lie there.
 func Room(g Ground, r Rules, clear, depth float32, from, to cell.ID) (Chamber, error) {
-	gr := g.Grid()
+	gr, ok := grid.LatticeOf(g.Grid())
+	if !ok {
+		return Chamber{}, refusal(g.Grid(), from, offLattice)
+	}
 	x0, y0, ok0 := gr.Coords(from)
 	x1, y1, ok1 := gr.Coords(to)
 	if !ok0 || !ok1 {
@@ -321,7 +330,7 @@ func first(free uint8) uint8 {
 }
 
 // line is the cells strictly between a and b, which lie along one of the grid's ways
-func line(g grid.Grid, a, b cell.ID) ([]cell.ID, error) {
+func line(g grid.Lattice, a, b cell.ID) ([]cell.ID, error) {
 	if a == b {
 		return nil, refusal(g, a, "turns on the cell it stands on")
 	}
@@ -372,9 +381,21 @@ type Refusal struct {
 func (r *Refusal) Why() string { return fmt.Sprintf(r.why, r.args...) }
 
 func (r *Refusal) Error() string {
-	x, y, _ := r.g.Coords(r.At)
+	l, ok := grid.LatticeOf(r.g)
+	if !ok {
+		return fmt.Sprintf("the structure at the cell %d %s", r.At, r.Why())
+	}
+	x, y, _ := l.Coords(r.At)
 	return fmt.Sprintf("the structure at [%d, %d] %s", x, y, r.Why())
 }
+
+// RoofLeast is how high over its floor the roof of a tube of a map's storeys is drawn at the
+// least where the ground lies low over it, metres; its map's maker cuts the ground clear of
+// its room by it.
+const RoofLeast = 2.4
+
+// offLattice is the refusal of a structure over a map's own cells, which lie in no lines
+const offLattice = "lies under a map's own cells: a structure is dug under a lattice alone"
 
 func refusal(g grid.Grid, c cell.ID, why string, args ...any) *Refusal {
 	return &Refusal{At: c, why: why, args: args, g: g}

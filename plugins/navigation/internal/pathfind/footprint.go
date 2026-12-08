@@ -284,7 +284,11 @@ func (p *Finder) windowOf(side int, turned bool) []outward {
 // −(side-1)/2 to side/2 from it on both axes, right and down being after. The cell first, every
 // cell a step on from one a step nearer it that never turns back on either axis, so a cell past a
 // closed edge of the grid leads on to none on it.
-func windowWalk(g grid.Grid, side int, turned bool) []outward {
+func windowWalk(gr grid.Grid, side int, turned bool) []outward {
+	g, ok := grid.LatticeOf(gr)
+	if !ok {
+		return []outward{{from: -1}}
+	}
 	type offset struct{ a, b int }
 	lo, hi := -(side-1)/2, extent(side)
 	if turned {
@@ -343,7 +347,7 @@ func windowWalk(g grid.Grid, side int, turned bool) []outward {
 }
 
 // cornered says whether a direction of g leaves its cells through a corner, as a square grid's do
-func cornered(g grid.Grid) bool {
+func cornered(g grid.Lattice) bool {
 	for i := range g.Directions() {
 		if g.Corner(i) {
 			return true

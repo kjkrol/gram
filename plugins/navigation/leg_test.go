@@ -32,7 +32,7 @@ type legUnit struct {
 }
 
 type legWorld struct {
-	grid      grid.Grid
+	grid      grid.Lattice
 	terrain   testBoard
 	occupancy *cell.SingleOccupancy
 	ecs       *goke.ECS

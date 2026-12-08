@@ -16,12 +16,12 @@ import (
 var hill = cell.Kind{Name: cell.Named("hill"), Pace: 1, Allows: cell.Land | cell.Air}
 
 // a relief over a board of g, counting its changes on the board
-func onBoard(g grid.Grid) *Relief {
+func onBoard(g grid.Lattice) *Relief {
 	brd, write := board.NewBoard(g)
 	return New(brd, write.Touch)
 }
 
-func raiseHills(r *Relief, grid grid.Grid, hills ...cell.ID) {
+func raiseHills(r *Relief, grid grid.Lattice, hills ...cell.ID) {
 	r.SetHeights(ground.MeanOfCells(grid, func(c cell.ID) float32 {
 		for _, h := range hills {
 			if h == c {
@@ -33,7 +33,7 @@ func raiseHills(r *Relief, grid grid.Grid, hills ...cell.ID) {
 }
 
 func TestRelief_GroundAtReadsTheReliefAndFollowsIt(t *testing.T) {
-	for name, grid := range map[string]grid.Grid{
+	for name, grid := range map[string]grid.Lattice{
 		"square": grid.DefaultGrids{}.Square(4, 4, 32),
 		"hex":    grid.DefaultGrids{}.Hex(4, 4, 16),
 	} {

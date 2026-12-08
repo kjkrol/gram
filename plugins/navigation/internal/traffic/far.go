@@ -65,11 +65,24 @@ func (s *System) tailFar(w *walker, d time.Duration) {
 	have := w.base.Pos.Center()
 	reach := lookaheadReach(st, float32(d.Seconds()))
 	target := o.Target
-	for p.Index < p.Length {
+	for s.lattice == nil && p.Index < p.Length {
+		// a waypoint is passed as the unit walks into its cell, as on the cells
+		k := int(p.Index)
+		for k < int(p.Length) && p.Steps[k] != w.actual {
+			k++
+		}
+		if k == int(p.Length) || p.Steps[k] == target && k+1 >= int(p.Length) {
+			break
+		}
+		p.Index = uint16(k + 1)
+	}
+	for s.lattice != nil && p.Index < p.Length {
 		c := p.Steps[p.Index]
-		if c == target && !order.Through(p, c) ||
-			!passed(have, s.unwrap(have, s.place(c, w.off)), s.unwrap(have,
-				s.place(order.At(p), w.off)), reach) {
+		if c == target && !order.Through(p, c) {
+			break
+		}
+		if at := s.unwrap(have, s.place(c, w.off)); !passed(have, at,
+			s.unwrap(have, s.place(order.At(p), w.off)), reach) {
 			break
 		}
 		p.Index++
@@ -87,20 +100,38 @@ func (s *System) tailFar(w *walker, d time.Duration) {
 	if final {
 		want = s.unwrap(have, end)
 	}
+	var route []geom.Vec // on a map's own cells, the walk on
+	if s.lattice == nil {
+		var first int
+		route, first = s.walkInto(have, s.walkFrom(w), p, target, end, reach)
+		if !final {
+			want = route[first]
+		}
+	}
 	dx, dy := want.X-have.X, want.Y-have.Y
 	dist := f32.Hypot(dx, dy)
 	if dist > 0 {
 		o.Way = geom.NewVec(dx/dist, dy/dist)
 	}
-	s.keep.Watch(w.m, o, waypoint, want, d)
+	watched := want
+	// near its goal's place a unit goes straight at it: the walk might lead it along a line
+	// away and back
+	if s.lattice == nil && dist > 0 && (!final || dist > 2*reach+aheadSlack) {
+		o.Way = wayOf(have, route, reach)
+		watched = s.walkedTo(have, route, want)
+	}
+	s.keep.Watch(w.m, o, waypoint, watched, d)
 	from := have // with no route, at its goal's cell
 	if p.Length > 0 {
-		from = s.unwrap(have, s.place(order.At(p), w.off))
+		from = s.planeFrom(have, order.At(p), waypoint, want, w.off)
 	}
 	speed := st.MaxSpeed * s.stepPace(w)
 	switch {
 	case !final:
-		s.driveFar(w, have, s.ahead(have, want, p, waypoint, target, end, w.off), reach, speed)
+		if s.lattice != nil {
+			route, _ = s.ahead(have, want, p, waypoint, target, end, w.off)
+		}
+		s.driveFar(w, have, route, s.steering(reach), speed)
 	case o.Queued > 0 && passed(have, want, from, reach):
 		order.Advance(o)
 		s.route = append(s.route[:0], s.unwrap(have, s.goal(o.Target, o.Spot, w.off)))
@@ -115,7 +146,7 @@ func (s *System) tailFar(w *walker, d time.Duration) {
 			s.arriveFar(w, want, geom.NewVec(dx, dy))
 			return
 		}
-		dir := geom.NewVec(dx, dy)
+		dir := s.heading(geom.NewVec(dx, dy), o.Way)
 		st.Request(dir)
 		st.RequestSpeed(min(speed, approach(st, dist, within)) *
 			turnFactor(w.base.Vel.Dir, dir))

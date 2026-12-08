@@ -1,6 +1,12 @@
 package underground
 
 import (
+	"errors"
+	"slices"
+
+	"github.com/kjkrol/aabbworld/geom"
+	"github.com/kjkrol/gram/entity/kind"
+	"github.com/kjkrol/gram/internal/f32"
 	"github.com/kjkrol/gram/plugins/board"
 	"github.com/kjkrol/gram/plugins/underground/site"
 )
@@ -43,6 +49,9 @@ func (w *Write) Spawn(level *board.Level) error {
 	}
 	return board.Each(level, func(name string, r Row, at string) error {
 		t := p.types.Named(name)
+		if r.Storeys {
+			return p.storeys(t)
+		}
 		g.allows = t.spec.Allows
 		rules.Width = t.spec.Width
 		tn, err := site.Plan(g, rules, t.spec.Clear, r.From, r.To, r.Via...)
@@ -56,4 +65,36 @@ func (w *Write) Spawn(level *board.Level) error {
 		l.note(g)
 		return nil
 	})
+}
+
+// storeys lays the tubes of the map's storeys as pieces of t, the storeys whose ways run more
+// over the ground than under it left to the bridges
+func (p *Plugin) storeys(t Type) error {
+	pieces := board.StoreyPieces(p.board.Read(0).Board().Grid)
+	if pieces == nil {
+		return errors.New("underground: storeys of a board of no map's own cells")
+	}
+	pieces = slices.DeleteFunc(pieces, func(s board.StoreyPiece) bool { return !s.Under })
+	slices.SortStableFunc(pieces, func(a, b board.StoreyPiece) int {
+		return int(a.Complex) - int(b.Complex)
+	})
+	for k := 0; k < len(pieces); {
+		n := k + 1
+		for n < len(pieces) && pieces[n].Complex == pieces[k].Complex {
+			n++
+		}
+		lo, hi, floor := pieces[k].Box.TopLeft, pieces[k].Box.BottomRight, f32.Inf(1)
+		parts := make([]kind.Entry, 0, n-k)
+		for _, s := range pieces[k:n] {
+			lo = geom.NewVec(min(lo.X, s.Box.TopLeft.X), min(lo.Y, s.Box.TopLeft.Y))
+			hi = geom.NewVec(max(hi.X, s.Box.BottomRight.X), max(hi.Y, s.Box.BottomRight.Y))
+			floor = min(floor, s.Top)
+			parts = append(parts, t.bore.Entry(boreRow{At: s.Cell, Links: s.Links,
+				Height: s.Height, Storey: s.Storey, Width: s.Width}))
+		}
+		whole := wholeRow{At: lo, Size: hi.Sub(lo), Floor: floor}
+		p.worldPlugin.Write().SeedWhole(t.whole.Entry(whole), parts...)
+		k = n
+	}
+	return nil
 }

@@ -15,8 +15,9 @@ const (
 const Levels = 4
 
 // Step is one step a unit moving in Domain takes onto To's Kind on its Level, from a neighbour
-// or from To itself, over Slope: the rise over the run between the two cells' middles, 0 under
-// a Graded kind.
+// or from To itself, over Slope: the rise over the run between the two cells' middles (over a
+// map's own cells, the steeper of the legs to and from where the step crosses), 0 under a Graded
+// kind.
 type Step struct {
 	From, To ID
 	Level    Level

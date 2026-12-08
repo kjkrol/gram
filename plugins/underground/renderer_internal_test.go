@@ -335,3 +335,69 @@ func TestCoursesOf_RunAlongTheTunnelsFloorsAlone(t *testing.T) {
 		t.Errorf("the courses %v, want the tunnel's stretch alone, along its floor %v", got, want)
 	}
 }
+
+func TestTubes_DrawAMapsStretchSeenFromOutsideAsItsCover(t *testing.T) {
+	gputest.Need(t)
+	u := render.UniformsOf(map[string]any{"Ambience": []float32{0.5, 0.5, 0.5}})
+	above := func(faces float32) []byte {
+		r := &tubes{}
+		r.bufs[0] = []float32{100, 250, 0, 40, 400, 250, 0, 30, faces, 100, 0, 0}
+		screen := render.NewImage(64, 64)
+		depth := render.NewDepth()
+		screen.ClearDepth(depth)
+		r.Draw(render.Target{Screen: screen, Depth: depth},
+			downward{cameratest.NewFromSpace(64, 64, 0)}, u)
+		pix := make([]byte, 4*64*64)
+		screen.ReadPixels(pix)
+		return pix[4*(31*64+30):][:4]
+	}
+	// from above a map's stretch shows its cover, the frame's concrete in the ambient light with
+	// no lamp's; a lattice's its roof as from inside
+	want := float32(portal.R) / 255 * 0.5 * 255
+	cover := above(wallLeft | wallRight | outer)
+	if f32.Abs(float32(cover[0])-want) > 3 {
+		t.Errorf("a map's stretch from above %v, want its cover's concrete, red %v", cover, want)
+	}
+	roof := above(wallLeft | wallRight)
+	if f32.Abs(float32(roof[0])-want) <= 3 {
+		t.Errorf("a lattice's stretch from above %v, want its roof as from inside", roof)
+	}
+	// from inside, looking west along it 10 up, its walls are drawn as a lattice's
+	within := func(faces float32) []byte {
+		r := &tubes{}
+		r.bufs[0] = []float32{0, 250, 0, 40, 400, 250, 0, 30, faces, 0, 0, 0}
+		screen := render.NewImage(64, 64)
+		depth := render.NewDepth()
+		screen.ClearDepth(depth)
+		r.Draw(render.Target{Screen: screen, Depth: depth},
+			westward{cameratest.NewFromSpace(64, 64, 0), [3]float32{300, 250, 10}}, u)
+		pix := make([]byte, 4*64*64)
+		screen.ReadPixels(pix)
+		return pix
+	}
+	lattice, mapped := within(wallLeft|wallRight), within(wallLeft|wallRight|outer)
+	for _, x := range [2]int{1, 62} {
+		a, b := lattice[4*(32*64+x):][:4], mapped[4*(32*64+x):][:4]
+		if b[3] == 0 || !slices.Equal(a, b) {
+			t.Errorf("a map's wall seen from inside, pixel [%d 32], %v, want a lattice's %v", x, b,
+				a)
+		}
+	}
+}
+
+// a camera in perspective, its eye at eye looking west, the pixels of a screen 64 wide an eighth
+// of a unit apart a unit off
+type westward struct {
+	camera.Camera
+	eye [3]float32
+}
+
+func (c westward) Rays() (camera.RayField, bool) {
+	const k = 1.0 / 64
+	return camera.RayField{
+		Origin: c.eye,
+		Dir:    [3]float32{-1, -32 * k, 32 * k},
+		DDX:    [3]float32{0, k, 0},
+		DDY:    [3]float32{0, 0, -k},
+	}, true
+}

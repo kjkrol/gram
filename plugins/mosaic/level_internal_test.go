@@ -32,45 +32,35 @@ func testLoad(lines ...string) (Map, error) {
 	}, "lv/level.yaml")
 }
 
-func TestALevelsMeetingsAreTheGroundsJunctions(t *testing.T) {
+func TestALevelsRoadsAreTheGroundsNetwork(t *testing.T) {
 	m, err := testLoad(
-		"residential [[50,0],[50,50],[50,100]]",
+		"residential [[50,0],[50,50],[50,90]]",
 		"residential [[100,50],[50,50]]",
+		"service [[50,90],[50,100]]",
 	)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(m.Roads) != 3 || len(m.Junctions) != 1 {
-		t.Fatalf("%d roads and %d junctions, want 3 and 1", len(m.Roads), len(m.Junctions))
+	n := m.Roads
+	if len(n.Junctions) != 1 || len(n.Junctions[0].Arms) != 3 || n.Junctions[0].Refused != "" {
+		t.Fatalf("%d junctions, want one of three arms", len(n.Junctions))
 	}
-	j := m.Junctions[0]
-	if j.At != geom.NewVec(50, 50) || j.Radius != 6 || len(j.Ways) != 3 {
-		t.Errorf("the junction is %+v", j)
+	if got := n.Places[n.Junctions[0].Places[0]].At; got != geom.NewVec(50, 50) {
+		t.Errorf("the junction is at %v", got)
 	}
-	if m.Section.Lanes != 2 || m.Apart != 3 || m.Rungs != 4 {
-		t.Errorf("the map's section is %+v, apart %g, rungs %d", m.Section, m.Apart, m.Rungs)
+	// a residential road running on into a service road of another section, end to end
+	sections := map[int]bool{}
+	for _, s := range n.Stretches {
+		sections[s.Across.Lanes()] = true
 	}
-	build(m, 100, 100)
+	if !sections[1] || !sections[2] || m.Apart != 3 || m.Rungs != 4 {
+		t.Errorf("the roads' lanes are %v, apart %g, rungs %d", sections, m.Apart, m.Rungs)
+	}
+	whole(newGround(m, 100, 100))
 }
 
 func TestALevelSaysWhatTheGroundCannotLay(t *testing.T) {
-	for _, c := range []struct {
-		name  string
-		lines []string
-	}{
-		{"a highway the level names no road for", []string{"track [[0,0],[10,10]]"}},
-		{"roads of two sections", []string{
-			"residential [[0,0],[10,10]]",
-			"service [[50,0],[60,10]]",
-		}},
-		{"roads leaving more than a straight angle open", []string{
-			"residential [[50,50],[100,50]]",
-			"residential [[50,50],[100,60]]",
-			"residential [[50,50],[100,40]]",
-		}},
-	} {
-		if _, err := testLoad(c.lines...); err == nil {
-			t.Errorf("%s were laid", c.name)
-		}
+	if _, err := testLoad("track [[0,0],[10,10]]"); err == nil {
+		t.Errorf("a highway the level names no road for was laid")
 	}
 }

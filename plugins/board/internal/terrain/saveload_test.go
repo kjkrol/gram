@@ -26,7 +26,7 @@ func testWorldConfig() world.Config {
 type boardSaveLoadTestGame struct {
 	worldPlugin *world.Plugin
 	boardPlugin *board.Plugin
-	grid        grid.Grid
+	grid        grid.Lattice
 	load        bool // entered from the quicksave
 
 	stack game.Scenes

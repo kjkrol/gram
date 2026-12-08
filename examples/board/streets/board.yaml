@@ -1,0 +1,55 @@
+# The board: the cells of the level baked (make level-look-ground), each of the kind of cell
+# its map's kind is laid as, mosaic/site's kinds by their numbers and then the ground's own and
+# the sea's, and its ground drawn as the kinds of its surface say (the mosaic's).
+geography:
+  board:
+    0: lane
+    1: pavement
+    2: verge
+    3: middle
+    4: sector
+    5: island
+    6: bank
+    7: separator
+    8: islet
+    9: square
+    10: pedestrian
+    11: footway
+    12: green
+    13: track
+    14: crossing
+    15: steps
+    16: car park
+    17: ground
+    18: sea
+  surfaces:
+    0: ground
+    1: lane
+    2: pavement
+    3: verge
+    4: bank
+    5: middle
+    6: square
+    7: separator
+    8: footway
+    9: green
+    10: track
+    11: crossing
+    12: steps
+    13: car park
+# The roads off the ground the level's map keeps as storeys of its cells: its deck is the
+# bridge, its tube the tunnel.
+board:
+  entities:
+    - {kind: bridge, storeys: true}
+    - {kind: tunnel, storeys: true}
+# The walkers, each where its row says, [x, y] in metres: on the street by its crossing with the
+# avenue, on the avenue, on the road of two lanes each way by its roundabout, on the gravel
+# road in the valley, on the road over the hill and on the road climbing the hill in hairpins.
+units:
+  - {kind: walker, side: player, start: [200, 1236], at: [200, 1236]}
+  - {kind: walker, side: player, start: [236, 1037], at: [236, 1036.7]}
+  - {kind: walker, side: player, start: [277, 768], at: [277, 768]}
+  - {kind: walker, side: player, start: [511, 937], at: [510.9, 937]}
+  - {kind: walker, side: player, start: [1050, 717], at: [1050.4, 717.1]}
+  - {kind: walker, side: player, start: [964, 651], at: [964.5, 651]}

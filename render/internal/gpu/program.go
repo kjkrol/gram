@@ -70,6 +70,7 @@ type Program struct {
 	source    string
 	mesh      bool
 	instance  int // vec4s an instance, 0 none
+	words     int // 32-bit words a vertex of its own, 0 none
 	once      sync.Once
 	module    *wgpu.ShaderModule
 	pipelines map[pipelineKey]*wgpu.RenderPipeline
@@ -176,6 +177,14 @@ func (p *Program) Instanced(vec4s int) *Program {
 	return p
 }
 
+// Vertexed has the mesh program p take vertices of words 32-bit words each (MeshDraw.Mesh), at
+// the vertex stage's locations 0 up as vectors of u32 of four words at most, before an
+// instance's.
+func (p *Program) Vertexed(words int) *Program {
+	p.words = words
+	return p
+}
+
 // Source is the program's whole WGSL.
 func (p *Program) Source() string { return p.source }
 
@@ -198,6 +207,14 @@ func CompileAll(progs []*Program) error {
 	}
 	wg.Wait()
 	return errors.Join(errs...)
+}
+
+// wordsFormat is the vertex format of n 32-bit words read as unsigned integers
+var wordsFormat = [5]gputypes.VertexFormat{
+	1: gputypes.VertexFormatUint32,
+	2: gputypes.VertexFormatUint32x2,
+	3: gputypes.VertexFormatUint32x3,
+	4: gputypes.VertexFormatUint32x4,
 }
 
 // fragDepth is a fragment's depth of its own, which WebGPU and Metal take only into a pipeline
@@ -274,22 +291,37 @@ func (p *Program) pipeline(
 	}}
 	if p.mesh {
 		buffers = nil
+		location := uint32(0)
+		if p.words > 0 {
+			var attrs []gputypes.VertexAttribute
+			for w := 0; w < p.words; w += 4 {
+				attrs = append(attrs, gputypes.VertexAttribute{
+					Format:         wordsFormat[min(p.words-w, 4)],
+					Offset:         uint64(4 * w),
+					ShaderLocation: location,
+				})
+				location++
+			}
+			buffers = append(buffers, gputypes.VertexBufferLayout{
+				ArrayStride: uint64(4 * p.words),
+				StepMode:    gputypes.VertexStepModeVertex,
+				Attributes:  attrs,
+			})
+		}
 		if p.instance > 0 {
 			attrs := make([]gputypes.VertexAttribute, p.instance)
 			for k := range attrs {
 				attrs[k] = gputypes.VertexAttribute{
 					Format:         gputypes.VertexFormatFloat32x4,
 					Offset:         uint64(16 * k),
-					ShaderLocation: uint32(k),
+					ShaderLocation: location + uint32(k),
 				}
 			}
-			buffers = []gputypes.VertexBufferLayout{
-				{
-					ArrayStride: uint64(16 * p.instance),
-					StepMode:    gputypes.VertexStepModeInstance,
-					Attributes:  attrs,
-				},
-			}
+			buffers = append(buffers, gputypes.VertexBufferLayout{
+				ArrayStride: uint64(16 * p.instance),
+				StepMode:    gputypes.VertexStepModeInstance,
+				Attributes:  attrs,
+			})
 		}
 	}
 	var ds *wgpu.DepthStencilState

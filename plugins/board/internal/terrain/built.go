@@ -31,6 +31,7 @@ type builtSystem struct {
 
 	now, last []site
 	raw       []site // as the entities have it, before the rules
+	walked    []site // as the entities were last walked, in the walk's order
 	checked   uint64
 	laid      bool // after the first gathering a broken bridge no longer panics
 }
@@ -107,6 +108,12 @@ func (s *builtSystem) Update(*goke.CmdBuf, time.Duration) {
 			}
 		}
 	}
+	// the same pieces walked in the same order over the same cells gather to the same: with
+	// thousands standing for good (a map's bridges and tunnels) the sort was most of a step
+	if s.laid && s.cells.version == s.checked && slices.Equal(s.now, s.walked) {
+		return
+	}
+	s.walked = append(s.walked[:0], s.now...)
 	if !slices.IsSortedFunc(s.now, bySite) {
 		slices.SortFunc(s.now, bySite)
 	}
@@ -115,6 +122,9 @@ func (s *builtSystem) Update(*goke.CmdBuf, time.Duration) {
 		b := &s.now[k].built
 		if b.Rail.Keeps == 0 {
 			continue
+		}
+		if s.cells.mapped != nil {
+			continue // a map's storey is railed along its ways, wherever they lead
 		}
 		if _, through, _ := s.cells.run(b.Floor); !through || !band(b.Floor) {
 			b.Rail = cell.Rail{} // a railing stands along a band carrying someone through alone
@@ -180,7 +190,7 @@ func (s *builtSystem) lay(floors []cell.Floor, rails []cell.Rail, bases []entity
 			lies[i] = entity.Lie{}
 			continue
 		}
-		step := s.cells.grid.Step(d)
+		step := s.cells.lattice.Step(d)
 		l := f32.Hypot(step.X, step.Y)
 		lie := entity.Lie{Length: l, Width: f.Width}
 		switch {
@@ -238,7 +248,13 @@ func (s *builtSystem) refuse(id uid.UID64, b cell.Built) {
 }
 
 func (s *builtSystem) widest(links cell.Links) float32 {
-	g := s.cells.grid
+	g := s.cells.lattice
+	if s.cells.mapped != nil {
+		return f32.Inf(1) // a map's storey is as wide as its ways
+	}
+	if g == nil {
+		return s.cells.grid.CellSpan()
+	}
 	most := f32.Inf(1)
 	for i := range g.Directions() {
 		if !links.Has(i) {

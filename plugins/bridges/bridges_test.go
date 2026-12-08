@@ -61,7 +61,7 @@ func (*installer) Pool() *parallel.Pool                        { return nil }
 // 60.
 type dale struct {
 	t       *testing.T
-	g       grid.Grid
+	g       grid.Lattice
 	w       *world.Plugin
 	m       *motion.Plugin
 	board   *board.Plugin

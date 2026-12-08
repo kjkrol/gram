@@ -50,7 +50,11 @@ of the checkout; read it instead of grepping.
   bridge for a library that learns its component types at run time (ceremony's `cgoke`).
 - Persistence: `ECS.Save(path)`, `ECS.Load(path, comps...)` with the `CompToken`s of every
   component type to load (`LoadComp[T]`, `LoadComps`); a type's path is its name in a save, so
-  moving a type between packages breaks old saves.
+  moving a type between packages breaks old saves. A save carries each type's field layout
+  (every field's path and what is written there, format 2): `Load` refuses a component whose
+  layout differs from its type's now by `*LayoutError` (`Component`, `Field`, `Saved`, `Now`)
+  and a save of another format by `*FormatError` (`Version`, `Supported`), before any value is
+  read and with nothing registered; the engine words both for the player.
 
 ## Conventions of the repo
 

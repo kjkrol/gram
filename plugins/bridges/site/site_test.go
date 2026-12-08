@@ -14,7 +14,7 @@ import (
 // valley is a square board 12 x 12 of cells 10 wide, the ground at 30 but for a valley at 0
 // along the columns 4 to 6.
 type valley struct {
-	g       grid.Grid
+	g       grid.Lattice
 	wet     map[cell.ID]bool
 	bridged map[cell.ID]site.Part
 	roads   map[cell.ID]cell.Links
@@ -53,7 +53,7 @@ func (v *valley) Bridged(c cell.ID) (site.Part, bool) { p, ok := v.bridged[c]; r
 
 var rules = site.Rules{Longest: 3, Under: 20, Clearance: 1, Reshape: 5, Heights: true}
 
-func way(g grid.Grid, dx, dy int) int {
+func way(g grid.Lattice, dx, dy int) int {
 	i, _ := grid.Direction(g, dx, dy)
 	return i
 }
@@ -234,7 +234,7 @@ func TestPlan_HexHeadBesideARoad(t *testing.T) {
 // hexes is a hex board 12 x 12 of cells 10 big, the ground its banks but for a valley at 0 between
 // the heads of a bridge running east from (2, 5) to (6, 5).
 type hexes struct {
-	g        grid.Grid
+	g        grid.Lattice
 	from, to cell.ID
 	wet      map[cell.ID]bool
 	roads    map[cell.ID]cell.Links

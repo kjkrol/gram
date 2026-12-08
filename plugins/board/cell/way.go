@@ -11,11 +11,12 @@ type Way struct {
 	Mix   float32 // how far its look has turned into another's, 0 to 1
 }
 
-// Links is which ways a Way runs on out of its cell: bit i the grid's i-th direction.
-type Links uint8
+// Links is which ways a Way runs on out of its cell: bit i towards its i-th neighbour, the
+// grid's Toward.
+type Links uint32
 
-// Has reports whether the way runs out in direction i.
-func (l Links) Has(i int) bool { return l&(1<<i) != 0 }
+// Has reports whether the way runs out towards neighbour i.
+func (l Links) Has(i int) bool { return uint(i) < 32 && l&(1<<i) != 0 }
 
 // Runs reports whether anything runs across the cell.
 func (w Way) Runs() bool { return w.Width > 0 }

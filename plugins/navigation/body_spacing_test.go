@@ -2,6 +2,7 @@ package navigation
 
 import (
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 
@@ -46,7 +47,7 @@ func (fw *fieldWorld) standAt(p geom.Vec) *MoveOrder {
 
 type fieldWorld struct {
 	t         *testing.T
-	grid      grid.Grid
+	grid      grid.Lattice
 	ecs       *goke.ECS
 	nav       *Plugin
 	base      goke.Comp[world.Base]
@@ -79,6 +80,20 @@ func newFieldWorldWith(
 	configure func(*Plugin),
 ) *fieldWorld {
 	t.Helper()
+	return newFieldWorldOn(t, &cell.SingleOccupancy{}, cols, rows, spacing, lay, units, configure)
+}
+
+// newFieldWorldOn is newFieldWorldWith over cells holding the units as occ holds them
+func newFieldWorldOn(
+	t *testing.T,
+	occ cell.Occupancy,
+	cols, rows uint32,
+	spacing Spacing,
+	lay func(b testBoard, at func(x, y uint32) cell.ID),
+	units []fieldUnit,
+	configure func(*Plugin),
+) *fieldWorld {
+	t.Helper()
 	fw := &fieldWorld{t: t, grid: grid.DefaultGrids{}.Square(cols, rows, fieldCell)}
 	largest := uint32(1)
 	for _, u := range units {
@@ -91,8 +106,7 @@ func newFieldWorldWith(
 	})
 	m := motion.NewPlugin(w)
 	c := collision.NewPlugin(w, m)
-	brd := board.NewPlugin(fw.grid, &cell.SingleOccupancy{}, w).
-		WithMotion(m, cell.DefaultHiking).WithCollision(c)
+	brd := board.NewPlugin(fw.grid, occ, w).WithMotion(m, cell.DefaultHiking).WithCollision(c)
 	brd.Write().Board().SetAll(cell.Kind{Pace: 1, Allows: cell.Land})
 	if lay != nil {
 		lay(boardOf(brd), fw.at)
@@ -423,6 +437,15 @@ func TestBodySpacing_TwoHeadOnPassEachOtherAndOneWalksPastAStandingOne(t *testin
 func sendCrowd(t *testing.T, n int, layout string, side float32,
 ) (settled bool, longest, overlaps int, spread float32) {
 	t.Helper()
+	settled, longest, overlaps, spread, _ = sendCrowdOn(t, &cell.SingleOccupancy{}, n, layout,
+		side)
+	return settled, longest, overlaps, spread
+}
+
+// sendCrowdOn is sendCrowd over cells holding the units as occ holds them, and where each ends
+func sendCrowdOn(t *testing.T, occ cell.Occupancy, n int, layout string, side float32,
+) (settled bool, longest, overlaps int, spread float32, ends []geom.Vec) {
+	t.Helper()
 	var units []fieldUnit
 	for i := range n {
 		var at geom.Vec
@@ -438,7 +461,7 @@ func sendCrowd(t *testing.T, n int, layout string, side float32,
 		}
 		units = append(units, fieldUnit{at: at, side: side, selected: true})
 	}
-	fw := newFieldWorld(t, 12, 8, BodySpacing, nil, units)
+	fw := newFieldWorldOn(t, occ, 12, 8, BodySpacing, nil, units, nil)
 	c := fw.grid.CellCenter(fw.at(6, 4))
 	point := geom.NewVec(c.X+5, c.Y-3)
 	fw.nav.moves.Add(command.Nobody, MoveTo{Cell: fw.at(6, 4), At: point})
@@ -449,8 +472,27 @@ func sendCrowd(t *testing.T, n int, layout string, side float32,
 	for i := range units {
 		at, _ := fw.centre(i)
 		spread = max(spread, f32.Hypot(at.X-point.X, at.Y-point.Y))
+		ends = append(ends, at)
 	}
-	return settled, longest, len(fw.overlaps()), spread
+	return settled, longest, len(fw.overlaps()), spread, ends
+}
+
+// a cell holding any number, as a map's own cells do, keeps the crowd as one holding one does:
+// the bodies keep apart, the board's holding is no one's way
+func TestBodySpacing_CrowdsEndAlikeWhereACellHoldsAny(t *testing.T) {
+	for _, n := range []int{4, 9, 16, 25} {
+		for _, layout := range []string{"column from the west", "block from the south", "scattered",
+			"from the north-east"} {
+			for _, side := range []float32{3, 6, 10} {
+				_, _, _, _, one := sendCrowdOn(t, &cell.SingleOccupancy{}, n, layout, side)
+				_, _, _, _, many := sendCrowdOn(t, &cell.MultipleOccupancy{}, n, layout, side)
+				if !slices.Equal(one, many) {
+					t.Errorf("%d units %v a side, %s: they end at %v one a cell, at %v any",
+						n, side, layout, one, many)
+				}
+			}
+		}
+	}
 }
 
 func TestBodySpacing_CrowdsStandRoundThePointWithoutPushing(t *testing.T) {

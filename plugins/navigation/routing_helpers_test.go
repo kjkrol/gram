@@ -12,7 +12,7 @@ import (
 // own over f, as the plugin's
 func routed(
 	f *spacing.Finder,
-	g grid.Grid,
+	g grid.Lattice,
 	terrain cell.Terrain,
 	occ cell.Occupancy,
 ) *traffic.System {

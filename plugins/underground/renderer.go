@@ -30,6 +30,7 @@ var tubeShader = render.NewMeshShaderWith("underground tubes",
 		{Name: "TubeSky", Size: 1},
 		{Name: "TubeLamp", Size: 3},
 		{Name: "TubeLooks", Size: maxLooks * lookFloats},
+		{Name: "TubeFloored", Size: 1},
 	}).Instanced(3)
 
 // how much of the sky's light gets under the ground, and the light a structure's lamps burn
@@ -42,10 +43,12 @@ const (
 
 var tubeLamp = [3]float32{1, 0.86, 0.62}
 
-// a stretch's floats and its vertices: a floor, a roof and four walls, two triangles each
+// a stretch's floats and its vertices: a floor, a roof and four walls, two triangles each; and a
+// mouth's frame's floats, two jambs and a lintel
 const (
 	tubeFloats   = 12
 	tubeVertices = 36
+	frameFloats  = 3 * tubeFloats
 )
 
 // a mouth's frame by its tube's height: how thick it is and how far it stands out of the ground;
@@ -72,6 +75,20 @@ const (
 	lookShift = iota
 	faceBits  = 1<<lookShift - 1
 )
+
+// how far a stretch's roof sinks under its room at its beginning and at its end, each in
+// sinkSteps of the room, sinkWidth bits past its look's place in the faces' float: a map's tube
+// under ground lying low over it
+const (
+	sinkShift = lookShift + 3
+	sinkWidth = 7
+	sinkSteps = 1<<sinkWidth - 1
+)
+
+// the bit of a map's stretch past its roof's sinks: a face of it seen from outside is drawn as
+// its cover, concrete in the day's light, so where the ground drawn lies lower than its roof it
+// stands covered
+const outer = 1 << (sinkShift + 2*sinkWidth)
 
 // how many looks the shader's table holds, the road's first, and the floats of each: its
 // walls, its floor, its roof, its frame and its lines, each a vec4
@@ -106,6 +123,7 @@ type tubes struct {
 	floor goke.Comp[cell.Floor]
 	on    goke.Comp[cell.On]
 	base  goke.OptComp[world.Base]
+	found []storeyPiece
 
 	// the looks of the kinds of structure, the road's first, as the shader's table holds them,
 	// and each kind's pieces' index into it, shifted into place
@@ -113,11 +131,16 @@ type tubes struct {
 	table  [maxLooks * lookFloats]float32
 	lookOf map[kind.ID]float32
 
-	// the stretches drawn and those written next, and one more than the board's changes each
-	// holds
+	// the stretches drawn and those written next, what each laid of a map's storeys, and one
+	// more than the board's changes each holds, or over a map's storeys the version laid
 	bufs    [2][]float32
+	laid    [2]storeyed
 	ats     [2]uint64
 	front   int
+	storeys storeysLaid
+	framing []float32
+	// by camera, the stretches of a map's storeys its view draws
+	gathers map[camera.Camera]*gathered
 	opts    render.DrawMeshOptions
 	own     map[string][]float32
 	boxed   map[string]any
@@ -203,7 +226,12 @@ func (r *tubes) Publish() {
 		return
 	}
 	back := 1 - r.front
-	if v := r.p.board.Read(0).Board().Changes() + 1; r.ats[back] != v {
+	brd := r.p.board.Read(0).Board()
+	if m, ok := brd.Mapped(); ok {
+		r.publishStoreys(m, back)
+		return
+	}
+	if v := brd.Changes() + 1; r.ats[back] != v {
 		r.ats[back] = v
 		r.bufs[back] = r.lay(r.bufs[back][:0])
 	}
@@ -216,7 +244,10 @@ func (r *tubes) Swap() { r.front = 1 - r.front }
 // the edge each of its links crosses, a whole cell's across it
 func (r *tubes) lay(dst []float32) []float32 {
 	brd := r.p.board.Read(0).Board()
-	g := brd.Grid
+	g, ok := brd.Lattice()
+	if !ok {
+		return dst
+	}
 	for r.query.All(); r.query.Next(); {
 		cur := r.query.Cursor()
 		floors, ons, bases := r.floor.Slice(cur), r.on.Slice(cur), r.base.Slice(cur)
@@ -354,7 +385,7 @@ func joint(u, v geom.Vec, half float32) float32 {
 // mitre is how far short of its cell's middle the left wall of the stretch of f coming in
 // along way ends, and its right wall past it, for the stretch to meet the one f turns into on
 // the plane between them; 0 where f runs straight on
-func (r *tubes) mitre(g grid.Grid, f cell.Floor, way int) float32 {
+func (r *tubes) mitre(g grid.Lattice, f cell.Floor, way int) float32 {
 	other := -1
 	for i := range g.Directions() {
 		if i != way && f.Links.Has(i) {
@@ -403,7 +434,10 @@ func frame(dst []float32, end, u geom.Vec, floor, climb, in float32, f cell.Floo
 func (r *tubes) room(dst []float32, c cell.ID, f cell.Floor, m geom.Vec, z,
 	look float32) []float32 {
 	brd := r.p.board.Read(0).Board()
-	g := brd.Grid
+	g, ok := brd.Lattice()
+	if !ok {
+		return dst
+	}
 	half := g.CellSpan() / 2
 	west, east := r.span(c, f)
 	from := lampsFrom(m.X-half, (west+east)/2, f.Clear)
@@ -441,7 +475,7 @@ func (r *tubes) room(dst []float32, c cell.ID, f cell.Floor, m geom.Vec, z,
 // middles of its cells furthest west and east
 func (r *tubes) span(c cell.ID, f cell.Floor) (west, east float32) {
 	brd := r.p.board.Read(0).Board()
-	g := brd.Grid
+	g, _ := brd.Lattice()
 	ends := [2]float32{}
 	for i, dx := range [2]int{-1, 1} {
 		way, ok := grid.Direction(g, dx, 0)
@@ -498,8 +532,16 @@ func doorwayOf(dst []float32, edge, u geom.Vec, half, z float32, f, nf cell.Floo
 		nf.Width/2, low, low+nf.Clear)
 }
 
-func (r *tubes) Compose(f *render.Frame, _ camera.Camera) {
-	if len(r.bufs[r.front]) > 0 {
+// Compose asks for the opaque pass where there is anything to draw: every stretch, or of a map's
+// storeys those of the complexes with a stretch in a sector cam's view draws at L4 or finer.
+func (r *tubes) Compose(f *render.Frame, cam camera.Camera) {
+	if !r.laid[r.front].mapped {
+		if len(r.bufs[r.front]) > 0 {
+			f.DrawOpaque()
+		}
+		return
+	}
+	if r.gather(cam) {
 		f.DrawOpaque()
 	}
 }
@@ -507,6 +549,13 @@ func (r *tubes) Compose(f *render.Frame, _ camera.Camera) {
 // Draw draws the stretches into the target through cam under the frame's uniforms u.
 func (r *tubes) Draw(t render.Target, cam camera.Camera, u render.Uniforms) {
 	instances := r.bufs[r.front]
+	if r.laid[r.front].mapped {
+		g := r.gathers[camera.OriginOf(cam)]
+		if g == nil {
+			return
+		}
+		instances = g.instances
+	}
 	if t.Screen == nil || t.Depth == nil || len(instances) == 0 {
 		return
 	}
@@ -537,6 +586,11 @@ func (r *tubes) Draw(t render.Target, cam camera.Camera, u render.Uniforms) {
 		copy(r.table[:lookFloats], look0())
 	}
 	r.set("TubeLooks", r.table[:]...)
+	floored := float32(0)
+	if r.laid[r.front].floored {
+		floored = 1
+	}
+	r.set("TubeFloored", floored)
 	r.opts.Depth, r.opts.WriteDepth = t.Depth, true
 	r.opts.Vertices, r.opts.Instances = tubeVertices, instances
 	t.Screen.DrawMesh(nil, tubeShader, &r.opts)

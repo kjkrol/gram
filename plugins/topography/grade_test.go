@@ -20,7 +20,7 @@ func TestWrite_GradePutsACellsCornersAndTheUnitOnItFollows(t *testing.T) {
 	qw := topotest.NewQuasiWorld(
 		t,
 		false,
-		func(units *board.Units[topotest.Recruit], grid grid.Grid) []kind.Entry {
+		func(units *board.Units[topotest.Recruit], grid grid.Lattice) []kind.Entry {
 			units.Define("walker", unit.Mover{Domain: cell.Land}, steering.Steering{MaxSpeed: 10})
 			walker = units.Named("walker")
 			return []kind.Entry{walker.Entry(topotest.Recruit{Start: grid.At(0, 3)})}
@@ -67,7 +67,7 @@ func TestWrite_GradeBreakingARoadMovesNothing(t *testing.T) {
 	qw := topotest.NewQuasiWorld(
 		t,
 		false,
-		func(*board.Units[topotest.Recruit], grid.Grid) []kind.Entry { return nil },
+		func(*board.Units[topotest.Recruit], grid.Lattice) []kind.Entry { return nil },
 	)
 	qw.ECS.Tick(time.Second / 60)
 	g := qw.Grid

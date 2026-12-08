@@ -17,6 +17,17 @@ type Shelter struct {
 	Openings    []Opening
 }
 
+// Burns is how much the shelter's own lamp burns in an ambient light: as the sky's light goes,
+// as a lit window does, or wholly ByDay (light.wgsl's shelterBurns).
+func (s Shelter) Burns(ambience Light) float32 {
+	if s.ByDay {
+		return 1
+	}
+	luma := 0.3*ambience[0] + 0.59*ambience[1] + 0.11*ambience[2]
+	t := min(max((luma-0.08)/(0.2-0.08), 0), 1)
+	return 1 - t*t*(3-2*t)
+}
+
 // Opening is where a shelter's wall lets the distant light in: the stretch of its line from A to
 // B, from Bottom to Top over the shelter's floor.
 type Opening struct {

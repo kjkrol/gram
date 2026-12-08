@@ -82,6 +82,10 @@ func (b *Bodied) Card(way [3]float32, turn float32) (view, ways render.SpriteID,
 	return b.Views[k], b.Ways[k], false
 }
 
+// Steep is how steeply an eye must look down for the body's card to be the one from above: the
+// square of the slope past which it is (Card), 0 for never.
+func (b *Bodied) Steep() float32 { return b.steep }
+
 // eighths is the angle of (x, y) in eighths of a whole turn, 0 to 8 from x towards y, within a
 // two-hundredth of one: enough to pick a card's side by, where an arc tangent a card, thousands
 // of them in view, was a fifth of the frame's composing

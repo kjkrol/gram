@@ -16,6 +16,7 @@ import (
 // it.
 type Finder struct {
 	grid       grid.Grid
+	lattice    grid.Lattice // nil for a map's own cells: no step cuts a corner there
 	terrain    cell.Terrain
 	occupancy  cell.Occupancy
 	pacing     Pacing
@@ -27,9 +28,6 @@ type Finder struct {
 	fills      uint64
 	walks      uint64
 	expansions uint64
-	frontier   frontier
-	seeded     []uint32 // by ordinal, seeding where a fill's seed has yet to be reached
-	seeding    uint32
 	ways       ways   // nil: no ways run
 	built      built  // nil: nothing stands
 	lanes      lanes  // nil: no band narrows a step
@@ -79,6 +77,33 @@ type Finder struct {
 	// storey is met
 	floors    [][cell.Storeys]Storey
 	offFloors [cell.Storeys]Storey
+
+	// a map's own cells, whose storeys are stepped onto, along and off as their nodes lead
+	mapped grid.Mapped
+	// on a map's own cells, where a search sets off from and ends at (Placed)
+	placing placing
+	// whether the roads' cells lie over the ground's own (grid.Mapped's Overlaid)
+	overlaid bool
+}
+
+// kerbMost is how high a step from a cell to a neighbour on the ground's level stands at the
+// most, metres, where roads lie over the ground: a cutting's or an embankment's bank higher is
+// no way between a road and the ground
+const kerbMost = 1.2
+
+// banked reports whether the step from from to its i-th neighbour on the ground's level climbs
+// or drops past kerbMost
+func (p *Finder) banked(from cell.ID, i int) bool {
+	return p.overlaid && f32.Abs(p.mapped.Kerb(from, i)) > kerbMost
+}
+
+// placing is where a search on a map's own cells sets off from and ends at, its cells priced as
+// they are crossed (Placed); and the farthest any cell's outline lies from its middle, which the
+// estimate of what is left of a route is lessened by
+type placing struct {
+	on          bool
+	start, goal geom.Vec
+	reach       float64
 }
 
 // Level is which level of its goal cell a route ends on; a goal of one level takes any.
@@ -176,10 +201,14 @@ const (
 	goal = cell.Levels
 )
 
-// New is a Finder over grid that respects terrain, its pacing and occupancy. No step costs less
-// than its length, so the grid's Distance never overestimates.
-func New(grid grid.Grid, terrain cell.Terrain, pacing Pacing, occupancy cell.Occupancy) *Finder {
-	p := &Finder{grid: grid, terrain: terrain, occupancy: occupancy, span: grid.CellSpan()}
+// New is a Finder over g that respects terrain, its pacing and occupancy. No step costs less
+// than its length, so the grid's Distance never overestimates; on a map's own cells a placed
+// search's estimate (Placed) never does either.
+func New(g grid.Grid, terrain cell.Terrain, pacing Pacing, occupancy cell.Occupancy) *Finder {
+	p := &Finder{grid: g, terrain: terrain, occupancy: occupancy, span: g.CellSpan()}
+	p.lattice, _ = grid.LatticeOf(g)
+	p.mapped, _ = grid.MappedOf(g)
+	p.overlaid = p.mapped != nil && p.mapped.Overlaid()
 	p.paces(pacing)
 	p.ways, _ = terrain.(ways)
 	p.built, _ = terrain.(built)
@@ -190,11 +219,87 @@ func New(grid grid.Grid, terrain cell.Terrain, pacing Pacing, occupancy cell.Occ
 	p.cells, _ = terrain.(cellPassages)
 	p.plain = hpastar.NewSolver(graph.Implicit[cell.ID]{
 		Forward:   p.plainFrom,
-		Heuristic: grid.Distance,
+		Heuristic: p.estimate,
 		Index:     p.slot,
-		Size:      grid.CellCount() + 1,
+		Size:      g.CellCount() + 1,
 	}).Search()
 	return p
+}
+
+// Placed has the searches on a map's own cells whose roads lie over the ground's (Overlaid),
+// till it is called again, price each cell as it is crossed: from start in the first, to goal
+// in the last (zero, its middle), each other from where the walk came into it, straight where
+// the way keeps within the cell; off, from middle to middle again.
+func (p *Finder) Placed(start, goal geom.Vec, on bool) {
+	p.placing.on = on && p.mapped != nil && p.mapped.Overlaid()
+	p.placing.start, p.placing.goal = start, goal
+	if p.placing.on && p.placing.reach == 0 {
+		p.placing.reach = p.farthest()
+	}
+}
+
+// farthest is how far any cell's outline lies from its middle at the most, a map's own cells'
+func (p *Finder) farthest() float64 {
+	far := float32(0)
+	for o := range p.grid.CellCount() {
+		c := cell.ID(o)
+		mid := p.grid.CellCenter(c)
+		p.mapped.Rings(c, func(ring []geom.Vec) {
+			for _, v := range ring {
+				far = max(far, f32.Hypot(v.X-mid.X, v.Y-mid.Y))
+			}
+		})
+	}
+	return float64(far)
+}
+
+// estimate is what is left of a route from a to b at the least: the distance of their middles,
+// in a placed search from anywhere in a to the goal's place
+func (p *Finder) estimate(a, b cell.ID) float64 {
+	if !p.placing.on {
+		return p.grid.Distance(a, b)
+	}
+	d := p.grid.CellCenter(a).Sub(p.placing.goal)
+	return max(0, float64(f32.Hypot(d.X, d.Y))-p.placing.reach)
+}
+
+// entryOf is where a placed search came into from's cell, reached from prev: the start's place
+// at its start, where the walk across prev's cell leaves it into from's where prev was crossed
+// too, else from's middle; kept for the steps on from from's
+func (p *Finder) entryOf(from, prev node, rf *read) geom.Vec {
+	rf.entry = p.grid.CellCenter(from.c)
+	if from == prev {
+		rf.entry = p.placing.start
+	} else if rp := p.at(prev.c); prev.level == ground && rp.has&hasEntry != 0 &&
+		!p.storeyed(rp) {
+		for i := range p.grid.Degree(prev.c) {
+			if n, ok := p.grid.Toward(prev.c, i); ok && n == from.c {
+				rf.entry = p.mapped.Leaves(prev.c, rp.entry, i)
+				break
+			}
+		}
+	}
+	rf.has |= hasEntry
+	return rf.entry
+}
+
+// crossing is what crossing from's cell on level costs in a placed search, come into it at the
+// place at and left by its out-th neighbour's stretch into to, or to place where out is -1: its
+// kind's rate on the way, or the share the strategy gives a step out of it into to over a
+// relief; false where that refuses it
+func (p *Finder) crossing(from cell.ID, level uint8, at geom.Vec, out int, to cell.ID,
+	place geom.Vec) (float64, bool) {
+	length := float64(p.mapped.Across(from, at, out, place))
+	rf := p.at(from)
+	k := p.stepAt(rf, level)
+	if !p.sloped || k.graded {
+		return length * k.rate, true
+	}
+	share := p.pacing.Pace(from, to, p.kindOn(rf, level, false), cell.Level(level), p.domain)
+	if share <= 0 {
+		return 0, false
+	}
+	return length / share, true
 }
 
 // Reads has p search through terrain, pacing and, made WithLevels, levels from now on: the same
@@ -276,7 +381,7 @@ func (p *Finder) WithLevels(levels Levels) *Finder {
 	p.stepped = p.leveledFrom
 	p.leveled = hpastar.NewSolver(graph.Implicit[node]{
 		Forward:   p.stepped,
-		Heuristic: func(a, b node) float64 { return p.grid.Distance(a.c, b.c) },
+		Heuristic: func(a, b node) float64 { return p.estimate(a.c, b.c) },
 		Index:     p.nodeSlot,
 		Size:      cell.Levels*p.grid.CellCount() + 2,
 	}).Search()
@@ -289,7 +394,10 @@ func (p *Finder) WithLevels(levels Levels) *Finder {
 func (p *Finder) Price(from, to cell.ID, kind cell.Kind, level cell.Level, d cell.Domain) (float64,
 	bool) {
 	p.begin(d)
-	_, _, diagonal := p.grid.DiagonalNeighbors(from, to)
+	diagonal := false
+	if p.lattice != nil {
+		_, _, diagonal = p.lattice.DiagonalNeighbors(from, to)
+	}
 	return p.price(from, p.at(to), p.stepOn(to, kind, uint8(level)), uint8(level), diagonal)
 }
 
@@ -370,7 +478,11 @@ func (p *Finder) Find(
 	p.decks, p.storeys, p.entity = 0, 0, entity
 	p.begin(domain)
 	p.as(body)
+	if p.placing.on && p.placing.goal == (geom.Vec{}) {
+		p.placing.goal = p.grid.CellCenter(to)
+	}
 	if p.levels == nil {
+		p.goal = to
 		// the start, then as many steps as dst holds
 		if cap(p.path) < len(dst)+1 {
 			p.path = make([]cell.ID, len(dst)+1)
@@ -493,6 +605,12 @@ func (p *Finder) Steps(domain cell.Domain, body Body, from, to cell.ID) (onto ce
 	at := node{from, p.levelOf(rf, body)}
 	c := p.flanks(from, to)
 	for _, level := range p.levelsOf(rt) {
+		if p.mapped != nil && (at.level != ground || level != ground) {
+			if _, ok := p.storeyStep(at, rf, rt, level, body); ok {
+				return cell.Level(level), true
+			}
+			continue
+		}
 		if p.crosses(at, rf, rt, level, c.diagonal) && p.passes(at, rf, rt, level, body, c) &&
 			p.fits(from, to, level, body) && p.stepAt(rt, level).admits &&
 			p.paced(from, rt, level) && (!p.limited || p.within(at, rf, rt, level, body)) &&
@@ -520,7 +638,10 @@ type corner struct {
 }
 
 func (p *Finder) flanks(from, n cell.ID) corner {
-	c1, c2, diagonal := p.grid.DiagonalNeighbors(from, n)
+	if p.lattice == nil {
+		return corner{}
+	}
+	c1, c2, diagonal := p.lattice.DiagonalNeighbors(from, n)
 	if !diagonal {
 		return corner{}
 	}
@@ -530,7 +651,7 @@ func (p *Finder) flanks(from, n cell.ID) corner {
 // a step in direction i cuts a corner only where i leaves through one: the grid's
 // DiagonalNeighbors says no other step is diagonal
 func (p *Finder) cornerOf(from, n cell.ID, i int) corner {
-	if !p.grid.Corner(i) {
+	if p.lattice == nil || !p.lattice.Corner(i) {
 		return corner{}
 	}
 	return p.flanks(from, n)
@@ -545,9 +666,14 @@ func (p *Finder) plainFrom(from, prev cell.ID,
 	buf []graph.Transition[cell.ID]) []graph.Transition[cell.ID] {
 	p.expansions++
 	buf = buf[:0]
-	for i := range p.grid.Directions() {
+	var at geom.Vec
+	if p.placing.on {
+		at = p.entryOf(node{from, ground}, node{prev, ground}, p.at(from))
+	}
+	for i := range p.grid.Degree(from) {
 		n, ok := p.grid.Toward(from, i)
-		if !ok || n == prev || p.fenced(from, n, ground) || !p.fits(from, n, ground, p.body) {
+		if !ok || n == prev || p.fenced(from, n, ground) || !p.fits(from, n, ground, p.body) ||
+			p.banked(from, i) {
 			continue
 		}
 		rn := p.at(n)
@@ -562,6 +688,15 @@ func (p *Finder) plainFrom(from, prev cell.ID,
 			continue
 		}
 		cost, ok := p.price(from, rn, k, ground, c.diagonal)
+		if ok && p.placing.on {
+			cost, ok = p.crossing(from, ground, at, i, n, geom.Vec{})
+			// the goal's cell crossed to its place from where the walk comes into it
+			if last := 0.0; ok && n == p.goal {
+				last, ok = p.crossing(n, ground, p.mapped.Leaves(from, at, i), -1, n,
+					p.placing.goal)
+				cost += last
+			}
+		}
 		if !ok {
 			continue
 		}
@@ -576,9 +711,10 @@ func (p *Finder) plainSpanFrom(from, prev cell.ID,
 	buf []graph.Transition[cell.ID]) []graph.Transition[cell.ID] {
 	p.expansions++
 	buf = buf[:0]
-	for i := range p.grid.Directions() {
+	for i := range p.grid.Degree(from) {
 		n, ok := p.grid.Toward(from, i)
-		if !ok || n == prev || p.fenced(from, n, ground) || !p.fits(from, n, ground, p.body) {
+		if !ok || n == prev || p.fenced(from, n, ground) || !p.fits(from, n, ground, p.body) ||
+			p.banked(from, i) {
 			continue
 		}
 		rn := p.at(n)
@@ -609,20 +745,51 @@ func (p *Finder) leveledFrom(from, prev node,
 	if from.level == goal {
 		return buf
 	}
-	if from.c == p.goal && p.end.takes(from.level) {
-		buf = append(buf, graph.Transition[node]{To: node{p.goal, goal}})
-	}
 	rf := p.at(from.c)
-	for i := range p.grid.Directions() {
+	// on a map's own cells a placed search prices a cell of the ground with no storey as it is
+	// crossed from where it was come into; every other step from middle to middle, a crossed
+	// cell to its middle before it
+	crossed := p.placing.on && from.level == ground && !p.storeyed(rf)
+	var at geom.Vec
+	if crossed {
+		at = p.entryOf(from, prev, rf)
+	}
+	if from.c == p.goal && p.end.takes(from.level) {
+		var cost float64
+		ok := true
+		if crossed {
+			cost, ok = p.crossing(from.c, ground, at, -1, from.c, p.placing.goal)
+		}
+		if ok {
+			buf = append(buf, graph.Transition[node]{To: node{p.goal, goal}, Cost: cost})
+		}
+	}
+	for i := range p.grid.Degree(from.c) {
 		n, ok := p.grid.Toward(from.c, i)
-		if !ok || n == prev.c || p.blocked != nil && p.blocked(n) {
+		if !ok || p.blocked != nil && p.blocked(n) {
 			continue
 		}
 		rn := p.at(n)
 		c := p.cornerOf(from.c, n, i)
 		cut := c.diagonal && p.cutOff(c)
 		for _, level := range p.levelsOf(rn) {
-			if cost, ok := p.step(from, rf, rn, level, c, cut); ok {
+			// back the way it came is no step, another level of the cell it came from is: off
+			// a deck's cell's ground onto the road at its head, then up onto the deck
+			if n == prev.c && level == prev.level ||
+				level == ground && from.level == ground && p.banked(from.c, i) {
+				continue
+			}
+			cost, ok := p.step(from, rf, rn, level, c, cut)
+			switch {
+			case !ok || !crossed:
+			case level == ground && !p.storeyed(rn):
+				cost, ok = p.crossing(from.c, ground, at, i, n, geom.Vec{})
+			default:
+				var to float64
+				to, ok = p.crossing(from.c, ground, at, -1, n, p.grid.CellCenter(from.c))
+				cost += to
+			}
+			if ok {
 				buf = append(buf, graph.Transition[node]{To: node{n, level}, Cost: cost})
 			}
 		}
@@ -630,9 +797,15 @@ func (p *Finder) leveledFrom(from, prev node,
 	return buf
 }
 
+// storeyed reports whether r's cell has a storey making a level of it beside its ground
+func (p *Finder) storeyed(r *read) bool { return len(p.levelsOf(r)) > 1 }
+
 // step is what the step from from onto rn's cell on level costs, rf from's cell, c the corner
 // it cuts and cut whether that is cut off; false where the step is refused
 func (p *Finder) step(from node, rf, rn *read, level uint8, c corner, cut bool) (float64, bool) {
+	if p.mapped != nil && (from.level != ground || level != ground) {
+		return p.storeyStep(from, rf, rn, level, p.body)
+	}
 	if !p.occupancy.CanEnter(rn.c, cell.Level(level), p.entity, p.domain) ||
 		!p.crosses(from, rf, rn, level, c.diagonal) ||
 		cut && !p.along(from, rf, rn, level) ||
@@ -649,8 +822,8 @@ func (p *Finder) step(from node, rf, rn *read, level uint8, c corner, cut bool) 
 }
 
 // leveledInto is leveledFrom seen from where its steps end: the steps into to, each from the
-// node it is taken from and priced as leveledFrom prices it there, next's cell passed over as
-// leveledFrom passes over prev's; into the goal from its cell's levels a route may end on
+// node it is taken from and priced as leveledFrom prices it there, next passed over as
+// leveledFrom passes over prev; into the goal from its cell's levels a route may end on
 func (p *Finder) leveledInto(to, next node,
 	buf []graph.Transition[node]) []graph.Transition[node] {
 	buf = buf[:0]
@@ -669,13 +842,16 @@ func (p *Finder) leveledInto(to, next node,
 		return buf
 	}
 	rt := p.at(to.c)
-	for i := range p.grid.Directions() {
+	for i := range p.grid.Degree(to.c) {
 		n, ok := p.grid.Toward(to.c, i)
-		if !ok || n == next.c {
+		if !ok {
 			continue
 		}
 		in := p.stepsInto(to, rt, i, n)
 		for k := range in.count {
+			if n == next.c && in.levels[k] == next.level {
+				continue
+			}
 			buf = append(buf, graph.Transition[node]{To: node{n, in.levels[k]},
 				Cost: in.prices[k]})
 		}
@@ -695,9 +871,12 @@ type stepsIn struct {
 func (p *Finder) stepsInto(t node, rt *read, i int, n cell.ID) stepsIn {
 	var in stepsIn
 	rn := p.at(n)
-	c := p.cornerOf(n, t.c, p.grid.Opposite(i))
+	c := p.cornerOf(n, t.c, p.grid.Back(t.c, i))
 	cut := c.diagonal && p.cutOff(c)
 	for _, level := range p.levelsOf(rn) {
+		if level == ground && t.level == ground && p.banked(n, p.grid.Back(t.c, i)) {
+			continue
+		}
 		if price, ok := p.step(node{n, level}, rn, rt, t.level, c, cut); ok {
 			in.levels[in.count], in.prices[in.count] = level, price
 			in.count++
@@ -706,23 +885,30 @@ func (p *Finder) stepsInto(t node, rt *read, i int, n cell.ID) stepsIn {
 	return in
 }
 
-// a band narrower than the body across a step along it on level keeps it from stepping; the
+// a band narrower than the body across a step along it on level keeps it from stepping, and
+// so does a passage between a map's own cells narrower than it, but as squeezes has it; the
 // cells round a body bigger than a cell are its footprint's to take
 func (p *Finder) fits(from, n cell.ID, level uint8, body Body) bool {
-	if p.lanes == nil || body.Size == (geom.Vec{}) {
+	if body.Size == (geom.Vec{}) || p.lanes == nil && p.lattice != nil {
 		return true
 	}
-	lane := p.lanes.Lane(from, n, p.domain, cell.Level(level))
+	lane := p.laneOf(from, n, level)
 	return f32.IsInf(lane, 1) || p.fitsLane(lane, from, n, body)
 }
 
-// laneOf is how wide a body may be across the step from from to n on level: +Inf where no band
-// narrows it
+// laneOf is how wide a body may be across the step from from to n on level: the narrower of a
+// band along it and the passage the grid tells, +Inf where neither narrows it
 func (p *Finder) laneOf(from, n cell.ID, level uint8) float32 {
-	if p.lanes == nil {
-		return f32.Inf(1)
+	lane := f32.Inf(1)
+	if p.lanes != nil {
+		lane = p.lanes.Lane(from, n, p.domain, cell.Level(level))
 	}
-	return p.lanes.Lane(from, n, p.domain, cell.Level(level))
+	if p.lattice == nil { // a lattice's passages have no bound
+		if way, ok := grid.Way(p.grid, from, n); ok {
+			lane = min(lane, p.grid.PassageWidth(from, way))
+		}
+	}
+	return lane
 }
 
 // fitsLane is fits with the step's lane read
@@ -734,8 +920,34 @@ func (p *Finder) fitsLane(lane float32, from, n cell.ID, body Body) bool {
 	if !ok {
 		return true
 	}
-	return breadth(p.grid.Step(way), body.Size) <= lane
+	if p.lattice == nil {
+		return p.squeezes(from, way, lane, body)
+	}
+	return breadth(p.grid.StepOf(from, way), body.Size) <= lane
 }
+
+// squeezes says whether body passes from from to its way-th neighbour through a passage lane
+// wide: no wider along the edge the two share than it, or, where it is, a point among them, as
+// a lattice takes a slantwise step: only where every cell it lies over as it passes the
+// passage's middle takes it
+func (p *Finder) squeezes(from cell.ID, way int, lane float32, body Body) bool {
+	a, b := p.grid.Portal(from, way)
+	if lane > 0 && breadth(geom.NewVec(a.Y-b.Y, b.X-a.X), body.Size) <= lane {
+		return true
+	}
+	mid := geom.NewVec((a.X+b.X)/2, (a.Y+b.Y)/2)
+	half := geom.NewVec(body.Size.X/2, body.Size.Y/2)
+	for _, d := range squeezed {
+		c, ok := p.grid.CellAt(geom.NewVec(mid.X+d.X*half.X, mid.Y+d.Y*half.Y))
+		if !ok || !p.enterable(p.at(c)) || p.blocked != nil && p.blocked(c) {
+			return false
+		}
+	}
+	return true
+}
+
+// the places of a body's box, its middle and corners, by halves of its size from the middle
+var squeezed = [...]geom.Vec{{}, {X: -1, Y: -1}, {X: 1, Y: -1}, {X: 1, Y: 1}, {X: -1, Y: 1}}
 
 // breadth is how wide a box of size is across a step along s
 func breadth(s, size geom.Vec) float32 {
@@ -810,6 +1022,9 @@ func (p *Finder) levelOf(r *read, body Body) uint8 {
 	if p.storeysOf(r); r.levels == 0 {
 		return ground
 	}
+	if p.mapped != nil {
+		return p.held(r)
+	}
 	level, best := ground, f32.Inf(-1)
 	floors := p.floorsOf(r.c)
 	for s := range uint8(cell.Storeys) {
@@ -870,6 +1085,10 @@ func (p *Finder) passes(from node, rf, rn *read, level uint8, body Body, c corne
 // mouthed says whether a sunk storey of r's cell runs out towards n's and ends there: the way
 // between them on the ground lies down its mouth
 func (p *Finder) mouthed(r, n *read) bool {
+	// a map's tube is entered by its nodes alone, the ground over it walked as any
+	if p.mapped != nil {
+		return false
+	}
 	if p.storeysOf(r); r.sunk == 0 || p.built == nil {
 		return false
 	}
@@ -893,6 +1112,10 @@ func (p *Finder) heightAt(from, n cell.ID, r *read, level uint8) float32 {
 // the ground is read along the part of the step walked on it: before the edge it steps onto a
 // deck at, past the one it steps off at
 func (p *Finder) underway(from node, rf, rn *read, level uint8, body Body, c corner) bool {
+	// a map's own cells keep no headroom under a deck: their walk is no straight line
+	if p.mapped != nil {
+		return true
+	}
 	if !p.raised(rf) && !p.raised(rn) && !(c.diagonal && (p.raised(c.r1) || p.raised(c.r2))) {
 		return true
 	}
@@ -1019,3 +1242,50 @@ func (p *Finder) Snap(domain cell.Domain, body Body, from cell.ID,
 
 // a walk off the cells crosses any of them
 func anyCell(cell.ID) bool { return true }
+
+// storeyStep is step over a map's own cells where either end is a storey: only as a storey's
+// node leads, as wide as its ways, priced by the walk StoreyLeg tells and paced as any step
+func (p *Finder) storeyStep(from node, rf, rn *read, level uint8, body Body) (float64, bool) {
+	i, ok := grid.Way(p.grid, from.c, rn.c)
+	if !ok {
+		return 0, false
+	}
+	length, _, width, ok := p.mapped.StoreyLeg(from.c, from.level, i, level)
+	if !ok || !p.occupancy.CanEnter(rn.c, cell.Level(level), p.entity, p.domain) ||
+		!p.roomy(rn, level, &body) ||
+		body.Size != (geom.Vec{}) && breadth(p.grid.StepOf(from.c, i), body.Size) > width ||
+		p.limited && !p.within(from, rf, rn, level, body) {
+		return 0, false
+	}
+	k := p.stepAt(rn, level)
+	if !k.admits {
+		return 0, false
+	}
+	if !p.sloped || k.graded {
+		return float64(length) * k.rate, true
+	}
+	share := p.pacing.Pace(from.c, rn.c, p.kindOn(rn, level, false), cell.Level(level), p.domain)
+	if share <= 0 {
+		return 0, false
+	}
+	return float64(length) / share, true
+}
+
+// held is the level of r's cell the entity searched for holds it on as the board keeps it,
+// where a storey of its carries its domain; else its ground
+func (p *Finder) held(r *read) uint8 {
+	h, ok := p.levels.(heldOn)
+	if !ok {
+		return ground
+	}
+	if on, ok := h.Held(p.entity, r.c); ok && on != cell.OnGround && p.has(r, uint8(on)) {
+		return uint8(on)
+	}
+	return ground
+}
+
+// heldOn tells the level an entity holds a cell on, as the board's occupancy keeps it, whatever
+// occupancy a search reads
+type heldOn interface {
+	Held(entity uid.UID64, c cell.ID) (cell.Level, bool)
+}

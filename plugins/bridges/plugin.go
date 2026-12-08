@@ -14,6 +14,7 @@ import (
 	"github.com/kjkrol/gram/plugin"
 	"github.com/kjkrol/gram/plugins/board"
 	"github.com/kjkrol/gram/plugins/board/cell"
+	"github.com/kjkrol/gram/plugins/board/grid"
 	"github.com/kjkrol/gram/plugins/board/ground"
 	"github.com/kjkrol/gram/plugins/bridges/site"
 	"github.com/kjkrol/gram/plugins/world"
@@ -129,7 +130,7 @@ type laid struct {
 
 // parts is the bridge b of the kind t over g: its handle, and its pieces of deck and its piers
 func (p *Plugin) parts(t Type, b site.Bridge, g *boardGround) (kind.Entry, []kind.Entry) {
-	gr := g.Grid()
+	gr, _ := grid.LatticeOf(g.Grid())
 	step := gr.Step(b.Way)
 	length := f32.Hypot(step.X, step.Y)
 	dir := geom.NewVec(step.X/length, step.Y/length)
@@ -192,7 +193,8 @@ func (p *Plugin) build(o Order) {
 	if rules.Heights && p.shaper != nil {
 		for _, h := range []cell.ID{plan.From, plan.To} {
 			if !p.shaper.Flatten(h, plan.Deck) {
-				x, y, _ := g.Grid().Coords(h)
+				l, _ := grid.LatticeOf(g.Grid())
+				x, y, _ := l.Coords(h)
 				log.Printf("bridges: not built: the head at [%d, %d] could not be levelled "+
 					"without breaking a road", x, y)
 				return

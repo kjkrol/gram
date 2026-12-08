@@ -1,0 +1,15 @@
+# A made-up level 592 m a side for the roads off the ground: a residential road west to east,
+# crossed by a secondary on a bridge over it and by another in a tunnel under it. The heights
+# are roads/site's testdata/funchal's, a made-up plane rising north; the road table a game's
+# numbers for the test alone.
+size: [592, 592]
+heights:
+  file: heights.png
+  pixel: 16
+  lowest: 0
+  step: 0.01
+features: features.geojson
+corner: 5
+roads:
+  secondary: {lanes: 2, lane: 3, walk: 2, kerb: 0.12, verge: 1.5}
+  residential: {lanes: 2, lane: 3, walk: 2, kerb: 0.12, verge: 1.5}

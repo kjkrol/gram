@@ -1,16 +1,20 @@
 package mapfile
 
 import (
+	"maps"
 	"math"
 	"sort"
 
 	"github.com/kjkrol/aabbworld/geom"
 )
 
-// Road is a road's middle line from one meeting or end to the next, of one highway.
+// Road is a road's middle line from one meeting or end to the next, of one highway and the
+// same tags all along.
 type Road struct {
 	Highway string
-	Path    []geom.Vec
+	// Tags is what its lines tell of the road, of the tags Keys names.
+	Tags map[string]string
+	Path []geom.Vec
 }
 
 // Meeting is where three or more roads end: the ways they leave it, in the order that turns
@@ -27,20 +31,33 @@ func nodeOf(v geom.Vec) node {
 	return node{int32(math.Round(float64(v.X) * 100)), int32(math.Round(float64(v.Y) * 100))}
 }
 
-// Network is the level's lines tagged highway as roads and the meetings they end at: a line
-// cut where another shares a point within it, two of one highway joined where they alone end.
-func (l *File) Network() ([]Road, []Meeting) {
+// Network is the level's roads and pedestrian streets and the meetings they end at: a line
+// cut where another shares a point within it, two alike joined where they alone end.
+func (l *File) Network() ([]Road, []Meeting) { return network(l.Features) }
+
+// NetworkAt is Network of what lies on the level at a tier of the tiles, read as it is asked.
+func (l *File) NetworkAt(tier int) ([]Road, []Meeting, error) {
+	all, err := l.Within(geom.NewAABB(geom.NewVec(0, 0), geom.NewVec(l.Width, l.Height)), tier)
+	if err != nil {
+		return nil, nil, err
+	}
+	roads, meetings := network(all)
+	return roads, meetings, nil
+}
+
+func network(features []Feature) ([]Road, []Meeting) {
 	type piece struct {
 		highway string
+		tags    map[string]string
 		path    []geom.Vec
 	}
 	uses := map[node]int{}
 	var lines []piece
-	for _, f := range l.Features {
-		if f.Shape != Line || f.Tags["highway"] == "" {
+	for _, f := range features {
+		if k := f.Kind(); k != Roadway && k != Pedestrian {
 			continue
 		}
-		lines = append(lines, piece{f.Tags["highway"], f.Path})
+		lines = append(lines, piece{f.Tags["highway"], kept(f.Tags), f.Path})
 		for _, v := range f.Path {
 			uses[nodeOf(v)]++
 		}
@@ -50,7 +67,7 @@ func (l *File) Network() ([]Road, []Meeting) {
 		from := 0
 		for k := 1; k < len(line.path); k++ {
 			if k == len(line.path)-1 || uses[nodeOf(line.path[k])] > 1 {
-				cut = append(cut, piece{line.highway, line.path[from : k+1]})
+				cut = append(cut, piece{line.highway, line.tags, line.path[from : k+1]})
 				from = k
 			}
 		}
@@ -72,7 +89,8 @@ func (l *File) Network() ([]Road, []Meeting) {
 	gone := make([]bool, len(cut))
 	for _, n := range at {
 		two := ends[n]
-		if len(two) != 2 || two[0] == two[1] || cut[two[0]].highway != cut[two[1]].highway {
+		if len(two) != 2 || two[0] == two[1] || cut[two[0]].highway != cut[two[1]].highway ||
+			!maps.Equal(cut[two[0]].tags, cut[two[1]].tags) {
 			continue
 		}
 		a, b := cut[two[0]].path, cut[two[1]].path
@@ -95,7 +113,7 @@ func (l *File) Network() ([]Road, []Meeting) {
 	var roads []Road
 	for i, p := range cut {
 		if !gone[i] {
-			roads = append(roads, Road{Highway: p.highway, Path: p.path})
+			roads = append(roads, Road{Highway: p.highway, Tags: p.tags, Path: p.path})
 		}
 	}
 	type arm struct {

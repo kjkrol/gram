@@ -4,23 +4,7 @@
 // as many a row as the sheet is wide; the header's pixel k - 1 holds tile k's cells over
 // acrossScale. U.DetailPx is 0 without any.
 
-const detailPitch = 2.0;
 const acrossScale = 16.0;
-// pixels a cell spans on the screen below which the detail has faded out, and from which it is
-// whole: a tile's texels would shimmer with no mipmaps, so the ground falls back to its colour
-const detailFar = 14.0;
-const detailNear = 40.0;
-// how many cells across a tile the two are meant for
-const detailWhole = 3.0;
-
-// detailTile is the tile k's pixels (its top-left, inside the border) in GroundDetail.
-fn detailTile(k: f32) -> vec2<f32> {
-    let pitch = U.DetailPx + detailPitch;
-    let cols = floor(f32(textureDimensions(GroundDetail).x) / pitch);
-    let col = k - floor(k / cols) * cols;
-    let row = floor(k / cols);
-    return vec2<f32>(col * pitch + 1.0, 1.0 + row * pitch + 1.0);
-}
 
 // detailAcross is how many cells tile k spans (k from 1), from the header.
 fn detailAcross(k: f32) -> f32 {

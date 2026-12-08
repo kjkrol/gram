@@ -1,6 +1,7 @@
 package board
 
 import (
+	"encoding/binary"
 	"fmt"
 	"log"
 	"reflect"
@@ -39,6 +40,15 @@ import (
 type Resources struct {
 	Render   *look.RenderState
 	Settings Settings
+	Laid     Laid
+}
+
+// Laid is what a level laid over a grid a map laid holds beyond its cells, saved with the game:
+// the kind of cell each of the map's kinds of cell is and each kind of its ground is drawn as,
+// by the map maker's number.
+type Laid struct {
+	Board    map[uint8]string
+	Surfaces map[uint8]string
 }
 
 // Plugin wires a Board into a Game; it depends on world, and hands collision its solid ground.
@@ -69,6 +79,7 @@ type Plugin struct {
 	holds       command.Queue[Holds]
 	holdsView   *occupancy.View
 	kept        *plugin.Kept[Settings]
+	laid        *plugin.Kept[Laid]
 	bridges     Bridges
 	cellOf      map[string]func(row any) cell.ID
 	unitKinds   []UnitKind
@@ -103,6 +114,7 @@ func NewPlugin(g grid.Grid, occupancy cell.Occupancy, worldPlugin *world.Plugin)
 	}
 	p.Res.Settings.Grid = true
 	p.kept = plugin.Keep(&p.Res.Settings)
+	p.laid = plugin.Keep(&p.Res.Laid)
 	p.Self = world.NewSelf(worldPlugin, p)
 	p.kinds.Guard = func(name string) {
 		if err := worldPlugin.InSection(fmt.Sprintf("cell kind %q defined", name),
@@ -135,8 +147,12 @@ func NewPlugin(g grid.Grid, occupancy cell.Occupancy, worldPlugin *world.Plugin)
 		WithSeen(worldPlugin.Read(0).ViewFor).
 		WithLights(worldPlugin.Read(0).Lights).
 		WithSheet(worldPlugin.Read(0).Sheet)
-	worldPlugin.Sheets()
+	// the tiles lay the sheets of what stands from L4, and tiles lie on a lattice alone
+	if _, lattice := grid.ShapeOf(g); lattice {
+		worldPlugin.Sheets()
+	}
 	p.holdsView = p.newHoldsView()
+	p.board.occupancy = occupancy
 	return p
 }
 
@@ -264,15 +280,53 @@ func (p *Plugin) keepBridges() {
 // EventHandler is nil: the board handles no input of its own.
 func (p *Plugin) EventHandler() control.EventHandler { return nil }
 
-// Serializable is the board's Settings, kept whole; the terrain is the cells' entities, saved
-// with the ECS.
-func (p *Plugin) Serializable() plugin.Serializable { return p.kept }
+// Serializable is the board's Settings and what a level laid of a map's cells holds besides
+// them, each kept whole, and the number of the cells of a grid a map laid; the terrain is the
+// cells' entities, saved with the ECS. A game saved over other cells is refused as it is read.
+func (p *Plugin) Serializable() plugin.Serializable { return saved{p} }
 
-// Restore takes the Settings loaded and shows what they say.
+// Restore takes the Settings loaded and shows what they say, and what the level laid.
 func (p *Plugin) Restore() {
 	p.kept.Restore()
+	p.laid.Restore()
 	p.write.ShowGrid(p.Res.Settings.Grid)
 	p.write.ShowHolds(p.Res.Settings.Holds)
+}
+
+// saved is the board's part of a save
+type saved struct{ p *Plugin }
+
+func (s saved) Persisted() []any {
+	return append(append(s.p.kept.Persisted(), s.p.laid.Persisted()...), &geometry{s.p})
+}
+
+// geometry is the number of the cells a game is saved over (grid.Mapped.Geometry), none on a
+// grid no map laid
+type geometry struct{ p *Plugin }
+
+func (g *geometry) own() uint64 {
+	if m, ok := g.p.board.Grid.(grid.Mapped); ok {
+		return m.Geometry()
+	}
+	return 0
+}
+
+func (g *geometry) GobEncode() ([]byte, error) {
+	return binary.AppendUvarint(nil, g.own()), nil
+}
+
+// GobDecode refuses a game saved over other cells than the grid's, reading their number alone.
+func (g *geometry) GobDecode(b []byte) error {
+	was, n := binary.Uvarint(b)
+	if n <= 0 {
+		return fmt.Errorf("board: the save tells no number of its cells")
+	}
+	if own := g.own(); was != own {
+		return fmt.Errorf("board: the game was saved over other cells (their number %016x) "+
+			"than the level's (%016x): a level written anew is played from its start", was,
+			own)
+	}
+	return nil
 }
 
 // WithMap has the board drawn and priced by m in place of the simple map. Call before Use.
@@ -425,9 +479,14 @@ func (p *Plugin) WithMotion(m *motion.Plugin, mobility cell.Mobility) *Plugin {
 	return p
 }
 
-// WithCollision makes the board's Solid cells the solid ground c pushes colliders out of; call
-// before Use.
+// WithCollision makes the board's Solid cells the solid ground c pushes colliders out of; a board
+// of a map's own cells gives c no cells, collision does not stand on them, but its storeys'
+// railings and tubes' walls. Call before Use.
 func (p *Plugin) WithCollision(c *collision.Plugin) *Plugin {
-	c.WithField(p.board.field)
+	if _, ok := grid.LatticeOf(p.board.Grid); ok {
+		c.WithField(p.board.field)
+	} else if _, ok := grid.MappedOf(p.board.Grid); ok {
+		c.WithField(p.board.field.Walled())
+	}
 	return p
 }

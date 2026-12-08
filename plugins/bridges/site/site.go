@@ -57,7 +57,10 @@ type Bridge struct {
 // Plan is the bridge from the head from to the head to with its deck at deck, or a Refusal
 // saying why none may stand there.
 func Plan(g Ground, r Rules, from, to cell.ID, deck float32) (Bridge, error) {
-	gr := g.Grid()
+	gr, ok := grid.LatticeOf(g.Grid())
+	if !ok {
+		return Bridge{}, refusal(g.Grid(), from, offLattice)
+	}
 	b := Bridge{From: from, To: to, Deck: deck}
 	way, spans, err := Line(gr, from, to, r.Longest)
 	if err != nil {
@@ -120,7 +123,7 @@ func Plan(g Ground, r Rules, from, to cell.ID, deck float32) (Bridge, error) {
 		} else {
 			crosses = crosses || wet || !g.Takes(s)
 		}
-		if err := under(g, r, s, way, deck, buf); err != nil {
+		if err := under(g, gr, r, s, way, deck, buf); err != nil {
 			return Bridge{}, err
 		}
 	}
@@ -133,7 +136,7 @@ func Plan(g Ground, r Rules, from, to cell.ID, deck float32) (Bridge, error) {
 	}
 	if r.Heights {
 		for _, h := range [2]cell.ID{from, to} {
-			if err := level(g, r, h, deck); err != nil {
+			if err := level(g, gr, r, h, deck); err != nil {
 				return Bridge{}, err
 			}
 		}
@@ -156,7 +159,11 @@ func Piers(g grid.Grid, spans []cell.ID) []geom.Vec {
 
 // Line is the way a bridge from the head from runs to the head to and the cells it spans, or
 // why it runs no way; longest cells between at most.
-func Line(g grid.Grid, from, to cell.ID, longest int) (int, []cell.ID, error) {
+func Line(gr grid.Grid, from, to cell.ID, longest int) (int, []cell.ID, error) {
+	g, ok := grid.LatticeOf(gr)
+	if !ok {
+		return 0, nil, refusal(gr, from, offLattice)
+	}
 	if from == to {
 		return 0, nil, refusal(g, from, "begins and ends on one cell")
 	}
@@ -192,20 +199,19 @@ func Line(g grid.Grid, from, to cell.ID, longest int) (int, []cell.ID, error) {
 	return 0, nil, refusal(g, to, "lies off every line from the other head")
 }
 
-func level(g Ground, r Rules, h cell.ID, deck float32) error {
+func level(g Ground, gr grid.Lattice, r Rules, h cell.ID, deck float32) error {
 	var buf [6]float32
 	for _, v := range g.Heights(h, buf[:0]) {
 		if d := f32.Abs(v - deck); d > r.Reshape+1e-6*max(1, f32.Abs(deck)) {
-			return refusal(g.Grid(), h, "a head's ground lies %.1f off the deck, %.1f at most", d,
+			return refusal(gr, h, "a head's ground lies %.1f off the deck, %.1f at most", d,
 				r.Reshape)
 		}
 	}
-	return roads(g, h, deck)
+	return roads(g, gr, h, deck)
 }
 
 // roads refuses levelling h where a road beside it would lie as Transport Tycoon would not lay it.
-func roads(g Ground, h cell.ID, deck float32) error {
-	gr := g.Grid()
+func roads(g Ground, gr grid.Lattice, h cell.ID, deck float32) error {
 	moved := gr.CellOutline(h, nil)
 	var outline []geom.Vec
 	for i := range gr.Directions() {
@@ -232,8 +238,8 @@ func roads(g Ground, h cell.ID, deck float32) error {
 	return nil
 }
 
-func under(g Ground, r Rules, s cell.ID, way int, deck float32, heights []float32) error {
-	gr := g.Grid()
+func under(g Ground, gr grid.Lattice, r Rules, s cell.ID, way int, deck float32,
+	heights []float32) error {
 	links := g.Road(s)
 	if links == 0 {
 		return nil
@@ -278,7 +284,7 @@ func on(p geom.Vec, ends []geom.Vec, run float32) bool {
 	})
 }
 
-func square(g grid.Grid, a, b int) bool {
+func square(g grid.Lattice, a, b int) bool {
 	sa, sb := g.Step(a), g.Step(b)
 	dot := sa.X*sb.X + sa.Y*sb.Y
 	return f32.Abs(dot) <= f32.Eps(1)*f32.Hypot(sa.X, sa.Y)*f32.Hypot(sb.X, sb.Y)
@@ -296,9 +302,16 @@ type Refusal struct {
 func (r *Refusal) Why() string { return fmt.Sprintf(r.why, r.args...) }
 
 func (r *Refusal) Error() string {
-	x, y, _ := r.g.Coords(r.At)
+	l, ok := grid.LatticeOf(r.g)
+	if !ok {
+		return fmt.Sprintf("the bridge at the cell %d %s", r.At, r.Why())
+	}
+	x, y, _ := l.Coords(r.At)
 	return fmt.Sprintf("the bridge at [%d, %d] %s", x, y, r.Why())
 }
+
+// offLattice is the refusal of a bridge over a map's own cells, which lie in no lines
+const offLattice = "stands over a map's own cells: a bridge stands on a lattice alone"
 
 func refusal(g grid.Grid, c cell.ID, why string, args ...any) *Refusal {
 	return &Refusal{At: c, why: why, args: args, g: g}

@@ -20,7 +20,8 @@ type Map interface {
 	// with height, its kind's, standing on them, and of its ground; zero on a flat map.
 	Top(c cell.ID, height float32) (corners [4]float32, level float32)
 	// Rise is how steep the step from one cell to its neighbour is: the ground's rise between
-	// their middles over the run, negative downhill; 0 on a flat map.
+	// their middles over the run, negative downhill; 0 on a flat map. Over a map's own cells in
+	// relief the board prices the grid's own, the steeper of a step's two legs.
 	Rise(from, to cell.ID) float64
 }
 
@@ -42,7 +43,7 @@ func (m readMap) Top(c cell.ID) (corners [4]float32, level float32) {
 	return m.r.b.mapping.Top(c, m.r.Kind(c).Height)
 }
 
-func (m readMap) Rise(from, to cell.ID) float64 { return m.r.b.mapping.Rise(from, to) }
+func (m readMap) Rise(from, to cell.ID) float64 { return m.r.groundRise(from, to) }
 
 type simpleMap struct {
 	look     look.Look

@@ -73,7 +73,12 @@ Madeira at 100 m a cell, gram's own examples till v0.22.0.
   topography and motion/expanse have them): the supervisor runs once a tick after the clock,
   before the views. Per observer camera (`sector.Observers`, the cameras' but a `Whole` one's or
   a minimap's) it holds a level a sector from `lod.Ladder.At(camera.ScaleShown(nearest point),
-  distance from camera.Viewpoint)`, wrap-aware (`Grid.Nearest`), coarser than a level past its
+  distance from camera.Viewpoint)`, the nearest point on the world's ground (`Write.SetGround`)
+  for a camera whose lines of sight converge (`sectors_ground.go`, 2026-11-28: read at the
+  sectors' corners, all once and then 64 a tick in turn, the height leaning between them; at sea
+  level a perspective over high ground held its picture a level or more too coarse and unfolded
+  no tree; a still row holds again only the sectors round a corner whose ground moved, so a kept
+  row stays a whole hold's), wrap-aware (`Grid.Nearest`), coarser than a level past its
   `Ladder.Rings[level]` (`m/rings`, 2026-11-08; widened with the Sight by the camera's), finer
   at once and coarser only past `Ladder.Hold`'s hysteresis (a threshold by 10%, the Sight and
   the rings by half a sector), and no finer than Strategic where `cam.Visible` shows no part of
@@ -134,8 +139,10 @@ Madeira at 100 m a cell, gram's own examples till v0.22.0.
   off the picture or past the sight; the tick never sees the shift. Behind the eye `ScaleAt`
   gives the scale of a point as far before it (`camera.InFront` says which side).
 - The sheets of what stands (`sheet.go`, `sheet_gpu.go`, 2026-11-05; `Plugin.Sheets`, asked once
-  by a ground's renderer in its constructor: the topography's and the board's; a world none asks
-  photographs nothing and records L4–L5 figures as blobs): `world.Fixed`, a zero-size tag goke
+  by a ground's renderer that lays them in its constructor: the topography's on a lattice and the
+  board's tiles, laid on a lattice alone; a level's meshes ask none, 2026-11-28: opened for them,
+  every field was previewed for sheets nothing drew; a world none asks photographs nothing and
+  records L4–L5 figures as blobs): `world.Fixed`, a zero-size tag goke
   refuses as a `Comp` (read it `OptComp[Fixed].Present` or `Include`), marks a kind standing for
   good: the board's `StandingTemplate` gives it (so `NewEntities` kinds and bridge decks carry it),
   bridge piers get it in their `Define`, units and `SpawnPart` never. Over the whole world lie two
@@ -228,7 +235,12 @@ Madeira at 100 m a cell, gram's own examples till v0.22.0.
   bannered unit at its real place; only `Select` knows banners.
 - Aggregates (`wholes.go`, 2026-11-04): `Aggregate`, `Field{Size}`, `PartOf`; the `wholes` system
   (after the moments', `lod.Steady`) reads each aggregate's level at its centre (`levelAt`, not the
-  mark swaps: a spawn mid-tick has no mark yet), keeps a world-made `stretch` entity per unfolded
+  mark swaps: a spawn mid-tick has no mark yet), walks a field only where something may come of
+  it (`findFields`, 2026-11-28: a block of fields marked L6, or L4–L5 with no sheets, is passed
+  over but for its fields covering a sector besides their own, kept by the block's ids, archetype
+  and `TableVer`, and for a field of a stretch standing; trap: a box laid round a centre in
+  float32 spills an ulp into the next sector, so the spread ones are kept by place, not by
+  block), keeps a world-made `stretch` entity per unfolded
   (aggregate, sector) with the fold's due time (saved; `Unfold`'s subject, which is how
   `SpawnPart{At}` finds the sector's `Box`), tells `Folding` to the parts whose centre lies in the
   sector, moves a point aggregate to its parts' centroid before `Fold` (`gather`, the space's runs
@@ -243,7 +255,9 @@ Madeira at 100 m a cell, gram's own examples till v0.22.0.
   a time and weighs its rim alone. `Unfolded` (first Unfold → the step after the last Fold): a point
   aggregate publishes no record while it carries it, a field is published as one record per covered
   sector (`renderer.covers`), each at its own sector's level, none for an unfolded sector nor for
-  one whose stretch is `Folded` till its parts are gone (the stretch outlives the Fold one step).
+  one every view seeing it sees at a level its look declares `Nothing` at (2026-11-28: a field
+  drawing nothing far off cost a record a frame) nor for one whose stretch is `Folded` till its
+  parts are gone (the stretch outlives the Fold one step).
   `Keen`/`Calm` commands are carried in the despawn system. **goke's `Query.Seek` ignores a query's
   Exclude and tag filters**: what a Seek must leave out is read as an optional column (the minimap's
   marks, the keeping's release).
@@ -317,11 +331,26 @@ Madeira at 100 m a cell, gram's own examples till v0.22.0.
   it unchanged; the board still knows no bridge. A square board asks the map's heights at its
   corners alone, as a relief in numbers answers: bilinear between them, a cell graded level
   was level to a float's last bit only by luck, and a deck at its head's level sank under it.
+- **A map in files is OpenStreetMap's as it is** (2026-11-24): a feature's `Kind` comes of its
+  tags and shape, the roads of the network are the roadways and the pedestrian streets, and a
+  way to walk is no road: pavement lines and crossings share the roads' points, and laid as
+  roads they cut them at every crossing and broke the junctions (the mosaic's proof, its
+  first try). A road carries its lines' tags of the closed list (`mapfile.Keys`), and two
+  lines are joined only of the same tags, as two sections of a road are two roads.
 - What draws reads the cells as published (`Read.Drawn`, `Read.DrawnHeights`), a cell copied
   where its version differs.
-- `grid.Grid` knows its own directions; nobody else writes a table, a bit or a vector of them.
-  Bit i of a `cell.Links` is direction i. A hot loop walks `Directions()` with `Toward`, which
-  allocates nothing and beats `Neighbors` on both grids; `Neighbors` is for the rare callers.
+- `grid.Grid` knows its own neighbours; nobody else writes a table, a bit or a vector of them.
+  Bit i of a `cell.Links` is a cell's i-th neighbour (32 bits, W4). A hot loop walks
+  `Degree(c)` with `Toward`, which allocates nothing and beats `Neighbors` on every grid;
+  `Neighbors` is for the rare callers. Machinery that walks neighbours speaks the core alone
+  (`Degree`, `Toward`, `Back`: which of its neighbour's own a cell is, never `Opposite`,
+  `StepOf`, `Portal`); what is a lattice's by nature (the tools and their `site` planners, a
+  band's straight run, corner cutting and `DiagonalNeighbors`, footprints, the relief's corners,
+  the painter, HPA*'s layout on `Coords`) takes `grid.LatticeOf` once where it is made and does
+  nothing, or refuses, without one. `LatticeOf` asks a wrapping grid (`BoardRead`, the drawn
+  board) for its own through `Lattice()`: a bare assertion on `*BoardRead` is false, and the
+  finder fed one cut no corner. On a lattice the core's numbers are the directions' own, so
+  the same routes (`TestRoutes_AsPinned`).
 - **How fast a unit goes is the game's `cell.Mobility`** (the user's design, 2026-10-28): a
   step's share of top speed in [0, 1], 0 refusing it, 1 full speed and nothing faster, factors
   multiplying, neutral 1. Given beside motion (`WithMotion(m, mobility)`; `NewUnits` panics
@@ -403,6 +432,82 @@ Madeira at 100 m a cell, gram's own examples till v0.22.0.
   line); one broken later is not built, said in the log.
 - Occupancy: every unit holds the cell it stands on, on its level (a walker on a deck and one
   under it share a cell); one mid-step holds both cells and is left to navigation.
+- **A board over a map's cells** (`grid.DefaultGrids.Mosaic`, 2026-11-26, stage W1b): the
+  grid is the level's cells read whole at the start (the island's 407 342, 14 M corners: about
+  1.1 s on eight cores, ~180 MB), every cell an entity at Setup as on a square board; a cell's
+  middle is the level's (stage W6a: halfway along a strip's line, else its outline's deepest
+  place; the anchor, the cell's westmost point, stays its identity in the files alone: at a
+  strip's end, up to 400 m from its other), `CellAt` a square of 32 m of the index then the
+  outline (a place on an edge two share is the cell a ray across leaves it in, so none is in
+  two), `CellSpan` the index's side; since W4 its neighbours are the level's, in the level's
+  order (`Back` from an index built as it is read, `StepOf` middle to middle, `Portal` as
+  kept). A portal is the
+  longest stretch both outlines share, worked out of the two rings alone, never by probing the
+  plane across an edge's middle (a run's last edge reached past the border, 260 m off at a
+  point-toucher): rings agree only within a centimetre (straightened to a millimetre, float32
+  at 48 km), and an edge of one leaving the other within that slack ends a stretch at a corner
+  of one alone, so its ends are snapped to a corner of both, the least within the slack. The
+  bake works it out on both sides and keeps the lesser number's for the pair (`pair`): each
+  side's own told other ends for a ring all round, cells met at several points and ends among
+  corners a centimetre apart (436 pairs on the island). Both ends pulled to one corner make
+  a point up to 2 cm, else the ring's rule: five pairs of the island had ends at one place and a
+  width. A foot is kept a millimetre short of its line's end as a float32 sum makes it: floored
+  to centimetres from the bake's float64 length it lay a hair past a reader's sum, and a walk
+  looking for a piece within the feet found none and took the line's start (82 m off on the
+  island). A strip's line (`Mapped.Way`) is the
+  rules' (`site.Board.Ways`, through `board.bin`), never worked out of the outline: the bake
+  reads the board from the level's files. `Lay` takes the
+  kinds from the level's `geography: board:` table and the drawn surfaces' from `surfaces:`
+  (`Read.Surface`, the topography's colours); a level of its own ground, kinds or ways is
+  refused there, and so is a world whose unit is not the map's metre. Saved whole (stage W2):
+  what `Lay` laid besides the cells (`Laid`, kept as the Settings are, else a load drew the
+  ground black) and the grid's number (`Mapped.Geometry`) as a gob target of its own whose
+  `GobDecode` refuses other cells: the refusal must come as the resources are decoded, before
+  `ecs.Load` puts the saved cells' entities over a grid they are not of; the engine ends the
+  game on any load it cannot carry out.
+- **A walk through a map's cells** (stage W6b, 2026-11-27): `Through` keeps to a strip's line,
+  leaves it abreast of where it goes within the stretch's `Feet`, and crosses through the
+  stretch the two cells share, never its chord: a stretch bends (a strip's side 140 m long, a
+  ring round an island) and its chord lies tens of metres off it. The stretches and each
+  step's length are worked out as a cell is first asked for (`stretchesOf`, `runsOf`: 12 B a
+  neighbour; worked out as the grid was read they took the island's read from 1.1 s to 6 s): a
+  portal's end lies on its cell's outline, one of the two often on an edge, a corner of the
+  other cell alone, and their order is no ring's, so the way round is the one lying on the
+  neighbour's outline. What still strays (2 % of the island's walks past 0.25 m) are the legs
+  between a line and a stretch across the bays of a verge's ragged outer side or a junction's
+  middle that is not convex, nothing working an outline out as it walks; and, to 83 m, a walk
+  whose `Feet` lie at its line's far end from the stretch they are of. `Into` is the walk on the
+  way (stage W6b, part 2): along the line only till the stretch lies beside the walker
+  (`besideSlack`: a stretch's `Feet` may be one place, which no walker stands at, and one going
+  along to it from 1 cm past circled it), then across. A cell of no line is crossed straight
+  where the way to the stretch keeps within its rings (`clear`), else by its middle where both
+  ways by it keep within too: a junction's middle is not convex, a straight crossing from an
+  arm's mouth cut the verge between two arms and the replan from the verge walked back the same
+  way; a bent strip's middle may lie outside it. Neither keeps within a cell not star-shaped
+  round its middle (a verge reaching into a junction's bay), nothing walking its outline.
+- **Units over a map's cells** (stage W5, 2026-11-27): the square game's walker unchanged, its
+  level's rows naming a cell by a place `[x, y]` in metres (`leveler.placed`, the lattice's
+  `[column, row]` untouched), standing at its cell's middle. Any number a cell
+  (`cell.MultipleOccupancy`, the user's word: cells of 4 m to 400 m), bodies kept apart by
+  collision among themselves: `WithCollision` hands collision no field without a lattice (the
+  user's rule: collision does not stand on Voronoi; the field's generic path would have tested
+  every cell under every box a tick). `CellSpan` read by the occupancy's keep and place, the
+  standing pass and the altitude pass is the index's 32 m there: past it a footprint is laid,
+  odd on a grid of no corners, so off nothing; no unit is that big. A unit stands on the ground
+  as drawn where it stands (the finest mesh read there, coarser away from every camera) and
+  steps or falls onto the finer one as a camera comes near. Trap: every pass asks the cell and
+  the ground under a unit's middle (gravity, the keep, the standing pass twice with a log, the
+  driving at its middle and ahead, the light, the billboards), each a polygon or a triangle
+  found through memory far apart: a thousand walkers spent 11 ms a tick so. `Mosaic.CellAt`
+  keeps the places asked lately by their bits and tests an outline by its edges across the
+  index's square alone, their corners copied together (`band`, made as a square is first
+  asked); the mesh's `Ground.HeightAt` likewise while the meshes read stand (`reading`), a
+  bucket's triangles' corners together (`near`). Both answer bit for bit what the whole rings
+  and the mesh did; a hint of the cell found last would make the answer in a sliver two rings
+  share within their centimetre hang on what was asked before, so none is kept. A cell's level
+  (`Relief.Altitude`, a step's rise, the pace, a route's price) is the map's own height at its
+  middle (`Mapped.HeightOf`, stage W6a), never the ground read there: read through the mesh it
+  moved as the cameras did, a cell far from them answering from the coarse ground.
 - **A hex board keeps to a rectangle** (the user's word, 2026-11-21: the parallelogram was a
   bug): every other row half a cell east. A cell's id stays axial and so does all geometry
   (`CellCenter`, `CellAt`, `Step`, `Offset`); only which cells exist and their numbering
@@ -573,6 +678,70 @@ Madeira at 100 m a cell, gram's own examples till v0.22.0.
   even in tests.
 - The haze is off by default through every camera (`topography.Haze`, the user's choice,
   2026-10-18); the camera trap behind it is the atmosphere's.
+- **Over a mapped grid (`grid.Mapped`, the mosaic's cells) the ground is the level's meshes**
+  (2026-11-26, stage W1b): `irelief.Over` (a third relief, heights at the diagram's points
+  through `Points`) and the drawer `internal/mesh`. A tile's meshes are read on workers of their
+  own by unit (a tile at the standard scale or the strategic one) as a camera first sees a
+  sector, the coarser drawn till they are, a sector the frame budget's shift draws at L5 (the
+  world's own level finer: `Sectors.Level`) in its strategic mesh where it is read, never asked
+  for at L5 (so the shift keeps the roads), the ground from afar (the overview's tier, read
+  whole at the start) in every other sector seen whose own mesh is not read, cut away by a texel
+  a sector (`meshDrawn`: drawn of its own, seen, the neighbours drawn) but a 16 m band; units
+  undrawn 600 frames are let go. A height is read through the finest mesh read there, never by
+  loading one on the asker's goroutine. A kind's look is a column of an image (its colour, its
+  detail's tile, the tile's side, its sway) read in the vertex stage; its `painter.Detail` is
+  laid every `Metres` in two octaves, the near an eighth of the far, mixed by the ground a pixel
+  spans (no mipmaps: the far one none where a pixel's wide side spans more than its texel, the
+  near one whole where its texel spans a pixel's mean side; the isometric view's pixel is twice
+  as long as it is wide, and judged by its long side alone the near one never showed at 12 px a
+  metre, the far one a blur there; a sixteenth for the near one left 6–12 px a metre to that
+  blur). The light in bands and a detail's tile in the sheet are the internal painter's
+  `Grounds` WGSL, read by both grounds. Nothing is seeded, shaped or saved; the painter's
+  albedo, the sea, the sheets, the minimap and the shade wait (W7e–W12). The ground from afar is
+  joined into one mesh as it is read (its tiles' vertices told from one corner and base), drawn
+  in one call: 170 draws a frame cost the drawing thread ~2.8 ms. A sector's tile keeps its
+  standard mesh only where it draws the board (stage W1c): elsewhere one mesh serves L2 to L4,
+  and a unit of either scale takes every mesh drawn at a level of it, so the two units read that
+  mesh alike (a unit holding no mesh is never told read). Trap met: the ground from afar baked
+  as the relief's sparsest rung with the main roads' ribbons was 4.2 M triangles, sub-pixel from
+  the whole island's height (57–59 FPS there, 123 without it); thinned to the pixel at the
+  cameras' floor and without roads, 0.23 M (117 FPS). A ground with a nearer floor bakes it
+  nearer (`Baking.Far`; `examples/look/ground` 16 m): at the island's 128 m an 8 km ground's
+  banks spread round its roads from afar. Tried for the mosaic's own drawing before (12g): a
+  bilinear mask of the parts in place of a texel a sector, four parts blending near a corner and
+  the ground from afar covering a lone part's corners for ~200 m. The clouds' shade is worked
+  out a pixel at a time, not at the corners as the lattice's: the meshes lay millions of
+  triangles, a far view drawing most of them (some 8 ms a frame on an Intel iGPU under clouds; a
+  coarse image of the shade a frame, read once a pixel, is the way down); the haze needs the
+  world's `Scale`. A step's face (its way up level: a cliff, a bank's wall, a tunnel's
+  headwall) lays its detail along the face and up it (`meshWall`, 2026-11-30): read by the
+  world's x and y as the ground is, it showed one row of the tile drawn out up it, stripes on
+  every cliff. A height asked past a coastline is the sea's (`mapfile.Land`): the ground from
+  afar leans metres over the water there, and a forest planted trees on it.
+- **The cells' lines over a mapped grid are the board's grid** (stage W2): drawn as the routes
+  are (an instance a piece of an edge no longer than 4 m, its quad laid along it on the screen
+  in the vertex stage, a pixel's ground point from the ground's depth, `ReadGround`), each
+  cell's rings cut to the sector, an edge two cells share once, the heights at a piece's ends
+  from the mesh the sector is drawn in, made on a worker of their own (a dense sector of the
+  island took 10–27 ms, a hitch on the frame's thread), culled by `Shows`. Trap: the
+  quad's widening for the ground's rise between the ends is bounded (`lineRiseMost`): in the
+  perspective a piece beside the picture near the eye's plane was told a rise as wide as the
+  screen, and the lines took 40 ms of the GPU's frame.
+- **Running water over a mapped grid** (stage W9e, 2026-11-28): a kind styled with `Flow` is
+  drawn by water's `RunningWaterAt`, the lattice's rivers' look, its current down its triangle's
+  own slope from the fragment's derivatives of the world's place (`meshFlowAt`), `Flow`·√fall:
+  no vertex carries a way, and level water lies still. The kinds image's third row holds a
+  still kind's shine in red, a running one's in green and its `Flow` over `water.FlowSpan` in
+  blue. A GPU test of it sleeps between its frames: the frame's clock is the composer's own
+  where no source keeps a game's.
+- **The sea's shallows over a mapped grid** (stage W9g, 2026-11-28): the depth is the
+  picture's alone, the sea's ground staying at 0 (a negative height would reach the mesh's
+  measure, the cage, `SetGround`, the far ground and the cells' corners). It is the level's
+  `sea` image (`mapfile.Sea`, 128 m a pixel from gramap), the mesh draw's image3 (the four
+  slots then all taken: kinds, sectors, copies, depths), read with the linear sampler a sea
+  pixel at a time (`meshDepthAt`), land pixels reading nothing. Tried and dropped: four depths
+  in two free bits of a vertex's shade byte, which banded where the sea shoals over a
+  kilometre (plateaus with jagged edges along the triangles).
 - A unit bigger than a cell stands on the highest ground under its box, its middle and four
   corners (the ground alone, never a deck): its figure is drawn flat at its altitude, so a slope
   under a corner higher than the middle showed through it. A body within a cell reads the ground
@@ -628,9 +797,10 @@ Madeira at 100 m a cell, gram's own examples till v0.22.0.
 - **Two layers of clouds** (reshaped at the user's eye, 2026-10-16). The low heaps lie in
   **three bands over the relief** (the user's design, 2026-10-17: the same show over peaks of
   1900 m or 4000 m): under the peaks, covering them, over them, as shares of the relief from its
-  low ground to its highest (`Plugin.Over`); a relief under 1 km counts as 1 km, so hills never
-  pierce. The heaps are lumpy, never flat. The high shreds are sheets, each at its own height,
-  crossed, never marched.
+  low ground to its highest (`Plugin.Over`; `OverRelief` for a ground no board holds, the
+  mosaic's island, 2026-11-25: unfitted, its peaks of 1862 m pierced every band); a relief under
+  1 km counts as 1 km, so hills never pierce. The heaps are lumpy, never flat. The high shreds
+  are sheets, each at its own height, crossed, never marched.
 - Trap: a hand-built `air.Weather` (tests) without a `Relief` has one deck on `Bases[Low]`, and
   without `Bases` its clouds lie at 0: tests set them. `Weather.Base` and `Share` answer for
   `OneLayer` (the flat demo) too.
@@ -698,6 +868,46 @@ Madeira at 100 m a cell, gram's own examples till v0.22.0.
 
 ## navigation
 
+- **Over a map's own cells** (stage W6b, 2026-11-27) a route is walked into each cell in turn as
+  `grid.Into` tells it from where the unit stands, never by a cell's middle, the walk to the
+  goal's place by `grid.Through` the last (`traffic.walkInto`); a lattice keeps `ahead`, middle
+  to middle, bit for bit. A waypoint is passed as the unit walks into its cell (`catchUp`, any
+  of the next `maxAhead`: a cell cut through passes with it), `passed` and `planeFrom` kept for
+  the lattice and a queued goal's place; the far mode from L4 passes and aims the same. The
+  walk begins on a line by the unit, which it may stand past: `rejoin` takes the walk on from
+  its place nearest the unit, else the lookahead ran back to the line's end and the unit circled
+  it; aimed at least a metre on (`steering`), a unit standing still on the line's place was
+  aimed at itself. It looks no further than where the walk goes onto another level than the
+  unit's (`upto`, the walk into the next cell at least): a bridge's deck further on passed
+  nearer than the way across a 90 m field to its head, and the walker went under the bridge
+  along the deck's line; bounded at the unit's cell instead, twenty walkers told one place
+  stood a body further out. A railing's test had a walker on the deck walk off its side by
+  that shortcut, to a place told on the ground beside it: its player's hand walks it there now
+  (`driving.Toward`), a route never leading off a deck. A step is passed by its cell and its
+  level (2026-12-03): by cell alone a walker crossing a deck's cell on the ground on its way to
+  the deck's head was told it stood on the deck its route ended on. At a head as high as the
+  ground the held ground keeps the unit on level 0 a while; the level its feet stand on by the
+  floors alone (`walker.stoodAt`, `stood`, read before `keepHeld`) takes it onto the step's
+  storey, its occupancy entered there. A stall is told by the walk's length to the next cell
+  (`walkedTo`), the place aimed at moving with the unit; near the goal's place it goes straight
+  at it. The walk begins
+  in the step's cell (`walkFrom`), never the third cell a unit beside its step stands in: from
+  there the way to the next cell was none and the unit went straight for its middle, on the
+  island 80 m off its route. A route of 64 steps spent short of the goal stands a tick for the
+  head to ask the rest: passing on entering, the same tick's waypoint was the goal itself, a leg
+  to it held and nothing asked (60 m off). A step within the
+  cell walks from where it stands (the step's walk from the middle missed the half of a strip
+  folded back). A unit off its route but beside either end of its step keeps its route and walks
+  back (`traffic.beside`; `onRoute`: one standing in a cell of the route ahead keeps it too): a
+  walk crossing a third cell, a verge by a square, a junction's corner, replanned from it flips
+  the unit in and out (without `beside` one of Funchal's walkers entered 75 cells for 343 m).
+  The board's keep moves `unit.At` before navigation runs, so the test is against the route's
+  cells, never `At`. The lookahead is the turning radius from the steering's speed, not the step
+  motion lets: the island's walker told 75 m/s looks 8.3 m ahead and cuts a strip's bend into
+  the cells inside it (at its real 18 m/s, 2 m: a lane looped round 141 m is walked whole). A
+  passage narrower than the body is taken where the cells under its box at the passage's middle
+  take it (`pathfind.squeezes`); `laneOf` folds the passage in, so the hierarchy's `bodily` is
+  true on every step of a mapped grid.
 - **Levels** (2026-11-04, second design): a unit's `bodies.Member.Level` is its own sector's
   mark (`bodies.Levels`, once a chunk). At L4 or coarser the unit walks the same refined route of
   cells the climb gives (`Finder.Climb`, 64 steps, re-asked when spent; the hierarchy not ready →
@@ -742,7 +952,7 @@ Madeira at 100 m a cell, gram's own examples till v0.22.0.
 - Entity ids start at 0: never use 0 as "nobody" (`MoveOrder.HitUnit`).
 - A search reads each cell it asks of once, into a table by ordinal stamped with the search:
   nothing may change the board while a search runs; every public method of the `Finder` begins
-  one. Its hot loop walks `Directions()` with `Toward`, never `Neighbors`, asking
+  one. Its hot loop walks `Degree(c)` with `Toward`, never `Neighbors`, asking the lattice's
   `DiagonalNeighbors` only for a corner and `Along` only where the bare ground would price a
   slantwise step otherwise.
 - A route leaves the `Finder` only through `dst`; a `Path` holds its steps in its own array, and
@@ -796,7 +1006,7 @@ Madeira at 100 m a cell, gram's own examples till v0.22.0.
   MoveTos to one cell share it. The field is a Dijkstra from the goal through `Finder.step`, the
   one A* uses, so a cell's cost in it is `Find`'s from there. A route asked goes kept answer →
   field walk → climb → search. Searched as before: units with learned cells, parties under four,
-  orders giving way with goals queued, boards past `1<<18` cells, finders that see the others,
+  orders giving way with goals queued, boards past `1<<19` cells, finders that see the others,
   units off the field, last legs not found.
 - A `March` keeps a `Formation`: `Coordinator.Form` lays every formation out before the units
   move, the members ordered by the field's cost at the body's point, continuous from cell to cell
@@ -805,6 +1015,29 @@ Madeira at 100 m a cell, gram's own examples till v0.22.0.
   trailed (no loop of trails); a closed column's head waits while a gap over its slack closes,
   `StallAfter` more once it stops closing; no stall counts while paced or while the head waits;
   a step aside keeps the formation.
+- Over a map's own cells (`grid.Mapped`, reached through `BoardRead.Mapped`) the hierarchy's
+  `Layout` is the squares of the grid's index (`Mapped.Squares`, `SquareOf`, `Centred`: a cell
+  in the square its middle lies in, counted once as the grid is read), `squareFold` of them a
+  coordinate; `Side` and `From` are told in those squares (32 a side by default, 1024 m) and
+  `near` is in metres, the grid's `Distance`; the cache's head carries `Mapped.Geometry`. The
+  walks are worked out from the first Update on one goroutine (`Hierarchies.Warm`, `Warming`),
+  or read from the cache's `walks.bin` (`Mapped.ReadWalks`, refused for other cells or corner
+  heights; its magic moves with how a walk is reckoned) and written there once worked out; the
+  far routes, the parties' fields and a first build wait (`NoRoute`) meanwhile, near single
+  routes work theirs out lazily. Walks worked out on the tick held the island's first far route
+  and a group's first field for seconds. A hierarchy's file
+  over a map's own cells is read off the tick (`Finder.Lay` on the tick, `Hierarchy.Read` on a
+  goroutine, taken in by a `Sweep` once the regions' fingerprints are found, `printBudget`
+  cells a Sweep; `Hierarchies.Loading`), the far routes waiting till it first stands: an exact
+  search across the island meanwhile held a tick for a second; a lattice's is read on the tick
+  as before. A cell's fingerprint there takes the level's height under its middle
+  (`Mapped.HeightOf`), never the ground drawn (`Heights().At`, the finest mesh read round a
+  camera, metres off the level's away from it): reading what the camera had loaded, every warm
+  start built the regions round it again. Trap:
+  hpastar keeps one crossing per border state and cluster across, the cheapest; on a lattice
+  the steps across are alike, on a map's cells a state has up to 32 of slopes apart, and the
+  one kept may lead into a costly corner where A* takes a dearer first step, so a climb over
+  steep ground and small regions costs well past hpastar's bound now and then.
 - Long routes: ends `From` cells apart or more (64 by default; the relief demo 32) climb a
   hierarchy of hpastar's, one a domain serving the classes of its units' bodies: the table comes
   from `board.Plugin.UnitKinds` at Setup (at most 8 a domain, the nearest merged beyond into a
@@ -920,6 +1153,10 @@ Madeira at 100 m a cell, gram's own examples till v0.22.0.
   measurement stills the shift too (`Detail{Follows: false}`).
 - A camera's `Sight()` is a multiple of the world's (`world.Config.LOD.Sight`), 1 as made,
   saved as the multiple; `world.Read.Sight(cam)` the distance; a world sight of 0 has no end.
+- `Visible` is no exact test: the top-down and the orthographic cameras' test the bounding
+  rectangle of a box's picture, so a box up to its diagonal off `Bounds` is shown
+  (`camera.Reaching` grows `Bounds` by it); the perspective's shows boxes past its far and
+  behind its eye (corners behind pushed far off the screen), so it tells no reach.
 - `cameras/cameratest` imports neither render nor the world, so their own tests use it too.
 - **The eye and the cursor stop at the walls, the stick's foot rides the ground**
   (`Config.Walls`, 2026-11-19, the user's word): the Cage is the ground's (the foot: `middle`,
@@ -1056,7 +1293,26 @@ Madeira at 100 m a cell, gram's own examples till v0.22.0.
   tunnels from reading them.
 - The cameras needed no change: the cage is free in the room over a sunk floor
   (`topography.Read.Free`), so the eye inside a unit is the unit's and the arm behind it
-  shortens before the walls.
+  shortens before the walls. Over a map's storeys the room is at the storey's height at the
+  point (`BoardRead.DecksAt`): at its middle's, the eye of a walker riding a long climbing tube
+  stood over the ground or in the rock (2026-12-01). It ends `sunkCover` under the ground drawn
+  and `Grain` tells that cover as thin there: else the arm behind a walker in a shallow tube
+  stepped over the cover (a quarter of a cell a step) and stood in the air over the ground.
+- **A map's tubes are drawn as a lattice's** (`mapped.go`, 2026-12-01): a stretch a pair of a
+  way's stations (closer than `stationApart` merged: a mitre longer than a tiny stretch left its
+  walls apart), the ways walked from a head on, so the lamps count on across ways and storeys;
+  a crossing into a neighbour's storey is one meeting with its partner, mitred where two ways
+  meet; a head framed (`sloped`, following the floor's climb: the lattice's level `frame` run in
+  far hung its lintel into a climbing tube), a dead end walled, a landing open. Laid once on the
+  game's goroutine by board version and gathered a frame by complex for each camera whose view
+  draws one of its sectors at L4 or finer; the lattice keeps its own lay, pinned
+  (`testdata/lattice-stretches.txt`). The roofs and frames are fitted to the ground drawn
+  (`board.Heights`, the meshes read) as a complex comes into view and as its finest ticked level
+  changes, and once `fitAfter` publishes later, the finer meshes read meanwhile; never a frame:
+  the level's height image is the ground before the map holds it behind a portal, and clamped
+  by it every roof dipped right behind its mouth. At L4 the margin grows by the L4 meshes'
+  tolerance (the level's manifest). A roof's sink rides in the faces' float, 7 bits an end past
+  the look's place, so a lattice's instance is unchanged.
 
 ## interiors
 
@@ -1118,7 +1374,7 @@ Madeira at 100 m a cell, gram's own examples till v0.22.0.
   the topography's trees are billboards; the GPU scene of stage `v` is where 130 000 quads belong),
   `Top` at L3, `.Nothing(L4)` (an L3 look counts as declaring L4, so without it `stand()` would
   refuse the photograph; a tree draws nothing at L4 till its sector's photo is ready, and a world
-  without sheets shows no trees from L4); nil drawers are drawn of `Colours`.
+  without sheets draws them far off itself, below); nil drawers are drawn of `Colours`.
 - `Spec.Parts` (`world.Part`s in the paints `forest.Leaves` and `forest.Wood`, 2026-11-18) gives
   the kind a body (`world.Atlas.AddBody`; the rule is CLAUDE.md's, the seam `gram-render`'s): its
   sprite and, with no `Top` of the game's, its L3 look are the body photographed, so a game
@@ -1144,10 +1400,31 @@ Madeira at 100 m a cell, gram's own examples till v0.22.0.
   throughout.
 - A stand tests the spot the tree stands on, shaken (`shaken[k]`, where it spawns and reads the
   height), not the plot: `grows(at)` is the cell's bare kind among `Cells`, no way's band of the
-  cell or of a neighbour reaching it (`onWay`: the hub of `Width/2` and a strip to `Step(i)/2` per
+  cell or of a neighbour reaching it (`onWay`: the hub of `Width/2` and a strip to `StepOf/2` per
   `Links` bit, the geometry of `terrain/decks.go` `inBand`, widened by `Width/4 + widest crown/2`,
   the widest crown of the Mix read lazily from the Types, defined after the Rules section) and no
   deck over it (`DecksOver`). A road built later through a standing forest is issue #57.
+- **Far off, where no sheet stands in** (`far.go`, `shaders/far.wgsl`, 2026-12-01, the user's
+  word: from Pico do Arieiro the woods were colour, not trees; a sheet's texel on the island would
+  be 17 m): an `Overlying` Direct in the cutout pass, off while `Read.Sheet` has images or texels
+  (a lattice's board opens them). A sector's list is what `sown`/`drawn` give under the same
+  `(whole, sector, box)` an Unfold tells (`Read.FieldParts`, the roles off the field's tags; a
+  stand with a `When` is left out, its effect not read), each at the box the spawn lays and
+  `Space.Place` places, `GroundAt` its middle, `world.TurnOf` its turn; ranked by the seed's high
+  bits (a share is the trees ranked under it, a prefix), a plot's rank and share sown read before
+  the board is asked, so a list is laid only as far down the ranks as a share asks, 16 384 plots
+  a publish, nearest first; kept by sector (8192, the least lately wanted let go); the feet set
+  anew as the view draws a sector finer and once more 60 publishes on (no signal tells a finer
+  mesh read). A camera's draw gathers the sectors its view wants
+  into one `render.Instances`, kept while the set and the shares (steps of an eighth of a
+  halving) stand. L3 or finer only where `Read.Unfolded` is false (the stretches as the last
+  step began: the parts spawn the step after the Unfold), L4 all, L5 `thinned`: (s/From)², grown
+  by From/s, shrunk over the range's last eighth. The card: the side by `atan2` in the vertex
+  stage from a table of the kinds' photographs (a texel a float, `pack4x8unorm`), the billboards'
+  upright and lying geometry, a ball's mean tone in place of the per-pixel ways, four linear taps
+  over the pixel's span of the photograph (one nearest texel a pixel sparkled with the bodies'
+  dots far off), under 12 px turning to the photograph's mean (`mean.wgsl`, once, on the GPU:
+  minified, the bright dots read as pale green specks on a dark wood). Test: the far list equals the trees an Unfold spawns, tree for tree.
 - The sector's side comes from the world (`Read.SectorSide`). The demos: topography's `woods`
   (`forest.go`: laurel, pine, heather by height; `tree.go` the specs), forest-army's `forest`
   with its felled role and two stands.
@@ -1252,48 +1529,524 @@ Madeira at 100 m a cell, gram's own examples till v0.22.0.
 
 ## mosaic
 
-The ground as a mosaic of cells round points (`github.com/kjkrol/mosaic`, joined by `go.work`):
-stage 2A of gram's third grid (2026-11-21), the ground and its drawing alone. No board stands on
-it, no cell is an entity, nothing walks it yet: those are the stages after (the grid's contract,
-the board on the mosaic, roads and navigation).
+The ground as a mosaic of cells round points (`github.com/kjkrol/mosaic`, joined by `go.work`),
+gram's third grid. The package is the map maker's and no plugin (stage W3, 2026-11-26): it lays
+a level's board (`Map.Lay`), counts it (`CensusOf`) and bakes its ground into the level's tiles
+(`Bake`); a game plays and draws what the tiles keep through the board
+(`grid.DefaultGrids.Mosaic`) and the topography, nothing of the diagram worked out as it runs.
+`examples/look/ground` does so too, its level baked by `make level-look-ground` (the demo's
+`-bake`) into the user's cache.
 
-- Made with the world alone, `NewPlugin(w, Map, Config)`; a world with heights. It sets the
-  world's ground (`Write.SetGround`) and is a `cameras.Cage`.
-- **The library speaks metres, gram levels**: `Config.Tolerances` is the one place a level
-  becomes a tolerance. A sector is shown at its ticked level's, so one diagram serves every
-  camera; the ladder is the world's, untouched.
-- **A road is laid twice on one path**: in full (lanes, a pavement over a kerb, a verge, a row
-  of the ground's own closing it) for the tolerances up to `fullUpTo`, and as a ribbon from
-  `plainly`; a junction the same. Rows either side of a line lie as far from it, so a
-  pavement's row lies half a lane from the kerb whatever its width.
-- The work is the publisher's, within `Config.Cells` and `Config.Sectors` a frame: a sector
-  whose level changed is shown anew, the cells that changes are worked out, and the sectors the
-  plane says were redrawn get their triangles laid anew. **A batch is swapped whole**
-  (`Config.Shown` sectors shown, every sector that redraws laid, then all drawn at once): laid
-  one by one, neighbours were of two states of the plane and the ground showed holes while the
-  levels changed (2026-11-21).
-- **A sector is culled by what its triangles cover** (`laid.box`), never by its rectangle: a
-  coarse cell reaches well past its sector, and every laid sector is tried, seen by the view or
-  not.
+- **The library speaks metres, gram levels**: `Baking.Tolerances` is the one place a level
+  becomes a tolerance; the ladder is the world's, untouched.
+- **The board is `mosaic/site`'s** (2026-11-24, stage 3): `site.Lay` lays the map's network
+  (`roads/site`), the proof's rules written anew; the package maps the board's kinds onto the
+  kinds of the ground's surface its meshes carry (`shownAs`, `Kind`). A road is laid twice on
+  one path, in full up to `fullUpTo` and plainly from `plainly` (the board's `Plain`, ribbons
+  at the strategic scale), a junction the same.
+- **A strip's rows hold its edges**: each strip's row is the mirror of the row inside it
+  across its inner edge, from the carriageway's lanes outward, and where that would stand past
+  the strip's far edge the strip inside gets a row as near the edge as the narrower lets
+  (`rowsOf`); the verge's outer side meets the ground's own points, the bank (drawn alone)
+  closing it in the picture. A cell is a group of the library's (`plane.Group`): its points
+  may stand 12 m apart (4 m beside another road or a junction's ground) and the view's own
+  between, and it stays one cell.
+- **Every cut across is a pair of rows mirrored in it**: a junction's end line and a cut of a
+  strip every 400 m by the library's `Head`/`Tail` (a station 0.5 m either side) with the
+  middle's points across from the arm's lanes; a joint of two cross-sections by points either
+  side at every row of both, or either side of the other's edge where a row lies on it (the
+  proof's 0.45 m). A corner's pavement and verge rows are the arm's strips (the From's unless
+  only the To's has a pavement), so the end line between them needs no pair.
+- **What gives way is the proof's order** (`turn*`): lanes, middles, islets, joints, squares,
+  pavements, the land between roads, verges, caps, islands, banks; a road's point gives way to a
+  road with the say (`rank` by highway, then the network's order) by the proof's distances, a
+  junction's to any road not its own. A verge gives way to the verge of a road with the say too:
+  without it two one-way carriageways side by side chopped each other's verges into dozens of
+  cells (a lane had 94 neighbours). Its points stay, standing as that verge's (`vergeOf`,
+  2026-11-25): dropped, they left the kerb of the road giving way held by nothing past it, its
+  lane's cell bulging ~0.8 m into the land with a tooth at every station (the dual carriageway's
+  teeth); and no bank stands within another road's, where it would stand amid that verge. The
+  view's own points (every 4 m) count as a row's presence when a point keeps its distance; the
+  game's alone left verges in hundreds of pieces. A road ending inside another at an angle with
+  no place there is cut back to clear it.
+- **The pieces' rule needs the ground's own points of the game's**: the far side of a verge
+  meets them, and a verge's far reach falls in pieces where they stand. `Map.Lay` hands
+  `Config.Terrain` the relief of every rung (`Keep >= within`), as a part laid in full and the
+  census hold it (2026-11-25, stage 12f), each square worked out once for every block asking
+  it and every tile of a level kept read while it lays: with the level's 16 tiles held, the
+  blocks' squares decoded the tiles' images again and again (look/ground's 8 km board took
+  3 min to start, 3 s so). A cell's pieces and neighbours are the plane's
+  (`Neighbours`, as the census counts them), the mirror in an edge telling only its length: on
+  an edge of millimetres it goes astray. Points past the world's edge are dropped
+  (`Config.Area`): the plane holds none, and a verge on the edge came out in pieces. Judge the
+  rule on the true diagram (the board and the relief, groups put), never on the board's own.
 - **A level is files** (the user's word, 2026-11-21), read by `board/mapfile` (the user's
   choice of place: the mosaic is the board's third grid, so a map's format is the board's; no
-  package of its own in gram's root). `Load` and `Cut` are thin entries over it with the
-  mosaic's own limits (one section, a junction's straight angle, the manifest's `mosaic:`
-  part). The mosaic's points are worked out from the level, never stored in it. The tests
-  load their map from `board/mapfile/testdata/level`, never a `Map` built in Go (the user's
-  word).
-- A triangle is an instance of six vec4 (its corners with its colour's channels, the ways up
-  off the ground), a sector a `render.Instances` of its own: `render` has no vertex buffers.
+  package of its own in gram's root). `Load` and `Cut` are thin entries over it: the network
+  by `roads/site` from the level's road table, the manifest's `mosaic:` part. The ground's own
+  points are worked out from the level as it is laid, never stored in it; the board's are
+  (below). The tests load their map from a level's files
+  (`board/mapfile/testdata/level`, `roads/site/testdata/funchal`), never a `Map` built in Go
+  (the user's word); a network of one road built in Go serves the count of cells a kilometre.
+- **The board is laid by the map maker, never by the engine** (the user's word, 2026-11-24:
+  worked out live it would run very slowly; the island's takes 40 minutes): gramap lays it with
+  `Map.Lay`, keeps it in the level's tiles (`mapfile.CutBoard`) and holds it to `CensusOf`; a
+  level whose tiles carry it is laid from them, `Map.Roads` nil, no network built. A tile keeps
+  points with their groups, never cells' shapes: the plane makes the same cells of the same
+  points (`TestABoardReadFromTheTilesIsTheBoardWorkedOut`, its seams `networkOf` and `layOf`
+  panicking). It holds only while a part reads its own tile's points in the board's order
+  (`BoardWithin` leaves out a tile a box only touches; the part keeps those `partAt` gives it)
+  and the masks as the computing path gives them (a box's overlap, edges counted). Whatever
+  moves a point of a board (`mosaic/site`'s constants, `roads/site`'s network, `Map.Lay`'s
+  terrain) is a new `site.Rules`: a board of other rules is refused, never laid. The census
+  is counted a window of parts at a time (`censusSide` 2048 m, laid with `censusReach` 512 m
+  round it): a cell by its first point of the game's, a junction by its first place, a sample
+  by where it lies, the ground's own cells (`Census.Ground`) where their points lie, those of
+  windows the board has nothing in from their parts' relief alone, never laid: their cells'
+  pieces and neighbours go unjudged (the open sea, the empty mountains; laying them was some
+  six seconds a window, 435 on the island with its sea). A window lays farther than its reach
+  where a cell it counts reaches farther (2026-11-25: a separator wider than the reach, met
+  once the island's frame moved the windows); what is sampled near a core's edge still wants
+  the reach. A group whose points are all the view's (`Census.Bare`:
+  four on the proof's 2 km at the level's edge) is in the table and on no cell of the game's.
+- **A ground wider than `layBlock` (2048 m) is laid as its board a block at a time** (2026-11-25,
+  stage 12, the island): the island's whole `site.Lay` passed 9 GB unfinished. A block is laid
+  with `layReach` (512 m: a strip's longest cell, 400 m, and what it meets) round it, half the
+  processors' blocks at once, taken a row at a time once the rows round it are laid;
+  `site.Lay` lays nothing lying farther than 64 m off its `Config.Area` (`away`), so a block's
+  memory is its own. A cell is told by its least point of the game's, and a point takes what
+  the block holding its cell's least point made of it (`owned`, 2026-11-25, stage 12f): two
+  blocks seeing a cell's ground apart mend it apart, and a separator's picture's own points far
+  off (one land's narrow spots share a piece of its spine) gave two of them one name, the
+  census seeing it in pieces. The cells of land no road's (`numberOf`'s, a counter of one
+  laying) are numbered anew as the blocks meet them. Held to the board laid whole on the test's
+  stretch and on the 2 km of Funchal, the 9 032 cells alike; a reach too short splits cells
+  at the blocks' edges.
+- **The flat ground is one cell a square** (2026-11-25, stage 12b: the island under the user's
+  ceiling of about 409 600 cells): a square of 256 m from the world's corner, its heights within
+  `within`, nothing of the board in it (a point, plain or not, or a mask's box), is one cell of
+  its points of the game's but those reaching past 384 m across, of the largest piece they
+  make (`flatten`, in `make` and in the census's windows not laid). A point's reach and its
+  neighbours are its region among the ground's points of the game's of every rung within
+  `flatBand` (64 m) of the square, read in a band round the part, and of the sparser rungs as
+  far as 256 m, sorted by place: the same set and order whatever part holds the square. The
+  true diagram has only more points, but for one a mask nearby hides: the 16 m under the
+  user's 400 m are its slack. A square wider than its part
+  reads its relief whole and the board of every part under it. The board's laying sees the
+  ground ungrouped (`Map.Lay`'s `Terrain`): the board stays. Traps: the coarsest rung is far
+  from a maximal packing (a place up to ~124 m from its nearest point), so a square's points
+  alone reach ~500 m across; a reach fixed per point (64 m past the square) left 4 % of the
+  sea's points single where the bound on the whole cell leaves 0.5 %; a point by a square's
+  edge may have only other squares' round it, the square's cell in two pieces (three on
+  Madeira); over the flat sea a point of the finer rungs with no plane to be judged by stands
+  at every tolerance, a point of the game's the coarser rungs alone miss (the same three
+  pieces, read among those); the band alone, nothing past it, leaves a point by the square's
+  edge a region not known whole, single (two a square, the island 44 000 cells over the
+  ceiling). Dropped: quarters of 128 m for the coast (at most 900 of
+  Madeira's cells: its sea points lie where the shoreline crosses). Paul da Serra is not flat
+  at 4 m (its squares span 15–65 m).
 - **A level in tiles** (`Cut`, the layout in the README): two tiers, `0` and the overview `3`
-  (eight times the side, every eighth pixel, what `Cutting.Overview` says is seen from far
-  off). A feature whole in every tile it touches within the margin, read once by its id; an
-  area wider than a tile clipped; a tile absent the sea. `Load` reads a level in tiles whole
-  (`mapfile.File.Whole`): the plane is still built at the start. A tile's read failing later
-  panics, so `Whole` is called first.
-- Not there yet: the ground's baked shade and height image (`render.GroundHeights`) for other
-  plugins' shaders, the air's haze, settings, a saved state, the ground built tile by tile.
+  (eight times the side, every eighth pixel, the roads and the squares, no way to walk, and
+  what `Cutting.Overview` says is seen from far off: the network is read from it). A feature whole in every tile it touches
+  within the margin, read once by its id; an area wider than a tile clipped; a tile absent the
+  sea, so a level's land lies over zero.
+- **The ground is laid a few parts at a time** (`ground.go`): one plane, which is what leaves
+  no seam; a part is a square of `Map.Tile` (a level's tile; 512 for a map made in Go), and the
+  census and the bake have the parts of a window and its reach stand in full (`stand`), the
+  rest taken off, the parts worked out on every processor and put in their order. A part puts
+  the board's points that lie in it and every mask that reaches it, an origin a kind: a cell
+  lies in every part its points do (a group is the plane's, not an origin's), so no road is cut
+  where it leaves a part. The roads' network is read from the overview, which `Cut` always
+  gives them to. The run time that laid the parts as the cameras moved (an outline, the ground
+  told from afar as a grid, a batch swapped whole) went in W3, `examples/look/ground` with it.
+- **Few cells of the game's is the point of the mosaic** (the user's word, 2026-11-22: dense
+  where needed, as few as can be elsewhere; a road built of cells every 12 m "kills the
+  optimisation"). With groups a strip is one cell however close its points stand: a
+  kilometre of a straight road of two lanes is 18 cells (`TestARoadIsFewCellsOfTheGames`;
+  the 96 m spacing was the stopgap before groups). The verge's row is the game's: it closes
+  the pavement's outer edge, and drawn alone it let a pavement's cell spread over the ground
+  beside the road. Look at the game's diagram, never the view's, when judging it.
+- What the library was given for it (mosaic v0.2.0): the points scattered rung by rung from
+  the sparsest down, so a part's are the whole's (the greedy thinning before depended on the
+  area asked); `TerrainPart` origins under masks found by place; a kept queue of the cells
+  waiting, so an update costs its budget; buckets in blocks, so a sparse cell's cut passes the
+  empty ground by. Measured: a 512 m part made full costs 0.37 s of updates at tolerance 0.
 - A pixel may show through where many slivers meet at a corner's middle: the cells' corners are
   kept to a millimetre.
+- **The land beyond a kerb is told station by station** (stage 5, 2026-11-24): a stretch's and
+  a corner's stations are the plane's own (`stationsOf` reads them off two rows), every row
+  put by hand, cut again (`Head`/`Tail` 1) where the network's reaches change what stands
+  beyond, so a pavement ends on a line across. Separator cells are the land's (the network's
+  face), cut along its longest stretch every 400 m: a tip, a nose and the reach between are
+  one cell without the proof's joining. The proof's bundles (one road's stations carried
+  across) are replaced by each side laying the pair at the far edge too (`rowsBeyond`):
+  without it a 1.5 m median had teeth a metre deep between the two sides' stations. Every pair
+  along a narrow land's edge is as deep whichever side lays it and square to that edge (W7c):
+  pairs of two depths, or laid square to the road across where the land narrows, sawed it. The
+  two sides' reaches may disagree on a pavement kept: the kerb across that keeps one by its own
+  reach gets no pair from across (a lane's point stood amid its pavement's pairs). Traps
+  met: a dead end the board cuts back still faces the kerb in the network's reaches (`beyondAt`
+  asks the road laid); across overlapping carriageways the ray leaves through the far kerb, so
+  the kerb across is the near one, else the mirror rows take the far lane and the lanes
+  fragment; a row folding back over its road on a tight bend (the library's `Line` keeps it)
+  is dropped, the middle's alone kept; a square's fill captures the kerb between stations 12
+  m apart, so a road beside a square stands 2 m apart, and the square's outer row there is the
+  land the kerb keeps (`kerbsLand`, a corner's too), else its edge scallops. Judge on the
+  proof's 2 km (gramap's level), the pavements sampled only where the network keeps them.
+- **A junction's outline holds its cells** (stage 5, 2026-11-24): the rows alone left the
+  middle leaking past the outline wherever a corner folds or steps (a wide arm ending a metre
+  from its place, a narrow road going on wide), where lanes are wide (one row on a 4 or 5 m
+  strip) and round tight bends. The mirrors (`mirror.go`) run after `accept`, so they check the
+  area, clashes and other roads themselves; a mirror is taken across every piece of the outline
+  in reach, not only the nearest (a point by an end line's kerb needs both). Traps met: a mirror
+  into a lane of an arm of more lanes bends the line between them (lanes astray), one deeper
+  than a metre or near a kerb steals the pavement's places back along the road, whose rows
+  stand 12 m apart: end mirrors go into an arm of one lane alone, a metre deep, clear of the
+  kerbs, which the end line's own kerb pairs hold; a corner's mirror stands nowhere nearer
+  another carriageway or junction than its kerb, else it steals a lane's places across narrow
+  land. The keep rule measures from the end line's foot to its rows, not a flat distance: a
+  step's stations put the middle's row half a metre from the line amid two lanes' rows. A
+  junction's stray of up to half its gap where it faces another junction or a square across no
+  land (the line amid) is by design. A mirror across a corner's kerb comes with the corner's
+  whole station at its foot (`kerbHeld`, stage W7c): a lone point of a strip between its pairs
+  put a tooth into every edge beyond it, up to half the stations' spacing deep (the island's
+  pavements' teeth); within half a metre of a reach's change, a corner's end or a footway the
+  old lone mirror stays.
+
+- **A crossing's kerbs are dropped** (W7c): the pavement's points within the crossing's way and
+  the pair either side stand at the carriageway's height at their foot, the ramp past them at
+  one in ten. It holds only with the mosaic reading a corner beside a step from the cells of
+  its step meeting at it: read from the whole step, the lowered pavement's corners took the
+  raised pavement's height from along and across the lane (12 cm stayed). An end line's rows of
+  the middle stand at the arm's height across, else a crossing at it kept a step of a few cm.
+
+- **Whatever closes a cell with nothing laid past it is closed by a bank row** (W7c): a road's
+  end meeting nothing (a portal onto a level not laid, a joint with no road), a cap, a loose
+  footway's end, a square's or a car park's closing row, a junction's closing verge. Without it
+  the cell reached on to the ground's own points, wedges of 10–48 m. A road at the world's edge
+  stays open.
+
+- **Footways and green strips** (stage 6, 2026-11-24): a footway is laid by the board as a
+  road is (rows, stations, pieces of 400 m), its sides told by the kerbs' reaches that meet it
+  (green) or its own verge. A cell as narrow as a footway is bitten through by any point of
+  another cell standing near it between its stations: so a footway's cross-section is laid
+  whole wherever a kerb's far pair puts a point on it (`foot.across`, extra stations), footways
+  stand 4 m apart and a road with a footway near its rows too (`space`), the far pair is laid
+  only across a green strip narrower than 4 m, a junction's mirrors keep off footways
+  (`overRoad`), and a ray from a kerb entering a footway by its end faces no land (it once put
+  a lane's point across the footway's far edge, a lane cell reaching 30 m into the ground). A
+  footway's end's own point of what it meets is what lies at the place (`endTarget`), never a
+  road's strip past its ends; past its verges' rows too, and a road it meets stands its
+  carriageway's rows there (`stationAt`): the road's own stations stand 12 m apart, and the
+  targets alone bent its lanes' lines (lanes astray) and the end's verges took the lanes. A
+  green strip's cell goes on along its land's kerbs from a reach ending at a kerb's end into
+  the reach beginning at the next's, a stretch's left kerb running against its path
+  (`greenJoined`), cut only where a footway's end comes onto a kerb and every 400 m: cut at
+  every reach and where the footway it faced changed, it doubled the green cells and crowded
+  the junctions' middles. A footway another ends on is cut there, as a road at its junction
+  (`cutAt`): a long one by many branches ran along dozens of its verges' pieces. A road's land
+  in a junction not its own gives way, as its own's does; a square is a mask. A group no
+  point of the game's is left with is dropped in `compact` (its picture's points of none).
+- **A middle of more than 32 neighbours is cut** (2026-11-25, the coordinator's decision under
+  the user's limit of 32; the proof's `onecut.go`): in `settle`, after the pieces, straight
+  along the axis of its widest opposite arms through the mean of its places, then through each
+  place (`axes`; stage 12f, a junction of several places whose mean cut left it over), the
+  next where the halves would not both come under 33 or stay whole, the cut held by a pair of
+  rows (`holdCut`, `cutHalf` either side) and the diagram worked out again; the half is the
+  middle's cell with `Piece` 1, which `CensusOf` counts (`Split`). One cut is the rule.
+- **A strip's cell of more than 32 neighbours is cut into runs** (`crowd`, 2026-11-25, stage
+  12f, the user's limit): its points of the game's by their stations along the road, the
+  fewest runs that bring each under, cut amid two stations, nothing moved (each station a row
+  across, so the cut is straight and a lane stays on its line); a cut cell's neighbours gain
+  one, so it goes round again (`crowdRounds`). What crowded the island's lanes (80 neighbours)
+  was no crowd: a median between two carriageways the network walks open (a portal at both
+  ends) was two lands, the two sides' rows two separators chopped into dozens of cells of a
+  few m². Open lands two kerbs face each other across are one land's cells (`joinLands`), its
+  spine the network's longest stretch of them, alike in every block. What is left crowded is a
+  mountain road's verge among the relief's fine points.
+- **A roundabout's sector is all its cells** (2026-11-25, stage 12d): a place of a junction far
+  from its ring takes its sector by angle, and the pieces rule makes such a piece standing
+  apart a cell of its own of the same description; `closes` took the last group of a sector,
+  that piece, and counted four of the island's rings open, the one that opened as the frame
+  moved among them. The junction's middle, its islands and its plain fill stand on a grid from
+  their own box's corner, not the world's; a ring's cut narrower than its rows' room gets one
+  pair amid its carriageway; an island too small for its rows its innermost point (a turning
+  loop's). Left open on Madeira: a ring half of it on a bridge (stage 7's levels).
+- **The board is the same wherever its map lies** (2026-11-25, stage 12e): a float32 holds a
+  place to 4 mm at the island's 48 km and to a hundredth of that near the corner, and the
+  rules turned such crumbs into other cells (a ring open, separators in pieces as the frame
+  moved). So a place `roads/site` or `mosaic/site` works out is kept on 1/256 m (`placed`,
+  `Floor(x+0.5)`: `Round` takes a negative half the other way), the library's `Meet` and
+  `Line.Points` run in the place's and the path's own frame (`armsAt`, `laidAt`), a station's
+  way left read off the frame's own points (off the rounded ones it was 0.8 % out at 0.5 m),
+  the points the mirrors' index of squares finds are met in the board's order (`near`: the
+  squares fall elsewhere, and a mirror's or a donor's tie went the other way) and a square
+  filled from its own corner. Held by `TestABoardIsTheSameWhereverItsMapLies` (nine cuts at
+  four places, the same points within a centimetre). Still at the world's coordinates: the
+  diagram the pieces rule measures (the library's corners in float32), the kerbs' rays
+  (`cast` keeps the first of two hits alike far) and the ground's own points (`Fill`, by
+  design).
+
+- **Crossings, steps and car parks** (stage 6b, 2026-11-26, the island's board under the user's
+  ceiling of 409 600 cells): a crossing is one cell across its stretch's whole carriageway (one a
+  lane cost a cell a lane), at an arm's end line where the map draws it within its width and 8 m,
+  the lanes shortened there, not cut (a stub between it and the middle costs every lane a cell);
+  midway it cuts every lane in two, the costliest (three on two lanes). A link through a green
+  strip is the footway's own cell, a refuge through the land between two carriageways the
+  crossing's own: a cell of their own cost one more each. A flight's verges and a car park's
+  closing row are their own cells. A crossing meeting nothing walkable past a kerb (the
+  network's `Sides`) is none: on Funchal's 2 km 251 of 489, the board reaching nothing past nine
+  in ten of those either. With them all and every flight the island was 1 043 cells over its
+  ceiling (410 643): a crossing costing more than two cells is none (`Crossed.Dear`, the user's
+  word made a rule) and a flight meeting nothing to walk on at either end too
+  (`Footway.Laid`; the old town's stairs meet alleys the board lays none of, so most are loose).
+  Traps: a car park cut into pieces by its aisles was a dozen cells,
+  their necks flipping as the map moved: a service road within a car park is its ground, as a
+  pedestrian street in a square; the corners' land a car park gives way to was asked of the
+  junctions in the square of `segCell` a place lies in, and a corner's land past the junction's
+  box was missed or not as the squares fell (`juncsWithin`, by a reach). The census tells a
+  crossing's cost on the plane, its cell and one of every strip with a cell either side of it,
+  a stretch whole counted as one: an upper bound, held to the board laid without crossings on
+  the cuts (`TestTheIslandsCrossingsStepsAndCarParksAreLaid`).
+
+- **The level carries the ground baked** (stage W1a, 2026-11-26): gramap runs `Bake` after the
+  census; every window of the census's shape (core 2048 m, reach 512 m, widened by its cells'
+  boxes) is laid on a plane of its own, a few at once (a dense window ~3 GB), and writes its
+  tiles' `cells.bin` and `ground.bin`, the overview's the ground from afar (mapfile's README).
+  Traps: **a plane draws by its history** — once shown at a finer tolerance it draws a coarser
+  one otherwise than shown it fresh (corners' heights kept once worked out, a few cells; on
+  Funchal's test 97 of 2 193 triangles at L4 after L3), so a window is laid fresh and shown at L4
+  before L3, never reused; the same plane laid in another order still differs at L4 by up to
+  10 cm in a few corners and turns the ways up off slivers (0.1 % of the triangles), the
+  standard scale exactly, so the tests match within a unit and count the rest. A bake is the
+  same files every run only while the library brings points into the view in one order: a
+  plane showing a box of more squares than it holds walks the squares it holds sorted as the
+  box's (`refresh`); walked in Go's map order the kerbs' faces went to either cell run to run
+  (the flat testdata's road row), so bakes compare byte for byte. The plane snaps its sites:
+  an anchor is the plane's lead, never the board point's place. A board's cell is told across
+  windows by its group, found through any of its points laid, never by its lead in the window:
+  a neighbour reaching past the window laid has another lead there. A step's face is the
+  cell's the plane numbers first: its kind follows the order of laying, its facing not (below).
+- **A mesh's corners are welded** (stage W7b, 2026-11-27): the library tells a corner in each
+  cell apart (a unit or two off, its way up of that cell's two faces), so the bake welds a
+  window's surface once (`welded`): places within two units one, the least; the way up at a
+  place and height of every face of the ground meeting there by the ground it covers (by its
+  area in 3D an upright sliver, a corner told at two heights a unit apart and welded, tipped its
+  corners); a step's face (two corners at one place) its own, facing the side whose ground meets
+  its edge lower. A triangle's kind and shade are its first vertex's, as the shader's flat
+  values are, so a corner is one vertex whatever kinds meet; a corner on another's straight
+  edge (two sites at one place cut the diagram so) is put in that edge (`mended`).
+- **A road told plainly holds its lanes against its neighbours** (2026-11-27): its ribbon's
+  stations stand 24 m apart, the lanes' two rows and the banks' at each, so a lane's edge amid
+  two holds only against points farther than about 12 m; another road's banks a few metres off
+  cut it into dashes at L4. `holdRibbons` lays stations closer between two where another
+  ribbon's point stands nearer than the lane's own (junctions' plain points are not counted).
+- **The level is lean** (stage W1c, the user's word, 2026-11-26): the view's own stations of a
+  line stand only as far as the drawing needs them (`mosaic/site`'s `needs`: the height and the
+  rows' places, out to the line's reach, against the line through the game's stations either
+  side; every row of a station takes it, so mirrored rows go together; a line's end stations,
+  bracketed by no game's station, stay at `Detail`; `holdEdges`, once the board is laid, keeps
+  at `Detail` a station a place of whose rows would fall to another cell's point standing at
+  every tolerance: a road's end against a junction's middle filled every 3.5 m, a crossing —
+  without it a lane's stub by a roundabout vanished, 2–3 m. The ground's own points it cannot
+  see, so a bank's place may fall to the ground beside it, nearly its colour), a sector keeps
+  its standard mesh only where its triangles draw some of the board (`lean`), and the ground
+  from afar stands on the relief's points no nearer than `Baking.Far` (twice the sparsest
+  rung's spacing unless set: about a pixel's triangle with the island framed whole at 1280 px),
+  its nearer rung thinned at L5's tolerance, no roads unless `Baking.Afar` asks (a ribbon is far
+  narrower than a pixel there, and sparse ribbon stations need masks as wide as their spacing).
+  Trap met: a plane's buckets as small as the board's (10 m) under points 128–256 m apart cut
+  some of the sea's cells short (a cell is looked for 64 buckets round its point at the most):
+  two neighbours told their shared edge apart and the frame showed through; the far plane's
+  buckets are as wide as its points stand apart. The game's cells are untouched; their heights
+  are read from the drawing at the standard scale, which in a sector without the board is
+  finer than the mesh drawn there.
+- **The ground's own takes covers** (stage W7a, 2026-11-27, the user's P4: one kind a cell, the
+  one over most of its area, as a lattice's cell has one): the map maker tells a cell its cover
+  (`Baking.Cover`, gramap's land cover and ground rules), `Bake` asking where it sets
+  `GroundCell`; a triangle of the ground's own takes the cover of the game's cell its own point
+  lies in (a fan's first corner; a step's face its fan's), so a cover's colour runs along the
+  view's edges beside the game's. Traps: `lean` asks for the board's kinds (`drawsBoard`): asked
+  for anything but `Ground`, every sector of the land the strategic mesh alone draws takes its
+  fine mesh back and the island's level passes its bound. The cell's cover needs the standard
+  scale's heights, so a window packs both levels' meshes once its cells are found, the L4
+  surface kept aside (showing L2 first would change L4: a plane draws by its history); a
+  triangle in the band whose cell another window anchors is told it as that window tells it, at
+  the standard scale, after the surface is taken. The ground from afar finds the cover cell under
+  its points among the cells the windows found.
+- **A stream's and a channel's water are rows of the picture's points** (stage W9e,
+  2026-11-28, the user's word: summer water, the bed cut 3 m at the most): the beds are worked
+  out once for the whole level (`newBeds`), a line going on from the one ending where it
+  begins, the longest first and a line giving way in another's corridor, so a window sees the
+  same bed as its neighbour; a window lays them after its parts stand and before its first
+  show, Drawn and standing at every tolerance, so the strategic mesh, which serves L2 to L4
+  wherever no board lies, carries them; a bank's kind is the game's cell's under it
+  (`bedKind`, one small function), a road's own strip ending the run, one nearer than a wall
+  holding the bed. A station is five rows (the water, its edges' mirrors, the walls' mirrors;
+  a channel three), all at the water's height but the walls' at the ground's, the bank rising
+  across a cleared corridor (12 m and more) to the ground's own points; stations stand no
+  farther apart than that corridor lets (`apartMost`): farther, a point past it takes the
+  water's line between two and the water breaks into dashes (Funchal's first bake, the road's
+  bank points). A game's point in the corridor cannot be moved: a station stands across from
+  it where it would reach the edge, and near the water four picture's points 5 cm off hold it
+  a thin post. A Step of their own for the water (walls as step faces) cost a fifth more
+  triangles and was dropped. The dry floor is laid under an origin of no surface (`dryBed`),
+  told as the map maker's stone once the surface is taken (`stoned`).
+
+- **Roads off the ground are drawn, not walked** (2026-11-30, the user's order: bridges and
+  tunnels in steps, seen first): `site.OffGround` tells a deck over what lies under it, a
+  junction off the ground within its outline and a tunnel's mouths; `Off.Held` holds the map's
+  heights under them (the ground 2 m under a deck, a ground road under one in a cutting along
+  its own corridor with ramps, the ground raised behind a portal alone), the points chosen by
+  the heights unheld, so no cell moves; the decks, the hubs and the headwalls are triangles
+  appended to a sector's meshes after the ground's (`offGround`), out of its mending. The
+  surface `Mouth` stands after `Channel`, so the covers' surfaces moved by one with
+  `site.Rules` 15: a level and the code that draws it enter a clone together. A bank's foot is
+  laid on the held ground (`slopeFoot`), else a bank under a deck came up through it. Walking
+  them waits for the user's choice: cells of a level's own joined at the portals, or storeys
+  on the cells beneath.
+- **From afar the roads and the open water are a map's lines** (2026-11-30): `KeepLines`
+  (`Bake`'s last step; `gramap -lines` writes them alone into a level baked before, in
+  minutes) keeps pieces by rank in the overview's tiles, the topography draws them over the
+  ground from afar no thinner than their rank's floor (`painter.Lines`). A road in a tunnel is
+  a broken grey line over the ground above it (the user's word, 2026-11-30: from afar as the
+  square game marks a tunnel's course, near nothing), its dashes counted from the line's
+  start (`LinePiece.Along`). They cost the whole island's view a third of its frames
+  (197 to 131), the price of roads that stay.
+- **What a shore is drawn as** (2026-11-30): a face down a step a man high is the cliff's
+  cover (`Baking.Cliff`), near and from afar; a piece of land apart from the land, no longer
+  than `isletSpan` (under a window's margin, so every window sees it whole) and with nothing of
+  a board's on it, is the islet's (`islets`: the land's triangles joined by their welded
+  places); from afar a triangle whose cell's point lies out at sea takes the land it reaches
+  (`coveredAfar.shore`), else a town's front was the islet's rock in blocks 300 m wide. The
+  ground from afar bakes in two seconds once the level's cells are at hand (`baking.afar` over
+  the cells read back from a level): a change to it alone needs no write of the island, though
+  gramap has no mode for it yet.
+
+- **Roads laid as bands** (2026-12-03, the user's word: the ground a mosaic, the roads a
+  model of their own as in Cities: Skylines, built and razed in the game later; a level's
+  `mosaic: {roads: bands}`): the board's points are the ground's alone, `site.OnGround` tells
+  the beds and the junctions' grounds, and `window` lays them into the surface (`onGround`,
+  before `offGround`). The old way is untouched: `examples/look/ground` bakes to a byte as
+  before. A unit stands on a road with no code of its own: the game reads its height from the
+  mesh. Traps met:
+  - Stitching a bank to the ground's cut edge (one polyline, through the weld and `mended`)
+    was tried and dropped: 250-700 cracks on 8 km. Cut lines nearly parallel meet 4-10 cm off
+    in float32, two cuts leave a corner twice a height step apart, a run of corners lies 2-3 cm
+    off the edge it should be put in. A bank and the ground lie over one another instead: a
+    falling bank runs on 0.3 m under the ground, a rising one a 5 cm lip over it, the ground
+    is cut 12 cm short of the foot, and a foot is told amid two sections wherever the ground
+    bends (a rising bank ending short of where it truly meets the ground left a slit of sky).
+    Holes are counted so: an edge of one triangle with a side nothing covers.
+  - The ground is cut by convex pieces, a bed's cuts across it first (`span`): cut along
+    first, what is left beside one stretch reaches along the next and is cut again by a line
+    nearly its own. No sliver is dropped (`without`): one dropped is a hole and a gap in the
+    run of corners a neighbour's edge is mended by, pinholes along a whole edge. Where roads
+    lie on the ground `mended` takes every corner standing on an edge, in height too.
+  - A road and its bank shade apart from the ground (`laidOn`, the groups of `groundUps`): a
+    bank's lean smeared a dark wedge over a triangle of the ground a hundred metres long.
+  - A corner's bands go by kind and rise or sink along it (`Section.Lifts`): matched by their
+    order an avenue's green met a street's pavement in a notch, and a verge kept kerb-high
+    round to a road with none left a wedge. A verge with no pavement on its side is the road's
+    shoulder, level with its lanes.
+  - A bank's foot is never held out to the bank's least run: at a deck's head the ground lies
+    level and then falls, and a foot clamped out drew a 30 cm lip across the carriageway. A
+    deck told plainly (L4) has no abutment: the ground taken under its whole width lay open
+    beside the carriageway alone.
+  - A corner mended into an edge takes the edge's way up there (`leant`): a sliver of the
+    ground beside a bank's foot stands on edge by a rounding, and its corner put into the
+    triangles round it smeared a dark wedge 30 m long over the grass.
+  - A bed's profile is its own (`sloped`, `lowered`), never the network's lowering taken off
+    the ground: that falls 12 % off the ground, 20 % on a street climbing 8 %. Heights evened
+    by their order, not by how far apart their stations stand, left a bump of 0.45 m in a
+    metre beside a station put in at a cut's end (`evened`, `marked`).
+  - A road under a deck: its banks rise to the ground held under the deck's slab (`heldUnder`,
+    `Deck.Over`), and the deck's abutments read the ground as the roads leave it, run wherever
+    the ground lies near under the deck (a cap of 40 m from an end left the ground standing
+    through a long deck's surface) and leave their own banks out where a road's stand.
+  - A bed ends on the line of the deck or the tube it goes on to (`deckLineOf`): a bend at a
+    bridge's head left a wedge of sky across half the carriageway.
+  - The library steps a kerb across at the place where a wide arm runs on into a narrow one
+    (its `stepped`); the bands run the kerb before the step straight on to the other
+    (`eased`), within the junction's own ground: a longer taper needs the arms set back, the
+    library's part. A corner's edges past its kerb are cut where they cross themselves
+    (`unfold`): gathered at one place they drew a roundabout's pavement out into a spike.
+  - The roads' cells (`roadcells.go`, in `keepCells` after `pair`): numbered after the
+    ground's, over them (`grids.Mosaic.cellAt` tells a road's first), strips with a `Way`,
+    a junction's ground cut into pieces by the triangles nearest each arm (more round a
+    roundabout's island). A neighbour's `Kerb` is the step at the shared edge alone, read off
+    the two outlines there, a road's to the ground's own by the map's ground (`unheld`) at the
+    stretch's middle: the difference of two cells' mean heights stopped a walker at a 2.4 m
+    "kerb" on a 12 % climb. A road's free side meets the ground in 4 m pieces where no bank
+    over 1.2 m stands between them (`meets`), the first run of them a link 1.5 m within its
+    ends (`inset`), and over an overlaid level the finder steps the ground over no kerb higher
+    (`banked`, `kerbMost`): a walker climbed a cutting's bank under a bridge. A loose end links
+    the ground past it whatever stands between: a storey's crossing needs the two neighbours
+    (a tube's mouth, 6 m). Banks made the road's cells' own (the strips carried out to their
+    feet) were tried and dropped: a road's cell is what is paved, and the walker's trouble was
+    the walk's `rejoin`. Off a road onto the ground the walk keeps to the road's line abreast
+    of the stretch first, else it grazed the edge where the bank stands; into a cell whose line
+    begins at the edge, a road at a bridge's head, it ends past the edge (`inward`), else the
+    walker circled the edge's place. A test or a probe sending a unit onto a storey before the
+    first tick gets the ground's level: the board's storeys are built on the first tick. Open:
+    a long route through the hierarchy prices a big field middle to middle (its builds keep the
+    old prices), so from far off it may take a road round (the streets demo: through the
+    cutting and back over the hill to the bridge's head, 90 m more) where a near start crosses
+    the field. One of the ground's
+    cells has room for 30 neighbours and lies along hundreds of metres of road: the roads'
+    cells run up to 48 m and where room is short those linked are spread evenly along the
+    road (first come, a walker went 55 m along a pavement to leave it). A deck's head lands
+    in the road's end cell because that cell is a neighbour of the ground's past its end.
+    A route over an overlaid level is priced as its cells are crossed (the user's rule,
+    2026-12-03: the entry point, then straight to each other wall, "i tyle"): each cell's entry
+    point is carried in the search's reads (`read.entry`, `entryOf`: where the walk across the
+    cell before leaves it, `Mapped.Leaves`), the first from the unit's place, the last to its
+    goal's (`Finder.Placed`, set by `spacing`'s `find` and the routes' drawing, key of the
+    answers to 2 m). Segment to segment (each wall's nearest points) was tried: the walls of
+    90 m cells let a route slide along them for nothing and it wandered over the fields. A
+    cell with storeys is priced middle to middle as its storey steps are (`storeyed`), a
+    crossed cell to its middle before such a step: priced by crossings the ground under a
+    bridge undercut the deck and the walker crawled along its rail aiming under it. The
+    hierarchies' builds (`Forward(s, s)`, no places) keep the old prices. On the old board
+    (strips cut into the ground) the rule is off: its walks along lines strayed under it.
+  - A tunnel's mouth is open in every bake (the user, 2026-12-03, in anger: never a black
+    portal, the tube's inside at once, as the square shows it): `mouth` lays the headwall
+    alone, as high as the ground behind it. The surface of kind `Mouth` a game had to paint
+    clear is gone; a demo without that line showed a black face.
+  - A tunnel of a bands level is cut where it is covered (`open.go`, `opened` before the
+    network is built: ground 6 m over its floor, or a road passing over it): the map's tunnel
+    began 33 m before the hill covered it and stood as a box over the slope with grass in
+    its mouth. Its open ends are roads of the ground reading the tube's floor for the ground
+    within 20 m of their line (`openGround`, given to `offOf` and `OnGround` alone, the
+    terrain's own heights untouched); a cutting's banks end on a face at the portal
+    (`Bed.Faced`, `wing`). An end lowered to a tube's sunk mouth is not kept at the ground's
+    height (`bedOf`: free where its ceiling is told).
+  - A road going on from a tunnel's own end is no road passing over it (`opened`: a crossing
+    at the shared end): counted, the portal fell back to the map's mouth. A portal stands
+    where the ground covers the tube by 8 m, two more than its headwall: the ground told from
+    afar lies lower and bared the roof. A bank reaches 16 m before a wall stands: at 12 m a
+    cutting 8 m deep sat on the limit and left slits of sky by a portal.
+  - A bank told from afar is shaded nearly as level ground (`laidFar`): its lean in triangles
+    as coarse as the ground's showed as dark shards along a road. A corner's bands are led to
+    the next arm's where the kerb turns (`leadOf`), the places it begins and ends at the
+    junction's outline's too, snapped to the file's places as the bed's are.
+  - **A tube's floor is its road's** (2026-12-04, the user's word: a tunnel matches its road,
+    lanes, pavements, verges, the same surface): a bands level lays a tube's bands as a
+    deck's (`offMesh.floor`: no faces down its edges, which the tube's walls would fight;
+    a carriageway across told plainly), tagged `laidUnder`, so their vertices say `Under`;
+    the storeys' manifest says `floors` and the tube draws no floor of its own
+    (`TubeFloored`). Its mouth opens and its room is cleared as wide as the tube
+    (`walkedHalf`): on `d.Half`, the carriageway's, the headwall covered the pavements in
+    either way of laying roads. The topography lights an `Under` vertex by the game's roof
+    (`topography.Config.Under`; the demo hands `underground.Roof`, the light a walker in the
+    tube takes): the roof's lamp averaged, no pools under each lamp as the tube's walls
+    have, falling from over it as far as a surface faces up: lit evenly a kerb's face was
+    the pavement's own colour and the pavement read as lying level with the carriageway
+    (the user's word, 2026-12-04).
+  - A bridge is on a level of its own only where it crosses a road (`levels`), and a road's
+    point lying on the bridge's own line is no crossing (`meet` is strict): the demo's track
+    bends 8 m off it.
+  - `Entities.MinSize` is whole units: a walker of a level in metres is a metre across.
 
 ## roads, with site
 
@@ -1303,6 +2056,57 @@ the board on the mosaic, roads and navigation).
 - `Res.Orders` (roads confirmed, waiting for their step) and `Res.Receipts` (built, not read by
   the game yet) are saved with the settings; the hands are not: a load forgets a road in hand.
   The renderer draws the orders as waiting.
+- **Over a level whose roads lie as bands** (2026-12-04): `Res.Edits` (`site.Edit`: a road
+  laid along a line, or one razed between two meetings by its vertices) over the level's own
+  features (`mosaic.Map.Features`); `site.Edited` replays them, taking back a point it gave a
+  level's road once nothing shares it, so a road built and razed leaves the level's features to
+  the point and the bake its tiles to the word (the patch dropped, `Patch(nil)`). A junction put
+  into a road re-stations its whole stretch (the bank's feet move centimetres), so the area
+  baked anew is every road between meetings the edit meets, before and after, grown by 64 m.
+  One bake at a time on a goroutine of its own, edits meanwhile gathered into the next; only the
+  squares (a sector's side) within 64 m of the pieces of the line and of the roads it meets are
+  baked (`mosaic.Regrounding`: the window's relief, surfaces and kinds laid at its first bake and
+  kept while the roads off the ground hold the same heights, `heldBy`; the window's surfaces cut
+  to 128 m round the squares, the two levels, the squares and the corridors' cutting each on
+  goroutines of their own, in turn). The demo: `Retold` ~80 ms, a first bake ~1.2 s (the
+  window laid), a road of 70 m meeting a street ~0.4 s; a load bakes what its edits reach
+  (`touched` over the level's own roads and the loaded ones) and every tile told before it,
+  whole, so a road the game had and the save has not is taken back. A road in
+  hand laid out and planned (or one picked to raze, asked) is baked the same way before its
+  Build, never drawn (2026-12-06, the user: the band alone till it is built): `mapped.want` from
+  `planAhead`, the last order waiting first (a Build between two steps keeps it), else the hand
+  changed last while it is not aimed, its aim keeping what is wanted, so no line the cursor only
+  passes through is baked; once no bake of the edits waits, one at a time. A Build of exactly
+  it draws the tiles baked (`adopts` over `ready`: the same edits, nothing of theirs waiting or
+  baking) or the bake running of it as it ends (`adopting`), else a bake as before, after the
+  bake running ends (a bake is never cut short: `Regrounding` is one goroutine's at a time).
+  The tool (2026-12-06, the user): its ends first, then points it bends through, a centripetal
+  Catmull–Rom through them (an interpolating curve: with no preview a corner's control point
+  could not be aimed), asked about at OK (`Done`), never at the second click. A hand was kept by
+  its aims alone (`forget`, 30 ticks), and `CursorOver` stops over any window, so its own OK
+  window lost it: `control.ToolHeld` (a binding `Held`) keeps it while the tool is, and an aim
+  not renewed for 3 ticks lapses (`aimLapse`), so the road OK accepts is the one shown.
+  The board's cells follow the edits (2026-12-04, the user: a walker sent after a build ignored
+  the road): every bake job lays the level's cells over the roads of each edit not yet told
+  (`Regrounding.Cells`: the ground's own as the level numbers them, their links to roads' cells
+  stripped and laid again by `roadCells`; over the level's own roads its cells to the word, the
+  widths in whole centimetres, `mapfile.Cell.Kept`), never a projection's (2026-12-06, the user:
+  the routes' refresh once built: a Build leaves `celled` behind and the next job lays them,
+  ~0.2 s), and `board.Write.Retell` lays them in turn (`celled`), so a load
+  replays the game's numbering. The
+  `Mosaic` grid is a `tiling` behind an atomic pointer (the frame and the lines' worker read it
+  on other goroutines), keeps numbers free past a bands level's cells (1024 and a quarter of its
+  roads' cells; `KindOf` false where none lies), and `Retell` matches a road's cell by anchor and
+  outline to keep its number, takes free ones for the rest, never one freed by the same retell;
+  the board sets the kinds by `Laid.Board` and touches every cell (the hierarchy built anew).
+  The traffic heads every ordered unit anew in one pass, not paced (`headAnew`: the leg let go,
+  a target whose cell lies no more found at its `Spot` or `At`, the route asked again); without
+  letting the leg go a walker crossed a 90 m field cell on its old step first. A cell laid anew
+  plays no role its kind plays: roles are cast as the cells are made (`Cells.Cast` panics after).
+  The demo: 784 cells laid anew ~60 ms beside `Retold`'s ~80 ms.
+  `Config.Baking` must be the level's own bake's, or no tile matches. Snapping and the raze
+  tool's hit are over `mapfile` roads (between meetings); the estimate's earth is
+  `mosaic/site.Profile` over the level's relief (`Map.Ground`), never the drawn mesh.
 - `site.Rules` are what the game allows, zero allowing nothing (the user, 2026-11-02), but for
   `Longest`, a cap, 0 no limit. The price is the game's (`Config.Tariff`), the decision its
   rules': `Estimated` and `Built` are `host.StepRules` on the plugin's own entity, run in the
@@ -1338,6 +2142,91 @@ the board on the mosaic, roads and navigation).
   prefers straight ramps and the demo's map keeps its natural trips straight; `Earth` is small
   change (a corner moved a metre on a 32-unit cell is ~256 m³); the hand is forgotten after 30
   ticks without a command unless it asks, as a bridge's.
+- **A road in metres** (`site.NewNetwork`, 2026-11-24, the mosaic board's stage 3): the
+  proof's road rules written anew, for the mosaic to lay its cells by knowing no road. A bridge
+  crossing no road lies with the ground, joined into its road (the proof's span: Funchal's
+  rings hold bridges over its ribeiras, and a ring's piece on a level broke the roundabout);
+  levels from tags and crossings alone, the levels themselves are `bridges`' and
+  `underground`'s. Junctions are a level's own. Traps of composing several places from the
+  library's one-place `Meet`: it clamps an arm's end to its path, so every end is given its
+  road run on straight (`onward`), never a short road as it is; a place's corner may reach
+  past a neighbouring place along their inner road onto the arm beyond, so arms are led out
+  past it (`reachOn`); a junction still crossing itself takes in the stretches between two of
+  its places (`swallow`), and a stretch the shaped junctions leave no room joins them into
+  one. Judge a change on the proof's 2 km of Funchal (gramap's level of its data), never on
+  the test's small one alone: the several places' junctions are where it breaks.
+- **The land between the kerbs** (stage 5): a kerb runs with its land on its right, a stretch's
+  left side against its path; lands are the walk from kerb to kerb (round a corner, on at a
+  joint, round a dead end), open ones too, so every kerb has a land. What lies across is one
+  ray a kerb's place every 0.5 m against an index of the kerbs' and squares' segments, its
+  ends counted (rays through a shared vertex slipped past), a ray leaving a carriageway telling
+  an overlap. Reaches (parallel) and tips (at an angle) are one run, narrow where nearer than
+  both sides' pavement and verge and half the least land each; the angle decides only the
+  pavement. A pedestrian street or a square needs a `pedestrian` section in the table, else
+  aside, so an old level reads as before; a junction no road leaves whose loops close round
+  nothing (three pedestrian stubs) is the hull of its inner roads.
+- **The exceptions of real maps** (stage 5, 2026-11-24) are met in gram's own structure, where
+  a road of another level is no arm of a ground junction, so the proof's junction gluing a
+  bridge's foot to the road under it cannot happen. What did: a junction gathering a portal by
+  a short inner road rounded on past it, Meet's cap of a one-armed place and the far place's
+  corners along the inner road, over the road the bridge passes over; it now ends on the line
+  across the road at the portal. Corners are drawn in along the line run on past its end
+  (`onward`): on the bare path the foot clamps to its end and keeps them. The proof's C (the
+  stretch kept apart) is not built: the stretch it keeps ends open at the portal till the
+  levels are laid, and the cases got worse. Judge with `Census.Strays` and `testdata/cases`.
+- **Footways** (stage 6, 2026-11-24): the map's pavement lines, where the table has a section
+  for `footway`. A road's side is told every 5 m by the footway nearest beside it (within 12 m
+  of the kerb, running along within 45°): lying on the kerb (nearer than `LandLeast`) the
+  road's pavement stands for it, beside farther off the road has none and the land between is
+  green, none beside as the tags say; the road is cut into stretches where that changes, never
+  within 25 m of a line's end. A footway is no road: never a junction's arm, never gathered;
+  it is cut where it lies on what the ground keeps and its end stands there, the first reach
+  pass (roads alone) telling where a kerb's pavement is kept, the second laid with the footways
+  across. Traps: an end where the road's pavement begins to stand for it met that pavement only
+  along the overlap, so it is drawn over onto the pavement's line (`ontoPavement`, ends running
+  along the road alone: a footway square to the road drawn so put a pavement's point in the
+  lane); a piece between two pieces a kerb pavement stands for is the corner's only between two
+  roads turning one (in narrow land the board keeps no pavement and the line was lost). The
+  pieces a kerb's pavement or another footway stands for are `Walked.Stood`; the census looks
+  3 m off them for something walkable, not 1.5 m (a kerbside line may lie up to `LandLeast`
+  past the pavement). Tried and dropped (2026-11-25): a line on or over the carriageway's edge
+  keeping the side's pavement however short it runs, past `evenSides` — it left a Warsaw
+  junction unlaid and won 37 m there; most of "on a carriageway" lies deeper in.
+- **Junctions of service roads** (2026-11-25): a driveway or an aisle meets roads at every
+  angle and distance. A stretch the shaped junctions leave less than `bodyShaped` of is taken
+  in: `reachOn` lengthens arms past the settled sets, and the board drops a stretch under a
+  metre, the corners it owned laying no land and the middles flooding it. Two consecutive
+  arms of a composed junction whose carriageways reach into each other meet `amid` (the
+  catalogue's A2, the library's rule for one place): their spliced kerb crossed itself. A
+  ring is cut at the nose of the land between two arms (`nose`), midway only where the nose
+  lies past either place's angle: the mid-angle cut let an islet's or a separator's nose part
+  a sector, and an oblique arm's end line lies past its own place's angle. A road coming back
+  to its place (a turning loop) is its edge twice at the place: the joint's run along the
+  edge must be unbroken along it, else no island; a's tail is read on the road's first half and
+  b's head on its second (`foot` took the start's pass for the end's corner, the loop's kerb
+  cutting across it).
+- **The island's junctions** (2026-11-25, stage 12d): a road ending loose shorter than it is
+  wide is dropped before the places (`crumbs`): taken into a junction, its dead end's cap stood
+  past the far kerb of the road it leaves and the outline crossed itself. A junction still
+  crossing itself after `swallow` is composed a third time, two arms meeting `amid` where either
+  reaches into the other (a service road drawn along a secondary road from another place) and
+  its outline its widest loop; only there, so every other junction stays as it was. A
+  roundabout whose kerbs close round no island has the ground its carriageway's inner edge
+  closes round (`within`, begun amid a stretch so the edges' crossing at a place lies within
+  the path). Traps: one of the island's six, and Faial's ring, failed only at the island's
+  coordinates (float32 at ~48 km; millimetres flip a joint), so a case is cut exactly (a point
+  less its corner, north up as mapfile reads it) and laid at its corner and where it lies;
+  centimetres hid both. A ring is cut only where the land between two arms is its own: a kerb
+  whose nose lies more than `noseOff` past the ring's carriageway (between two places of the
+  junction farther on, Machico's corridor and arm) cut a sector by angle that never reached
+  the island.
+
+- **Crossings, steps, car parks in the network** (stage 6b, 2026-11-26): a crossing's sides are
+  told twice, the crossings across numbered anew once those meeting nothing past a kerb are gone
+  (`Crossed.Idle`); a car park's service roads are its ground by `squared`, as a pedestrian
+  street in a square. Trap: a footway's end led on (`leadOn`) read every footway piece's line
+  for every probe; the island's flights of steps took its network from 7 to 23 minutes, so the
+  pieces are found by place (`piecesNear`), met in their order as before.
 
 ## telemetry
 

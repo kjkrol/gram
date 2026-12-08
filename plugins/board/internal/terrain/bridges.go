@@ -23,7 +23,9 @@ type Bridges struct {
 func (t *Cells) SetBridges(b Bridges) { t.bridges = b }
 
 func (t *Cells) keepBridges(sites []site, first bool) {
-	if !slices.ContainsFunc(sites, func(s site) bool { return bridged(&s.built) }) {
+	// a map's storeys are its own to keep
+	if t.mapped != nil ||
+		!slices.ContainsFunc(sites, func(s site) bool { return bridged(&s.built) }) {
 		return
 	}
 	at := map[cell.ID]int{}
@@ -73,11 +75,11 @@ func (t *Cells) span(c cell.ID, sites []site, at map[cell.ID]int, seen map[cell.
 	seen[c] = true
 	for k := 0; k < len(out); k++ {
 		links := sites[at[out[k]]].built.Floor.Links
-		for i := range t.grid.Directions() {
+		for i := range t.grid.Degree(out[k]) {
 			n, ok := t.grid.Toward(out[k], i)
 			j, decked := at[n]
 			if !ok || !decked || seen[n] ||
-				!links.Has(i) && !sites[j].built.Floor.Links.Has(t.grid.Opposite(i)) {
+				!links.Has(i) && !sites[j].built.Floor.Links.Has(t.grid.Back(out[k], i)) {
 				continue
 			}
 			seen[n] = true
@@ -89,17 +91,20 @@ func (t *Cells) span(c cell.ID, sites []site, at map[cell.ID]int, seen map[cell.
 
 func (t *Cells) broken(span []cell.ID, sites []site, at map[cell.ID]int) string {
 	floor := func(c cell.ID) cell.Floor { return sites[at[c]].built.Floor }
+	if t.lattice == nil {
+		return "a bridge stands on a grid of columns and rows alone"
+	}
 	eps := 1e-3 * t.grid.CellSpan()
 	deck := t.level(span[0]) + floor(span[0]).Height
-	x0, y0, _ := t.grid.Coords(span[0])
+	x0, y0, _ := t.lattice.Coords(span[0])
 	var axis cell.Links
 	heads := 0
 	for _, c := range span {
 		f := floor(c)
-		x, y, _ := t.grid.Coords(c)
+		x, y, _ := t.lattice.Coords(c)
 		d, through, ok := t.run(f)
 		if ok && axis == 0 {
-			axis = 1<<d | 1<<t.grid.Opposite(d)
+			axis = 1<<d | 1<<t.lattice.Opposite(d)
 		}
 		if !ok || f.Links&^axis != 0 {
 			return fmt.Sprintf("the bridge at [%d, %d] turns: a bridge runs straight", x, y)

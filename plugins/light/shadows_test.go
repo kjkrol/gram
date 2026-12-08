@@ -151,6 +151,15 @@ func TestPlugin_PublishesTheBlocksASetASectorEachVersioned(t *testing.T) {
 	if after := versionsOf(lightsOf(w, p)); !slices.Equal(after, before) {
 		t.Errorf("published again unchanged, the versions are %v, were %v", after, before)
 	}
+	// either frame's lights, published unchanged since they last held the sets
+	for range 2 {
+		c := lightsOf(w, p).Casts[3]
+		if c.Box != [4]float32{898, 98, 4, 4} || c.Top != 20 || len(c.Blocks) != 1 {
+			t.Errorf("published unchanged, the second tower's set lies over %v up to %v with "+
+				"%d blocks; want its box (898, 98) 4 a side, 20 high, 1", c.Box, c.Top,
+				len(c.Blocks))
+		}
+	}
 	w.Write().Spawn(tower.Entry(spot{600, 620}))
 	tick()
 	after := versionsOf(lightsOf(w, p))
@@ -160,8 +169,13 @@ func TestPlugin_PublishesTheBlocksASetASectorEachVersioned(t *testing.T) {
 				before[i])
 		}
 	}
-	if len(lightsOf(w, p).Casts[10].Blocks) != 1 {
-		t.Error("the tower spawned is in no set of its sector")
+	// the other frame's lights take the spawned tower's set as they are next published
+	for range 2 {
+		c := lightsOf(w, p).Casts[10]
+		if len(c.Blocks) != 1 || c.Version != after[10] || c.Top != 20 {
+			t.Errorf("the tower spawned, its sector's set holds %d blocks at version %d up to "+
+				"%v; want 1, %d, 20", len(c.Blocks), c.Version, c.Top, after[10])
+		}
 	}
 
 	w, p, tick = litWorld(t, light.Config{}, func(w *world.Plugin, p *light.Plugin) {
