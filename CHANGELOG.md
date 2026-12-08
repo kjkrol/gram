@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.28.0 — 2026-12-08
 
 A map's ground laid as a mosaic of cells, baked ahead, drawn and played on, and its roads a
 network of their own over it, built and razed as a game runs.
