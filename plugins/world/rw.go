@@ -16,6 +16,7 @@ import (
 	"github.com/kjkrol/gram/lod"
 	"github.com/kjkrol/gram/plugin/parallel"
 	"github.com/kjkrol/gram/plugin/section"
+	"github.com/kjkrol/gram/plugins/world/outline"
 	"github.com/kjkrol/gram/plugins/world/sector"
 	"github.com/kjkrol/gram/plugins/world/view"
 	"github.com/kjkrol/gram/render"
@@ -24,16 +25,18 @@ import (
 
 // Read reads the world's state on one goroutine at a time: Plugin.Read(w), worker w's.
 type Read struct {
-	p       *Plugin
-	clock   *clock.Read
-	effects *cgoke.EffectsRead
+	p        *Plugin
+	clock    *clock.Read
+	effects  *cgoke.EffectsRead
+	outlines *outline.Read
 }
 
 var _ parallel.Forkable[*Read] = (*Read)(nil)
 
 // Fork reads the same state through queries of its own, for another goroutine.
 func (r *Read) Fork() *Read {
-	return &Read{p: r.p, clock: r.clock.Fork(), effects: r.effects.Fork()}
+	return &Read{p: r.p, clock: r.clock.Fork(), effects: r.effects.Fork(),
+		outlines: r.outlines.Fork()}
 }
 
 // Space is the world's spatial index of its entities, to query.
@@ -44,6 +47,10 @@ func (r *Read) Clock() *clock.Read { return r.clock }
 
 // Effects is which effects the entities are under.
 func (r *Read) Effects() *cgoke.EffectsRead { return r.effects }
+
+// Outlines is what stands in the world for good by the ground it takes, to ask what lies at a
+// place or under a ring.
+func (r *Read) Outlines() *outline.Read { return r.outlines }
 
 // Tick is the Tick a plugin hands the rules it hosts for a pass over d of the simulation.
 func (r *Read) Tick(d time.Duration) host.Tick { return r.p.module.tick(d) }
@@ -253,6 +260,12 @@ func (r *Read) Banded() bool { return !r.p.Res.Settings.Unbanded }
 // left it; Standard in a world of no sectors and with the levels switched off.
 func (r *Read) LevelAt(x, y float32) lod.Level { return r.p.module.sectors.levelAt(x, y) }
 
+// LevelOver is the level a thing standing for good over box is at: the finest of the sectors
+// under the cell of the tiers it lives in (sector.Grid.Fit).
+func (r *Read) LevelOver(box geom.AABB) lod.Level {
+	return r.p.module.sectors.levelOver(box, r.p.Res.Config.Sectors.Small)
+}
+
 // SectorOf is the sector holding the world point (x, y), held to the world's edges; 0 in a world
 // of no sectors.
 func (r *Read) SectorOf(x, y float32) int { return r.p.module.sectors.of(x, y) }
@@ -388,6 +401,10 @@ func (w *Write) Restill() {
 
 // Clock is the world's tactical clock, to hand what simulates and to drive.
 func (w *Write) Clock() *clock.Clock { return w.p.module.clock }
+
+// Outlines is the register of what stands in the world for good by the ground it takes: a
+// plugin lays its own there, again after a load.
+func (w *Write) Outlines() *outline.Register { return w.p.module.outlines }
 
 // Effects is this Stage's register of effects, which last in the clock's time, to cast and
 // dispel.

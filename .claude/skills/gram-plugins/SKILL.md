@@ -104,6 +104,19 @@ Madeira at 100 m a cell, gram's own examples till v0.22.0.
   entity (two archetype moves each; batching through goke's `Editor` is open). `Contact`'s
   "none" rungs are relative too: collision and vision run three levels deep from the finest
   seen.
+- **What stands for good is asked of the world, by its outline** (2026-12-08, the user's
+  design: outlines now, sockets next; moved out of the board the same day, which used nothing
+  of it): `world/outline` knows geometry and the sector grid alone, the world owns one
+  `Register` and hands it out (`Write.Outlines`, `Read.Outlines`, a reader a goroutine with
+  its own scratch), the board and the plugins give a `Layer` its meaning (`uint8(cell.Level)`)
+  and the kinds theirs. Laid by `roads` and `buildings` (each `Stood`, at `stand` and
+  `Restore`), asked by `forest` (`Plugin.covered` in `planting.grows` and its fell pass).
+  Indexed by the sectors a box covers, not by `Grid.Fit`'s tiers: a road across the world's
+  middle would land in the top tier and be read by every question. The tiers say its level
+  instead (`Read.LevelOver`, the sheets' rule). Derived, never saved: every owner lays its own
+  again. An answer never depends on the level (a forest far off would plant on a road); the
+  level is for what is held in memory and how coarsely it is drawn, each waiting for its first
+  user (map parts read by reach; far forms of roads).
 - **The space holds no L6 entity** (the index, motion's rebuild and collision skip them), so
   asking it would never find them again: the sleepers are listed by sector, laid anew at the
   first tick and after a load (`restart`), and woken by sector. A top-down zoom across a
@@ -2056,6 +2069,11 @@ a level's board (`Map.Lay`), counts it (`CensusOf`) and bakes its ground into th
 - `Res.Orders` (roads confirmed, waiting for their step) and `Res.Receipts` (built, not read by
   the game yet) are saved with the settings; the hands are not: a load forgets a road in hand.
   The renderer draws the orders as waiting.
+- **A network's roads lie in the world by their outlines** (the world's entry on outlines):
+  a band round each road, laid anew as the edits change (`network.outline`); a plan asks what
+  its road would lie over (`Estimate.Over`, the word `roads.Over`), no generic "overlapped"
+  moment yet. Roads laid cell by cell report no outline (the forest's `onWay` still serves
+  them).
 - **Three ways a road lies, one plugin** (2026-12-08, the user's word: the old roads stay an
   option): cell by cell through the cells' middles (a lattice, no `Config.Table`); a network of
   lines over a mosaic's bands (`mapped`); a network of lines over a lattice (`lattice`, with

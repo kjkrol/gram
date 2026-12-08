@@ -32,6 +32,7 @@ import (
 	"github.com/kjkrol/gram/plugins/forest"
 	"github.com/kjkrol/gram/plugins/motion"
 	"github.com/kjkrol/gram/plugins/world"
+	"github.com/kjkrol/gram/plugins/world/outline"
 	"github.com/kjkrol/gram/plugins/world/sector"
 	"github.com/kjkrol/gram/render"
 	"github.com/kjkrol/uid"
@@ -218,6 +219,7 @@ func newGroveOver(t *testing.T, f woods, lay func(b *board.Plugin), ladder lod.L
 				w.RunPlan(rc, d)
 				m.RunPlan(rc, d)
 				g.board.RunPlan(rc, d)
+				g.p.RunPlan(rc, d)
 				rc.Sync()
 			}
 		}).
@@ -852,5 +854,47 @@ func TestTypes_ATreeGivesWayToWhatIsUncovered(t *testing.T) {
 	if gave, laid := look.gave[oaks]; !laid || !gave {
 		t.Errorf("an oak was laid %v, told to give way %v; want it giving way to what the "+
 			"game's looks uncover", laid, gave)
+	}
+}
+
+func TestOutlines_ATreeStandsUnderNothingLaidOnTheBoardAndGoesAsSomethingIs(t *testing.T) {
+	g := newGrove(t, planting(forest.Stand{Mix: []forest.Share{{Tree: "oak"}}},
+		tree{"oak", oak}), nil)
+	g.run(2)
+	lot := geom.NewAABB(geom.NewVec(600, 300), geom.NewVec(900, 500))
+	within := func() (in, out int) {
+		for _, p := range g.planted()["oak"] {
+			if p.X > lot.TopLeft.X && p.X < lot.BottomRight.X && p.Y > lot.TopLeft.Y &&
+				p.Y < lot.BottomRight.Y {
+				in++
+			} else {
+				out++
+			}
+		}
+		return in, out
+	}
+	in, out := within()
+	if in == 0 || out == 0 {
+		t.Fatalf("%d oaks on the lot and %d off it before anything lies there, want both", in, out)
+	}
+	g.w.Write().Outlines().Kind("square")
+	g.w.Write().Outlines().Lay(outline.Outline{Kind: "square", Ring: []geom.Vec{lot.TopLeft,
+		geom.NewVec(lot.BottomRight.X, lot.TopLeft.Y), lot.BottomRight,
+		geom.NewVec(lot.TopLeft.X, lot.BottomRight.Y)}})
+	g.run(2)
+	// those beside the square within half a crown of it go too
+	felled, left := within()
+	if felled != 0 || left > out || left < out*9/10 {
+		t.Errorf("a square laid: %d oaks on it and %d of %d off it, want none on it and most "+
+			"off it", felled, left, out)
+	}
+	// folded and unfolded again, the forest plants the trees left standing and no other
+	g.zoom(0.1)
+	g.run(int(foldAfter/frame) + 4)
+	g.zoom(0.5)
+	g.run(4)
+	if again, anew := within(); again != 0 || anew != left {
+		t.Errorf("unfolded anew: %d oaks on the square and %d off it, want none and %d", again,
+			anew, left)
 	}
 }

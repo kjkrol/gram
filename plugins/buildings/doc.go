@@ -61,6 +61,9 @@
 // is the board's: a map gives the cells under a building a kind no walker is allowed on, and a
 // room's walls stand on its cells' edges but for its door.
 //
+// A building standing lies in the world by its walls' outline, of the kind [Outline]
+// (world.Read.Outlines), so a road planned through it is told, and no tree grows on it.
+//
 // # Vocabulary
 //
 //   - [Raise]: the command a settlement gives itself under a world.Unfold to have the buildings

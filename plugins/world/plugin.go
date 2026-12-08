@@ -91,7 +91,9 @@ func NewPlugin(cfg Config) *Plugin {
 	p.newEffects()
 	p.newPlans()
 	p.carryOwn()
-	p.read, p.write = Read{p: p, clock: m.clock.Read(), effects: m.effects.Read()}, Write{p: p}
+	p.read = Read{p: p, clock: m.clock.Read(), effects: m.effects.Read(),
+		outlines: m.outlines.Read()}
+	p.write = Write{p: p}
 	p.reads = parallel.Reads[*Read]{&p.read}
 	// the clock's entity is the world's own
 	p.Self = newSelf(p, p.Name(), comp.Const(m.clock.Read().State()))

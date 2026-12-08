@@ -286,6 +286,7 @@ func (a *arena) update(ctx goke.RunCtx, d time.Duration) {
 	a.motion.RunPlan(ctx, d)
 	a.collision.RunPlan(ctx, d)
 	a.board.RunPlan(ctx, d)
+	a.forest.RunPlan(ctx, d)
 	a.nav.RunPlan(ctx, d)
 	a.driving.RunPlan(ctx, d)
 	a.selection.RunPlan(ctx, d)

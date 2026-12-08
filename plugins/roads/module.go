@@ -38,6 +38,7 @@ func (m *module) RunPlan(ctx goke.RunCtx, d time.Duration) {
 	clock.Simulate(m.p.worldPlugin.Write().Clock(), ctx, d, m.step)
 	if r := m.p.bed; r != nil {
 		r.edited(m.p.Res.Edits)
+		m.p.net.outline(m.p.worldPlugin.Write().Outlines(), len(m.p.Res.Edits))
 		if e, kept := m.p.planAhead(); !kept {
 			r.want(e)
 		}

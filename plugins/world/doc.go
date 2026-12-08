@@ -183,6 +183,14 @@
 // [SwitchBands] switches the levels off, every sector ticked at Standard, to weigh what they spare
 // ([Write.SetBanded]); both are the settings screen's alone.
 //
+// # Outlines
+//
+// What stands for good lies in the world by its outline (the package outline): a plugin lays
+// its own in the world's register ([Write.Outlines]) and anyone asks what lies at a place or
+// under a ring ([Read.Outlines]), whether the thing's entity stands there or is folded away.
+// [Read.LevelOver] is the level of what stands for good over a box, an outline's among them:
+// the finest of the sectors under the cell of the tiers it lives in.
+//
 // # Aggregates
 //
 // An [Aggregate] is a kind of entity standing for parts, an army's soldiers: they are the truth

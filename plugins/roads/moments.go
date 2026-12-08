@@ -1,6 +1,8 @@
 package roads
 
 import (
+	"slices"
+
 	"github.com/kjkrol/ceremony/cond"
 	"github.com/kjkrol/ceremony/host"
 	"github.com/kjkrol/gram/plugins/roads/site"
@@ -48,6 +50,14 @@ func Longer(cells int) cond.Word[Estimated] {
 func Moves(earth float32) cond.Word[Estimated] {
 	return cond.NewWord("moves", func(e Estimated) bool {
 		return e.Estimate.Cut+e.Estimate.Fill > earth
+	})
+}
+
+// Over is the word of a plan whose road would come to lie over something of a kind lying on
+// the board by its outline: a building, a wood.
+func Over(kind string) cond.Word[Estimated] {
+	return cond.NewWord("over "+kind, func(e Estimated) bool {
+		return slices.Contains(e.Estimate.Over, kind)
 	})
 }
 

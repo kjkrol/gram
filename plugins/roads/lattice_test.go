@@ -13,6 +13,7 @@ import (
 	"github.com/kjkrol/gram/plugins/roads"
 	"github.com/kjkrol/gram/plugins/roads/site"
 	"github.com/kjkrol/gram/plugins/world"
+	"github.com/kjkrol/gram/plugins/world/outline"
 )
 
 const laneCell = "lane"
@@ -139,5 +140,52 @@ func TestLattice_ABoardWithNoTableLaysRoadsCellByCell(t *testing.T) {
 	f.give(roads.Mark{At: f.at(3, 2)})
 	if e, _, ok := f.roads.Read(0).Estimate(1); !ok || e.Line != nil || len(e.Cells) == 0 {
 		t.Fatalf("the road planned %v, want one of cells", e)
+	}
+}
+
+func (f *field) lyingAt(at geom.Vec) []string {
+	var kinds []string
+	outlines := f.board.Read(0).World().Read(0).Outlines()
+	outlines.At(at, uint8(cell.OnGround), func(l outline.Laid) bool {
+		kinds = append(kinds, l.Kind)
+		return true
+	})
+	return kinds
+}
+
+func TestLattice_TheRoadsLieByTheirOutlinesAndAPlanTellsWhatItWouldLieOver(t *testing.T) {
+	f := latticeField(t, grid.DefaultGrids{}.Square(40, 30, 10))
+	outlines := f.board.Read(0).World().Write().Outlines()
+	outlines.Kind("house")
+	outlines.Lay(outline.Outline{Kind: "house", Ring: []geom.Vec{geom.NewVec(190, 80),
+		geom.NewVec(210, 80), geom.NewVec(210, 100), geom.NewVec(190, 100)}})
+	f.start()
+	f.ticks(1)
+	if got := f.lyingAt(geom.NewVec(120, 151)); len(got) != 1 || got[0] != roads.Outline {
+		t.Fatalf("on the street lies %v, want the road's outline", got)
+	}
+	f.give(roads.Mark{At: geom.NewVec(300, 40)})
+	f.give(roads.Mark{At: geom.NewVec(300, 151)})
+	f.give(roads.Done{})
+	f.give(roads.Build{})
+	f.ticks(2)
+	if got := f.lyingAt(geom.NewVec(301, 90)); len(got) != 1 || got[0] != roads.Outline {
+		t.Errorf("on the road built lies %v, want its outline", got)
+	}
+	f.give(roads.Raze{At: geom.NewVec(300, 90), Pick: true})
+	f.give(roads.Build{})
+	f.ticks(2)
+	if got := f.lyingAt(geom.NewVec(301, 90)); len(got) != 0 {
+		t.Errorf("where the road was razed lies %v, want nothing", got)
+		f.give(roads.Mark{At: geom.NewVec(200, 40)})
+		f.give(roads.Mark{At: geom.NewVec(200, 151)})
+		e, _, ok := f.roads.Read(0).Estimate(1)
+		if !ok || len(e.Over) != 1 || e.Over[0] != "house" {
+			t.Fatalf("the road planned through the house would lie over %v, want the house", e.Over)
+		}
+		if !roads.Over("house").Holds(roads.Estimated{Estimate: e}) ||
+			roads.Over("wood").Holds(roads.Estimated{Estimate: e}) {
+			t.Error("the word over tells the plan wrongly")
+		}
 	}
 }
