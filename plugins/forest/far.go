@@ -341,6 +341,7 @@ func (r *far) refield() {
 			mix += uint64(id) * 0x9E3779B97F4A7C15
 		}
 	}
+	mix += r.p.worldPlugin.Read(0).Outlines().ChangedAnywhere() * 0xD6E8FEB86659FD93
 	if n == r.nFields && mix == r.idsMix {
 		return
 	}

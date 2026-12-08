@@ -26,6 +26,7 @@ import (
 	"github.com/kjkrol/gram/plugins/cameras/cameratest"
 	"github.com/kjkrol/gram/plugins/motion"
 	"github.com/kjkrol/gram/plugins/world"
+	"github.com/kjkrol/gram/plugins/world/outline"
 	"github.com/kjkrol/gram/plugins/world/sector"
 )
 
@@ -88,6 +89,7 @@ func (houses) Define(p *buildings.Plugin) {
 
 // town is a world of 4 by 2 sectors, a town over all of it and a camera seeing every sector
 type town struct {
+	b   *board.Plugin
 	ecs *goke.ECS
 	w   *world.Plugin
 	p   *buildings.Plugin
@@ -135,6 +137,7 @@ func newTown(t *testing.T, stood ...buildings.Row) *town {
 			b := board.NewPlugin(gr, &cell.MultipleOccupancy{}, w).
 				WithMotion(m, cell.DefaultHiking)
 			b.Write().Board().SetAll(cell.Kind{Pace: 1, Allows: cell.Land})
+			g.b = b
 			g.p = buildings.NewPlugin(w, b)
 			w.Write().Observe(g)
 			update = func(rc goke.RunCtx, d time.Duration) {
@@ -243,5 +246,35 @@ func TestResources_TheBuildingsStandingComeBackWithALoad(t *testing.T) {
 	}
 	if want := (buildings.Settings{ShutBehind: true}); g.p.Res.Settings != want {
 		t.Errorf("the settings loaded %+v, saved %+v", g.p.Res.Settings, want)
+	}
+}
+
+func (g *town) lying(x, y float32) int {
+	n := 0
+	outlines := g.b.Read(0).World().Read(0).Outlines()
+	outlines.At(geom.NewVec(x, y), uint8(cell.OnGround), func(l outline.Laid) bool {
+		if l.Kind == buildings.Outline {
+			n++
+		}
+		return true
+	})
+	return n
+}
+
+func TestOutline_ABuildingStandingLiesOnTheBoardByItsWallsTurnedAsItIs(t *testing.T) {
+	g := newTown(t,
+		buildings.Row{Mid: [2]float32{300, 200}, Size: [2]float32{40, 20}, Turn: 90, Floors: 3})
+	for _, c := range []struct {
+		x, y float32
+		want int
+	}{{300, 200, 1}, {300, 215, 1}, {315, 200, 0}, {600, 600, 0}} {
+		if got := g.lying(c.x, c.y); got != c.want {
+			t.Errorf("at %v, %v lie %d buildings, want %d", c.x, c.y, got, c.want)
+		}
+	}
+	g.p.Serializable().Persisted()
+	g.p.Restore()
+	if got := g.lying(300, 200); got != 1 {
+		t.Errorf("after a load %d buildings lie where one stands", got)
 	}
 }

@@ -7,9 +7,11 @@ import (
 	"strconv"
 
 	"github.com/kjkrol/aabbworld/geom"
+	"github.com/kjkrol/gram/plugins/board/cell"
 	"github.com/kjkrol/gram/plugins/board/mapfile"
 	msite "github.com/kjkrol/gram/plugins/mosaic/site"
 	"github.com/kjkrol/gram/plugins/roads/site"
+	"github.com/kjkrol/gram/plugins/world/outline"
 )
 
 // The rules a road is laid by as a line of its own, metres.
@@ -37,6 +39,49 @@ type network struct {
 	roads    []mapfile.Road
 	size     geom.Vec
 	ground   func(geom.Vec) float32
+	// the outlines the roads lie in the world by, and how many edits they are of, -1 none yet
+	lots     []outline.Lot
+	outlined int
+}
+
+// Outline is the kind of the outlines a network's roads lie in the world by.
+const Outline = "road"
+
+// outline has the roads lie in the world by their outlines as edits edits left them
+func (d *network) outline(w *outline.Register, edits int) {
+	if d.outlined == edits {
+		return
+	}
+	d.outlined = edits
+	for _, l := range d.lots {
+		w.Lift(l)
+	}
+	d.lots = d.lots[:0]
+	for _, r := range d.roads {
+		level := cell.OnGround
+		if levelOf(r.Tags) != 0 {
+			level = cell.OnDeck
+		}
+		d.lots = append(d.lots, w.Lay(outline.Outline{
+			Ring:  outline.Band(r.Path, d.wide(r.Highway, r.Tags)),
+			Layer: uint8(level),
+			Kind:  Outline,
+		}))
+	}
+}
+
+// over are the kinds of what a road laid along a line, half either side of it, would come to
+// lie over, the roads themselves left out
+func (d *network) over(r *outline.Read, line []geom.Vec, half float32) []string {
+	var kinds []string
+	band := outline.Outline{Ring: outline.Band(line, half)}
+	r.Meeting(band, func(l outline.Laid) bool {
+		if l.Kind != Outline && !slices.Contains(kinds, l.Kind) {
+			kinds = append(kinds, l.Kind)
+		}
+		return true
+	})
+	return kinds
 }
 
 // newNetwork is the network of a level's own roads
@@ -45,7 +90,7 @@ func newNetwork(t site.Table, own []mapfile.Feature, size geom.Vec,
 	if ground == nil {
 		ground = func(geom.Vec) float32 { return 0 }
 	}
-	n := network{table: t, own: own, size: size, ground: ground}
+	n := network{table: t, own: own, size: size, ground: ground, outlined: -1}
 	n.follow(nil)
 	return n
 }

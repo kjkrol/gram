@@ -672,6 +672,18 @@ func (s *sectors) levelOf(i int) lod.Level {
 	return s.level[i]
 }
 
+// the level a thing standing for good over box is ticked at, the finest of the sectors under the
+// cell it lives in; Standard without sectors or with the levels off
+func (s *sectors) levelOver(box geom.AABB, small float32) lod.Level {
+	if s.grid == nil || s.unbanded {
+		return lod.Standard
+	}
+	level := lod.Omitted
+	tier, cell := s.grid.Fit(box, small)
+	s.grid.Under(tier, cell, func(i int) { level = min(level, s.level[i]) })
+	return level
+}
+
 // the sector holding (x, y); a world of no sectors is one, 0
 func (s *sectors) of(x, y float32) int {
 	if s.grid == nil {

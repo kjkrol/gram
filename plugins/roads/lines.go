@@ -235,6 +235,10 @@ func (p *Plugin) replanLine(h *hand) {
 				c.tightest, highway, least)
 		} else {
 			e, err = p.net.estimate(c.line, highway, h.level)
+			if h.level == 0 {
+				e.Over = p.net.over(p.worldPlugin.Read(0).Outlines(), c.line,
+					p.net.wide(highway, nil))
+			}
 		}
 	}
 	if err != nil {

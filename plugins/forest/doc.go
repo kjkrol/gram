@@ -53,6 +53,13 @@
 // and rules, its stands among them. [Plugin.Figures], called in the Stage's Figures link, hands
 // them on to the world's figures; [Plugin.World] and [Plugin.Board] are what they stand on.
 //
+// # What lies in the world
+//
+// A tree grows where nothing lies in the world by its outline (world.Read.Outlines) within half
+// its crown: a road, a square, a building, whatever plugin laid it, near and far off alike. A
+// tree standing where something comes to lie goes at the next step ([Plugin.RunPlan], run after
+// the board's).
+//
 // # Vocabulary
 //
 // Roles: [TreeRole], every tree's. Words: [Stands.Felled], of a world.Fold.

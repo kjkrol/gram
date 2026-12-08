@@ -51,6 +51,7 @@ func (w *Write) stand(name string, row Row, ground func(geom.Vec) float32) error
 	b := spec.of(row)
 	k := p.worldPlugin.Read(0).SectorOf(b.mid.X, b.mid.Y)
 	p.Res.Stood[k] = append(p.Res.Stood[k], Stood{Kind: name, Row: row})
+	p.lots = append(p.lots, p.worldPlugin.Write().Outlines().Lay(b.outline()))
 	p.solids.stale, p.cage.stale = true, true
 	return nil
 }

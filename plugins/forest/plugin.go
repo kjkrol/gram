@@ -2,6 +2,7 @@ package forest
 
 import (
 	"fmt"
+	"github.com/kjkrol/aabbworld/geom"
 	"time"
 
 	"github.com/kjkrol/ceremony/act"
@@ -12,6 +13,7 @@ import (
 	"github.com/kjkrol/gram/plugins/atmosphere/air"
 	"github.com/kjkrol/gram/plugins/board"
 	"github.com/kjkrol/gram/plugins/world"
+	"github.com/kjkrol/gram/plugins/world/outline"
 	"github.com/kjkrol/gram/render"
 )
 
@@ -30,8 +32,11 @@ type Plugin struct {
 	stands      Stands
 	far         Far
 	farTrees    *far
-	sky         Sky
-	ground      Ground
+	module      *module
+	// the square round a tree's place asked of the board's outlines
+	reach  outline.Outline
+	sky    Sky
+	ground Ground
 }
 
 var _ plugin.Plugin = (*Plugin)(nil)
@@ -100,12 +105,28 @@ func (p *Plugin) Name() string { return "gram.forest" }
 // Install gives the Stage's picture the trees drawn far off: the trees grow and fold by the
 // world's moments.
 func (p *Plugin) Install(ctx plugin.Installer) error {
+	p.module = &module{p: p}
+	ctx.UseModule(p.module)
 	ctx.Draws(p.farTrees)
 	return nil
 }
 
-// RunPlan does nothing: the forest has no pass of its own.
-func (p *Plugin) RunPlan(goke.RunCtx, time.Duration) {}
+// RunPlan takes away the trees standing where something has come to lie on the board.
+func (p *Plugin) RunPlan(ctx goke.RunCtx, d time.Duration) { p.module.RunPlan(ctx, d) }
+
+// covered reports whether anything lies in the world, by its outline, within a crown's reach
+// of a place: no tree grows there
+func (p *Plugin) covered(at geom.Vec, crown float32) bool {
+	h := crown / 2
+	p.reach.Ring = append(p.reach.Ring[:0], geom.NewVec(at.X-h, at.Y-h),
+		geom.NewVec(at.X+h, at.Y-h), geom.NewVec(at.X+h, at.Y+h), geom.NewVec(at.X-h, at.Y+h))
+	met := false
+	p.worldPlugin.Read(0).Outlines().Meeting(p.reach, func(outline.Laid) bool {
+		met = true
+		return false
+	})
+	return met
+}
 
 // EventHandler is nil: the forest reads no input.
 func (p *Plugin) EventHandler() control.EventHandler { return nil }

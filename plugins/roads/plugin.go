@@ -177,6 +177,7 @@ func NewPlugin(w *world.Plugin, brd *board.Plugin, cfg Config) *Plugin {
 		p.net, p.lattice = p.latticed()
 		p.bed = p.lattice
 	}
+	w.Write().Outlines().Kind(Outline)
 	p.Res.Settings.Levelling = cfg.Levelling
 	p.kept = plugin.Keep(&p.Res)
 	p.read = Read{p: p}
@@ -331,6 +332,7 @@ func (p *Plugin) Restore() {
 	p.kept.Restore()
 	if p.bed != nil {
 		p.bed.restored()
+		p.net.outlined = -1
 	}
 }
 

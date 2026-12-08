@@ -71,6 +71,10 @@
 //
 // # Rules of the game
 //
+// A network's roads lie in the world by their outlines (the kind [Outline]), and a plan tells
+// what its road would come to lie over (site.Estimate.Over, the word [Over]): a game's rule
+// refuses a road through a building, or prices one through a wood.
+//
 // The price is the game's own work: Config.Tariff turns an [site.Estimate] into a number. The
 // decision is its rules': every tick a plan stands in a hand the plugin's entity has the moment
 // [Estimated], at once, in the tactical pause too, and a rule of a role the entity plays may
@@ -83,7 +87,8 @@
 // # Vocabulary
 //
 // Moments, the plugin's entity's: [Estimated] (words [Levels], [Blocks], [Crosses], [Decked],
-// [Longer], [Moves]), [Built] (words [Levelled], [Crossed]) and [Razed]. Commands, a player's with
+// [Longer], [Moves], [Over]), [Built] (words [Levelled], [Crossed]) and [Razed]. Commands, a
+// player's with
 // the road tool in hand: [Aim], [Mark], [Piece], [Kind], [Done], [Held], [Build], [Cancel]; with
 // the raze tool: [Raze], Build, Cancel; a rule's answer to Estimated: [Refuse]; the settings
 // screen's: [Levelling]. Tools: [Tool], [RazeTool].
