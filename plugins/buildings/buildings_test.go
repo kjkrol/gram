@@ -21,8 +21,8 @@ import (
 	"github.com/kjkrol/gram/lod"
 	"github.com/kjkrol/gram/plugins/board"
 	"github.com/kjkrol/gram/plugins/board/cell"
-	"github.com/kjkrol/gram/plugins/board/ground"
 	"github.com/kjkrol/gram/plugins/board/grid"
+	"github.com/kjkrol/gram/plugins/board/ground"
 	"github.com/kjkrol/gram/plugins/buildings"
 	"github.com/kjkrol/gram/plugins/cameras/cameratest"
 	"github.com/kjkrol/gram/plugins/motion"
@@ -89,7 +89,7 @@ func (houses) Define(p *buildings.Plugin) {
 
 // town is a world of 4 by 2 sectors, a town over all of it and a camera seeing every sector
 type town struct {
-	b *board.Plugin
+	b   *board.Plugin
 	ecs *goke.ECS
 	w   *world.Plugin
 	p   *buildings.Plugin

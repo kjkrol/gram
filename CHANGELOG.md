@@ -1,5 +1,26 @@
 # Changelog
 
+## Unreleased
+
+**Added**
+- **What lies on the board, by its outline** (`board`, `board/ground`): a plugin lays a
+  `ground.Outline` (a ring, a level, a kind it named with `Write.OutlineKind`, an owner) with
+  `Write.Lay` and takes it off with `Lift`; anyone asks what lies at a place (`Read.Lying`) or
+  what a ring would lie over (`Read.Meeting`), and reads `Read.Outlined(sector)` to know when a
+  sector's changed. The outlines are kept by the world's sectors and worked out of what each
+  plugin keeps, laid again after a load. `ground.Band` is the ring round a line;
+  `world.Read.SectorsOver` the sectors a box covers.
+- `roads`: a network's roads lie on the board by their outlines (`roads.Outline`); a plan tells
+  the kinds of what its road would lie over (`site.Estimate.Over`), the word `roads.Over(kind)`
+  letting a rule refuse it or price it.
+- `buildings`: a building standing lies on the board by its walls' outline
+  (`buildings.Outline`).
+
+**Changed**
+- `forest`: a tree grows where nothing lies on the board within half its crown, near and far
+  off, and a tree standing goes as something comes to lie there: the forest has a pass of its
+  own now (`Plugin.RunPlan`), which a game runs after the board's.
+
 ## v0.29.0 — 2026-12-08
 
 Roads as a network of lines over boards of squares and hexes too.
