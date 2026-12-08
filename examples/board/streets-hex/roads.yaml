@@ -1,0 +1,31 @@
+# The level's roads, metres: what lies across each kind, then each road's line. Lines sharing a
+# point meet there.
+corner: 6
+sections:
+  residential: {lanes: 2, lane: 3, walk: 2, kerb: 0.15}
+  tertiary: {lanes: 2, lane: 3.25, verge: 1}
+  track: {lanes: 1, lane: 3}
+roads:
+  # the street from the west to the roundabout, crossing the avenue
+  - highway: residential
+    path: [[20, 170], [160, 170], [362, 170]]
+  # the avenue from the north to the south
+  - highway: residential
+    path: [[160, 30], [160, 60], [160, 170], [160, 250], [160, 290]]
+  # the roundabout and the three roads leaving it
+  - highway: tertiary
+    tags: {junction: roundabout}
+    path: [[398, 170], [392.7, 182.7], [380, 188], [367.3, 182.7], [362, 170], [367.3, 157.3],
+           [380, 152], [392.7, 157.3], [398, 170]]
+  - highway: tertiary
+    path: [[380, 152], [380, 120], [380, 30]]
+  - highway: tertiary
+    path: [[398, 170], [460, 170]]
+  - highway: tertiary
+    path: [[380, 188], [380, 260], [380, 300]]
+  # a road bending from the avenue to the roundabout's northern road
+  - highway: tertiary
+    path: [[160, 60], [220, 48], [290, 66], [345, 104], [380, 120]]
+  # a track from the avenue round the wood to the roundabout's southern road
+  - highway: track
+    path: [[160, 250], [230, 272], [300, 256], [380, 260]]

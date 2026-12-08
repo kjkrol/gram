@@ -36,7 +36,7 @@ func (m *module) RegSystems(ecs *goke.ECS) {
 func (m *module) RunPlan(ctx goke.RunCtx, d time.Duration) {
 	ctx.Run(m.hands, d)
 	clock.Simulate(m.p.worldPlugin.Write().Clock(), ctx, d, m.step)
-	if r := m.p.mapped; r != nil {
+	if r := m.p.bed; r != nil {
 		r.edited(m.p.Res.Edits)
 		if e, kept := m.p.planAhead(); !kept {
 			r.want(e)

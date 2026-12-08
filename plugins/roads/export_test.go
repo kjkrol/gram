@@ -43,3 +43,10 @@ func (p *Plugin) Bends() (title, estimate string) {
 	estimate, _ = text{p: p, say: bentText}.Text(0, false)
 	return title, estimate
 }
+
+// BandWords is how many words of triangles the network's roads over a board of squares or hexes
+// are drawn in, as published last.
+func (p *Plugin) BandWords() int {
+	p.lattice.bands.Publish()
+	return len(p.lattice.bands.drawn.Back().words)
+}
