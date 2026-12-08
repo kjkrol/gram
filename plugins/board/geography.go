@@ -1,6 +1,7 @@
 package board
 
 import (
+	"cmp"
 	"fmt"
 	"io/fs"
 	"maps"
@@ -29,6 +30,151 @@ type levelGeography struct {
 	Bridges map[string]string `yaml:"bridges"`
 	Tunnels map[string]string `yaml:"tunnels"`
 	Fords   string            `yaml:"fords"`
+	// over a grid a map laid (grid.Mapped): the kind of cell each of its cells is by the map
+	// maker's number for its kind, and the kind of cell each kind of its ground is drawn as
+	Board    map[uint8]string `yaml:"board"`
+	Surfaces map[uint8]string `yaml:"surfaces"`
+}
+
+// layMapped lays a board whose grid a map laid as the level's geography names its kinds: every
+// cell of the kind of cell its board table gives the map's kind, its ground drawn as its
+// surfaces table says, the water the level keeps over its cells as ways of the kinds its rivers
+// table gives the map's (mapfile.Stream, Channel); a drawing, a relief or ways of the level's
+// own are refused, and so is a world whose unit is not the map's metre
+func (p *Plugin) layMapped(path string, file *levelFile, m grid.Mapped) (*Level, error) {
+	geo := file.Geography
+	if geo == nil || len(geo.Board) == 0 {
+		return nil, fmt.Errorf("board: %s: a board of a map's cells is laid by its "+
+			"geography's board table", path)
+	}
+	if geo.File != "" || len(geo.Roads)+len(geo.Areas) > 0 ||
+		len(geo.Bridges)+len(geo.Tunnels) > 0 || geo.Fords != "" ||
+		file.Board != nil && (file.Board.Default != "" || file.Board.Cells.Kind != 0 ||
+			len(file.Board.Legend) > 0) ||
+		file.Relief.Cells.Kind != 0 || file.Relief.Corners.Kind != 0 ||
+		len(file.Ways.Roads)+len(file.Ways.Rivers) > 0 {
+		return nil, fmt.Errorf("board: %s: a board of a map's cells takes its ground, its "+
+			"kinds and its ways from the map alone", path)
+	}
+	if u := p.worldPlugin.Read(0).Scale().Units(1); u != 1 {
+		return nil, fmt.Errorf("board: %s: a board of a map's cells, in metres, stands in a "+
+			"world of a unit a metre, not %g a metre", path, u)
+	}
+	for _, table := range []map[uint8]string{geo.Board, geo.Surfaces} {
+		for _, k := range slices.Sorted(maps.Keys(table)) {
+			if _, ok := p.kinds.Get(table[k]); !ok {
+				return nil, fmt.Errorf("board: %s: the map's kind %d is laid as %q, no kind of "+
+					"cell", path, k, table[k])
+			}
+		}
+	}
+	layout := Layout{Cells: make([]cell.Entry, 0, m.CellCount())}
+	var missing error
+	m.EachCell(func(c cell.ID) {
+		k, ok := m.KindOf(c)
+		if !ok {
+			return // a number kept free for the cells of roads laid anew
+		}
+		name, ok := geo.Board[k]
+		if !ok && missing == nil {
+			missing = fmt.Errorf("board: %s: the geography's board table lays nothing of the "+
+				"map's kind %d (its cell %d)", path, k, c)
+		}
+		layout.Cells = append(layout.Cells, cell.Entry{Cell: c, Kind: name})
+	})
+	if missing != nil {
+		return nil, missing
+	}
+	l := &leveler{p: p, path: path, names: map[string]int{}, forded: map[cell.ID]bool{}}
+	ways, err := l.mappedWater(geo, m)
+	if err != nil {
+		return nil, err
+	}
+	layout.Ways = ways
+	level := &Level{l: l, laid: layout}
+	var standing []yaml.Node
+	if file.Board != nil {
+		standing = file.Board.Entities
+	}
+	for _, n := range append(standing, file.Units...) {
+		w, err := l.waiting(&n)
+		if err != nil {
+			return nil, err
+		}
+		level.waiting = append(level.waiting, w)
+	}
+	p.Res.Laid = Laid{Board: maps.Clone(geo.Board), Surfaces: maps.Clone(geo.Surfaces)}
+	p.write.Seed(layout)
+	p.level = level
+	return level, nil
+}
+
+// mappedWater is the water a level over a map's cells keeps, laid as the ways its rivers table
+// gives each of the map's kinds of water, as wide as the map says or else as the table: each
+// cell on into the one its water runs into
+func (l *leveler) mappedWater(geo *levelGeography, m grid.Mapped) ([]cell.WayEntry, error) {
+	if len(geo.Rivers) == 0 {
+		return nil, nil
+	}
+	nodes := map[mapfile.Kind]network.Node{}
+	for _, name := range slices.Sorted(maps.Keys(geo.Rivers)) {
+		water := mapfile.Other
+		for _, k := range []mapfile.Kind{mapfile.Stream, mapfile.Channel} {
+			if k.String() == name {
+				water = k
+			}
+		}
+		if water == mapfile.Other {
+			return nil, fmt.Errorf("board: %s: a map's water is a stream or a channel, "+
+				"not %q", l.path, name)
+		}
+		n := geo.Rivers[name]
+		kind, width, err := l.kindOf(&n)
+		if err != nil {
+			return nil, err
+		}
+		nodes[water] = network.Node{Kind: kind, Width: width}
+	}
+	f := m.File()
+	side, ok := f.Tiled()
+	if !ok {
+		return nil, nil
+	}
+	var all []mapfile.Water
+	cols, rows := int(f32.Ceil(f.Width/side)), int(f32.Ceil(f.Height/side))
+	for row := range rows {
+		for col := range cols {
+			ws, err := f.WatersOf(col, row)
+			if err != nil {
+				return nil, err
+			}
+			all = append(all, ws...)
+		}
+	}
+	rivers := network.New(&l.p.board.read)
+	for _, w := range all {
+		node, ok := nodes[w.Kind]
+		if !ok {
+			continue
+		}
+		if w.Width > 0 {
+			node.Width = w.Width
+		}
+		if node.Width <= 0 {
+			return nil, fmt.Errorf("board: %s: the map's %v at its cell %d is of no width: "+
+				"give its kind one, {kind: %s, width: 1}", l.path, w.Kind, w.Cell, node.Kind)
+		}
+		rivers.Set(cell.ID(w.Cell), node)
+	}
+	for _, w := range all {
+		if _, ok := nodes[w.Kind]; !ok || w.Down == mapfile.NoCell {
+			continue
+		}
+		if _, down := rivers.Node(cell.ID(w.Down)); down {
+			rivers.Flow(cell.ID(w.Cell), cell.ID(w.Down))
+		}
+	}
+	return rivers.Ways(), nil
 }
 
 // geography is a map in files a level lays its ground by, and how: its metres as the
@@ -79,7 +225,7 @@ func (l *leveler) geography(fsys fs.FS, cfg *levelGeography) (*geography, error)
 	var wide, tall float32
 	// the far corner, and a hex board's second row, half a cell east of the others' ends
 	for _, at := range [][2]uint32{{cols - 1, rows - 1}, {cols - 1, min(1, rows-1)}} {
-		for _, p := range brd.CellOutline(brd.At(at[0], at[1]), nil) {
+		for _, p := range brd.CellOutline(l.lattice.At(at[0], at[1]), nil) {
 			wide, tall = max(wide, p.X), max(tall, p.Y)
 		}
 	}
@@ -357,19 +503,17 @@ func (l *leveler) make(from, format string, args ...any) {
 }
 
 func (l *leveler) xy(c cell.ID) string {
-	x, y, _ := (&l.p.board.read).Coords(c)
+	if l.lattice == nil {
+		return fmt.Sprintf("the cell %d", c)
+	}
+	x, y, _ := l.lattice.Coords(c)
 	return fmt.Sprintf("[%d, %d]", x, y)
 }
 
-// wayOf is the direction from a cell to the one beside it
+// wayOf is which neighbour of a cell the one beside it is
 func (l *leveler) wayOf(from, to cell.ID) int {
-	brd := &l.p.board.read
-	for i := range brd.Directions() {
-		if c, ok := brd.Toward(from, i); ok && c == to {
-			return i
-		}
-	}
-	return 0
+	way, _ := grid.Way(&l.p.board.read, from, to)
+	return way
 }
 
 // ford notes a ford at a cell, the way across it the way there from the cell before; a cell
@@ -379,7 +523,7 @@ func (l *leveler) ford(entity, from string, at, before cell.ID) {
 		return
 	}
 	l.forded[at] = true
-	da, db := (&l.p.board.read).Offset(l.wayOf(before, at))
+	da, db := l.lattice.Offset(l.wayOf(before, at))
 	l.make(from, "{kind: %q, at: %s, way: [%d, %d]}", entity, l.xy(at), da, db)
 }
 
@@ -415,8 +559,8 @@ func (l *leveler) fords(g *geography, runs [][]cell.ID) error {
 		if down < 0 {
 			return fmt.Errorf("board: %s: the ford lies on no river", from)
 		}
-		along := brd.Step(down)
-		da, db := brd.Offset(grid.Nearest(l.p.board.Grid, geom.NewVec(-along.Y, along.X)))
+		along := l.lattice.Step(down)
+		da, db := l.lattice.Offset(grid.Nearest(l.lattice, at, geom.NewVec(-along.Y, along.X)))
 		l.forded[at] = true
 		l.make(from, "{kind: %q, at: %s, way: [%d, %d]}", g.cfg.Fords, l.xy(at), da, db)
 	}
@@ -516,19 +660,36 @@ func (l *leveler) areas(g *geography) (map[cell.ID]string, error) {
 		}
 		x0, x1 := max(int(lo.X/wide)-1, 0), min(int(hi.X/wide)+1, cols-1)
 		y0, y1 := max(int(lo.Y/tall)-1, 0), min(int(hi.Y/tall)+1, rows-1)
+		// a row's middles are tried against where the outline's and the holes' edges cross
+		// their line, worked out once a line: an island's coast is thousands of edges
+		tops := make([][2]float32, len(f.Holes))
+		for k, hole := range f.Holes {
+			tops[k] = [2]float32{hole[0].Y, hole[0].Y}
+			for _, v := range hole {
+				tops[k] = [2]float32{min(tops[k][0], v.Y), max(tops[k][1], v.Y)}
+			}
+		}
+		var at float32
+		var outline, cut []float32
+		var holed [][2]float32
 		for y := y0; y <= y1; y++ {
 			for x := x0; x <= x1; x++ {
-				c := brd.At(uint32(x), uint32(y))
+				c := l.lattice.At(uint32(x), uint32(y))
 				mid := brd.CellCenter(c)
 				mid = geom.NewVec(mid.X/g.units, mid.Y/g.units)
-				if !within(mid, f.Path) {
-					continue
+				if x == x0 || mid.Y != at {
+					at = mid.Y
+					outline = crossings(outline[:0], f.Path, at)
+					holed = holed[:0]
+					for k, hole := range f.Holes {
+						if at >= tops[k][0] && at <= tops[k][1] {
+							cut = crossings(cut[:0], hole, at)
+							holed = insides(holed, cut)
+						}
+					}
+					holed = joined(holed)
 				}
-				holed := false
-				for _, hole := range f.Holes {
-					holed = holed || within(mid, hole)
-				}
-				if !holed {
+				if within(mid.X, outline) && !among(mid.X, holed) {
 					under[c] = kind
 				}
 			}
@@ -537,14 +698,63 @@ func (l *leveler) areas(g *geography) (map[cell.ID]string, error) {
 	return under, nil
 }
 
-// within is whether a place lies inside an outline
-func within(p geom.Vec, outline []geom.Vec) bool {
-	in := false
+// crossings is where an outline's edges cross the line across it at y, sorted, appended to out
+func crossings(out []float32, outline []geom.Vec, y float32) []float32 {
 	for k, a := range outline {
 		b := outline[(k+len(outline)-1)%len(outline)]
-		if (a.Y > p.Y) != (b.Y > p.Y) && p.X < (b.X-a.X)*(p.Y-a.Y)/(b.Y-a.Y)+a.X {
-			in = !in
+		if (a.Y > y) != (b.Y > y) {
+			out = append(out, float32((b.X-a.X)*(y-a.Y)/(b.Y-a.Y)+a.X))
 		}
 	}
-	return in
+	slices.Sort(out)
+	return out
+}
+
+// within is whether a place on a line lies inside an outline crossing the line at xs: an odd
+// number of them lie past it
+func within(x float32, xs []float32) bool { return (len(xs)-past(xs, x))%2 == 1 }
+
+// past is how many of xs, sorted, lie at x or before it
+func past(xs []float32, x float32) int {
+	n, _ := slices.BinarySearchFunc(xs, x, func(e, t float32) int {
+		if e > t {
+			return 1
+		}
+		return -1
+	})
+	return n
+}
+
+// insides are the stretches of a line inside an outline crossing it at xs, sorted: from the
+// first crossing to the second, the third to the fourth and on, where within holds
+func insides(out [][2]float32, xs []float32) [][2]float32 {
+	for k := 0; k+1 < len(xs); k += 2 {
+		out = append(out, [2]float32{xs[k], xs[k+1]})
+	}
+	return out
+}
+
+// joined is stretches of a line, each from its start up to its end, as their union, sorted
+func joined(stretches [][2]float32) [][2]float32 {
+	slices.SortFunc(stretches, func(a, b [2]float32) int { return cmp.Compare(a[0], b[0]) })
+	out := stretches[:0]
+	for _, s := range stretches {
+		if n := len(out); n > 0 && s[0] <= out[n-1][1] {
+			out[n-1][1] = max(out[n-1][1], s[1])
+			continue
+		}
+		out = append(out, s)
+	}
+	return out
+}
+
+// among is whether a place on a line lies within one of its stretches, joined
+func among(x float32, stretches [][2]float32) bool {
+	k, _ := slices.BinarySearchFunc(stretches, x, func(s [2]float32, t float32) int {
+		if s[0] > t {
+			return 1
+		}
+		return -1
+	})
+	return k > 0 && x < stretches[k-1][1]
 }

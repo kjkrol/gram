@@ -1,0 +1,9 @@
+{"type": "FeatureCollection", "features": [
+{"type":"Feature","id":"way/1","properties":{"highway":"residential"},"geometry":{"type":"LineString","coordinates":[[20,296],[572,296]]}},
+{"type":"Feature","id":"way/2","properties":{"highway":"secondary"},"geometry":{"type":"LineString","coordinates":[[200,40],[200,240]]}},
+{"type":"Feature","id":"way/3","properties":{"highway":"secondary","bridge":"yes","layer":"1"},"geometry":{"type":"LineString","coordinates":[[200,240],[200,352]]}},
+{"type":"Feature","id":"way/4","properties":{"highway":"secondary"},"geometry":{"type":"LineString","coordinates":[[200,352],[200,552]]}},
+{"type":"Feature","id":"way/5","properties":{"highway":"secondary"},"geometry":{"type":"LineString","coordinates":[[420,40],[420,236]]}},
+{"type":"Feature","id":"way/6","properties":{"highway":"secondary","tunnel":"yes","layer":"-1"},"geometry":{"type":"LineString","coordinates":[[420,236],[420,356]]}},
+{"type":"Feature","id":"way/7","properties":{"highway":"secondary"},"geometry":{"type":"LineString","coordinates":[[420,356],[420,552]]}}
+]}

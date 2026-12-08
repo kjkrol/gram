@@ -68,7 +68,7 @@ type walker struct {
 
 type field struct {
 	t       *testing.T
-	grid    grid.Grid
+	grid    grid.Lattice
 	w       *world.Plugin
 	ecs     *goke.ECS
 	cams    [3]camera.Camera // by player, 1 and 2

@@ -70,7 +70,7 @@ func (p *cellProbe) read(t *testing.T) map[cell.ID]cellState {
 
 func installCells(
 	t *testing.T,
-	g grid.Grid,
+	g grid.Lattice,
 	prepare func(w *world.Plugin, brd *board.Plugin),
 ) (*goke.ECS, *world.Plugin, *board.Plugin, *cellProbe) {
 	t.Helper()
@@ -101,8 +101,8 @@ func installCells(
 	return ctx.ECS(), w, brd, probe
 }
 
-func cellGrids() map[string]grid.Grid {
-	return map[string]grid.Grid{
+func cellGrids() map[string]grid.Lattice {
+	return map[string]grid.Lattice{
 		"square": grid.DefaultGrids{}.Square(4, 4, boardtest.CellSize),
 		"hex":    grid.DefaultGrids{}.Hex(4, 4, boardtest.CellSize/2),
 	}

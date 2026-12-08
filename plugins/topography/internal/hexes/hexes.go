@@ -85,7 +85,7 @@ type Ground struct {
 	drawn   func() (hazed bool, grid look.RenderState)
 	sky     Sky
 	painter *painter.Painter
-	grid    grid.Grid
+	grid    grid.Lattice
 	cols    int
 	rows    int
 	size    float32 // from a cell's centre to its corner
@@ -105,7 +105,7 @@ type Ground struct {
 	pix    []byte
 	// the sectors the cells are laid by, nil for none, each one's run of them and the mean height
 	// of its cells' corners; the sheets a frame draws and how many sectors it drew at each level
-	sectors view.Sectors
+	sectors view.Grid
 	runs    []run
 	heights []float32
 	sheet   []float32
@@ -123,8 +123,12 @@ func New(w *world.Plugin, b *board.Plugin, cells look.Board, m look.Map,
 	ground func() *relief.Relief, drawn func() (hazed bool, grid look.RenderState), sky Sky,
 	p *painter.Painter) *Ground {
 	sq, _ := cells.Shape()
+	lattice, ok := cells.Lattice()
+	if !ok {
+		panic("hexes: the hexes lie over a hex grid alone")
+	}
 	h := &Ground{world: w, board: b, cellsOf: cells, m: m, ground: ground, drawn: drawn, sky: sky,
-		painter: p, grid: cells, cols: int(sq.Cols), rows: int(sq.Rows),
+		painter: p, grid: lattice, cols: int(sq.Cols), rows: int(sq.Rows),
 		size: b.Read(0).Board().CellSpan(), own: map[string]any{}, uv: map[string]any{},
 		pixel: []float32{0}}
 	h.opts = render.DrawMeshOptions{

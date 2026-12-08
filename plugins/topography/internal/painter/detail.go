@@ -23,8 +23,34 @@ const (
 	MaxDetails  = public.MaxDetails
 )
 
+// the sheet the details are baked into, as the grounds read it
+func init() { render.RegisterImage("GroundDetail") }
+
+// Grounds is the WGSL the topography's grounds share, the lattice's and the meshes': the light
+// on the ground as a Shading styles it, and where a detail's tile lies in the sheet Details bakes.
+func Grounds() []byte { return render.Files(shaders, "shaders/grounds.wgsl") }
+
+// The sheet of copies DetailCopies bakes holds each tile in a cell CopiesWidth by CopiesHeight, as
+// many a row as the details' sheet has, the cell's copy at level n (DetailPx >> n square, n to
+// CopiesLevels - 1) at x CopyX(n) and y 1, each bordered by a pixel of its far side.
+const (
+	CopiesLevels = 4
+	CopiesWidth  = DetailPitch + DetailPx/2 + 2 + DetailPx/4 + 2 + DetailPx/8 + 2
+	CopiesHeight = DetailPitch
+)
+
+// CopyX is where in its cell the copy at level n of a tile lies, inside its border.
+func CopyX(n int) int {
+	x := 1
+	for i := range n {
+		x += DetailPx>>i + 2
+	}
+	return x
+}
+
 type detailSheet struct {
 	img    *render.Image
+	copies *render.Image
 	of     map[render.SpriteID]byte // the detail a sprite's kind carries, 0 none
 	styled uint64
 }
@@ -39,6 +65,21 @@ func (l *Painter) Details() (sheet *render.Image, baked uint64) {
 	}
 	return l.details.img, l.detailsBaked
 }
+
+// DetailCopies is every tile of the sheet Details bakes at its own size and at a half, a quarter
+// and an eighth of it, each the exact mean of the one above: for a ground reading a tile far
+// smaller on the screen than it is, with no mipmaps. Nil while no kind has a Detail.
+func (l *Painter) DetailCopies() *render.Image {
+	l.bakeDetails()
+	if l.details == nil {
+		return nil
+	}
+	return l.details.copies
+}
+
+// DetailOf is the tile in the sheet Details bakes of the detail the kind drawn from sprite
+// carries, from 1; 0 none.
+func (l *Painter) DetailOf(sprite render.SpriteID) byte { return l.detailOf(sprite) }
 
 func (l *Painter) detailOf(sprite render.SpriteID) byte {
 	l.bakeDetails()
@@ -105,7 +146,66 @@ func (l *Painter) bakeDetails() {
 	}
 	d.img = render.NewImage(w, h)
 	d.img.WritePixels(pix)
+	d.copies = bakeCopies(pix, w, cols, rows, len(tiles))
 	l.detailsBaked++
+}
+
+// bakeCopies is the sheet DetailCopies holds of the n tiles baked in pix, stride w wide, laid
+// cols a row as there
+func bakeCopies(pix []byte, w, cols, rows, n int) *render.Image {
+	img := render.NewImage(cols*CopiesWidth, rows*CopiesHeight)
+	img.WritePixels(copiesOf(pix, w, cols, rows, n))
+	return img
+}
+
+// copiesOf is the pixels of bakeCopies' sheet
+func copiesOf(pix []byte, w, cols, rows, n int) []byte {
+	cw, ch := cols*CopiesWidth, rows*CopiesHeight
+	out := make([]byte, 4*cw*ch)
+	for k := range n {
+		level := make([]byte, 4*DetailPx*DetailPx)
+		x0, y0 := (k%cols)*DetailPitch+1, 1+(k/cols)*DetailPitch+1
+		for y := range DetailPx {
+			from := 4 * ((y0+y)*w + x0)
+			copy(level[4*y*DetailPx:4*(y+1)*DetailPx], pix[from:from+4*DetailPx])
+		}
+		cx, cy := (k%cols)*CopiesWidth, (k/cols)*CopiesHeight
+		side := DetailPx
+		for lv := range CopiesLevels {
+			if lv > 0 {
+				level, side = halved(level, side), side/2
+			}
+			at := func(x, y int) int {
+				x, y = (x+side)%side, (y+side)%side
+				return 4 * (y*side + x)
+			}
+			for y := -1; y <= side; y++ {
+				for x := -1; x <= side; x++ {
+					o := 4 * ((cy+1+y)*cw + cx + CopyX(lv) + x)
+					copy(out[o:o+4], level[at(x, y):at(x, y)+4])
+				}
+			}
+		}
+	}
+	return out
+}
+
+// halved is the side by side square of pixels at half its side, each the mean of four
+func halved(pix []byte, side int) []byte {
+	h := side / 2
+	out := make([]byte, 4*h*h)
+	for y := range h {
+		for x := range h {
+			for c := range 4 {
+				sum := 0
+				for _, d := range [4][2]int{{0, 0}, {1, 0}, {0, 1}, {1, 1}} {
+					sum += int(pix[4*((2*y+d[1])*side+2*x+d[0])+c])
+				}
+				out[4*(y*h+x)+c] = byte((sum + 2) / 4)
+			}
+		}
+	}
+	return out
 }
 
 // how much of a tile's own hue is kept once its mean is grey: a patch far from the mean in

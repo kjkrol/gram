@@ -1,0 +1,55 @@
+# a metre a unit; the features' places are metres east and north of the south-west corner
+size: [1536, 1536]
+seed: 11
+heights:
+  file: heights.png
+  # metres a pixel, the height of the value 0 and the metres a step of the value
+  pixel: 4
+  lowest: 0
+  step: 0.002
+features: features.geojson
+# the radius the kerbs round a junction's corners at
+corner: 6
+# how a road of each kind lies across: a street with pavements, an avenue with a strip of green
+# between each kerb and its pavement, two lanes each way, a gravel road, an asphalt road with a
+# narrow shoulder and one with none
+roads:
+  street:
+    lanes: 2
+    lane: 3.25
+    walk: 2
+    kerb: 0.12
+    verge: 0.5
+  avenue:
+    lanes: 2
+    lane: 3.5
+    walk: 2.5
+    green: 2
+    kerb: 0.12
+    verge: 0.5
+  dual:
+    lanes: 4
+    lane: 3.25
+    walk: 2
+    kerb: 0.12
+    verge: 0.5
+  track:
+    lanes: 1
+    lane: 4
+    verge: 0.3
+  road:
+    lanes: 2
+    lane: 3
+    verge: 0.75
+  # a roundabout's ring: one way, so half these lanes, one of 6 m; its island's kerb
+  ring:
+    lanes: 2
+    lane: 6
+    kerb: 0.12
+    verge: 0.5
+  plain:
+    lanes: 2
+    lane: 3
+mosaic:
+  # the roads of the ground laid as bands of their own over the ground
+  roads: bands

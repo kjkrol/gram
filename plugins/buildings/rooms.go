@@ -122,12 +122,12 @@ func (h house) opening(spec Spec) [4]float32 {
 func (p *Plugin) houseOf(spec Spec, row Row, ground func(geom.Vec) float32) (house, error) {
 	var h house
 	brd := p.board.Read(0).Board()
-	g := brd.Grid
-	shape, ok := grid.ShapeOf(g)
+	shape, ok := grid.ShapeOf(brd.Grid)
+	g, lattice := brd.Lattice()
 	switch {
 	case spec.Door.Width <= 0:
 		return h, fmt.Errorf("its kind has no door (Spec.Door)")
-	case !ok || shape.Hex:
+	case !ok || !lattice || shape.Hex:
 		return h, fmt.Errorf("a building with a door stands on a square grid")
 	}
 	turn := float32(math.Mod(float64(row.Turn), 90))
@@ -243,7 +243,10 @@ func scaled(v geom.Vec, k float32) geom.Vec { return geom.NewVec(v.X*k, v.Y*k) }
 // corners', into its other cells along the grid and out by its door
 func (p *Plugin) lay(name string, h house, ground func(geom.Vec) float32) {
 	brd := p.board.Read(0).Board()
-	g := brd.Grid
+	g, ok := brd.Lattice() // a house stands on a square grid alone (houseOf)
+	if !ok {
+		return
+	}
 	in := make(map[cell.ID]bool, len(h.cells))
 	for _, c := range h.cells {
 		in[c] = true

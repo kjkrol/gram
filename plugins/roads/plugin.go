@@ -12,7 +12,9 @@ import (
 	"github.com/kjkrol/gram/plugin"
 	"github.com/kjkrol/gram/plugins/board"
 	"github.com/kjkrol/gram/plugins/board/cell"
+	"github.com/kjkrol/gram/plugins/board/grid"
 	"github.com/kjkrol/gram/plugins/board/ground"
+	"github.com/kjkrol/gram/plugins/mosaic"
 	"github.com/kjkrol/gram/plugins/roads/site"
 	"github.com/kjkrol/gram/plugins/world"
 	"github.com/kjkrol/gram/ui"
@@ -25,6 +27,9 @@ const Tool control.Tool = "road"
 // of cell defined on the board, Graded or a track) and how wide (a fifth of a cell for none),
 // the Tariff pricing a plan (nil shows its quantities alone), whether the tool starts levelling
 // the ground (Levelling) and whether taking it holds the game in the tactical pause (InPause).
+// Over a level whose roads lie as bands of their own Kind is the highway the Tool lays first and
+// Kinds those it may lay, in order, sections of the level's table (all of them by name for
+// none).
 type Config struct {
 	Kind      string
 	Width     float32
@@ -35,6 +40,10 @@ type Config struct {
 	// has it follow; 0 has nothing follow.
 	MaxStep float32
 	InPause bool
+	Kinds   []string
+	// Baking is how the ground of a level whose roads lie as bands was baked: what a road built
+	// or razed on it reaches is baked anew alike (mosaic.Regrounding).
+	Baking mosaic.Baking
 }
 
 // Settings is what roads lets the players adjust, saved with the game: whether the tool levels
@@ -42,11 +51,14 @@ type Config struct {
 type Settings struct{ Levelling bool }
 
 // Resources is the state of roads, saved with the game whole: its Settings, the roads ordered and
-// not yet built, and the receipts of those built that Read.Built has not handed out yet.
+// not yet built, and the receipts of those built that Read.Built has not handed out yet. Over a
+// level whose roads lie as bands of their own Edits are the roads built and razed on it, in
+// turn: its roads as the game has left them.
 type Resources struct {
 	Settings Settings
 	Orders   []Order
 	Receipts []Receipt
+	Edits    []site.Edit
 }
 
 // Order is a road its player confirmed (Build), laid at the next step of the simulation: whose
@@ -82,9 +94,12 @@ type Plugin struct {
 	levelled    bool // the levelling the router was made for
 	plan        planning
 	ground      boardGround
+	// the roads of a level whose roads lie as bands of their own; nil on any other board
+	mapped *mapped
 
 	estimated host.StepRules[Estimated]
 	built     host.StepRules[Built]
+	razed     host.StepRules[Razed]
 
 	hands   []*hand
 	tick    uint64
@@ -98,8 +113,12 @@ type Plugin struct {
 	pieces   command.Queue[Piece]
 	builds   command.Queue[Build]
 	cancels  command.Queue[Cancel]
+	dones    command.Queue[Done]
+	helds    command.Queue[Held]
 	refusals command.Queue[Refuse]
 	levels   command.Queue[Levelling]
+	kinds    command.Queue[Kind]
+	razes    command.Queue[Raze]
 }
 
 // router routes a road's legs one by one: site's Planner, or a test's in its place
@@ -126,15 +145,36 @@ var (
 	_ plugin.Restorer       = (*Plugin)(nil)
 )
 
-// NewPlugin lays roads over w and brd as cfg says.
+// NewPlugin lays roads over w and brd as cfg says: over a level whose roads lie as bands of their
+// own, the level's roads built on and razed. It panics for such a level whose roads cannot be
+// read.
 func NewPlugin(w *world.Plugin, brd *board.Plugin, cfg Config) *Plugin {
 	p := &Plugin{worldPlugin: w, board: brd, cfg: cfg, newRouter: planner, plan: site.Plan}
+	if g, ok := brd.Read(0).Board().Grid.(grid.Mapped); ok {
+		var err error
+		if p.mapped, err = newMapped(g.File(), cfg.Baking); err != nil {
+			panic(fmt.Sprintf("roads: the level's roads: %v", err))
+		}
+		if p.mapped != nil {
+			p.mapped.retell = brd.Write().Retell
+		}
+	}
 	p.Res.Settings.Levelling = cfg.Levelling
 	p.kept = plugin.Keep(&p.Res)
 	p.read = Read{p: p}
 	p.ground = boardGround{p: p, standing: map[cell.ID]struct{}{}}
 	p.renderer = &renderer{p: p}
 	p.Self = world.NewSelf(w, p)
+	return p
+}
+
+// WithPatcher gives the plugin the ground a level whose roads lie as bands is drawn by, its
+// tiles a road built or razed reaches drawn anew there (topography.Write); without it the roads
+// change unseen.
+func (p *Plugin) WithPatcher(g ground.Patcher) *Plugin {
+	if p.mapped != nil {
+		p.mapped.patcher = g
+	}
 	return p
 }
 
@@ -166,6 +206,49 @@ func (p *Plugin) Window() *ui.Element {
 	).Modal()
 }
 
+// Kinds is the window of the kinds of road the road in a player's hand may lay over a level
+// whose roads lie as bands of their own (Config.Kinds), a button choosing each (Kind), the one
+// laid marked: shown while a road is in hand, not asked about.
+func (p *Plugin) Kinds() *ui.Element {
+	var rows []ui.Part
+	if p.mapped != nil {
+		for _, name := range p.highways() {
+			rows = append(rows, ui.Fit(ui.ButtonOf(text{p: p, say: func(h *hand) (string,
+				bool) {
+				if p.highwayOf(h) == name {
+					return "> " + name, laying(h)
+				}
+				return name, laying(h)
+			}}, Kind{Name: name})))
+		}
+	}
+	return ui.WindowOf(text{p: p, say: func(h *hand) (string, bool) {
+		return "Kind of road", p.mapped != nil && laying(h)
+	}}, ui.Rows(rows...))
+}
+
+// Bending is the window of the road in a player's hand over a level whose roads lie as bands of
+// their own once its ends are marked: what it takes, and OK asking whether to build it (Done).
+func (p *Plugin) Bending() *ui.Element {
+	return ui.WindowOf(text{p: p, say: bendingText},
+		ui.LabelOf(text{p: p, say: bentText}),
+		ui.Label("A click bends it through the point clicked, a click on a point takes it back."),
+		ui.Button("OK", Done{}),
+	)
+}
+
+// RazeWindow is the window asking a player whether to raze the road it picked, with what it is
+// and what it costs, shown while it asks: over a level whose roads lie as bands of their own.
+func (p *Plugin) RazeWindow() *ui.Element {
+	return ui.WindowOf(text{p: p, say: razeText},
+		ui.LabelOf(text{p: p, say: razedText}),
+		ui.Columns(
+			ui.Share(1, ui.Button("Raze", Build{})),
+			ui.Share(1, ui.Button("Cancel", Cancel{})),
+		),
+	).Modal()
+}
+
 // Reason is a label saying why the road in a player's hand may not lie or be built as planned.
 func (p *Plugin) Reason() *ui.Element {
 	return ui.LabelOf(text{p: p, say: reasonText}).Passing()
@@ -177,7 +260,7 @@ func (p *Plugin) Name() string { return "gram.roads" }
 func (p *Plugin) Install(ctx plugin.Installer) error {
 	p.module = newModule(p)
 	ctx.UseModule(p.module)
-	ctx.Hosts(&p.estimated, &p.built)
+	ctx.Hosts(&p.estimated, &p.built, &p.razed)
 	ctx.Draws(p.renderer)
 	return nil
 }
@@ -190,11 +273,18 @@ func (p *Plugin) RunPlan(ctx goke.RunCtx, d time.Duration) { p.module.RunPlan(ct
 // EventHandler is nil: a player's bindings issue the plugin's commands.
 func (p *Plugin) EventHandler() control.EventHandler { return nil }
 
-// Serializable is the plugin's Resources, kept whole; the roads laid are the board's cells.
+// Serializable is the plugin's Resources, kept whole; the roads laid are the board's cells,
+// those of a level whose roads lie as bands laid anew as its edits are once loaded.
 func (p *Plugin) Serializable() plugin.Serializable { return p.kept }
 
-// Restore takes the Resources loaded.
-func (p *Plugin) Restore() { p.kept.Restore() }
+// Restore takes the Resources loaded: over a level whose roads lie as bands, its roads as they
+// left them baked anew.
+func (p *Plugin) Restore() {
+	p.kept.Restore()
+	if p.mapped != nil {
+		p.mapped.restored()
+	}
+}
 
 func (p *Plugin) kind() cell.Kind {
 	k, ok := p.board.Read(0).CellKinds().Get(p.cfg.Kind)

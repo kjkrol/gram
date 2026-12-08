@@ -22,6 +22,7 @@ import (
 // none. As it starts every unit holds the cell it is At.
 func KeepSystem(o cell.Occupancy, footing Footing, g grid.Grid, pace goke.Opt) goke.System {
 	s := &keepSystem{occupancy: o, footing: footing, grid: g, span: g.CellSpan(), pace: pace}
+	_, s.mapped = grid.MappedOf(g)
 	s.gone, s.holding = s.leaving.gone, s.isHolding
 	return s
 }
@@ -43,8 +44,11 @@ func (l *leaving) gone(id uid.UID64) bool {
 }
 
 // Footing is the cell whoever stands at p, its feet at feet, stepping reach high, is on, whether on
-// the raised deck over it, and whether it has a raised deck at all; false off the board.
-type Footing func(p geom.Vec, feet, reach float32) (c cell.ID, level cell.Level, raised, ok bool)
+// the raised deck over it, and whether it has a raised deck at all; false off the board. Where
+// holding, it holds held on level on: over a map's own cells it keeps to a ground it holds while
+// the ground takes its feet.
+type Footing func(p geom.Vec, feet, reach float32, held cell.ID, on cell.Level,
+	holding bool) (c cell.ID, level cell.Level, raised, ok bool)
 
 var _ goke.System = (*keepSystem)(nil)
 
@@ -62,8 +66,10 @@ type keepSystem struct {
 	lacking   []uid.UID64          // the units entering a cell whose chunk had no unit.States
 	gone      func(uid.UID64) bool // isGone, bound once
 	holding   func(uid.UID64, cell.Domain, cell.Level)
-	asked     uid.UID64 // whom holding looks for
-	held      bool      // whether holding found it
+	asked     uid.UID64  // whom holding looks for
+	held      bool       // whether holding found it
+	on        cell.Level // the level it holds there
+	mapped    bool       // a map's own cells, where a unit's hold decides its level
 	grid      grid.Grid
 	span      float32 // a cell's, past which a unit's footprint may be laid off its middle
 	leaving   leaving
@@ -115,11 +121,12 @@ func (s *keepSystem) keep(q *goke.Query, starting bool) {
 			if size := bases[i].Pos.Size; max(size.X, size.Y) > s.span {
 				p = unit.LaidFrom(s.grid, size, p)
 			}
-			c, level, raised, ok := s.footing(p, feet, reach)
+			at, domain := &ats[i], unit.DomainAt(movers, i)
+			holding := s.mapped && !starting && s.holds(at.Cell, id)
+			c, level, raised, ok := s.footing(p, feet, reach, at.Cell, s.on, holding)
 			if !ok {
 				continue
 			}
-			at, domain := &ats[i], unit.DomainAt(movers, i)
 			switch {
 			case starting:
 				s.occupancy.Enter(at.Cell, startOn(level, c == at.Cell), id, domain)
@@ -143,9 +150,9 @@ func (s *keepSystem) holds(c cell.ID, id uid.UID64) bool {
 	return s.held
 }
 
-func (s *keepSystem) isHolding(e uid.UID64, _ cell.Domain, _ cell.Level) {
+func (s *keepSystem) isHolding(e uid.UID64, _ cell.Domain, level cell.Level) {
 	if e == s.asked {
-		s.held = true
+		s.held, s.on = true, level
 	}
 }
 

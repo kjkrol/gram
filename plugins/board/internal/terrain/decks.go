@@ -11,11 +11,15 @@ import (
 )
 
 // Deck is a floor over a point: the cell it is built on, what is built there, and that cell's
-// middle seen from the middle of the cell asked about.
+// middle seen from the middle of the cell asked about. Where Told, the floor is a storey of a
+// map's own cells: Top is its height at the point and Near how far the point lies off its way.
 type Deck struct {
 	Cell  cell.ID
 	Built cell.Built
 	Off   geom.Vec
+	Told  bool
+	Top   float32
+	Near  float32
 }
 
 // RailHalf is half how thick a railing along a band is on a grid of cells span wide.
@@ -43,29 +47,36 @@ func of(b *cell.Built, k uint8) cell.Built {
 	return cell.Built{Floor: *b.Storey(k), Wall: b.Wall}
 }
 
-// through: the band runs on out the opposite way; else it begins in the cell's middle, a head
+// through: the band runs on out the opposite way; else it begins in the cell's middle, a head.
+// A band runs along a lattice's directions alone.
 func (t *Cells) run(f cell.Floor) (d int, through, ok bool) {
-	d = bits.TrailingZeros8(uint8(f.Links))
-	switch bits.OnesCount8(uint8(f.Links)) {
+	if t.lattice == nil {
+		return 0, false, false
+	}
+	d = bits.TrailingZeros32(uint32(f.Links))
+	switch bits.OnesCount32(uint32(f.Links)) {
 	case 1:
 		return d, false, true
 	case 2:
-		return d, true, f.Links.Has(t.grid.Opposite(d))
+		return d, true, f.Links.Has(t.lattice.Opposite(d))
 	}
 	return 0, false, false
 }
 
 // q is seen from the cell's middle
 func (t *Cells) inBand(f cell.Floor, q geom.Vec) bool {
+	if t.lattice == nil {
+		return false
+	}
 	half := f.Width / 2
 	if q.X*q.X+q.Y*q.Y <= half*half {
 		return true
 	}
-	for i := range t.grid.Directions() {
+	for i := range t.lattice.Directions() {
 		if !f.Links.Has(i) {
 			continue
 		}
-		s := t.grid.Step(i)
+		s := t.lattice.Step(i)
 		l := f32.Hypot(s.X, s.Y)
 		ux, uy := s.X/l, s.Y/l
 		along := q.X*ux + q.Y*uy
@@ -81,11 +92,14 @@ func (t *Cells) inBand(f cell.Floor, q geom.Vec) bool {
 func (rd *Read) BandArea(f cell.Floor, m geom.Vec, r geom.AABB) float32 {
 	t := rd.t
 	var area float32
-	for i := range t.grid.Directions() {
+	if t.lattice == nil {
+		return 0
+	}
+	for i := range t.lattice.Directions() {
 		if !f.Links.Has(i) {
 			continue
 		}
-		s := t.grid.Step(i)
+		s := t.lattice.Step(i)
 		l := f32.Hypot(s.X, s.Y)
 		area += stripArea(r, m, geom.NewVec(s.X/l, s.Y/l), l/2, f.Width/2)
 	}
@@ -147,16 +161,19 @@ func (r *Read) DecksOver(c cell.ID, p geom.Vec, visit func(Deck) bool) {
 	if b := r.store.builtOf(i); b != nil {
 		for k := range uint8(cell.Storeys) {
 			f := *b.Storey(k)
-			if f.Allows != 0 && (!band(f) || t.inBand(f, q)) &&
+			if f.Allows != 0 && (!band(f) || t.inBand(f, q)) && !t.told(c, k) &&
 				!visit(Deck{Cell: c, Built: of(b, k)}) {
 				return
 			}
 		}
 	}
+	if t.mapped != nil && !r.storeysOn(p, visit) {
+		return
+	}
 	if t.bands == 0 || !t.reached[i] {
 		return
 	}
-	for j := range t.grid.Directions() {
+	for j := range t.grid.Degree(c) {
 		m, ok := t.grid.Toward(c, j)
 		if !ok {
 			continue
@@ -166,7 +183,7 @@ func (r *Read) DecksOver(c cell.ID, p geom.Vec, visit func(Deck) bool) {
 		if !anyBand(b) {
 			continue
 		}
-		off := t.grid.Step(j)
+		off := t.grid.StepOf(c, j)
 		for k := range uint8(cell.Storeys) {
 			f := *b.Storey(k)
 			if band(f) && t.inBand(f, geom.NewVec(q.X-off.X, q.Y-off.Y)) &&
@@ -191,10 +208,10 @@ func (r *Read) Bands(c cell.ID, dst []Deck) []Deck {
 	if !t.reached[i] {
 		return dst
 	}
-	for j := range t.grid.Directions() {
+	for j := range t.grid.Degree(c) {
 		if m, ok := t.grid.Toward(c, j); ok {
 			mi, _ := t.Ordinal(m)
-			dst = bandsOf(r.store.builtOf(mi), m, t.grid.Step(j), dst)
+			dst = bandsOf(r.store.builtOf(mi), m, t.grid.StepOf(c, j), dst)
 		}
 	}
 	return dst
@@ -221,13 +238,13 @@ func (r *Read) Ends(c cell.ID, f cell.Floor, off geom.Vec) (a, b geom.Vec, freeA
 	if !ok {
 		return a, b, false, false, false
 	}
-	sd := t.grid.Step(d)
+	sd := t.lattice.Step(d)
 	b = geom.NewVec(off.X+sd.X/2, off.Y+sd.Y/2)
 	if !through {
 		return off, b, true, !r.carried(c, d, f.Storey), true
 	}
-	o := t.grid.Opposite(d)
-	so := t.grid.Step(o)
+	o := t.lattice.Opposite(d)
+	so := t.lattice.Step(o)
 	a = geom.NewVec(off.X+so.X/2, off.Y+so.Y/2)
 	return a, b, !r.carried(c, o, f.Storey), !r.carried(c, d, f.Storey), true
 }
@@ -276,10 +293,10 @@ func (r *Read) fencedBy(c cell.ID, at, s geom.Vec, d cell.Domain, level cell.Lev
 	if !t.reached[i] {
 		return false
 	}
-	for j := range t.grid.Directions() {
+	for j := range t.grid.Degree(c) {
 		if m, ok := t.grid.Toward(c, j); ok {
 			mi, _ := t.Ordinal(m)
-			off := t.grid.Step(j)
+			off := t.grid.StepOf(c, j)
 			if r.railCrosses(m, r.store.builtOf(mi), geom.NewVec(at.X+off.X, at.Y+off.Y), s, d,
 				level) {
 				return true
@@ -324,7 +341,7 @@ func (r *Read) carried(c cell.ID, i int, storey uint8) bool {
 		return false
 	}
 	f := *b.Storey(storey)
-	if !band(f) || !f.Links.Has(t.grid.Opposite(i)) {
+	if !band(f) || !f.Links.Has(t.grid.Back(c, i)) {
 		return false
 	}
 	_, through, _ := t.run(f)
@@ -343,7 +360,7 @@ func (r *Read) Fenced(from, to cell.ID, d cell.Domain, level cell.Level) bool {
 	if !ok {
 		return false
 	}
-	s := t.grid.Step(way)
+	s := t.grid.StepOf(from, way)
 	return r.fencedBy(from, geom.Vec{}, s, d, level) || r.fencedBy(to, s, s, d, level)
 }
 
@@ -427,13 +444,13 @@ func (r *Read) reaches(f cell.Floor, c, n cell.ID) bool {
 	if f.Allows == 0 {
 		return false
 	}
-	for i := range t.grid.Directions() {
+	for i := range t.grid.Degree(c) {
 		if m, ok := t.grid.Toward(c, i); ok && m == n {
 			switch {
 			case f.Room() && f.Width == 0:
 				return f.Links.Has(i) &&
 					(f.Door.Width > 0 || r.builtIn(n).Storey(f.Storey).Allows != 0)
-			case band(f) || t.grid.Corner(i):
+			case band(f) || t.lattice != nil && t.lattice.Corner(i):
 				return f.Links.Has(i)
 			}
 			return true
@@ -483,8 +500,11 @@ func (t *Cells) deck(c cell.ID, f cell.Floor) {
 	if f.Height > 0 && f.Thickness > 0 && (t.thinnest == 0 || f.Thickness < t.thinnest) {
 		t.thinnest = f.Thickness
 	}
-	for i := range t.grid.Directions() {
-		fa, fb, corner := t.grid.Flanks(i)
+	if t.lattice == nil {
+		return
+	}
+	for i := range t.lattice.Directions() {
+		fa, fb, corner := t.lattice.Flanks(i)
 		if !corner || !f.Links.Has(i) {
 			continue
 		}
@@ -496,4 +516,43 @@ func (t *Cells) deck(c cell.ID, f cell.Floor) {
 			}
 		}
 	}
+}
+
+// told reports whether c's storey k is a storey of a map's own cells, whose place its ways tell
+func (t *Cells) told(c cell.ID, k uint8) bool {
+	if t.mapped == nil {
+		return false
+	}
+	_, ok := t.mapped.StoreyTop(c, k+1)
+	return ok
+}
+
+// storeysOn calls visit with the floors of the map's storeys p lies on, built on their cells,
+// till it returns false; false where it did
+func (r *Read) storeysOn(p geom.Vec, visit func(Deck) bool) bool {
+	if r.finding == nil {
+		r.finding = r.find
+	}
+	r.found = r.found[:0]
+	r.t.mapped.StoreysOn(p, r.finding)
+	for _, s := range r.found {
+		i, ok := r.t.Ordinal(s.c)
+		if !ok {
+			continue
+		}
+		b := r.store.builtOf(i)
+		if b == nil || b.Storey(s.level-1).Allows == 0 {
+			continue
+		}
+		d := Deck{Cell: s.c, Built: of(b, s.level-1), Told: true, Top: s.height, Near: s.off}
+		if !visit(d) {
+			return false
+		}
+	}
+	return true
+}
+
+func (r *Read) find(c cell.ID, level uint8, height, off float32) bool {
+	r.found = append(r.found, toldStorey{c, level, height, off})
+	return true
 }

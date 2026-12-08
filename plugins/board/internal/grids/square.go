@@ -81,6 +81,44 @@ var (
 
 func (g *Square) Directions() int { return len(squareDirs) }
 
+// Degree is every direction's; Toward answers false for one off the grid.
+func (g *Square) Degree(cell.ID) int { return len(squareDirs) }
+
+func (g *Square) Back(_ cell.ID, i int) int {
+	if i < 0 || i >= len(squareDirs) {
+		return -1
+	}
+	return squareBack[i]
+}
+
+func (g *Square) StepOf(_ cell.ID, i int) geom.Vec { return g.Step(i) }
+
+// the corners of CellOutline each of squareDirs leaves by: an edge's two, a corner's one twice
+var squarePortals = [8][2]int{{0, 1}, {2, 3}, {3, 0}, {1, 2}, {0, 0}, {1, 1}, {3, 3}, {2, 2}}
+
+// Portal is the ends of the edge direction i crosses, as CellOutline has them, or the corner it
+// passes twice.
+func (g *Square) Portal(c cell.ID, i int) (geom.Vec, geom.Vec) {
+	corners := g.corners(c)
+	return corners[squarePortals[i][0]], corners[squarePortals[i][1]]
+}
+
+// PassageWidth has no bound: what narrows a step on a lattice is a band along it.
+func (g *Square) PassageWidth(cell.ID, int) float32 { return f32.Inf(1) }
+
+// Through is to alone: a lattice's cells are walked straight from middle to middle.
+func (g *Square) Through(_ cell.ID, _ geom.Vec, _ int, to geom.Vec, dst []geom.Vec) []geom.Vec {
+	return append(dst, to)
+}
+
+// Into is the neighbour's middle: a lattice's cells are walked from middle to middle.
+func (g *Square) Into(c cell.ID, _ geom.Vec, i int, dst []geom.Vec) []geom.Vec {
+	if n, ok := g.Toward(c, i); ok {
+		return append(dst, g.CellCenter(n))
+	}
+	return dst
+}
+
 func (g *Square) Opposite(i int) int { return squareBack[i] }
 
 func (g *Square) Offset(i int) (int, int) { return int(squareDirs[i][0]), int(squareDirs[i][1]) }
@@ -136,16 +174,20 @@ func (g *Square) CellSpan() float32 { return float32(g.CellSize) }
 func (g *Square) CellBounds() (w, h float32) { return float32(g.CellSize), float32(g.CellSize) }
 
 func (g *Square) CellOutline(c cell.ID, dst []geom.Vec) []geom.Vec {
+	corners := g.corners(c)
+	return append(dst, corners[:]...)
+}
+
+func (g *Square) corners(c cell.ID) [4]geom.Vec {
 	x, y := g.cellXY(c)
 	size := float32(g.CellSize)
 	x0, y0 := float32(x)*size, float32(y)*size
-	return append(
-		dst,
+	return [4]geom.Vec{
 		geom.NewVec(x0, y0),
 		geom.NewVec(x0+size, y0),
 		geom.NewVec(x0+size, y0+size),
 		geom.NewVec(x0, y0+size),
-	)
+	}
 }
 
 // CellsUnder walks the columns and rows the box touches, edges included, each cell once however

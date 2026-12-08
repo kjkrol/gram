@@ -57,7 +57,7 @@ make demo-look-animation                                        # a gallery of a
 make demo-look-material                                         # a ward's material pulsing, embers drawn out of their state circling it; G calms, F douses
 make demo-look-sky                                              # a sky of the game's own over a valley: its vault, a big orange moon by day, made-up stars
 make demo-look-light                                            # a flat board under a sun of the game's own circling in a day: a tower's shadow baked, walkers' patches, the hero's silhouette (WSAD), a lantern lighting the night, lava taking no shade
-make demo-look-ground                                           # hills and roads on a ground laid as a mosaic: ribbons as on a map far off, lanes, kerbs and pavements drawn in, finer sector by sector
+make demo-look-ground                                           # hills and roads over 8 km of a ground laid as a mosaic, baked into its level's tiles first (make level-look-ground) and drawn by the board and the topography: ribbons as on a map far off, lanes, kerbs and pavements drawn in, the board's cells on F10
 make demo-rules-effect                                          # an ice witch: frost and frozen as effects; J hastens the selected
 make demo-rules-mechanisms                                      # a lever, a plate and a switch driving trapdoors and a gate; one hero on WSAD, the lever pulled by touch (Space)
 make demo-rules-dialog                                          # conversations from YAML: the miller and the smith
@@ -66,6 +66,7 @@ make demo-rules-guard                                           # guards on a pl
 make demo-board-atlas                                           # a small flat board from the game's own atlas, the water a material
 make demo-board-mine                                            # a mine in a hillock: a timbered shaft from its mouth at the hill's foot down into a cave under the plain; a miner on WSAD, V rides him through it
 make demo-board-roads                                           # two villages either side of a river: roads laid with Shift+R, planned, priced and built; an old tunnel under the hill, Shift+T digs another; I brings the winter
+make demo-board-streets                                         # rolling ground laid as a mosaic, baked first (make level-board-streets): six kinds of road lying on it as bands of their own, a bridge over a valley, a tunnel through a hill, roundabouts, a fork, hairpins, a street under a bridge; walkers selected and sent; roads built (Shift+R, 1-6 the kind, its ends clicked, then the points it bends through, OK) and razed (Shift+X), the ground baked anew under them and walked along
 make demo-board-buildings                                       # a village street on a slope: buildings as solids of a map's lines, whole and lit at dusk near, bodies alone far off; a hero on WSAD walks in by a door, the house giving way over its room, the sun falling in by the windows; V rides him into a house
 make demo-board-forest-army                                     # a forest and two armies folded far off and unfolded near: trees, soldiers, a battle either way
 make demo-navigation-square                                     # units sent round a wall, over a river by a bridge a wagon is too wide for; walls cut sight, forests dim it, a hawk flies over
@@ -116,9 +117,9 @@ is the field only for a change to `render`, the engine or the world. Pictures an
 compare a copy of the tree from before the change with the working one, alternately, in each regime
 the change has (steady, and the moment it works hardest): `gram-probe`, § Checking a change.
 
-CI (`.github/workflows/go.yml`) runs
-`xvfb-run -a go test -v -race -coverprofile=coverage.txt -covermode=atomic ./...` on Go 1.27.0,
-with `GOEXPERIMENT=simd` as the Makefile.
+CI (`.github/workflows/go.yml`) runs `xvfb-run -a go test -v -race` over every package but
+`plugins/mosaic`, whose tests bake whole levels, and in a job of its own every package without
+`-race`, counting coverage, on Go 1.27.0, with `GOEXPERIMENT=simd` as the Makefile.
 
 ## A stage in parts
 
@@ -191,7 +192,8 @@ Decisions the user has made; they are not up for revisiting in passing.
   tactical pause, Shift+Esc quits, K the controls screen, F10 the settings screen, ~ the telemetry panel (the
   basics, everything, hidden, in turn), F5 saves, F9 loads, F11 full screen (on a Mac the
   window's own Ctrl+Cmd+F, the system keeping F11), ] and [ the tempo,
-  Shift+B the bridge tool, Shift+T the tunnel tool, Shift+R the road tool, Space jumps riding
+  Shift+B the bridge tool, Shift+T the tunnel tool, Shift+R the road tool, Shift+X the raze tool
+  (over a level whose roads lie as bands), Space jumps riding
   and behind, C follows the selected unit and V
   rides it, in the perspective alone (behind, on the arm the game's `cameras.Config.Arm` sets:
   W/S/A/D walk the way the screen lies, the mouse turns the camera round it and tilts it where
@@ -487,13 +489,15 @@ who stands in each, told to the rules as one comes in and goes out, lit there by
 `forest` (forests planted over the board's cells: kinds of trees, stands by the ground's height),
 `buildings` (the buildings of a level's file or of a game's own standing as solids, drawn by the
 plugin at every level, entities where their settlement's sector unfolds; one with a door stands a
-room on its whole cells), `mosaic` (a ground laid as a mosaic of cells round points, github.com/kjkrol/mosaic: hills as fine
-as their shape asks and roads whose lines the cells' edges lie on, drawn sector by sector at the
-tolerance its level has; no board stands on it yet), `roads` (roads laid with a tool: planned, priced, judged by the game's
+room on its whole cells), `roads` (roads laid with a tool: planned, priced, judged by the game's
 rules and built, by `roads/site`'s rules, which a map maker plans its roads by too, as `gramap`
 does), `bullet`,
 `minimap` (small pictures round the players' cameras), `telemetry` (the panel in the corner, a scene
-of its own in every Stage with a world). Each package has a `doc.go` describing what it brings,
+of its own in every Stage with a world). `plugins/mosaic` is no plugin but the map maker's package:
+a map cut into a mosaic of cells round points (github.com/kjkrol/mosaic), the board's cells and
+the ground's meshes laid, counted and baked into a level's tiles (`gramap`, `look/ground`'s
+level), which the board lays as an irregular grid and the topography draws. Each package has a
+`doc.go` describing what it brings,
 ending with its `# Vocabulary`.
 
 ## Testing conventions

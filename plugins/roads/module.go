@@ -36,6 +36,13 @@ func (m *module) RegSystems(ecs *goke.ECS) {
 func (m *module) RunPlan(ctx goke.RunCtx, d time.Duration) {
 	ctx.Run(m.hands, d)
 	clock.Simulate(m.p.worldPlugin.Write().Clock(), ctx, d, m.step)
+	if r := m.p.mapped; r != nil {
+		r.edited(m.p.Res.Edits)
+		if e, kept := m.p.planAhead(); !kept {
+			r.want(e)
+		}
+		r.step()
+	}
 }
 
 func (m *module) simulate(ctx goke.RunCtx, step time.Duration) { ctx.Run(m.done, step) }
@@ -56,7 +63,10 @@ func (s handSystem) Update(_ *goke.CmdBuf, d time.Duration) { s.p.carryOut(d) }
 
 type buildSystem struct{ p *Plugin }
 
-func (s buildSystem) Init(*goke.SysInit) { s.p.built.Bind() }
+func (s buildSystem) Init(*goke.SysInit) {
+	s.p.built.Bind()
+	s.p.razed.Bind()
+}
 
 func (s buildSystem) Update(_ *goke.CmdBuf, step time.Duration) {
 	res := &s.p.Res

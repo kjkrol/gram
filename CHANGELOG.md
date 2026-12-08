@@ -1,5 +1,105 @@
 # Changelog
 
+## Unreleased
+
+A map's ground laid as a mosaic of cells, baked ahead, drawn and played on, and its roads a
+network of their own over it, built and razed as a game runs.
+
+**Added**
+- **Roads built and razed as a game runs** (`roads`), over a level that lays its roads as bands.
+  Shift+R takes a road of one of the level's kinds in hand (`Config.Kinds`, `Kind`): its start
+  and its end are clicked, then the points it bends through, and OK or Enter (`Done`) asks about
+  it, with its length, the earth it moves and its price. Shift+X takes the raze tool (`RazeTool`,
+  `Raze`, the moment `Razed`) to the road between two meetings. The road in hand is drawn as a
+  band, green where it may lie and yellow where it may not; its ground is baked beside the game
+  (`Config.Baking`) and drawn once it is built (`Plugin.WithPatcher`), and units find their ways
+  along it from then on. What was built and razed is saved with the game (`Resources.Edits`). The
+  windows are `Plugin.Kinds`, `Bending`, `Window` and `RazeWindow`.
+- **Roads laid as bands** (`mosaic`): a level whose manifest says `mosaic: {roads: bands}` lays
+  its roads over the ground, whose cells stay whole under them: level across and evened along,
+  on a bank or in a cutting, the lanes lined, a bridge on piers, a tunnel where the ground covers
+  it. They have cells of their own: a unit walks a road at its pace, leaves it where no bank or
+  kerb higher than a step stands in the way, and goes over its bridges and through its tunnels.
+- **A map's ground laid as a mosaic** (`mosaic`, `mosaic/site`): a map maker lays a level's roads,
+  junctions, roundabouts, pavements, crossings, steps, squares and car parks as cells whose edges
+  lie on the map's lines (`Map.Lay`), counts them (`CensusOf`) and bakes the ground once into the
+  level's tiles (`Bake`): the cells a game plays on and the meshes it draws at each level of
+  detail, with the covers a map maker tells (`Baking.Cover`), streams and channels
+  (`Baking.Water`), the coast, cliffs, bridges and tunnels, and the lines of roads and water for
+  the map seen from afar. `BakeArea` bakes an area anew where the rules moved its heights alone.
+- `roads/site`: a level's roads as a network in metres (`NewNetwork`): each road's cross-section
+  by the level's table and its own tags, the junctions and roundabouts they meet in, and the
+  pavements, crossings, steps, squares and car parks the map draws.
+- **A board of a map's own cells** (`board/grid`'s `DefaultGrids.Mosaic` and `Mapped`): cells of
+  any shape, each with neighbours of its own, 32 at the most, and the storeys over and under it.
+  A level's `geography:` names the kind of cell each of the map's is (`board`, `surfaces`), and
+  its rows name a cell by a place in it, in metres.
+- `navigation`: over such a board a unit walks along the lines of its roads and pavements, into
+  each cell from where it stands, and stops at the place it was told; the long routes are climbed
+  through a hierarchy as over a lattice, what they need worked out off the tick and kept in the
+  `Cache`.
+- `topography`: over such a board the ground is the level's own meshes, read as a camera first
+  sees them, in the looks a lattice has: the grain (`painter.Detail.Metres`), the shading, the
+  sea's shallows, running water, the grid. From afar the roads and the water are a map's lines
+  (`Plugin.WithLines`); what lies under the ground is lit by a roof the game says
+  (`Config.Under`).
+- `bridges`, `underground`: over such a board a level's row `{kind, storeys: true}` makes the
+  map's bridges or tunnels of that kind, a tunnel drawn from inside as a lattice's is, in the
+  light of `underground.Roof`.
+- `board/mapfile`: what a level's tiles keep of all this (its README.md), a feature's `Kind` by
+  its tags, the land within the coastlines (`Land`) and how deep the sea lies (`Sea`).
+- `forest`: far off a forest is its trees, drawn on the GPU as cards of their bodies, where no
+  sheet of the world stands in for them (`NewPluginWith`, `Config`, `Far`, `Plugin.WithAir`); a
+  stand plants by the hectare (`Stand.PerHectare`).
+- `telemetry`: the panel's basics tell the level of detail the first camera draws what it looks
+  at in, and the pixels a world unit spans there.
+- `board`: `Level.Join` takes the entities and units of a file a map maker writes beside a game's
+  own level.
+- For a plugin: `control.ToolHeld` (a binding firing every tick its tool is held),
+  `topography.Write.Patch` and `board.Write.Retell` (a level's ground and cells told anew as a
+  game runs), `world.Read.FieldParts` and `Unfolded`, `board.BoardRead.DecksAt`,
+  `atmosphere.Plugin.OverRelief`, `camera.Reaching`, `render.Vertices`.
+- `examples/board/streets`: rolling ground and six kinds of road lying on it as bands, a bridge
+  over a valley, a tunnel through a hill, roundabouts, a fork, hairpins and a street under a
+  bridge; walkers sent over them, roads built and razed (`make demo-board-streets`).
+
+**Fixed**
+- `navigation`: a route climbed through a hierarchy told some of its steps on upper storeys.
+- `world`: over high ground a camera with an eye held its picture a level of detail or more too
+  coarse, and no forest unfolded before it.
+
+**Changed**
+- Breaking: a game saved before is refused, in words naming the component and the field that
+  differ: goke's saves carry each component's layout.
+- Breaking: `board/grid.Grid` is what every grid answers: a cell's neighbours one by one
+  (`Degree`, `Toward`, `Back`, `StepOf`, `Portal`) and the walk between two (`PassageWidth`,
+  `Through`, `Into`). What squares and hexes alone answer (`Opposite`, `Offset`, `Step`, `Corner`,
+  `Flanks`, `DiagonalNeighbors`, `At`, `Coords`) is `grid.Lattice`'s, found by `grid.LatticeOf` or
+  `BoardRead.Lattice`. `grid.Nearest` takes the cell it starts from; `Direction`, `Exit`, `Rim`,
+  `Straight` and `ground.RoadFits` take a lattice.
+- Breaking: `cell.Links` is 32 bits, bit i the way out to a cell's i-th neighbour.
+- Breaking: `mosaic.Map.Roads` is a network of `roads/site`; `Section`, `Road` and `Junction` are
+  gone.
+- `board/mapfile`: a level's roads are its roadways and pedestrian streets: a pavement, a crossing
+  and steps cut, join and meet none, and two lines are joined only of the same tags. `Cut` gives
+  every road and square to the overview, whatever `Cutting.Overview` says.
+- `navigation`: a party's routes are read off its field on a board of up to `1<<19` cells,
+  `1<<18` before.
+- `examples/look/ground` is eight kilometres a side, its level baked ahead into the user's cache
+  (`make level-look-ground`).
+- goke v3.7.0, mosaic v0.2.0.
+
+**Removed**
+- `mosaic`'s plugin (`Plugin`, `NewPlugin`, `Config`, `Look`, `Read`): a game plays and draws a
+  mosaic's level through the board and the topography, from what `mosaic.Bake` keeps in its tiles.
+
+**Improved**
+- `world`: a camera from above asks of the sectors within its reach alone: a refresh over 40 200
+  sectors took 3.1 ms and takes 0.05. The aggregates' step passes by the fields nothing can come
+  of.
+- `board`: a level's areas are laid onto the cells a row at a time: over millions of cells a
+  second, minutes before.
+
 ## v0.27.0 — 2026-11-22
 
 **Added**

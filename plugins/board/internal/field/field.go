@@ -26,6 +26,7 @@ var (
 // goroutine at a time.
 type Field struct {
 	grid     grid.Grid
+	lattice  grid.Lattice  // nil for a map's own cells: no bands or rooms are walled there
 	square   *grids.Square // nil for any other grid
 	cells    *terrain.Read
 	altitude func(c cell.ID) float32
@@ -33,6 +34,14 @@ type Field struct {
 	boxes    []geom.AABB
 	decks    []terrain.Deck
 	seen     []storey
+	// a map's own cells, walled along their storeys alone, and what is found of them by
+	// methods bound once
+	mapped  grid.Mapped
+	near    []storey
+	nearing func(c cell.ID, level uint8) bool
+	high    float32
+	met     bool
+	meets   func(c cell.ID, level uint8, height, off float32) bool
 }
 
 type storey struct {
@@ -43,14 +52,18 @@ type storey struct {
 // New is the ground of the board over g read through cells, its levels as altitude says.
 func New(g grid.Grid, cells *terrain.Read, altitude func(c cell.ID) float32) *Field {
 	sq, _ := g.(*grids.Square)
+	l, _ := grid.LatticeOf(g)
 	veils := make([]veil, g.CellCount())
-	return &Field{grid: g, square: sq, cells: cells, altitude: altitude, veils: &veils}
+	m, _ := grid.MappedOf(g)
+	return &Field{grid: g, lattice: l, square: sq, cells: cells, altitude: altitude,
+		veils: &veils, mapped: m}
 }
 
 // Fork is the same ground read through cells and altitude of another goroutine, with scratch of
 // its own.
 func (f *Field) Fork(cells *terrain.Read, altitude func(c cell.ID) float32) *Field {
-	return &Field{grid: f.grid, square: f.square, cells: cells, altitude: altitude, veils: f.veils}
+	return &Field{grid: f.grid, lattice: f.lattice, square: f.square, cells: cells,
+		altitude: altitude, veils: f.veils, mapped: f.mapped}
 }
 
 // Version and Changes are the cells' counts: the cover's copies are kept by them.
@@ -255,6 +268,10 @@ func (f *Field) Solid(
 // A deck's ends are free where the bridge ends or a head takes over.
 func (f *Field) Walls(layers world.Layers, band collision.Band, box geom.AABB,
 	visit func(collide.FieldWall) bool) {
+	if f.mapped != nil {
+		f.storeyWalls(layers, band, box, visit)
+		return
+	}
 	if !f.cells.Banded() && !f.cells.Rooms() {
 		return
 	}
@@ -382,22 +399,25 @@ func (f *Field) bore(c cell.ID, fl cell.Floor, mid geom.Vec, band collision.Band
 		}
 		return true
 	}
-	for i := range f.grid.Directions() {
+	if f.lattice == nil {
+		return true
+	}
+	for i := range f.lattice.Directions() {
 		if !fl.Links.Has(i) {
 			continue
 		}
-		s := f.grid.Step(i)
+		s := f.lattice.Step(i)
 		l := f32.Hypot(s.X, s.Y)
 		u := geom.NewVec(s.X/l, s.Y/l)
 		for _, side := range [2]float32{-1, 1} {
 			from := geom.NewVec(mid.X-side*u.Y*off, mid.Y+side*u.X*off)
 			// what is left of the wall, in two pieces at most
 			spans := [2][2]float32{{-off, l / 2}, {1, 0}}
-			for j := range f.grid.Directions() {
+			for j := range f.lattice.Directions() {
 				if j == i || !fl.Links.Has(j) {
 					continue
 				}
-				sj := f.grid.Step(j)
+				sj := f.lattice.Step(j)
 				lj := f32.Hypot(sj.X, sj.Y)
 				v := geom.NewVec(sj.X/lj, sj.Y/lj)
 				lo, hi := within(geom.NewVec(from.X-mid.X, from.Y-mid.Y), u, v, off)
@@ -456,6 +476,9 @@ func within(p, u, v geom.Vec, half float32) (lo, hi float32) {
 // it leads out
 func (f *Field) rooms(c cell.ID, m geom.Vec, band collision.Band,
 	visit func(collide.FieldWall) bool) bool {
+	if f.lattice == nil {
+		return true
+	}
 	b := f.cells.Built(c)
 	rail := terrain.RailHalf(f.grid.CellSpan())
 	for k := range uint8(cell.Storeys) {
@@ -472,8 +495,8 @@ func (f *Field) rooms(c cell.ID, m geom.Vec, band collision.Band,
 			}
 			off = -half
 		}
-		for i := range f.grid.Directions() {
-			if f.grid.Corner(i) {
+		for i := range f.lattice.Directions() {
+			if f.lattice.Corner(i) {
 				continue
 			}
 			door, jambs := float32(0), false
@@ -483,7 +506,7 @@ func (f *Field) rooms(c cell.ID, m geom.Vec, band collision.Band,
 				switch {
 				case nf.Room() && nf.Width == 0 && fl.Links.Has(i):
 					continue
-				case nf.Room() && nf.Width > 0 && nf.Links.Has(f.grid.Opposite(i)):
+				case nf.Room() && nf.Width > 0 && nf.Links.Has(f.lattice.Opposite(i)):
 					door = nf.Width/2 + rail
 				case nf.Allows == 0 && fl.Links.Has(i) && fl.Door.Width > 0 && fl.Standing:
 					door, jambs = fl.Door.Width/2, true
@@ -491,7 +514,7 @@ func (f *Field) rooms(c cell.ID, m geom.Vec, band collision.Band,
 					door = fl.Door.Width/2 + rail
 				}
 			}
-			s := f.grid.Step(i)
+			s := f.lattice.Step(i)
 			l := f32.Hypot(s.X, s.Y)
 			u := geom.NewVec(s.X/l, s.Y/l)
 			long := l / 2

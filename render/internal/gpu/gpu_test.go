@@ -965,3 +965,72 @@ fn Fragment(dst: vec4<f32>, src: vec2<f32>, color: vec4<f32>, custom: vec4<f32>)
 		}
 	}
 }
+
+func TestMesh_AVertexedMeshReadsItsVerticesByItsIndices(t *testing.T) {
+	needGPU(t)
+	// a vertex is a corner in the target's pixels and a colour's byte, three words; a whole word
+	// past 2^24 tells the GPU reads each word as it is, no float made of it
+	p := NewMesh("test vertices", "", `
+struct Out {
+    @builtin(position) clip: vec4<f32>,
+    @location(0) @interpolate(flat) color: vec4<f32>,
+}
+@vertex
+fn vs_main(@location(0) w: vec3<u32>, @location(1) shade: vec4<f32>) -> Out {
+    let px = vec2<f32>(f32(w.x), f32(w.y));
+    var o: Out;
+    o.clip = vec4<f32>(px.x / D.target.x * 2.0 - 1.0, 1.0 - px.y / D.target.y * 2.0, 0.0, 1.0);
+    let c = w.z - 0x40000000u;
+    o.color = vec4<f32>(f32(c & 255u) / 255.0, f32((c >> 8u) & 255u) / 255.0,
+        f32((c >> 16u) & 255u) / 255.0, 1.0) * shade;
+    return o;
+}
+@fragment
+fn fs_main(o: Out) -> @location(0) vec4<f32> { return o.color; }`).Vertexed(3).Instanced(1)
+	red := uint32(0x400000ff)
+	blue := uint32(0x40ff0000)
+	// the left half's two triangles red, the right half's blue, its corners shared
+	vertices := NewVertices([]uint32{
+		0, 0, red, 2, 0, red, 0, 4, red, 2, 4, red,
+		2, 0, blue, 4, 0, blue, 2, 4, blue, 4, 4, blue,
+	})
+	indices := NewIndices([]uint32{0, 1, 2, 1, 3, 2, 4, 5, 6, 5, 7, 6})
+	dst := NewTexture(4, 4)
+	Mesh(&MeshDraw{Target: Image{Texture: dst}, Program: p, Indices: indices, Mesh: vertices,
+		Blend: Copy, Instances: []float32{1, 1, 1, 1}})
+	pix := make([]byte, 64)
+	dst.ReadPixels(pix)
+	if l, r := pixel(pix, 4, 0, 2), pixel(pix, 4, 3, 1); l != [4]byte{255, 0, 0, 255} ||
+		r != [4]byte{0, 0, 255, 255} {
+		t.Errorf("the left is %v and the right %v, want red and blue", l, r)
+	}
+	// the second triangle alone, by the range of its indices
+	dst = NewTexture(4, 4)
+	Mesh(&MeshDraw{Target: Image{Texture: dst}, Program: p, Indices: indices, Mesh: vertices,
+		Blend: Copy, Instances: []float32{1, 1, 1, 1}, Ranges: []Range{{First: 3, Count: 3}}})
+	dst.ReadPixels(pix)
+	if a, b := pixel(pix, 4, 0, 0), pixel(pix, 4, 1, 3); a != [4]byte{} ||
+		b != [4]byte{255, 0, 0, 255} {
+		t.Errorf("drawn by a range: the first triangle's %v, the second's %v", a, b)
+	}
+	vertices.Release()
+	indices.Release()
+}
+
+func TestMesh_AVertexedProgramWithoutItsVerticesPanics(t *testing.T) {
+	needGPU(t)
+	p := NewMesh("test no vertices", "", `
+@vertex
+fn vs_main(@location(0) w: vec3<u32>) -> @builtin(position) vec4<f32> {
+    return vec4<f32>(f32(w.x), 0.0, 0.0, 1.0);
+}
+@fragment
+fn fs_main() -> @location(0) vec4<f32> { return vec4<f32>(1.0); }`).Vertexed(3)
+	defer func() {
+		if recover() == nil {
+			t.Error("drawn without its vertices, no panic")
+		}
+	}()
+	Mesh(&MeshDraw{Target: Image{Texture: NewTexture(4, 4)}, Program: p,
+		Indices: NewIndices([]uint32{0, 1, 2}), Blend: Copy})
+}

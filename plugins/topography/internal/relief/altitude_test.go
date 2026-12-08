@@ -28,7 +28,7 @@ func TestAltitude_IsTheGroundUnderTheUnitPlusItsLift(t *testing.T) {
 	qw := topotest.NewQuasiWorld(
 		t,
 		false,
-		func(units *board.Units[topotest.Recruit], grid grid.Grid) []kind.Entry {
+		func(units *board.Units[topotest.Recruit], grid grid.Lattice) []kind.Entry {
 			units.Define("walker", unit.Mover{Domain: cell.Land}, steering.Steering{MaxSpeed: 10})
 			walker = units.Named("walker")
 			units.Define(
@@ -413,7 +413,7 @@ func TestAltitude_AFlyerFlownByHandHoldsItsHeightOverSeaLevel(t *testing.T) {
 	qw := topotest.NewQuasiWorld(
 		t,
 		false,
-		func(units *board.Units[topotest.Recruit], grid grid.Grid) []kind.Entry {
+		func(units *board.Units[topotest.Recruit], grid grid.Lattice) []kind.Entry {
 			units.Define(
 				"hawk",
 				unit.Mover{Domain: cell.Air, Lift: 40},
@@ -517,7 +517,7 @@ func TestAltitude_AFlyerKeepsUnderItsCeiling(t *testing.T) {
 	qw := topotest.NewQuasiWorld(
 		t,
 		false,
-		func(units *board.Units[topotest.Recruit], grid grid.Grid) []kind.Entry {
+		func(units *board.Units[topotest.Recruit], grid grid.Lattice) []kind.Entry {
 			units.Define(
 				"hawk",
 				unit.Mover{Domain: cell.Air, Lift: 40, Ceiling: 41},

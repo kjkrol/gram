@@ -133,6 +133,6 @@ func TestCellSpacing_OneStandingStepsAsideOffTheWay(t *testing.T) {
 	}
 }
 
-func posAt(grid grid.Grid, c cell.ID) world.Position {
+func posAt(grid grid.Lattice, c cell.ID) world.Position {
 	return world.Position{AABB: cellBox(grid, c, 22)}
 }

@@ -15,7 +15,7 @@ import (
 )
 
 type placeRig struct {
-	grid    grid.Grid
+	grid    grid.Lattice
 	terrain *cell.TerrainMap
 	keep    *BodyKeeping
 	heights func(p geom.Vec) float32

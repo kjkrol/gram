@@ -32,7 +32,7 @@ type unitRow struct {
 
 type turnaroundWorld struct {
 	t         *testing.T
-	grid      grid.Grid
+	grid      grid.Lattice
 	ecs       *goke.ECS
 	nav       *Plugin
 	cell      goke.Comp[unit.At]

@@ -1,0 +1,32 @@
+# Madeira, two narrow spots of one land by a junction of tracks, 1.5 km apart: 1600 m round it, cut
+# from the island demo's level, which gramap made from OpenStreetMap's data and the Terrain Tiles:
+# roads © OpenStreetMap contributors, under the ODbL (https://www.openstreetmap.org/copyright);
+# heights the Terrain Tiles on AWS (Mapzen's Tilezen terrarium: SRTM, EU-DEM, GMTED2010, ETOPO1 and
+# others; see https://github.com/tilezen/joerd/blob/master/docs/attribution.md) as the level has
+# them; its corner on the island in the test that lays it there, the road table the island demo's
+# numbers, for the test alone.
+size: [1600, 1600]
+heights:
+  file: heights.png
+  pixel: 16
+  lowest: 0
+  step: 0.05
+features: features.geojson
+corner: 5
+roads:
+  footway: {lanes: 0, lane: 2, walk: 0, kerb: 0.12, verge: 0.5}
+  living_street: {lanes: 1, lane: 3, walk: 2, kerb: 0.12, verge: 1.5, sidewalk: no}
+  pedestrian: {lanes: 1, lane: 4, walk: 0, kerb: 0, verge: 1.5}
+  primary: {lanes: 2, lane: 3.5, walk: 2, kerb: 0.12, verge: 1.5}
+  primary_link: {lanes: 1, lane: 3.5, walk: 2, kerb: 0.12, verge: 1.5, sidewalk: no}
+  residential: {lanes: 2, lane: 3, walk: 2, kerb: 0.12, verge: 1.5}
+  secondary: {lanes: 2, lane: 3, walk: 2, kerb: 0.12, verge: 1.5}
+  secondary_link: {lanes: 1, lane: 3, walk: 2, kerb: 0.12, verge: 1.5, sidewalk: no}
+  service: {lanes: 1, lane: 3, walk: 2, kerb: 0.12, verge: 1, sidewalk: no}
+  tertiary: {lanes: 2, lane: 3, walk: 2, kerb: 0.12, verge: 1.5}
+  tertiary_link: {lanes: 1, lane: 3, walk: 2, kerb: 0.12, verge: 1.5, sidewalk: no}
+  track: {lanes: 1, lane: 2.5, walk: 0, kerb: 0, verge: 0.5}
+  track/grade1: {lanes: 1, lane: 3, walk: 0, kerb: 0, verge: 0.5}
+  trunk: {lanes: 2, lane: 3.5, walk: 2, kerb: 0.12, verge: 1.5, sidewalk: no}
+  trunk_link: {lanes: 1, lane: 3.5, walk: 2, kerb: 0.12, verge: 1.5, sidewalk: no}
+  unclassified: {lanes: 2, lane: 3, walk: 2, kerb: 0.12, verge: 1.5}

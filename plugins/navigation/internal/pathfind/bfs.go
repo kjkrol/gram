@@ -27,7 +27,7 @@ func (r *rings) breadthFirst(start cell.ID, g grid.Grid, expand, match func(cell
 		if match(c) {
 			return c, true
 		}
-		for i := range g.Directions() {
+		for i := range g.Degree(c) {
 			if n, ok := g.Toward(c, i); ok && !r.seen[n] && expand(n) {
 				r.seen[n] = true
 				r.queue = append(r.queue, n)

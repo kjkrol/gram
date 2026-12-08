@@ -13,9 +13,17 @@
 // is a plan of two loops (plan.Steps): the unit carries a [Round] of cells and gives itself
 // [Onward] for the next until [Arrived] comes, then waits. Its [Path] is the cached route, consumed
 // step by step, planned again when the entity stands off it; its [Leg] is the single step in
-// flight. A navigated entity carries a steering.Steering profile, which navigation asks for a
-// heading and a top speed; a MoveOrder is put on by the MoveTo command, or by the game at spawn.
-// Navigation goes every step at every level of the world's sectors but L6 (lod.Steady).
+// flight. A route is walked as the grid tells it (grid.Grid.Into, Through to the goal's place):
+// straight from middle to middle on a lattice; over a map's own cells into each cell from where
+// the unit stands, along the strips' lines, a waypoint passed as its cell is walked into, a unit
+// standing beside the step it is on walking back onto it; onto, along and off a storey its map
+// keeps only as the storey's nodes lead, priced and walked along its ways. A navigated entity
+// carries a steering.Steering profile, which navigation asks for a heading and a top speed; a
+// MoveOrder is put on by the MoveTo command, or by the game at spawn. Navigation goes every
+// step at every level of the world's sectors but L6 (lod.Steady). Once a map's own cells are laid
+// anew (grid.Mapped.Retell: roads built or razed), every unit under orders, wherever ticked,
+// lets go of its step and its route and searches it anew from where it stands, a goal whose cell
+// lies no more taken in the cell now at the spot it stops on, or at the place it was given for.
 //
 // # Spacing
 //
@@ -86,24 +94,32 @@
 // or not after, and again where a cell's passage changes, the route searched meanwhile. The
 // shorter routes, a party's read off its field, those round the units a unit learnt of and the
 // routes drawn are planned as before, and a target no route reaches is given up without a search
-// for every cell round it.
-// [Plugin.WithHierarchy] sets the regions' side and the distance, or has every route searched;
-// [Read.Hierarchy] says what was decided. [Plugin.WithCache] keeps the hierarchies in files
-// between runs ([Cache]): read as a domain's is first asked for, written once built and
-// appended to as regions are built again, so a run climbs its long routes from its first tick.
+// for every cell round it. Over a map's own cells (grid.Mapped) the regions are cut out of the
+// squares the grid is indexed by, a cell in the one its middle lies in, and the side and the
+// distance are told in those squares, a region 32 of them a side unless set; the grid's walks
+// are worked out off the tick on one goroutine from the first Update, the far routes, the
+// parties' fields and a first build waiting for them, and a hierarchy's file is read off the tick
+// too, its regions' fingerprints found over the Updates meanwhile, the far routes waiting till it
+// stands. [Plugin.WithHierarchy] sets the regions' side and the
+// distance, or has every route searched; [Read.Hierarchy] says what was decided.
+// [Plugin.WithCache] keeps the hierarchies in files between runs ([Cache]): read as a domain's
+// is first asked for, written once built and appended to as regions are built again, so a run
+// climbs its long routes from its first tick; over a map's own cells the grid's walks beside
+// them, read at the start, written once worked out.
 //
 // # Levels
 //
 // Below L4 a unit walks its route cell by cell. One whose sector is ticked at L4 or coarser walks
 // it far off once the route of cells it walks is spent: the same refined route, asked as any and
 // climbed through its class's hierarchy (waiting for it while it is first built; hpastar's
-// abstract graph is not walked), from the middle of one cell to the next, each step at the share
-// of its top speed the planner prices it at, out of the occupancy, the queue, the formation and
-// the collision (sector.Abstract). Its sector ticked finer, it comes down at once onto the cell
-// under it and walks its route on from there, or onto the nearest free cell taking it where that
-// one is taken, its route asked anew. An aggregate (world.Aggregate) ticked finer than L4 comes
-// down so and stands there, holding no cell, as long as it is unfolded (world.Unfolded) whatever
-// its level, its order kept for its parts to take over with [Inherit] as they are made
+// abstract graph is not walked), from the middle of one cell to the next as the grid tells the
+// walk, each step at the share of its top speed the planner prices it at, out of the occupancy,
+// the queue, the formation and the collision (sector.Abstract). Its sector ticked finer, it
+// comes down at once onto the cell under it and walks its route on from there, or onto the
+// nearest free cell taking it where that one is taken, its route asked anew. An aggregate
+// (world.Aggregate) ticked finer than L4 comes down so and stands there, holding no cell, as
+// long as it is unfolded (world.Unfolded) whatever its level, its order kept for its parts to
+// take over with [Inherit] as they are made
 // (kind.Entry.Told), each walking the route on from where it stands, and takes one of theirs
 // back the same way as it folds; one a [MoveTo] or a [March] names by To is kept ticked at L3
 // (sector.Keen) while an order aimed at it lasts, so those sent find its parts, and keeps after

@@ -2,6 +2,7 @@ package spacing
 
 import (
 	"cmp"
+	"math"
 	"slices"
 
 	"github.com/kjkrol/aabbworld/geom"
@@ -35,10 +36,12 @@ type spotSearch struct {
 	z     world.Z // aloft, or grounded
 	level order.Level
 	step  geom.Vec // the lattice's spacing: the largest box and a gap
+	need  int      // how many places are looked for
 	tiles []cell.ID
 	next  int
 	cands []placed
 	dist  []float32
+	boxes []geom.AABB
 }
 
 func (s *spotSearch) get(i int) (placed, bool) {
@@ -54,18 +57,15 @@ func (s *spotSearch) get(i int) (placed, bool) {
 
 func (s *spotSearch) expand(c cell.ID) {
 	k := s.k
-	centre := k.grid.CellCenter(c)
-	d := k.delta(s.at, centre)
-	w, h := k.grid.CellBounds()
-	x0, x1 := d.X-w/2, d.X+w/2
-	y0, y1 := d.Y-h/2, d.Y+h/2
+	x0, x1, y0, y1 := s.round(c)
 	from := len(s.cands)
 	for i := f32.Ceil(x0 / s.step.X); i*s.step.X <= x1; i++ {
 		for j := f32.Ceil(y0 / s.step.Y); j*s.step.Y <= y1; j++ {
 			off := geom.NewVec(i*s.step.X, j*s.step.Y)
 			p := k.fold(geom.NewVec(s.at.X+off.X, s.at.Y+off.Y))
-			if in, ok := k.grid.CellAt(p); ok && in == c {
-				on, level := s.on(p)
+			// a storey of c over a road's cell lying over c's ground is c's too
+			on, level := s.on(p)
+			if in, ok := k.grid.CellAt(p); ok && (in == c || on == c) {
 				s.cands = append(s.cands, placed{spot: p, cell: on, level: level, ok: true})
 				s.dist = append(s.dist, f32.Hypot(off.X, off.Y))
 			}
@@ -81,6 +81,34 @@ func (s *spotSearch) expand(c cell.ID) {
 		sorted[n] = s.cands[i]
 	}
 	copy(s.cands[from:], sorted)
+}
+
+// round is the rectangle c's places are looked for within, off the point: on a lattice the
+// cell's round its middle; on a map's own cells, whose box may run 400 m, the box held to a
+// square round its place nearest the point, as wide as the places looked for need
+func (s *spotSearch) round(c cell.ID) (x0, x1, y0, y1 float32) {
+	k := s.k
+	if k.finder.lattice != nil {
+		d := k.delta(s.at, k.grid.CellCenter(c))
+		w, h := k.grid.CellBounds()
+		return d.X - w/2, d.X + w/2, d.Y - h/2, d.Y + h/2
+	}
+	s.boxes = k.grid.CellBoxes(c, s.boxes[:0])
+	if len(s.boxes) == 0 {
+		return 0, -1, 0, -1
+	}
+	box := s.boxes[0]
+	for _, b := range s.boxes[1:] {
+		box = geom.NewAABB(geom.NewVec(min(box.TopLeft.X, b.TopLeft.X),
+			min(box.TopLeft.Y, b.TopLeft.Y)), geom.NewVec(max(box.BottomRight.X,
+			b.BottomRight.X), max(box.BottomRight.Y, b.BottomRight.Y)))
+	}
+	near := geom.NewVec(min(max(s.at.X, box.TopLeft.X), box.BottomRight.X),
+		min(max(s.at.Y, box.TopLeft.Y), box.BottomRight.Y))
+	side := float32(math.Ceil(math.Sqrt(float64(s.need)))) + 1
+	rx, ry := side*s.step.X, side*s.step.Y
+	return max(box.TopLeft.X, near.X-rx) - s.at.X, min(box.BottomRight.X, near.X+rx) - s.at.X,
+		max(box.TopLeft.Y, near.Y-ry) - s.at.Y, min(box.BottomRight.Y, near.Y+ry) - s.at.Y
 }
 
 func (s *spotSearch) on(p geom.Vec) (cell.ID, order.Level) {
@@ -131,7 +159,7 @@ func (k *BodyKeeping) placeClearOf(units []bodies.Member, at geom.Vec, target ce
 	if level == order.OnGround {
 		z = grounded
 	}
-	s := &spotSearch{k: k, at: at, z: z, level: level,
+	s := &spotSearch{k: k, at: at, z: z, level: level, need: len(units),
 		step:  geom.NewVec(2*half.X+gap, 2*half.Y+gap),
 		tiles: k.finder.tilesRound(target, dom, units[byDistance[0]].Domain)}
 	used := map[int]bool{}

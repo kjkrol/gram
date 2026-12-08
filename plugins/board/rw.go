@@ -1,10 +1,14 @@
 package board
 
 import (
+	"errors"
+	"fmt"
+
 	"github.com/kjkrol/gram/plugin/parallel"
 	"github.com/kjkrol/gram/plugin/section"
 	"github.com/kjkrol/gram/plugins/board/cell"
 	"github.com/kjkrol/gram/plugins/board/ground"
+	"github.com/kjkrol/gram/plugins/board/mapfile"
 	"github.com/kjkrol/gram/plugins/world"
 	"github.com/kjkrol/gram/render"
 )
@@ -85,6 +89,13 @@ func (r *Read) Sloped() bool { return r.p.board.mapping.Heights() != nil }
 // Atlas is the sprite sheet the board's renderer draws the cells from; nil before it is closed.
 func (r *Read) Atlas() render.AtlasSource { return r.p.atlas }
 
+// Surface is the kind of cell the ground of the map maker's kind k is drawn as, as the
+// geography of a level laid over a grid a map laid names it; false where it names none.
+func (r *Read) Surface(k uint8) (string, bool) {
+	name, ok := r.p.Res.Laid.Surfaces[k]
+	return name, ok
+}
+
 // GridShown reports whether the grid is drawn.
 func (r *Read) GridShown() bool { return r.p.Res.Settings.Grid }
 
@@ -99,6 +110,55 @@ func (w *Write) Board() *BoardWrite { return &w.p.board.write }
 
 // Occupancy is who holds the cells, to take and let go of them.
 func (w *Write) Occupancy() cell.Occupancy { return w.p.occupancy }
+
+// Retell lays the cells of the roads of a level whose roads' cells lie over the ground's own anew
+// (grid.Mapped.Retell), each of the kind of cell the level's geography lays its kind as:
+// whoever crosses the board finds its way by them from the next step on.
+func (w *Write) Retell(cells []mapfile.Cell) error {
+	p := w.p
+	m := p.board.mapped
+	if m == nil {
+		return errors.New("board: the cells of a lattice are laid once")
+	}
+	kinds := map[uint8]cell.Kind{}
+	for i := range cells {
+		k := cells[i].Kind
+		if _, ok := kinds[k]; ok {
+			continue
+		}
+		name, ok := p.Res.Laid.Board[k]
+		if !ok {
+			return fmt.Errorf("board: the level's geography lays nothing of the map's kind %d", k)
+		}
+		if kinds[k], ok = p.kinds.Get(name); !ok {
+			return fmt.Errorf("board: the map's kind %d is laid as %q, no kind of cell", k, name)
+		}
+	}
+	// by cell, the map's kind it was of, -1 where none lay there
+	n := m.CellCount()
+	was := make([]int16, n)
+	for c := range n {
+		was[c] = -1
+		if k, ok := m.KindOf(cell.ID(c)); ok {
+			was[c] = int16(k)
+		}
+	}
+	changed, err := m.Retell(cells)
+	if err != nil {
+		return err
+	}
+	for _, c := range changed {
+		k, ok := m.KindOf(c)
+		switch {
+		case !ok && was[c] >= 0:
+			p.board.cells.Set(c, cell.Kind{})
+		case ok && int16(k) != was[c]:
+			p.board.cells.Set(c, kinds[k])
+		}
+	}
+	p.board.cells.TouchAll()
+	return nil
+}
 
 // Seed sets the terrain applied when the Stage starts fresh.
 func (w *Write) Seed(layout Layout) {

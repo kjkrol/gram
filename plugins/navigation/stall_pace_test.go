@@ -71,6 +71,32 @@ func TestBodySpacing_AStallIsJudgedByTheLawfulPace(t *testing.T) {
 	}
 }
 
+// over a map's own cells the share is priced from whichever neighbour the unit faces: one that
+// stands at a share of none is stalled and asks its route again (on the island one stood for
+// good at the foot of a verge between two carriageways, facing the lower 1.5 in 1 below)
+func TestBodySpacing_OverAMapsOwnCellsAStandAtAShareOfNoneIsAStall(t *testing.T) {
+	g := funchal(t)
+	terrain := cell.NewTerrainMap()
+	terrain.SetAll(cell.Kind{Pace: 1, Allows: cell.Land})
+	finder := spacing.NewFinder(g, terrain, nil, spacing.OpenOccupancy{})
+	from := cell.ID(1)
+	toward, _ := g.Toward(from, 0)
+	start, want := g.CellCenter(from), g.CellCenter(toward)
+	keep := spacing.NewBodyKeeping(finder, nil, nil)
+	keep.Begin(func(dst []bodies.Body) []bodies.Body { return dst })
+	m := bodies.Member{ID: 7, Cell: from, From: from, Domain: cell.Land, MaxSpeed: 24,
+		Pos: world.Position{AABB: plane.NewAABB(geom.NewVec(start.X-0.3, start.Y-0.3), 0.6, 0.6)}}
+	var o MoveOrder
+	bumped := false
+	for range 2 * 60 {
+		keep.Watch(m, &o, toward, want, time.Second/60)
+		bumped = bumped || o.Bumped
+	}
+	if !bumped {
+		t.Error("a walker standing two seconds at a share of none is not stalled")
+	}
+}
+
 func TestBodySpacing_ACrawlOverSlowGroundIsNoStall(t *testing.T) {
 	probe := &fieldWorld{grid: grid.DefaultGrids{}.Square(7, 1, fieldCell)}
 	strip := func(b testBoard, at func(x, y uint32) cell.ID) {

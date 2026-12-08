@@ -10,8 +10,10 @@ import (
 )
 
 func TestLink_FindsTheWayToEachNeighbourAndTowardFindsItBack(t *testing.T) {
-	for _, g := range []grid.Grid{grid.DefaultGrids{}.Square(4, 4, 10), grid.DefaultGrids{}.Hex(4,
-		4, 10)} {
+	for _, g := range []grid.Lattice{
+		grid.DefaultGrids{}.Square(4, 4, 10),
+		grid.DefaultGrids{}.Hex(4, 4, 10),
+	} {
 		c := g.At(1, 1)
 		for _, n := range g.Neighbors(c) {
 			l, ok := grid.Link(g, c, n)
@@ -34,7 +36,7 @@ func TestLink_FindsTheWayToEachNeighbourAndTowardFindsItBack(t *testing.T) {
 }
 
 func TestDirections_AreTheGrids(t *testing.T) {
-	for name, g := range map[string]grid.Grid{
+	for name, g := range map[string]grid.Lattice{
 		"square": grid.DefaultGrids{}.Square(5, 5, 10),
 		"hex":    grid.DefaultGrids{}.Hex(5, 5, 10),
 	} {
@@ -56,7 +58,7 @@ func TestDirections_AreTheGrids(t *testing.T) {
 			if d, ok := grid.Direction(g, da, db); !ok || d != i {
 				t.Errorf("%s: the offset of %d names %d", name, i, d)
 			}
-			if d := grid.Nearest(g, s); d != i {
+			if d := grid.Nearest(g, c, s); d != i {
 				t.Errorf("%s: the step of %d is nearest %d", name, i, d)
 			}
 			if w, _ := grid.Way(g, c, n); w != i {

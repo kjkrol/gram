@@ -78,6 +78,7 @@ type perspFrame struct {
 
 var _ contract.Camera = (*perspCamera)(nil)
 var _ contract.Cropping = (*perspCamera)(nil)
+var _ contract.Reaching = (*perspCamera)(nil)
 var _ contract.Scaler = (*perspCamera)(nil)
 var _ contract.Fronted = (*perspCamera)(nil)
 
@@ -579,14 +580,92 @@ func (c *perspCamera) rect(x0, y0, x1, y1, z0, z1 float32) (minX, minY, maxX, ma
 	return
 }
 
+// Visible is whether box, over the layer's heights, has a corner within each of the four planes
+// the screen's edges draw through the eye: none hidden wholly past one of them. A corner before
+// the eye is within the left one where it is drawn right of the screen's left edge, and so on.
 func (c *perspCamera) Visible(box contract.AABB) bool {
 	low, high := c.layer()
-	minX, minY, maxX, maxY := c.rect(
-		box.TopLeft.X,
-		box.TopLeft.Y,
-		box.BottomRight.X,
-		box.BottomRight.Y, low, high)
-	return maxX > 0 && minX < c.viewportSize.X && maxY > 0 && minY < c.viewportSize.Y
+	p := &c.proj
+	cx, cy := c.centre()
+	right, bottom := cx-c.viewportSize.X, cy-c.viewportSize.Y
+	x0, y0, x1, y1 := box.TopLeft.X, box.TopLeft.Y, box.BottomRight.X, box.BottomRight.Y
+	var inLeft, inRight, inTop, inBottom bool
+	for _, z := range [2]float32{low, high} {
+		for _, k := range [4][2]float32{{x0, y0}, {x1, y0}, {x0, y1}, {x1, y1}} {
+			across, up, ahead := p.view(k[0], k[1], z)
+			x, y := p.focal*across, -p.focal*up
+			inLeft = inLeft || x+cx*ahead > 0
+			inRight = inRight || x+right*ahead < 0
+			inTop = inTop || y+cy*ahead > 0
+			inBottom = inBottom || y+bottom*ahead < 0
+		}
+	}
+	return inLeft && inRight && inTop && inBottom
+}
+
+// Reach is the world within the four planes of Visible at some height of the layer, each moved
+// out by w + h: a box Visible shows has a corner within each, so lies wholly within them all
+// moved out so. False where a plane lies level, bounding nothing.
+func (c *perspCamera) Reach(w, h float32) (contract.AABB, bool) {
+	low, high := c.layer()
+	p := &c.proj
+	e := p.eye
+	cx, cy := c.centre()
+	// the ground's curve sinks what lies far off: as low as the world's far corner sinks
+	sunk := low - p.bend*(c.world.X*c.world.X+c.world.Y*c.world.Y)
+	right, bottom := cx-c.viewportSize.X, cy-c.viewportSize.Y
+	planes := [4][3]float32{
+		vec.Add(vec.Scale(p.right, p.focal), vec.Scale(p.forward, cx)),
+		vec.Sub(vec.Scale(p.right, -p.focal), vec.Scale(p.forward, right)),
+		vec.Add(vec.Scale(p.up, -p.focal), vec.Scale(p.forward, cy)),
+		vec.Sub(vec.Scale(p.up, p.focal), vec.Scale(p.forward, bottom)),
+	}
+	poly := reachPoly{n: 4, at: [8]geom.Vec{{}, {X: c.world.X}, c.world, {Y: c.world.Y}}}
+	for _, n := range planes {
+		across := f32.Hypot(n[0], n[1])
+		if across == 0 {
+			return contract.AABB{}, false
+		}
+		// n·(x - e) over the layer at its most, x on the ground's plane, moved out by w + h
+		k := max(n[2]*(high-e[2]), n[2]*(sunk-e[2])) - n[0]*e[0] - n[1]*e[1] + (w+h)*across
+		poly.clip(n[0], n[1], k)
+	}
+	if poly.n == 0 {
+		return geom.NewAABB(geom.NewVec(e[0], e[1]), geom.NewVec(e[0], e[1])), true
+	}
+	minX, minY := f32.Inf(1), f32.Inf(1)
+	maxX, maxY := f32.Inf(-1), f32.Inf(-1)
+	for _, v := range poly.at[:poly.n] {
+		minX, maxX = min(minX, v.X), max(maxX, v.X)
+		minY, maxY = min(minY, v.Y), max(maxY, v.Y)
+	}
+	return geom.NewAABB(geom.NewVec(minX, minY), geom.NewVec(maxX, maxY)), true
+}
+
+// reachPoly is a convex polygon of the ground, at most eight corners
+type reachPoly struct {
+	at [8]geom.Vec
+	n  int
+}
+
+// clip keeps of the polygon where a·x + b·y + k >= 0
+func (p *reachPoly) clip(a, b, k float32) {
+	var out [8]geom.Vec
+	n := 0
+	for i := range p.n {
+		u, v := p.at[i], p.at[(i+1)%p.n]
+		fu, fv := a*u.X+b*u.Y+k, a*v.X+b*v.Y+k
+		if fu >= 0 && n < len(out) {
+			out[n] = u
+			n++
+		}
+		if (fu >= 0) != (fv >= 0) && n < len(out) {
+			t := fu / (fu - fv)
+			out[n] = geom.NewVec(u.X+(v.X-u.X)*t, u.Y+(v.Y-u.Y)*t)
+			n++
+		}
+	}
+	p.at, p.n = out, n
 }
 
 // Along an edge of the screen the lines of sight meet each height on a straight line, so the

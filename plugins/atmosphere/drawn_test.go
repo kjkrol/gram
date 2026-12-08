@@ -80,3 +80,32 @@ func TestRead_DrawnAirIsTheWeatherAsLastPublished(t *testing.T) {
 		t.Errorf("the buffer two frames old covers %v, want it caught up: %v", got, cover(r.Air()))
 	}
 }
+
+func TestPlugin_OverReliefHangsTheLowCloudsOverTheGroundItTells(t *testing.T) {
+	var w *world.Plugin
+	var a *atmosphere.Plugin
+	var ecs *goke.ECS
+	st := stage.New("sky").
+		World(world.Config{Space: world.SpaceCfg{Width: 640, Height: 480},
+			Entities: world.EntitiesCfg{MaxCount: 4, MinSize: 1, MaxSize: 20}, Heights: true}).
+		Plugins(func(made *world.Plugin) {
+			w, a = made, atmosphere.NewPlugin(made, nil, atmosphere.Config{}).
+				OverRelief(func() (low, peaks float32) { return 0, 1862 })
+		}).
+		Effects(func(ctx game.Initializer) { ecs = ctx.ECS() }).
+		Update(func(ctx goke.RunCtx, d time.Duration) {
+			w.RunPlan(ctx, d)
+			a.RunPlan(ctx, d)
+		})
+	if err := engine.NewEngine(oneStage{stage: st}).Init(); err != nil {
+		t.Fatalf("Init: %v", err)
+	}
+	ecs.Tick(time.Second / 60)
+	relief := air.ReliefOf(world.Scale{}, 0, 1862)
+	if got := a.Read(0).Air(); got.Relief != relief ||
+		got.Bases != air.BasesOver(world.Scale{}, relief) {
+		t.Errorf("over ground up to peaks 1862 up the low clouds hang over %v, the layers' bases "+
+			"%v; want %v and %v", got.Relief, got.Bases, relief,
+			air.BasesOver(world.Scale{}, relief))
+	}
+}

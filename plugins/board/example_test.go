@@ -14,7 +14,7 @@ import (
 )
 
 // ramp is a game's own map: flat to the eye, the ground rising a unit every ten eastwards
-type ramp struct{ g grid.Grid }
+type ramp struct{ g grid.Lattice }
 
 func (ramp) Look() look.Look           { return look.Flat }
 func (r ramp) Heights() ground.Heights { return rise{} }

@@ -35,6 +35,7 @@ type Heights struct {
 // middle at their mean. Not safe for concurrent use.
 type Relief struct {
 	grid   grid.Grid
+	lat    grid.Lattice     // the columns and rows the corners lie by; nil over points
 	board  *board.BoardRead // nil where the grid is no board's
 	sq     grid.Shape
 	square bool
@@ -46,6 +47,32 @@ type Relief struct {
 	version   uint64
 	touched   func(c cell.ID)
 	low, high float32
+	// the ground at the diagram's points and each cell's level as the map keeps it, over a grid
+	// no lattice: nil over one
+	points Points
+	levels Levels
+}
+
+// Points is the ground's height anywhere over a grid of cells round points, as a map draws it:
+// at a place through the triangles of its mesh there, and the lowest and the highest it lies.
+type Points interface {
+	HeightAt(p geom.Vec) float32
+	Span() (low, high float32)
+}
+
+// Levels is each cell's level over a grid of cells round points, as the map keeps it.
+type Levels interface {
+	HeightOf(c cell.ID) float32
+}
+
+// Over is the ground points tells over g, a grid no lattice, a cell's level the one levels
+// keeps, the ground at its middle: no corner of it is the relief's to set.
+func Over(g grid.Grid, points Points, levels Levels) *Relief {
+	r := &Relief{grid: g, points: points, levels: levels}
+	if b, ok := g.(*board.BoardRead); ok {
+		r.board = b
+	}
+	return r
 }
 
 // New is level ground at 0 over g; every change to a cell's corners is counted by touched, if
@@ -60,7 +87,8 @@ func New(g grid.Grid, touched func(c cell.ID)) *Relief {
 	} else {
 		r.sq, known = grid.ShapeOf(g)
 	}
-	if !known || r.sq.Hex && (r.sq.WrapX || r.sq.WrapY) {
+	r.lat, _ = grid.LatticeOf(g)
+	if !known || r.lat == nil || r.sq.Hex && (r.sq.WrapX || r.sq.WrapY) {
 		panic("relief: a relief lies over a square grid or a hex one wrapping along no axis")
 	}
 	r.square = !r.sq.Hex
@@ -101,8 +129,8 @@ func (r *Relief) Lattice() (cols, rows int, cell float32, heights []float32, ok 
 // memory: a relief to read alone, changed by nothing.
 func (r *Relief) CopyInto(dst *Relief) {
 	if dst.grid == nil {
-		*dst = Relief{grid: r.grid, sq: r.sq, square: r.square, cols: r.cols, rows: r.rows,
-			cornered: r.cornered}
+		*dst = Relief{grid: r.grid, lat: r.lat, sq: r.sq, square: r.square, cols: r.cols,
+			rows: r.rows, cornered: r.cornered, points: r.points, levels: r.levels}
 	}
 	if dst.version == r.version && len(dst.values) == len(r.values) {
 		return
@@ -115,7 +143,13 @@ func (r *Relief) CopyInto(dst *Relief) {
 func (r *Relief) Version() uint64 { return r.version }
 
 // Extent is the relief's lowest ground, sea level at most, and its highest.
-func (r *Relief) Extent() (low, high float32) { return r.low, r.high }
+func (r *Relief) Extent() (low, high float32) {
+	if r.points != nil {
+		low, high = r.points.Span()
+		return min(low, 0), high
+	}
+	return r.low, r.high
+}
 
 // changed counts a change to the heights and takes their extent anew
 func (r *Relief) changed() {
@@ -190,7 +224,10 @@ func (r *Relief) corner(x, y int64) (vertex, bool) {
 
 // a square cell's four corners, a hex cell's six clockwise from the top
 func (r *Relief) corners(c cell.ID) (vs [6]vertex, n int, ok bool) {
-	x, y, ok := r.grid.Coords(c)
+	if r.lat == nil {
+		return vs, 0, false
+	}
+	x, y, ok := r.lat.Coords(c)
 	if !ok {
 		return vs, 0, false
 	}
@@ -220,6 +257,10 @@ func (r *Relief) outline(c cell.ID) (vs [6]vertex, n int, ok bool) {
 
 // Corners is the ground height at c's corners; zero off the board.
 func (r *Relief) Corners(c cell.ID) Corners {
+	if r.points != nil {
+		level := r.Altitude(c)
+		return Corners{level, level, level, level}
+	}
 	if !r.square {
 		level := r.levelOf(c)
 		return Corners{level, level, level, level}
@@ -267,8 +308,12 @@ func (r *Relief) setValue(v vertex, h float32) bool {
 	return true
 }
 
-// Altitude is c's ground level, the mean of its corners.
+// Altitude is c's ground level, the mean of its corners; over a grid of cells round points the
+// map's own, whatever of the ground drawn is read.
 func (r *Relief) Altitude(c cell.ID) float32 {
+	if r.levels != nil {
+		return r.levels.HeightOf(c)
+	}
 	if !r.square {
 		return r.levelOf(c)
 	}
@@ -298,6 +343,9 @@ func (r *Relief) SetHeights(heights func(p geom.Vec) float32) {
 
 // GroundAt is the ground height under p as it is drawn, 0 off the board.
 func (r *Relief) GroundAt(p geom.Vec) float32 {
+	if r.points != nil {
+		return r.points.HeightAt(p)
+	}
 	if !r.square {
 		return r.hexGround(p)
 	}
@@ -375,7 +423,7 @@ func (r *Relief) touching(v vertex, fn func(c cell.ID)) {
 	if !r.square {
 		for _, d := range hexSpokes[class(v.x, v.y)-1] {
 			if col, row, ok := r.middle(v.x+d[0], v.y+d[1]); ok {
-				fn(r.grid.At(uint32(col), uint32(row)))
+				fn(r.lat.At(uint32(col), uint32(row)))
 			}
 		}
 		return
@@ -384,7 +432,7 @@ func (r *Relief) touching(v vertex, fn func(c cell.ID)) {
 		cx, okX := foldAxis(int64(v.x)+d[0], int64(r.sq.Cols), r.sq.WrapX)
 		cy, okY := foldAxis(int64(v.y)+d[1], int64(r.sq.Rows), r.sq.WrapY)
 		if okX && okY {
-			fn(r.grid.At(uint32(cx), uint32(cy)))
+			fn(r.lat.At(uint32(cx), uint32(cy)))
 		}
 	}
 }

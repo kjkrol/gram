@@ -141,7 +141,7 @@ func TestRenderer_DrawsTheGridOverTheTilesLaidOnTheGPU(t *testing.T) {
 	red := color.RGBA{R: 220, G: 30, B: 30, A: 200}
 	for _, c := range []struct {
 		name  string
-		grid  grid.Grid
+		grid  grid.Lattice
 		state look.RenderState
 	}{
 		{"square", grid.DefaultGrids{}.Square(8, 8, 32), gridOf(red, 1)},

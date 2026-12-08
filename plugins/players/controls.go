@@ -130,7 +130,7 @@ func (s *ControlsScene) groups() []group {
 	for _, pl := range s.p.read.Locals() {
 		how := camera.HowOf(pl.pic.camera)
 		for i, b := range pl.Bindings() {
-			if !pl.fires(b, how) {
+			if _, kept := b.Trigger.(control.ToolHeld); kept || !pl.fires(b, how) {
 				continue
 			}
 			key := Written(b.Trigger)
@@ -223,6 +223,8 @@ func Written(t control.Trigger) string {
 		return "mouse"
 	case control.CursorOver:
 		return "cursor over the world"
+	case control.ToolHeld:
+		return "the tool in hand"
 	}
 	return fmt.Sprintf("%T", t)
 }

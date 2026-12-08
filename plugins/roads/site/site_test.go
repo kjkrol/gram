@@ -10,7 +10,7 @@ import (
 // fakeGround is a Ground of maps: a cell missing from heights lies level at 0, one missing from
 // takes takes a road, one missing from price costs 1, one in decks has a deck running its links.
 type fakeGround struct {
-	grid    grid.Grid
+	grid    grid.Lattice
 	heights map[cell.ID][]float32
 	takes   map[cell.ID]bool
 	wet     map[cell.ID]bool
@@ -25,7 +25,7 @@ type fakeGround struct {
 
 var _ site.Ground = (*fakeGround)(nil)
 
-func newFakeGround(g grid.Grid) *fakeGround {
+func newFakeGround(g grid.Lattice) *fakeGround {
 	return &fakeGround{
 		grid:    g,
 		heights: map[cell.ID][]float32{},

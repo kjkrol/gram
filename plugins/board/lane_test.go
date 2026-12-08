@@ -80,7 +80,7 @@ func TestBoard_UnitsOnABoardWithoutMotionPanic(t *testing.T) {
 	}
 }
 
-func banded(t *testing.T, g grid.Grid, height float32, keeps cell.Domain) *board.BoardRead {
+func banded(t *testing.T, g grid.Lattice, height float32, keeps cell.Domain) *board.BoardRead {
 	t.Helper()
 	wd := world.NewPlugin(world.Config{
 		Space:    world.SpaceCfg{Width: 50, Height: 30},

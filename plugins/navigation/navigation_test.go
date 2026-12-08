@@ -31,7 +31,7 @@ func testSpace(t *testing.T) *aabbworld.Space {
 }
 
 type pushOnce struct {
-	grid  grid.Grid
+	grid  grid.Lattice
 	to    cell.ID
 	size  uint32
 	armed bool
@@ -143,7 +143,7 @@ func TestNavigationSystem_Update_DeviationTriggersRepath(t *testing.T) {
 
 // as the board follows a unit moved by another: its At and its hold move with it
 type followOnce struct {
-	grid      grid.Grid
+	grid      grid.Lattice
 	occupancy cell.Occupancy
 	to        cell.ID
 	armed     bool

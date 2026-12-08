@@ -107,7 +107,7 @@ func TestNewPlugin_RequiresACellAndAMoverOfEveryUnit(t *testing.T) {
 
 func TestPlugin_SeedPopulate_AppliesLayout(t *testing.T) {
 	p, wallCell := newSeedTestPlugin(t)
-	other := p.Read(0).Board().At(0, 0)
+	other := p.Read(0).Board().Grid.(grid.Lattice).At(0, 0)
 	p.Write().Seed(Layout{Default: "grass", Cells: []cell.Entry{{Kind: "wall", Cell: wallCell}}})
 
 	if err := p.Populate(); err != nil {

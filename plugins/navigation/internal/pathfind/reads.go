@@ -1,6 +1,9 @@
 package pathfind
 
-import "github.com/kjkrol/gram/plugins/board/cell"
+import (
+	"github.com/kjkrol/aabbworld/geom"
+	"github.com/kjkrol/gram/plugins/board/cell"
+)
 
 // what one search has read of a cell, paced for its domain; nothing changes the board while a
 // search runs, so a cell is read once a search however many steps ask about it
@@ -10,6 +13,8 @@ type read struct {
 	has    uint32
 	ground step
 	bare   step
+	// where a placed search came into the cell (Finder.Placed), as it was last reached
+	entry geom.Vec
 	// the storeys making a level: bit s storey s, as the levels say and as they carry the
 	// search's domain; their floors are kept apart (Finder.floors), a read being cleared a node
 	storeys, sunk uint8
@@ -29,6 +34,8 @@ const (
 	hasRailing = limited << cell.Levels
 	// a railing along the cell's band on a level, a bit a level
 	railing = hasRailing << cell.Levels
+	// where a placed search came into the cell
+	hasEntry = railing << cell.Levels
 )
 
 // a kind as a step onto it costs in the search's domain on the level: rate what a unit of

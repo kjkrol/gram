@@ -50,6 +50,41 @@ var hexDirs = [6][2]int32{{1, 0}, {1, -1}, {0, -1}, {-1, 0}, {-1, 1}, {0, 1}}
 
 func (g *Hex) Directions() int { return len(hexDirs) }
 
+// Degree is every direction's; Toward answers false for one off the grid.
+func (g *Hex) Degree(cell.ID) int { return len(hexDirs) }
+
+func (g *Hex) Back(_ cell.ID, i int) int {
+	if i < 0 || i >= len(hexDirs) {
+		return -1
+	}
+	return g.Opposite(i)
+}
+
+func (g *Hex) StepOf(_ cell.ID, i int) geom.Vec { return g.Step(i) }
+
+// Portal is the ends of the edge direction i crosses, as CellOutline has them: of the corners
+// clockwise from the top, east leaves by the second and the third.
+func (g *Hex) Portal(c cell.ID, i int) (geom.Vec, geom.Vec) {
+	center := g.CellCenter(c)
+	return g.corner(center, (7-i)%6), g.corner(center, (8-i)%6)
+}
+
+// PassageWidth has no bound: what narrows a step on a lattice is a band along it.
+func (g *Hex) PassageWidth(cell.ID, int) float32 { return f32.Inf(1) }
+
+// Through is to alone: a lattice's cells are walked straight from middle to middle.
+func (g *Hex) Through(_ cell.ID, _ geom.Vec, _ int, to geom.Vec, dst []geom.Vec) []geom.Vec {
+	return append(dst, to)
+}
+
+// Into is the neighbour's middle: a lattice's cells are walked from middle to middle.
+func (g *Hex) Into(c cell.ID, _ geom.Vec, i int, dst []geom.Vec) []geom.Vec {
+	if n, ok := g.Toward(c, i); ok {
+		return append(dst, g.CellCenter(n))
+	}
+	return dst
+}
+
 func (g *Hex) Opposite(i int) int { return (i + 3) % 6 }
 
 func (g *Hex) Offset(i int) (int, int) { return int(hexDirs[i][0]), int(hexDirs[i][1]) }
@@ -117,10 +152,15 @@ func (g *Hex) CellBounds() (w, h float32) { return f32.Sqrt(3) * g.Size, 2 * g.S
 func (g *Hex) CellOutline(c cell.ID, dst []geom.Vec) []geom.Vec {
 	center := g.CellCenter(c)
 	for i := range 6 {
-		a := -math.Pi/2 + float32(i)*math.Pi/3
-		dst = append(dst, geom.NewVec(center.X+g.Size*f32.Cos(a), center.Y+g.Size*f32.Sin(a)))
+		dst = append(dst, g.corner(center, i))
 	}
 	return dst
+}
+
+// corner is the k-th corner of the hex round center, clockwise from the top
+func (g *Hex) corner(center geom.Vec, k int) geom.Vec {
+	a := -math.Pi/2 + float32(k)*math.Pi/3
+	return geom.NewVec(center.X+g.Size*f32.Cos(a), center.Y+g.Size*f32.Sin(a))
 }
 
 func (g *Hex) CellsUnder(box geom.AABB, fn func(c cell.ID)) { cellsUnder(g, box, fn) }

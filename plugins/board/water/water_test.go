@@ -14,7 +14,7 @@ import (
 
 const size = 10
 
-func valley() (grid.Grid, func(geom.Vec) float32, func(cell.ID) bool) {
+func valley() (grid.Lattice, func(geom.Vec) float32, func(cell.ID) bool) {
 	g := grid.DefaultGrids{}.Square(12, 24, size)
 	heights := func(p geom.Vec) float32 {
 		if p.Y >= 20*size {

@@ -27,7 +27,7 @@ func (l *Painter) DrawWays(dst *render.Image, atlas render.AtlasSource, px float
 	b.ways, b.most, g.moving = b.ways[:0], 0, false
 	for i := range l.board.CellCount() {
 		x, y := uint32(i)%l.sq.Cols, uint32(i)/l.sq.Cols
-		c := l.board.At(x, y)
+		c := l.lattice.At(x, y)
 		w := l.topOf(c).way
 		if !w.Runs() {
 			continue

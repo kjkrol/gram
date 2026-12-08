@@ -99,7 +99,7 @@ func TestRoadFits_Hex(t *testing.T) {
 }
 
 func TestRoadFits_AllocatesNothing(t *testing.T) {
-	for _, g := range []grid.Grid{
+	for _, g := range []grid.Lattice{
 		grid.DefaultGrids{}.Square(3, 3, 32),
 		grid.DefaultGrids{}.Hex(3, 3, 10),
 	} {

@@ -89,6 +89,10 @@ type CursorOver struct{}
 // the cursor is over, and one whose camera rides in an entity wherever the cursor is.
 type CursorMove struct{}
 
+// ToolHeld fires once a tick while the player holds the tool its binding is With, wherever the
+// cursor is: what the tool marked is kept while the cursor is over a window.
+type ToolHeld struct{}
+
 func (KeyPress) trigger()       {}
 func (KeyDown) trigger()        {}
 func (KeyHeld) trigger()        {}
@@ -101,6 +105,7 @@ func (CursorAtEdge) trigger()   {}
 func (CursorInCorner) trigger() {}
 func (CursorMove) trigger()     {}
 func (CursorOver) trigger()     {}
+func (ToolHeld) trigger()       {}
 
 // Context is what a binding builds its command from: the player, its camera and this tick's input
 // in the camera's pixels, Resolution of them a shown one; World and WorldBox go through the

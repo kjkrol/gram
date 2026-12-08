@@ -167,7 +167,10 @@ func (r *Relief) hexLevel(col, row int) float32 {
 
 // 0 off the board
 func (r *Relief) levelOf(c cell.ID) float32 {
-	col, row, ok := r.grid.Coords(c)
+	if r.lat == nil {
+		return 0
+	}
+	col, row, ok := r.lat.Coords(c)
 	if !ok {
 		return 0
 	}
@@ -177,10 +180,10 @@ func (r *Relief) levelOf(c cell.ID) float32 {
 // Hex is the ground's height at the six corners of the hex cell c, clockwise from the top, and
 // its level, their mean; false off a hex grid's board.
 func (r *Relief) Hex(c cell.ID) (corners [6]float32, level float32, ok bool) {
-	if r.square {
+	if r.square || r.lat == nil {
 		return corners, 0, false
 	}
-	col, row, ok := r.grid.Coords(c)
+	col, row, ok := r.lat.Coords(c)
 	if !ok {
 		return corners, 0, false
 	}

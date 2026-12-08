@@ -3,12 +3,15 @@ package mapfile
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"image/png"
 	"io/fs"
 	"math"
 	"os"
+	"path"
 	"path/filepath"
+	"slices"
 
 	"github.com/kjkrol/aabbworld/geom"
 	"go.yaml.in/yaml/v3"
@@ -24,8 +27,19 @@ type Cutting struct {
 	Tile   float32
 	Margin float32
 	// Overview says whether a feature of these tags, extent metres across, is drawn from far
-	// off: it lies in the overview tier too.
+	// off, so lies in the overview tier too, where its kind does not say: the roads, the
+	// pedestrian streets, the squares and the coasts lie there always, a way to walk never.
 	Overview func(tags map[string]string, extent float32) bool
+}
+
+func (c Cutting) far(f Feature, extent float32) bool {
+	switch f.Kind() {
+	case Roadway, Pedestrian, Square, Coast:
+		return true
+	case Pavement, Crossing, Steps:
+		return false
+	}
+	return c.Overview != nil && c.Overview(f.Tags, extent)
 }
 
 // Cut writes the level whose manifest is name in fsys, one in one piece, into the folder out
@@ -74,6 +88,16 @@ func Cut(fsys fs.FS, name, out string, c Cutting) error {
 	if err != nil {
 		return fmt.Errorf("board: %s: %w", name, err)
 	}
+	if l.seaFile != "" {
+		sea, err := fs.ReadFile(fsys, path.Join(path.Dir(name), l.seaFile))
+		if err != nil {
+			return err
+		}
+		if err := os.WriteFile(filepath.Join(out, filepath.FromSlash(l.seaFile)), sea,
+			0o644); err != nil {
+			return err
+		}
+	}
 	return os.WriteFile(filepath.Join(out, filepath.Base(name)), text, 0o644)
 }
 
@@ -88,7 +112,7 @@ func (l *File) cutTile(t *tiling, k tileKey, out string, c Cutting) error {
 	var lying []Feature
 	for _, f := range l.Features {
 		extent := extentOf(f.Path)
-		if k.tier > 0 && (c.Overview == nil || !c.Overview(f.Tags, extent)) {
+		if k.tier > 0 && !c.far(f, extent) {
 			continue
 		}
 		if piece, ok := pieceIn(f, extent, side, grown); ok {
@@ -305,6 +329,221 @@ func geoJSON(features []Feature, height float32) []byte {
 
 // a place to a millimetre
 func round(v float32) float64 { return math.Round(float64(v)*1000) / 1000 }
+
+// CutBoard writes a board into the level in tiles whose manifest is name in the folder dir:
+// each point into the tile of the finest tier it lies in, each mask into every tile it
+// reaches, each tile with what its points' groups are, and the manifest saying the rules that
+// laid it. A board the tiles kept before is let go.
+func CutBoard(dir, name string, b *Board) error {
+	l, err := Load(os.DirFS(dir), name)
+	if err != nil {
+		return err
+	}
+	t := l.tiles
+	if t == nil {
+		return fmt.Errorf("board: %s is in one piece: a board is kept in tiles", name)
+	}
+	cells := map[uint32]BoardCell{}
+	for _, c := range b.Cells {
+		cells[c.Group] = c
+	}
+	cols, rows := t.across(0, l.Width, l.Height)
+	tiles := make([]tileBoard, cols*rows)
+	of := func(at geom.Vec) *tileBoard {
+		k := t.tileAt(at, 0, l.Width, l.Height)
+		return &tiles[k.row*cols+k.col]
+	}
+	for _, p := range b.Points {
+		tb := of(p.At)
+		tb.points = append(tb.points, p)
+	}
+	for _, p := range b.Plain {
+		tb := of(p.At)
+		tb.plain = append(tb.plain, p)
+	}
+	for i, mask := range b.Masks {
+		if len(mask) == 0 {
+			continue
+		}
+		lo, hi := bounds(mask)
+		for k := range tiles {
+			if overlaps(lo, hi, t.boxOf(tileKey{0, k % cols, k / cols}, l.Width, l.Height)) {
+				tiles[k].masks = append(tiles[k].masks, i)
+				tiles[k].shapes = append(tiles[k].shapes, mask)
+			}
+		}
+	}
+	for k := range tiles {
+		tb := &tiles[k]
+		tb.rules = b.Rules
+		var groups []uint32
+		for _, p := range slices.Concat(tb.points, tb.plain) {
+			if p.Group != 0 {
+				groups = append(groups, p.Group)
+			}
+		}
+		slices.Sort(groups)
+		for _, g := range slices.Compact(groups) {
+			c, ok := cells[g]
+			if !ok {
+				return fmt.Errorf("board: a point of the group %d, which the board names no cell",
+					g)
+			}
+			tb.cells = append(tb.cells, c)
+		}
+		file := filepath.Join(dir, filepath.FromSlash(t.file(tileKey{0, k % cols, k / cols},
+			boardFile)))
+		if err := os.Remove(file); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+		if len(tb.points)+len(tb.plain)+len(tb.masks) == 0 {
+			continue
+		}
+		data, err := tb.encode()
+		if err != nil {
+			return err
+		}
+		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+			return err
+		}
+		if err := os.WriteFile(file, data, 0o644); err != nil {
+			return err
+		}
+	}
+	manifest := filepath.Join(dir, filepath.FromSlash(name))
+	raw, err := os.ReadFile(manifest)
+	if err != nil {
+		return err
+	}
+	text, err := boardedManifest(raw, b.Rules)
+	if err != nil {
+		return fmt.Errorf("board: %s: %w", name, err)
+	}
+	return os.WriteFile(manifest, text, 0o644)
+}
+
+// KeepBoardHeights writes anew the heights and the steps of the points the tile of the finest
+// tier at a column and row keeps of the board of the level in tiles in dir, laid by the rules
+// of the version rules: points and plain are the tile's own in its order, each where it stood
+// and what it was, its group the caller's to tell. A board that differs in anything else is
+// refused and the tile left as it was.
+func KeepBoardHeights(dir string, col, row int, rules uint32, points, plain []BoardPoint) error {
+	file := filepath.Join(dir, "0", fmt.Sprintf("%d_%d", col, row), boardFile)
+	raw, err := os.ReadFile(file)
+	if errors.Is(err, fs.ErrNotExist) {
+		if len(points)+len(plain) == 0 {
+			return nil
+		}
+		return fmt.Errorf("board: %s: %d points told of a tile that keeps none", file,
+			len(points)+len(plain))
+	}
+	if err != nil {
+		return err
+	}
+	b, err := decodeBoard(raw)
+	if err != nil {
+		return fmt.Errorf("board: %s: %w", file, err)
+	}
+	if b.rules != rules {
+		return fmt.Errorf("board: %s: %w", file, rulesRefused(b.rules, rules))
+	}
+	for _, told := range [2]struct {
+		kept, anew []BoardPoint
+	}{{b.points, points}, {b.plain, plain}} {
+		if len(told.kept) != len(told.anew) {
+			return fmt.Errorf("board: %s: %d points told where the tile keeps %d", file,
+				len(told.anew), len(told.kept))
+		}
+		for i := range told.kept {
+			k, p := &told.kept[i], told.anew[i]
+			if k.At != p.At || k.Kind != p.Kind || k.Drawn != p.Drawn || k.Keep != p.Keep ||
+				k.From != p.From {
+				return fmt.Errorf("board: %s: the point at %v is told other than the tile "+
+					"keeps it at %v", file, p.At, k.At)
+			}
+		}
+	}
+	for i := range points {
+		b.points[i].Height, b.points[i].Step = points[i].Height, points[i].Step
+	}
+	for i := range plain {
+		b.plain[i].Height, b.plain[i].Step = plain[i].Height, plain[i].Step
+	}
+	data, err := b.encode()
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(file, data, 0o644)
+}
+
+// boardedManifest is a manifest of a level in tiles saying the rules its board was laid by
+func boardedManifest(raw []byte, rules uint32) ([]byte, error) {
+	return tilesSaying(raw, "board", map[string]uint32{"rules": rules})
+}
+
+// tilesSaying is a manifest of a level in tiles whose tiles' part says value under key, in
+// place of what it said there
+func tilesSaying(raw []byte, key string, value any) ([]byte, error) {
+	return saying(raw, "tiles", key, value)
+}
+
+// saying is a manifest whose part under part, its top where that is "", says value under key,
+// in place of what it said there
+func saying(raw []byte, part, key string, value any) ([]byte, error) {
+	var doc yaml.Node
+	if err := yaml.Unmarshal(raw, &doc); err != nil {
+		return nil, err
+	}
+	if len(doc.Content) == 0 || doc.Content[0].Kind != yaml.MappingNode {
+		return nil, fmt.Errorf("no mapping")
+	}
+	m := doc.Content[0]
+	if part != "" {
+		var in *yaml.Node
+		for i := 0; i+1 < len(m.Content); i += 2 {
+			if m.Content[i].Value == part {
+				in = m.Content[i+1]
+			}
+		}
+		if in == nil || in.Kind != yaml.MappingNode {
+			return nil, fmt.Errorf("no %s", part)
+		}
+		m = in
+	}
+	var said yaml.Node
+	if err := said.Encode(value); err != nil {
+		return nil, err
+	}
+	var flow func(n *yaml.Node)
+	flow = func(n *yaml.Node) {
+		if n.Kind != yaml.ScalarNode {
+			n.Style = yaml.FlowStyle
+		}
+		for _, c := range n.Content {
+			flow(c)
+		}
+	}
+	flow(&said)
+	at := -1
+	for i := 0; i+1 < len(m.Content); i += 2 {
+		if m.Content[i].Value == key {
+			at = i + 1
+			break
+		}
+	}
+	if at < 0 {
+		m.Content = append(m.Content, &yaml.Node{Kind: yaml.ScalarNode, Value: key}, nil)
+		at = len(m.Content) - 1
+	}
+	m.Content[at] = &said
+	var b bytes.Buffer
+	enc := yaml.NewEncoder(&b)
+	enc.SetIndent(2)
+	if err := enc.Encode(&doc); err != nil {
+		return nil, err
+	}
+	return b.Bytes(), nil
+}
 
 // tiledManifest is a manifest with the files it names taken out and its tiles said
 func tiledManifest(raw []byte, t *tiling) ([]byte, error) {

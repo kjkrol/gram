@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io/fs"
+	"slices"
 
 	"github.com/kjkrol/aabbworld/geom"
 )
@@ -29,6 +30,164 @@ type Feature struct {
 	// of an area.
 	Path  []geom.Vec
 	Holes [][]geom.Vec
+}
+
+// Kind is what a feature is to a board's rules, told by its tags and its shape as
+// OpenStreetMap tells it; the README's table names each.
+type Kind uint8
+
+// The kinds: a roadway and a pedestrian street are the roads of the Network; a pavement, a
+// crossing and steps are ways to walk, roads of none; a coast is the land within a coastline;
+// a stream is water running down its own bed, a channel water led along one dug for it.
+const (
+	Other Kind = iota
+	Roadway
+	Pedestrian
+	Pavement
+	Crossing
+	Steps
+	Square
+	Parking
+	Coast
+	Stream
+	Channel
+)
+
+var kindNames = [...]string{
+	"other",
+	"roadway",
+	"pedestrian",
+	"pavement",
+	"crossing",
+	"steps",
+	"square",
+	"parking",
+	"coast",
+	"stream",
+	"channel",
+}
+
+func (k Kind) String() string {
+	if int(k) < len(kindNames) {
+		return kindNames[k]
+	}
+	return fmt.Sprintf("kind %d", k)
+}
+
+// Kind is what the feature is by its tags and its shape: any other line tagged highway is a
+// Roadway, anything else Other.
+func (f Feature) Kind() Kind {
+	highway := f.Tags["highway"]
+	switch f.Shape {
+	case Point:
+		if highway == "crossing" {
+			return Crossing
+		}
+	case Line:
+		switch water := f.Tags["waterway"]; {
+		case highway == "" && (water == "stream" || water == "river"):
+			return Stream
+		case highway == "" && (water == "canal" || water == "drain" || water == "ditch"):
+			return Channel
+		case highway == "":
+		case highway == "steps":
+			return Steps
+		case highway == "pedestrian":
+			return Pedestrian
+		case highway == "footway" && f.Tags["footway"] == "sidewalk":
+			return Pavement
+		case highway == "footway" && f.Tags["footway"] == "crossing":
+			return Crossing
+		default:
+			return Roadway
+		}
+	case Area:
+		switch {
+		case highway == "pedestrian":
+			return Square
+		case f.Tags["amenity"] == "parking":
+			return Parking
+		case f.Tags["natural"] == "coastline":
+			return Coast
+		}
+	}
+	return Other
+}
+
+// keys are the tags the board's rules read of a road, a way to walk and a car park
+var keys = []string{
+	"highway",
+	"footway",
+	"amenity",
+
+	"lanes",
+	"width",
+	"est_width",
+	"oneway",
+	"junction",
+	"service",
+	"tracktype",
+	"area",
+
+	"sidewalk",
+	"sidewalk:both",
+	"sidewalk:left",
+	"sidewalk:right",
+
+	"bridge",
+	"tunnel",
+	"layer",
+	"location",
+	"indoor",
+
+	"parking",
+
+	"natural",
+}
+
+// waterKeys are the tags the rules read of a stream and a channel
+var waterKeys = []string{
+	"waterway",
+	"name",
+	"width",
+	"intermittent",
+	"tunnel",
+	"layer",
+	"location",
+}
+
+// Keys are the tags a board's rules read of a feature of a kind other than Other: the closed
+// list a map of them is written with, the README's.
+func Keys() []string {
+	out := slices.Clone(keys)
+	for _, k := range waterKeys {
+		if !slices.Contains(out, k) {
+			out = append(out, k)
+		}
+	}
+	return out
+}
+
+// Keys are the tags the rules read of a feature of this kind, those a map writes it with; none
+// of Other.
+func (k Kind) Keys() []string {
+	switch k {
+	case Other:
+		return nil
+	case Stream, Channel:
+		return slices.Clone(waterKeys)
+	}
+	return slices.Clone(keys)
+}
+
+func kept(tags map[string]string) map[string]string {
+	out := map[string]string{}
+	for _, k := range keys {
+		if v, ok := tags[k]; ok {
+			out[k] = v
+		}
+	}
+	return out
 }
 
 type collection struct {

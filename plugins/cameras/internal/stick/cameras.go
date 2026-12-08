@@ -93,3 +93,10 @@ func Tilt(cam camera.Camera, angle float32) bool {
 	}
 	return ok
 }
+
+// Inside has cam, a camera Maker made, look from eye in first person turned to heading, as
+// riding an entity does, and is false for any other camera or one reaching no perspective.
+func Inside(cam camera.Camera, eye [3]float32, heading float32) bool {
+	c, ok := cam.(*viewCamera)
+	return ok && c.enterInside(eye, heading, 0)
+}

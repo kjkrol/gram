@@ -17,7 +17,7 @@ import (
 // planGround is a board whose ground lies at at(p) at each corner p, level at 0 without it; a cell
 // takes a road unless refused holds it.
 type planGround struct {
-	g       grid.Grid
+	g       grid.Lattice
 	at      func(p geom.Vec) float32
 	refused map[cell.ID]bool
 	wet     map[cell.ID]bool
@@ -31,7 +31,7 @@ type planGround struct {
 
 var _ site.Ground = (*planGround)(nil)
 
-func newPlanGround(g grid.Grid) *planGround {
+func newPlanGround(g grid.Lattice) *planGround {
 	return &planGround{
 		g:       g,
 		refused: map[cell.ID]bool{},
@@ -72,10 +72,10 @@ func (f *planGround) Decked(c cell.ID) (cell.Links, bool) {
 }
 
 // a square board 10 x 10 of cells 10 wide
-func planSquare() grid.Grid { return grid.DefaultGrids{}.Square(10, 10, 10) }
+func planSquare() grid.Lattice { return grid.DefaultGrids{}.Square(10, 10, 10) }
 
 // a hex board 12 x 12 of cells of size 10
-func planHex() grid.Grid { return grid.DefaultGrids{}.Hex(12, 12, 10) }
+func planHex() grid.Lattice { return grid.DefaultGrids{}.Hex(12, 12, 10) }
 
 // planRules allow every road the tests lay, as deep as they level
 func planRules() site.Rules {
@@ -93,7 +93,7 @@ func planRules() site.Rules {
 }
 
 // planRoad is the cells at the coordinates given in pairs
-func planRoad(g grid.Grid, xy ...uint32) []cell.ID {
+func planRoad(g grid.Lattice, xy ...uint32) []cell.ID {
 	var out []cell.ID
 	for i := 0; i+1 < len(xy); i += 2 {
 		out = append(out, g.At(xy[i], xy[i+1]))
@@ -101,7 +101,7 @@ func planRoad(g grid.Grid, xy ...uint32) []cell.ID {
 	return out
 }
 
-func planWay(t *testing.T, g grid.Grid, dx, dy int) int {
+func planWay(t *testing.T, g grid.Lattice, dx, dy int) int {
 	t.Helper()
 	i, ok := grid.Direction(g, dx, dy)
 	if !ok {

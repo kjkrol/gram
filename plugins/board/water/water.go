@@ -64,9 +64,22 @@ type Network struct {
 // ErrNotSquare is Drain's answer for a grid other than square: it has no corners to carve.
 var ErrNotSquare = errors.New("water: drains a square grid alone")
 
-// Drain works out the network over grid for heights, water leaving where sea says.
+// Drain works out the network over g for heights, water leaving where sea says.
 func Drain(
-	grid grid.Grid,
+	g grid.Grid,
+	heights func(geom.Vec) float32,
+	sea func(cell.ID) bool,
+	cfg Config,
+) (*Network, error) {
+	l, ok := grid.LatticeOf(g)
+	if !ok {
+		return nil, ErrNotSquare
+	}
+	return drain(l, heights, sea, cfg)
+}
+
+func drain(
+	grid grid.Lattice,
 	heights func(geom.Vec) float32,
 	sea func(cell.ID) bool,
 	cfg Config,
@@ -233,7 +246,7 @@ type mouth struct {
 	out, reach int
 }
 
-func (n *Network) plume(g grid.Grid, cfg Config, sea func(cell.ID) bool) {
+func (n *Network) plume(g grid.Lattice, cfg Config, sea func(cell.ID) bool) {
 	if cfg.Plume <= 0 {
 		return
 	}

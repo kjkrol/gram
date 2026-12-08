@@ -22,7 +22,9 @@
 //
 // A line of a level's file `{kind: bridge, from: [x, y], to: [x, y]}` is a bridge from head to
 // head: [Write.Spawn] builds every one in the Spawn section and fails with the line of one that
-// may not stand.
+// may not stand. On a board of a map's own cells `{kind: bridge, storeys: true}` lays the map's
+// decks, the storeys its level keeps, as pieces of that kind, a whole a complex: unseen, the
+// ground drawing them, railed where they stand clear of their heads.
 //
 // # A bridge in a player's hand
 //

@@ -18,6 +18,28 @@ Protokół i pułapki pomiaru: `gram-perf`; jak się rysuje: `gram-render`. Licz
   odczyty kraty w łańcuchu `&&` i wczesny `return` też przegrały. Każdą zmianę `mesh.wgsl` i
   tego, co wciąga z `water`, mierzy się na tym szczeblu, zanim się jej uwierzy; FPS dema przy
   1024×768 tego nie pokazał wyraźnie, benchmark tak.
+- Shader gruntu z siatek (`topography/internal/mesh/shaders/ground.wgsl`) stoi na progu
+  SIMD16 kompilatora Intela w Mesie: jedna wartość więcej trzymana przez obliczenie światła
+  (drugie wywołanie `meshGrain`, pochodne trzymane do ziarna, normalna czytana po `lightOn`)
+  zrzuca go do SIMD8 i zabiera ok. 10% klatek w każdym widoku (2026-11-29, 2026-11-30: start
+  118 → 106). Zdjęcia ani testy tego nie pokażą, tylko `INTEL_DEBUG=fs` z wyłączoną pamięcią
+  shaderów (`MESA_SHADER_CACHE_DISABLE=true`, `GRAM_SHADER_CACHE=off`): shader fragmentów
+  gruntu ma mieć szerokość SIMD16 bez „SIMD16 FS compile failed”. Sprawdza się to przed
+  pomiarem klatek. Nową rzecz niesie się w płaskiej zmiennej, której dany przypadek nie używa
+  (kierunek wzdłuż ściany w `ripple`), albo wkłada w wartość już żywą (`pixel`), albo liczy w
+  etapie wierzchołków: wybór szerszej oktawy ziarna dla dalekiego gruntu trzy razy zrzucił
+  shader do SIMD8, póki liczył go etap fragmentów; policzony w `vs_main` i podany znakiem
+  boku kafla (`look.y` poniżej zera) trzyma SIMD16 (2026-12-01). Światło gruntu pod ziemią
+  (2026-12-04) zrzuciło go do SIMD8 dwa razy: druga pętla po lampach (`lampLightAt` obok tej w
+  `lightOn`) i reguła palenia lampy schronu (`smoothstep` po `U.Ambience`) w etapie fragmentów.
+  Trzyma SIMD16, gdy grunt pod ziemią bierze `lightOn` bez słońca i dodaje gotową lampę
+  (`meshUnderLight`), a renderer liczy jej palenie na CPU (`render.Shelter.Burns`). To, jak
+  bardzo powierzchnia patrzy w górę (lampa pada z góry), zrzucało go znowu, czytane z `up.z`
+  albo z `s.normal.z` po `lightOn`; trzyma SIMD16 niesione w płaskim `water.x` poniżej zera,
+  którego grunt pod ziemią, bez wody, nie używa. Sama ta faktura kosztuje 8–14% klatek
+  wszędzie, gdzie grunt jest daleki (jeden–dwa odczyty tekstury na piksel tam, gdzie wcześniej
+  nie było żadnego), więc dostaje ją tylko kamera z okiem (`MeshPerspective`); z góry daleki
+  grunt to same kolory rodzajów.
 - `Painter_Bake` (`plugins/topography/internal/painter`) i `Composer_Render`
   (`render/internal/compose`) leżą poza `bench/`: `measure.sh` ich nie widzi.
 - Klatki dem i ich GC mierzy `gram-probe`; klatka headless niesie readback (`CLAUDE.md`).

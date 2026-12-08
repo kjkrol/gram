@@ -2,6 +2,7 @@ package topography
 
 import (
 	"fmt"
+	"image"
 	"strings"
 	"time"
 
@@ -21,9 +22,11 @@ import (
 	"github.com/kjkrol/gram/plugins/light"
 	"github.com/kjkrol/gram/plugins/topography/internal/billboards"
 	"github.com/kjkrol/gram/plugins/topography/internal/hexes"
+	"github.com/kjkrol/gram/plugins/topography/internal/mesh"
 	ipainter "github.com/kjkrol/gram/plugins/topography/internal/painter"
 	irelief "github.com/kjkrol/gram/plugins/topography/internal/relief"
 	"github.com/kjkrol/gram/plugins/topography/internal/terrain"
+	"github.com/kjkrol/gram/plugins/topography/internal/water"
 	"github.com/kjkrol/gram/plugins/topography/painter"
 	"github.com/kjkrol/gram/plugins/world"
 	"github.com/kjkrol/gram/render"
@@ -59,6 +62,10 @@ func (s stillFrame) Compose(f *render.Frame, _ camera.Camera) {
 // Config is the topography: Shaping zero is a quarter of a cell a step and any slope.
 type Config struct {
 	Shaping Shaping
+	// Under is the roof over what of a level's ground lies under the ground, a road's floor in a
+	// tunnel: the light that gets in by its Sky's share and its Lamp, its openings aside; zero, the
+	// sky's light alone.
+	Under light.Shelter
 }
 
 // Plugin is a map in relief over a board: the ground's heights, lit and shaded. It is the board's
@@ -80,9 +87,16 @@ type Plugin struct {
 	shaper      *shaper
 	seeded      func(p geom.Vec) float32
 
-	// nil off a square grid, where hexes draws the ground
+	// nil off a square grid, where hexes draws the ground, or off a lattice, where meshes do
 	ground *terrain.Renderer
 	hexes  *hexes.Ground
+	meshes *mesh.Renderer
+	// a level's ground kept in tiles, nil off a level's meshes
+	tiles *mesh.Ground
+	// how each kind of a mapped level's ground looks, made once the board's atlas is, its
+	// details laid as the painter's sheet was last baked (one more than its count; 0 none)
+	kinds   *render.Image
+	kindsAt uint64
 
 	hazing  command.Queue[Haze]
 	kept    *plugin.Kept[Settings]
@@ -143,12 +157,13 @@ const mouthClimb = 1.2
 func (p *Plugin) mouths(dst []terrain.Mouth) []terrain.Mouth {
 	brd := p.board
 	shape, ok := grid.ShapeOf(brd.Grid)
-	if !ok || shape.Hex || !brd.Dug() && !brd.Housed() {
+	l, lattice := brd.Lattice()
+	if !ok || !lattice || shape.Hex || !brd.Dug() && !brd.Housed() {
 		return dst
 	}
 	for y := range shape.Rows {
 		for x := range shape.Cols {
-			c := brd.At(x, y)
+			c := l.At(x, y)
 			b := brd.Built(c)
 			for s := range uint8(cell.Storeys) {
 				f := b.Storey(s)
@@ -174,7 +189,7 @@ func (p *Plugin) mouths(dst []terrain.Mouth) []terrain.Mouth {
 					_, level := brd.Map().Top(c)
 					_, before := brd.Map().Top(n)
 					climbs := max(level+f.Height-before, 0)
-					dx, dy := brd.Offset(way)
+					dx, dy := l.Offset(way)
 					dst = append(dst, terrain.Mouth{X: int(x), Y: int(y), Dx: int8(dx),
 						Dy: int8(dy), Half: f.Width / 2, Clear: f.Clear + mouthClimb*climbs})
 				}
@@ -188,9 +203,12 @@ func (p *Plugin) mouths(dst []terrain.Mouth) []terrain.Mouth {
 func (p *Plugin) Swap() {
 	p.drawn.Swap()
 	p.swapped = true
-	if p.ground != nil {
+	switch {
+	case p.ground != nil:
 		p.levels = p.ground.Levels()
-	} else {
+	case p.meshes != nil:
+		p.levels = p.meshes.Levels()
+	default:
 		p.levels = p.hexes.Levels()
 	}
 }
@@ -285,13 +303,39 @@ func NewPlugin(worldPlugin *world.Plugin, boardPlugin *board.Plugin, lightPlugin
 		w, h := brd.CellBounds()
 		shaping.Step = min(w, h) / 4
 	}
-	p.relief = irelief.New(brd, boardPlugin.Write().Board().Touch)
+	var ground *mesh.Ground
+	if mapped, ok := brd.Grid.(grid.Mapped); ok {
+		var err error
+		if ground, err = mesh.New(mapped.File()); err != nil {
+			panic(err)
+		}
+		p.relief = irelief.Over(brd, ground, mapped)
+		p.tiles = ground
+	} else {
+		p.relief = irelief.New(brd, boardPlugin.Write().Board().Touch)
+	}
 	p.shaper = &shaper{relief: p.relief, cfg: shaping}
 	p.painter = ipainter.New(p.drawnBoard, p.drawnRelief, true, map[cell.Name]painter.Style{}).
 		WithKinds(boardPlugin.Read(0).CellKinds())
 	boardPlugin.WithMap(p)
-	worldPlugin.Sheets()
-	if _, _, _, _, square := p.relief.Lattice(); square {
+	// the lattice's grounds lay the sheets of what stands from L4; a level's meshes lay none
+	if ground == nil {
+		worldPlugin.Sheets()
+	}
+	if ground != nil {
+		p.meshes = mesh.NewRenderer(ground, mesh.Config{
+			Seen:  worldPlugin.Read(0).ViewFor,
+			Air:   func() air.Weather { return p.sky.DrawnAir() },
+			Hazed: func() bool { return p.drawnSettings().Haze },
+			Kinds: p.surfaceKinds,
+			Cells: brd.Grid.(grid.Mapped),
+			Under: under(cfg.Under),
+			Lines: func() ([4]float32, float32, bool) {
+				g := p.drawnGrid()
+				return g.Grid()
+			},
+		})
+	} else if _, _, _, _, square := p.relief.Lattice(); square {
 		p.ground = terrain.New(drawnGround{p}, boardSurface{p}, liveSky{p}, terrain.Config{
 			Scale:   worldPlugin.Read(0).Scale(),
 			Seen:    worldPlugin.Read(0).ViewFor,
@@ -312,6 +356,94 @@ func NewPlugin(worldPlugin *world.Plugin, boardPlugin *board.Plugin, lightPlugin
 		lightPlugin.OverRelief(lightRelief{p})
 	}
 	return p
+}
+
+// under is the roof s, the sky's light alone getting in under a zero one
+func under(s light.Shelter) light.Shelter {
+	if s.Sky == 0 && s.Lamp == [3]float32{} {
+		s.Sky = 1
+	}
+	return s
+}
+
+// surfaceKinds is how each kind of a mapped level's ground looks (mesh.Config.Kinds), its
+// kind of cell's: its look's middle pixel on the board's atlas, black for a kind of none, its
+// painter.Detail's tile and side and its kind's Sway, and its Style's Shine where its water is
+// still, else its Shine, Flow, Ripple and Least; and the painter's copies of the details at
+// their own size and smaller. Nil till the atlas is closed.
+func (p *Plugin) surfaceKinds() (kinds, copies *render.Image) {
+	b := p.boardPlugin.Read(0)
+	atlas := b.Atlas()
+	if atlas == nil || atlas.Atlas() == nil {
+		return nil, nil
+	}
+	if p.kinds == nil {
+		p.kinds = render.NewImage(256, 4)
+		// a kind of none opaque black, a kind's own as its look is, clear where it is clear
+		none := make([]byte, 4*256)
+		for k := range 256 {
+			if _, ok := b.Surface(uint8(k)); !ok {
+				none[4*k+3] = 255
+			}
+		}
+		p.kinds.SubImage(image.Rect(0, 0, 256, 1)).WritePixels(none)
+		for k := range 256 {
+			name, ok := b.Surface(uint8(k))
+			if !ok {
+				continue
+			}
+			x0, y0, x1, y1 := atlas.UV(b.CellKinds().Named(name).SpriteID())
+			x, y := int((x0+x1)/2), int((y0+y1)/2)
+			var op render.DrawImageOptions
+			op.GeoM.Translate(float64(k), 0)
+			p.kinds.SubImage(image.Rect(k, 0, k+1, 1)).
+				DrawImage(atlas.Atlas().SubImage(image.Rect(x, y, x+1, y+1)), &op)
+		}
+	}
+	details, baked := p.painter.Details()
+	if p.kindsAt != baked+1 {
+		p.kindsAt = baked + 1
+		p.kinds.SubImage(image.Rect(0, 1, 256, 4)).WritePixels(p.surfaceLooks(details != nil))
+	}
+	return p.kinds, p.painter.DetailCopies()
+}
+
+// surfaceLooks is the second, the third and the fourth row of surfaceKinds, a kind's detail
+// none where detailed is false
+func (p *Plugin) surfaceLooks(detailed bool) []byte {
+	b := p.boardPlugin.Read(0)
+	scale := p.worldPlugin.Read(0).Scale()
+	rows := make([]byte, 3*4*256)
+	for k := range 256 {
+		name, ok := b.Surface(uint8(k))
+		if !ok {
+			continue
+		}
+		kind := b.CellKinds().Named(name)
+		style := p.painter.StyleOf(name)
+		shine := byte(min(max(style.Shine, 0), 1)*255 + 0.5)
+		if style.Flow <= 0 {
+			rows[4*(256+k)] = shine
+		} else {
+			rows[4*(256+k)+1] = shine
+			rows[4*(256+k)+2] = byte(min(style.Flow/water.FlowSpan, 1)*255 + 0.5)
+			width := uint16(min(max(style.Ripple, 0)*mesh.RippleStep+0.5, 65535))
+			least := uint16(min(max(style.Least, 0)/water.FlowSpan, 1)*65535 + 0.5)
+			o := 4 * (512 + k)
+			rows[o], rows[o+1] = byte(width), byte(width>>8)
+			rows[o+2], rows[o+3] = byte(least), byte(least>>8)
+		}
+		o := 4 * k
+		rows[o+3] = byte(min(max(kind.Kind().Sway, 0), 1)*255 + 0.5)
+		tile := p.painter.DetailOf(kind.SpriteID())
+		side := scale.Units(style.Detail.Metres) * mesh.SideStep
+		if !detailed || tile == 0 || side < 1 {
+			continue
+		}
+		steps := uint16(min(side+0.5, 65535))
+		rows[o], rows[o+1], rows[o+2] = tile, byte(steps), byte(steps>>8)
+	}
+	return rows
 }
 
 type boardSurface struct{ p *Plugin }
@@ -349,10 +481,11 @@ func (p *Plugin) takes() ([]render.Taking, []float32, uint64) {
 	if v := brd.Version() + 1; p.takesAt != v {
 		p.takesAt = v
 		p.taking, p.swaying = p.taking[:0], p.swaying[:0]
-		if shape, ok := brd.Shape(); ok && !shape.Hex {
+		l, lattice := brd.Lattice()
+		if shape, ok := brd.Shape(); ok && lattice && !shape.Hex {
 			for y := range shape.Rows {
 				for x := range shape.Cols {
-					k := brd.Kind(brd.At(x, y))
+					k := brd.Kind(l.At(x, y))
 					p.taking = append(p.taking, k.Takes)
 					p.swaying = append(p.swaying, k.Sway)
 				}
@@ -398,17 +531,33 @@ func (p *Plugin) Style(name string, s painter.Style) *Plugin {
 // WithShading styles the light on the relief as s says: the sun's light in bands, the shade
 // tinted, the sun warmed. Nothing on a hex board.
 func (p *Plugin) WithShading(s painter.Shading) *Plugin {
-	if p.ground != nil {
+	switch {
+	case p.ground != nil:
 		p.ground.SetShading(s)
+	case p.meshes != nil:
+		p.meshes.SetShading(s)
 	}
 	return p
 }
 
 // WithSea styles the sea lying over ground lower than its level as s says: how deep it hides
-// its bed and the colour of its shallows. Nothing on a hex board.
+// its bed and the colour of its shallows, over a level's meshes how far off the shore its swell
+// turns to it, their sea drawn at one depth. Nothing on a hex board.
 func (p *Plugin) WithSea(s painter.Sea) *Plugin {
-	if p.ground != nil {
+	switch {
+	case p.ground != nil:
 		p.ground.SetSea(s)
+	case p.meshes != nil:
+		p.meshes.SetSea(s)
+	}
+	return p
+}
+
+// WithLines styles the lines of the roads and the open water a level's meshes keep, drawn over
+// its ground told from afar, as l says; unstyled, painter.DefaultLines. Nothing elsewhere.
+func (p *Plugin) WithLines(l painter.Lines) *Plugin {
+	if p.meshes != nil {
+		p.meshes.SetLines(l)
 	}
 	return p
 }
@@ -427,6 +576,10 @@ func (r reporter) Report(line func(label, value string)) {
 		fmt.Fprintf(&b, "L%d %d", k, n)
 	}
 	line("Ground", b.String())
+	if r.p.meshes != nil {
+		read, asked := r.p.meshes.Counts()
+		line("Meshes", fmt.Sprintf("read %d\nreading %d", read, asked))
+	}
 }
 
 // Populate raises the seeded heights.
@@ -475,9 +628,12 @@ func (p *Plugin) Install(ctx plugin.Installer) error {
 	// the ground shaped after the heights ran, by a command or in a step of the simulation (a
 	// road graded, a bridge's head levelled), is on the entities before a save between ticks
 	p.worldPlugin.Write().Clock().Replayed(p.module.heights.Fill)
-	if p.ground != nil {
+	switch {
+	case p.ground != nil:
 		ctx.Draws(p.ground)
-	} else {
+	case p.meshes != nil:
+		ctx.Draws(p.meshes)
+	default:
 		ctx.Draws(p.hexes)
 	}
 	ctx.Draws(stillFrame{p})

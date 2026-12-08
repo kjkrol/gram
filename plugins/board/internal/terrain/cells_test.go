@@ -221,7 +221,7 @@ func TestCells_AnEffectOnTheEntityChangesTheTerrainAndIsCounted(t *testing.T) {
 func TestBoard_CellVersionCountsTheChangesToOneCell(t *testing.T) {
 	cw := newCellWorld(t, false)
 	brd, write := cw.board(), cw.write()
-	far := brd.At(0, 0)
+	far := brd.Grid.(grid.Lattice).At(0, 0)
 	v, other := brd.CellVersion(cw.target), brd.CellVersion(far)
 	step := func(what string, change func()) {
 		t.Helper()
@@ -270,7 +270,7 @@ func TestCells_ASwayAltersTheVersionNotThePassage(t *testing.T) {
 func TestCells_AnIceAltersBoth(t *testing.T) {
 	cw := newCellWorld(t, false)
 	brd := cw.board()
-	far := brd.At(0, 0)
+	far := brd.Grid.(grid.Lattice).At(0, 0)
 	version, passage := brd.Version(), brd.Passage()
 	cellPassage, farPassage := brd.CellPassage(cw.target), brd.CellPassage(far)
 	cw.castOn(cw.ice)
@@ -293,7 +293,7 @@ func TestCells_AnIceAltersBoth(t *testing.T) {
 func TestCells_ATouchCountsAsPassage(t *testing.T) {
 	cw := newCellWorld(t, false)
 	brd := cw.board()
-	far := brd.At(0, 0)
+	far := brd.Grid.(grid.Lattice).At(0, 0)
 	passage, cellPassage, farPassage := brd.Passage(), brd.CellPassage(cw.target),
 		brd.CellPassage(far)
 	cw.write().Touch(cw.target)

@@ -34,6 +34,14 @@ type Estimate struct {
 	Cut, Fill float32
 	Lift      float32
 	Drop      float32
+	// Line is a road's line over a level whose roads lie as bands of their own, of the highway
+	// Highway on Level (0 the ground's, over it a bridge's, under it a tunnel's), its bed
+	// raised Lift and dug Drop at the most; where Razes, what of the level's roads runs along
+	// it razed. Nil, a road of cells.
+	Line    []geom.Vec
+	Highway string
+	Level   int
+	Razes   bool
 }
 
 // Levels reports whether the plan moves any corner.
@@ -58,9 +66,16 @@ type Refusal struct {
 func (r *Refusal) Why() string { return fmt.Sprintf(r.why, r.args...) }
 
 func (r *Refusal) Error() string {
-	x, y, _ := r.g.Coords(r.At)
+	l, ok := grid.LatticeOf(r.g)
+	if !ok {
+		return fmt.Sprintf("the road at the cell %d %s", r.At, r.Why())
+	}
+	x, y, _ := l.Coords(r.At)
 	return fmt.Sprintf("the road at [%d, %d] %s", x, y, r.Why())
 }
+
+// offLattice is the refusal of a road over a map's own cells, which lie in no lines
+const offLattice = "runs over a map's own cells: a road is laid on a lattice alone"
 
 // Refuse is a Refusal of the cell c, why said as a format with its args.
 func Refuse(g grid.Grid, c cell.ID, why string, args ...any) *Refusal {

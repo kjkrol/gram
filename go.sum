@@ -18,12 +18,12 @@ github.com/kjkrol/aabbworld v1.21.2 h1:pxBMGsTR5ilwWVhaEo2i5N0m73zwnsxI6bklBBVFO
 github.com/kjkrol/aabbworld v1.21.2/go.mod h1:b12b7JTZJXnqglxh3EzHXZvGE8sBUwzifJOZC5Mravc=
 github.com/kjkrol/ceremony v0.3.3 h1:4U/Ws+Ka/63HZ2aqWVD/G9IEMn6YOoXukeDmAW+Tp0Q=
 github.com/kjkrol/ceremony v0.3.3/go.mod h1:AfdMoNe8IdHEBqwhImzSeWgmGKwnQnmN71E2xq8+/XA=
-github.com/kjkrol/goke/v3 v3.6.1 h1:T+nN0kgWZ+jbby5aIKGARJxKma5JLiKPk5PR91U0uxA=
-github.com/kjkrol/goke/v3 v3.6.1/go.mod h1:1xa8BIN2m93TfE7/DQiw0MDykroI+Z+OmqrhsOVG+Jw=
+github.com/kjkrol/goke/v3 v3.7.0 h1:4XLgJYyukqp//+Ta56WMBhD0F8RwIpghc6+TMm8BvhU=
+github.com/kjkrol/goke/v3 v3.7.0/go.mod h1:1xa8BIN2m93TfE7/DQiw0MDykroI+Z+OmqrhsOVG+Jw=
 github.com/kjkrol/hpastar v1.6.1 h1:346x2iDhxg4bWSmCnwKVxsq8KTTXSkWot5K+P0trdB8=
 github.com/kjkrol/hpastar v1.6.1/go.mod h1:G4KCPyJqUFGZhjYI/iX5vMibEwIVNVCt8o2FpoDEXPI=
-github.com/kjkrol/mosaic v0.1.0 h1:/jBKWh5VwfjEOGl8Nq491SIYt5WlpnkLLWwOITSPAUI=
-github.com/kjkrol/mosaic v0.1.0/go.mod h1:TrxPMl/R/pJUkDHly9p6XV8WtkBj6jhljUafQdT+fYA=
+github.com/kjkrol/mosaic v0.2.0 h1:FMUMyhbYeADiG1800CViOFK8whWCTKG4+/rAnObHYlQ=
+github.com/kjkrol/mosaic v0.2.0/go.mod h1:TrxPMl/R/pJUkDHly9p6XV8WtkBj6jhljUafQdT+fYA=
 github.com/kjkrol/uid v1.3.0 h1:h3ahdaz6ybEVhYYLu24cTkNe29RF3E5z2UrGjwKigJY=
 github.com/kjkrol/uid v1.3.0/go.mod h1:9qVlqz+FZ0C5qUG9vtzdFkpoW0UD0KnTTftu/QogloI=
 github.com/pmezard/go-difflib v1.0.0 h1:4DBwDE0NGyQoBHbLQYPwSUPoCMWR5BEzIk/f1lZbAQM=

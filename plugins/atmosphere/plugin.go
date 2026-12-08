@@ -220,6 +220,14 @@ func (p *Plugin) Over(brd *board.Plugin) *Plugin {
 	return p
 }
 
+// OverRelief has the low clouds hang over a ground no board holds, their bands fitted to its
+// relief from low up to its peaks, world units, as relief tells them once the weather first
+// runs. Call it as the plugin is made.
+func (p *Plugin) OverRelief(relief func() (low, peaks float32)) *Plugin {
+	p.climate.Over(relief)
+	return p
+}
+
 // the low ground of b's cells under heights h, the tenth of them lowest, none under the sea's, and
 // their highest
 func reliefOf(h ground.Heights, b *board.BoardRead) (low, peaks float32) {

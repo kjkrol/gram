@@ -14,7 +14,7 @@ import (
 
 // a ridge 30 high over the columns 2 to 5 of a board 8 by 8, its sides climbing over a cell
 type ridge struct {
-	g     grid.Grid
+	g     grid.Lattice
 	rock  map[cell.ID]bool
 	built map[cell.ID]cell.Built
 	flat  bool

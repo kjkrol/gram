@@ -19,16 +19,18 @@ import (
 type Finder struct {
 	*pathfind.Finder
 	grid      grid.Grid
+	lattice   grid.Lattice // nil for a map's own cells, which have no slantwise steps
 	Terrain   cell.Terrain
 	Occupancy cell.Occupancy
 	leveled   bool              // planning by levels, as a hierarchy is built over
 	classes   *pathfind.Classes // nil: every unit planned as its own body
 }
 
-// NewFinder searches grid's terrain, its pacing and occupancy.
-func NewFinder(grid grid.Grid, terrain cell.Terrain, pacing pathfind.Pacing,
+// NewFinder searches g's terrain, its pacing and occupancy.
+func NewFinder(g grid.Grid, terrain cell.Terrain, pacing pathfind.Pacing,
 	occupancy cell.Occupancy) *Finder {
-	return &Finder{Finder: pathfind.New(grid, terrain, pacing, occupancy), grid: grid,
+	l, _ := grid.LatticeOf(g)
+	return &Finder{Finder: pathfind.New(g, terrain, pacing, occupancy), grid: g, lattice: l,
 		Terrain: terrain, Occupancy: occupancy}
 }
 
@@ -195,7 +197,7 @@ func (p *Finder) rings(target cell.ID, dom, costs cell.Domain) iter.Seq[cell.ID]
 			if !yield(r.c) {
 				return
 			}
-			for i := range p.grid.Directions() {
+			for i := range p.grid.Degree(r.c) {
 				nb, ok := p.grid.Toward(r.c, i)
 				if !ok {
 					continue
@@ -293,6 +295,16 @@ func (l BoardLevels) Over(p geom.Vec) (under float32, ok bool) {
 		}
 	})
 	return under, ok
+}
+
+// Held is the level entity holds c on, as the board's occupancy keeps it.
+func (l BoardLevels) Held(entity uid.UID64, c cell.ID) (on cell.Level, ok bool) {
+	l.Read.Occupancy().Holders(c, func(e uid.UID64, _ cell.Domain, level cell.Level) {
+		if e == entity {
+			on, ok = level, true
+		}
+	})
+	return on, ok
 }
 
 func (l BoardLevels) KindAt(c cell.ID, level cell.Level) cell.Kind {

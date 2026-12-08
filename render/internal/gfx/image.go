@@ -314,6 +314,7 @@ type Shader struct {
 	layout func() *gpu.Layout
 	mesh   bool
 	vec4s  int
+	words  int
 	prog   *gpu.Program
 	lay    *gpu.Layout
 	buf    []byte
@@ -323,7 +324,8 @@ func (s *Shader) program() *gpu.Program {
 	if s.prog == nil {
 		s.lay = s.layout()
 		if s.mesh {
-			s.prog = gpu.NewMesh(s.label, s.lay.Fields, s.source()).Instanced(s.vec4s)
+			s.prog = gpu.NewMesh(s.label, s.lay.Fields, s.source()).Instanced(s.vec4s).
+				Vertexed(s.words)
 		} else {
 			s.prog = gpu.NewProgram(s.label, s.lay.Fields, s.source())
 		}

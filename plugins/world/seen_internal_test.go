@@ -178,6 +178,43 @@ func TestSeen_AShiftedCameraDrawsItsSectorsCoarserWhileTheirTickStays(t *testing
 	}
 }
 
+// TestSeen_TellsTheScaleEachSectorsLevelWasFoundFrom has a camera from above tell each sector it
+// sees the pixels a world unit spans through it, its zoom, twice that zoomed in twice, the same
+// shifted by the frame budget, and none past its sight.
+func TestSeen_TellsTheScaleEachSectorsLevelWasFoundFrom(t *testing.T) {
+	r, v := seeing(t, lod.Ladder{Sight: 1000, Fog: 300})
+	cam := r.watch.cams[0]
+	scales := func() (seen [4]float32, past float32) {
+		var copied view.View
+		v.CopyInto(&copied)
+		for i := range 8 {
+			if i < 4 {
+				seen[i] = copied.Scale(i)
+			} else {
+				past = max(past, copied.Scale(i))
+			}
+		}
+		return seen, past
+	}
+	at := cam.Zoom()
+	if seen, past := scales(); seen != [4]float32{at, at, at, at} || past != 0 {
+		t.Errorf("at a zoom of %g the sectors seen tell %v, those past the sight %g", at, seen,
+			past)
+	}
+	cam.(interface{ ZoomIn(factor, x, y float32) }).ZoomIn(2, 0, 0)
+	r.run()
+	twice := cam.Zoom()
+	if seen, _ := scales(); twice != 2*at || seen[0] != twice {
+		t.Errorf("zoomed in twice, %g, the first sector tells %g", twice, seen[0])
+	}
+	cam.(camera.Shifted).SetLevelShift(2)
+	r.run()
+	if seen, _ := scales(); seen[0] != twice {
+		t.Errorf("shifted by the frame budget, the first sector tells %g, want %g", seen[0],
+			twice)
+	}
+}
+
 // whether v holds the rig's entity at x
 func seenAt(r *sectorRig, v *view.View, x float32) bool {
 	for r.all.All(); r.all.Next(); {

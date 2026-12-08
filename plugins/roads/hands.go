@@ -13,6 +13,7 @@ import (
 	"github.com/kjkrol/gram/plugins/board/cell"
 	"github.com/kjkrol/gram/plugins/board/grid"
 	"github.com/kjkrol/gram/plugins/board/ground"
+	"github.com/kjkrol/gram/plugins/board/mapfile"
 	"github.com/kjkrol/gram/plugins/roads/site"
 	"github.com/kjkrol/gram/plugins/world"
 	"github.com/kjkrol/uid"
@@ -45,9 +46,23 @@ type hand struct {
 	says    string // the estimate's words, made anew as the plan or the refusal changes
 	said    string
 	stale   bool
+
+	// over a level whose roads lie as bands of their own: the points marked, its start, its end
+	// and those its curve runs through between them, its ends met with the roads; the point aimed
+	// at and the tick it last was, the line as drawn, the highway laid and its level; or the road
+	// picked to raze, where the hand razes
+	line    []geom.Vec
+	aimAt   geom.Vec
+	aimTick uint64
+	changed uint64
+	drawn   []geom.Vec
+	highway string
+	level   int
+	razing  bool
+	razed   mapfile.Road
 }
 
-// forget is the ticks a hand nobody aims is kept: the cursor off the picture a moment
+// forget is the ticks a hand is kept once its player gives it nothing: its tool put down
 const forget = 30
 
 var errChanged = errors.New("the ground changed since: plan it anew")
@@ -63,6 +78,11 @@ func (p *Plugin) carryOut(d time.Duration) {
 	p.tick++
 	// a Refuse is the answer of the rules judging a hand, given while they judge it
 	p.refusals.Drain(func(command.Issued[Refuse]) {})
+	p.helds.Drain(func(i command.Issued[Held]) {
+		if h := p.handFor(i.Issuer); h != nil {
+			h.seen = p.tick
+		}
+	})
 	p.levels.Drain(func(i command.Issued[Levelling]) {
 		if p.Res.Settings.Levelling == i.Command.On {
 			return
@@ -72,11 +92,22 @@ func (p *Plugin) carryOut(d time.Duration) {
 			p.replan(h)
 		}
 	})
-	p.aims.Drain(func(i command.Issued[Aim]) { p.aim(p.handOf(i.Issuer), i.Command.At) })
-	p.marks.Drain(func(i command.Issued[Mark]) { p.mark(p.handOf(i.Issuer), i.Command.At) })
-	p.pieces.Drain(func(i command.Issued[Piece]) { p.place(p.handOf(i.Issuer), i.Command) })
+	if p.mapped != nil {
+		p.carryOutLines()
+	} else {
+		p.kinds.Drain(func(command.Issued[Kind]) {})
+		p.dones.Drain(func(command.Issued[Done]) {})
+		p.razes.Drain(func(command.Issued[Raze]) {})
+		p.aims.Drain(func(i command.Issued[Aim]) { p.aim(p.handOf(i.Issuer), i.Command.At) })
+		p.marks.Drain(func(i command.Issued[Mark]) { p.mark(p.handOf(i.Issuer), i.Command.At) })
+		p.pieces.Drain(func(i command.Issued[Piece]) { p.place(p.handOf(i.Issuer), i.Command) })
+	}
 	p.builds.Drain(func(i command.Issued[Build]) {
-		if h := p.handFor(i.Issuer); h != nil && h.asked {
+		switch h := p.handFor(i.Issuer); {
+		case h == nil || !h.asked:
+		case p.mapped != nil:
+			p.buildLine(h)
+		default:
 			p.build(h)
 		}
 	})
@@ -195,7 +226,7 @@ func (p *Plugin) wayOut(c cell.ID, toward geom.Vec) int {
 		}
 	}
 	m := g.CellCenter(c)
-	i := grid.Nearest(g, geom.NewVec(toward.X-m.X, toward.Y-m.Y))
+	i := grid.Nearest(g, c, geom.NewVec(toward.X-m.X, toward.Y-m.Y))
 	if _, ok := g.Toward(c, i); !ok {
 		return -1
 	}
@@ -313,9 +344,9 @@ func (p *Plugin) pieceIn(g *boardGround, c cell.ID, way int) (site.Estimate, err
 		return site.Estimate{}, err
 	}
 	e, laid := p.linked(e, c, links, joins != 0)
-	if k.Graded && p.board.Read(0).Heights() != nil {
+	if l, ok := grid.LatticeOf(gr); ok && k.Graded && p.board.Read(0).Heights() != nil {
 		p.outline, p.heights = p.heightsOf(c, p.movesOf(e, nil), p.outline, p.heights)
-		if !ground.RoadFits(gr, c, p.heights, laid) {
+		if !ground.RoadFits(l, c, p.heights, laid) {
 			return site.Estimate{}, site.Refuse(gr, c,
 				"would bend, fork or end on a slope: a road lies level there")
 		}
@@ -374,6 +405,9 @@ func (p *Plugin) words(h *hand) string {
 	if !h.planned {
 		return ""
 	}
+	if h.plan.Line != nil {
+		return p.lineWords(h)
+	}
 	e := h.plan
 	var b strings.Builder
 	n := len(e.Cells)
@@ -420,8 +454,19 @@ func (t text) Text(uid.UID64, bool) (string, bool) {
 	return "", false
 }
 
-func askText(h *hand) (string, bool) { return "Build the road?", h.asked }
+func askText(h *hand) (string, bool) { return "Build the road?", h.asked && !h.razing }
 
-func estimateText(h *hand) (string, bool) { return h.says, h.asked && h.planned }
+func razeText(h *hand) (string, bool) { return "Raze the road?", h.asked && h.razing }
+
+func razedText(h *hand) (string, bool) { return h.says, h.asked && h.razing && h.planned }
+
+func estimateText(h *hand) (string, bool) { return h.says, h.asked && !h.razing && h.planned }
+
+// laidOut reports whether a hand lays a road whose ends are marked and is not asked about it
+func laidOut(h *hand) bool { return laying(h) && len(h.line) > 1 }
+
+func bendingText(h *hand) (string, bool) { return "The road laid out", laidOut(h) }
+
+func bentText(h *hand) (string, bool) { return h.says, laidOut(h) && h.planned }
 
 func reasonText(h *hand) (string, bool) { return h.reason, h.err != nil }

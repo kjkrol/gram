@@ -40,3 +40,23 @@ func TestSeen_TheFrameBudgetsShiftLeavesASectorSeenAtL2Full(t *testing.T) {
 		}
 	}
 }
+
+func TestSeen_ACopyTellsEachSectorsLevelBeforeTheFrameBudgetsShift(t *testing.T) {
+	space, err := aabbworld.NewSpace(aabbworld.Config{Width: 1000, Height: 1000, BucketSize: 64})
+	if err != nil {
+		t.Fatal(err)
+	}
+	space.Rebuild(nil)
+	cam := cameratest.NewFromSpace(1000, 1000, 0)
+	cam.(camera.Shifted).SetLevelShift(2)
+	seen := [5]lod.Level{lod.L2, lod.L3, lod.L4, lod.L5, lod.L6}
+	v := NewSeen(cam, row{seen})
+	v.see(space)
+	var drawn View
+	v.CopyInto(&drawn)
+	for i, w := range seen {
+		if got := drawn.Unshifted(i); got != w {
+			t.Errorf("a sector seen at L%d told at L%d before the shift", w, got)
+		}
+	}
+}

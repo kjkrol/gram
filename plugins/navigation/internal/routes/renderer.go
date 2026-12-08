@@ -87,8 +87,10 @@ const goalWidth = 2
 // Renderer draws the selected units' routes and every unit's goal, as published once a frame.
 type Renderer struct {
 	grid    grid.Grid
-	Style   RouteStyle // the kinds' default
-	Current RouteStyle // the unit's being drawn
+	lattice grid.Lattice // nil for a map's own cells, whose routes run along the walks
+	walk    []geom.Vec   // the places of a step's walk drawn
+	Style   RouteStyle   // the kinds' default
+	Current RouteStyle   // the unit's being drawn
 	styles  func() *render.Styles
 	frame   *render.Frame // the one being composed
 	camera  camera.Camera // the one of the frame being composed
@@ -165,11 +167,13 @@ type leg struct {
 }
 
 // NewRenderer draws over grid in style the routes of the units marked selected.
-func NewRenderer(grid grid.Grid, style RouteStyle, selected tag.Tag[selection.Family]) *Renderer {
+func NewRenderer(g grid.Grid, style RouteStyle, selected tag.Tag[selection.Family]) *Renderer {
 	if style == (RouteStyle{}) {
 		style = DefaultRouteStyle
 	}
-	return &Renderer{grid: grid, Style: style, Current: style, selected: selected, gpu: New()}
+	l, _ := grid.LatticeOf(g)
+	return &Renderer{grid: g, lattice: l, Style: style, Current: style, selected: selected,
+		gpu: New()}
 }
 
 func (r *Renderer) Draw(t render.Target, cam camera.Camera, _ render.Uniforms) {
@@ -370,6 +374,10 @@ func (r *Renderer) place(c cell.ID, off geom.Vec) geom.Vec {
 }
 
 func (r *Renderer) drawPath(entityCenter, travel geom.Vec, cells []cell.ID, end, off geom.Vec) {
+	if r.lattice == nil {
+		r.drawWalk(entityCenter, cells, end, off)
+		return
+	}
 	from := entityCenter
 	for i, c := range cells {
 		to := r.place(c, off)
@@ -394,6 +402,10 @@ func (r *Renderer) drawPath(entityCenter, travel geom.Vec, cells []cell.ID, end,
 }
 
 func (r *Renderer) drawRoute(cells []cell.ID, from, to, off geom.Vec) {
+	if r.lattice == nil {
+		r.drawWalk(from, cells, to, off)
+		return
+	}
 	if len(cells) < 2 {
 		r.line(from, to)
 		return
@@ -577,7 +589,10 @@ func (r *Renderer) plan(m bodies.Member, from cell.ID, o *order.MoveOrder) (n in
 			}
 		}
 	}
+	// as the routing searches it: from the unit's place to its goal's
+	r.Finder.Placed(m.Pos.Center(), o.Spot, true)
 	n, found = r.Finder.Find(m.ID, m.Domain, body, from, o.Target, end, r.steps)
+	r.Finder.Placed(geom.Vec{}, geom.Vec{}, false)
 	return n, found, false
 }
 
@@ -697,4 +712,43 @@ func hasPassedCenter(
 	ex := spacing.ShortestAxisDelta(cellCenter.X, entityCenter.X, width, edges.WrapsX())
 	ey := spacing.ShortestAxisDelta(cellCenter.Y, entityCenter.Y, height, edges.WrapsY())
 	return ex*travel.X+ey*travel.Y > 0
+}
+
+// drawWalk draws the way from from, in the first of cells, through the rest to end, over a map's
+// own cells: along the walk the grid tells into each cell in turn
+func (r *Renderer) drawWalk(from geom.Vec, cells []cell.ID, end, off geom.Vec) {
+	if len(cells) == 0 {
+		return
+	}
+	if len(cells) == 1 {
+		r.drawSteps(from, r.grid.Through(cells[0], from, -1, end, r.walk[:0]))
+		return
+	}
+	for k := 1; k < len(cells); k++ {
+		i, ok := grid.Way(r.grid, cells[k-1], cells[k])
+		switch {
+		case k == len(cells)-1 || !ok:
+			if !ok {
+				i = -1
+			}
+			to := end
+			if k < len(cells)-1 {
+				to = r.place(cells[k], off)
+			}
+			r.drawSteps(from, r.grid.Through(cells[k-1], from, i, to, r.walk[:0]))
+			from = to
+		default:
+			r.drawSteps(from, r.grid.Into(cells[k-1], from, i, r.walk[:0]))
+			from = r.walk[len(r.walk)-1]
+		}
+	}
+}
+
+// drawSteps draws the lines from from through the places of walk, kept for the next
+func (r *Renderer) drawSteps(from geom.Vec, walk []geom.Vec) {
+	r.walk = walk
+	for _, p := range walk {
+		r.line(from, p)
+		from = p
+	}
 }

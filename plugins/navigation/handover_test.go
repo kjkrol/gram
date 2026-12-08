@@ -64,7 +64,7 @@ type handover struct {
 	ecs    *goke.ECS
 	w      *world.Plugin
 	nav    *Plugin
-	g      grid.Grid
+	g      grid.Lattice
 	seen   *observed
 	occ    cell.Occupancy
 	update func(goke.RunCtx, time.Duration)

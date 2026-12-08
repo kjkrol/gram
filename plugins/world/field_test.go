@@ -64,7 +64,7 @@ type partRow struct{}
 // a field over sectors 0, 1, 8 and 9 of a world 8x2 sectors 512 a side, its centre in 9, seen by
 // one camera from above at L3 (half a pixel a world unit) and L4 (a quarter) within the sight of
 // where it looks, L6 past it; in a world with heights where tall, its ground at ground; unfolding
-// the ladder's Unfolds stretches a step
+// the ladder's Unfolds stretches a step; where small, a field 256 a side in sector 0 alone
 type fieldStage struct {
 	eng      *engine.Engine
 	w        *world.Plugin
@@ -72,6 +72,7 @@ type fieldStage struct {
 	cam      camera.Camera
 	at       geom.Vec
 	tall     bool
+	small    bool
 	ground   float32
 	unfolds  int
 	orders   heards
@@ -154,8 +155,11 @@ func newFieldOf(t *testing.T, f *fieldStage, figures ...world.Figure) *fieldStag
 		Rules(func() { f.rules() }).
 		Kinds(func() { f.kinds() }).
 		Spawn(func() {
-			f.w.Write().Seed(kind.Named[fieldRow](f.w.Kinds(), fieldKind).
-				Entry(fieldRow{fieldSide / 2, fieldSide / 2}))
+			at := fieldRow{fieldSide / 2, fieldSide / 2}
+			if f.small {
+				at = fieldRow{sectorSide / 2, sectorSide / 2}
+			}
+			f.w.Write().Seed(kind.Named[fieldRow](f.w.Kinds(), fieldKind).Entry(at))
 		}).
 		Update(func(ctx goke.RunCtx, dt time.Duration) { f.w.RunPlan(ctx, dt) })
 	f.eng = engine.NewEngine(oneStageGame{stage: st})
@@ -241,13 +245,17 @@ func (f *fieldStage) rules() {
 
 func (f *fieldStage) kinds() {
 	roles := f.w.Roles()
+	side := float32(fieldSide)
+	if f.small {
+		side = sectorSide / 2
+	}
 	kind.Define[fieldRow](f.w.Kinds(), fieldKind, kind.Spec{
 		comp.Load(func(r fieldRow) world.Position {
 			return world.Position{AABB: plane.NewAABB(geom.NewVec(r.x-10, r.y-10), 20, 20)}
 		}),
 		comp.Const(world.Velocity{}),
 		comp.Const(world.Aggregate{}),
-		comp.Const(world.Field{Size: geom.NewVec(fieldSide, fieldSide)}),
+		comp.Const(world.Field{Size: geom.NewVec(side, side)}),
 		ceremony.Plays(roles.Named(fieldRole)),
 	})
 	part := kind.Spec{
@@ -447,6 +455,42 @@ func TestWholes_AFieldUnfoldsEachSectorComeToL3OnceAsleepInItsOwn(t *testing.T) 
 	f.run(60)
 	if got := f.times("unfold", 0); len(got) != 3 {
 		t.Errorf("unfolded %d times in 62 ticks, want once a sector", len(got))
+	}
+}
+
+func TestWholes_AFieldInOneSectorIsWalkedOnlyWhereSomethingComesOfIt(t *testing.T) {
+	f := newFieldOf(t, &fieldStage{at: geom.NewVec(sectorSide/2, sectorSide/2), small: true})
+	f.start(t, false)
+	f.run(2)
+	walked := func(want int, when string) {
+		t.Helper()
+		if got := f.w.FieldsWalked(); got != want {
+			t.Errorf("%s: %d fields walked a step, want %d", when, got, want)
+		}
+	}
+	walked(1, "its sector at L3")
+	if got := sectorsOf(f.unfolded); !slices.Equal(got, []int{0}) {
+		t.Fatalf("unfolded sectors %v, want its own", got)
+	}
+	f.zoom(0.3)
+	f.run(1)
+	walked(1, "at L4, its stretch waiting to fold")
+	f.until(t, "fold", 2*int(foldAfter/frame))
+	f.run(2)
+	walked(0, "at L4, folded")
+	f.look(geom.NewVec(3500, 800))
+	f.run(2)
+	if got := f.w.Read(0).LevelAt(sectorSide/2, sectorSide/2); got != lod.L6 {
+		t.Fatalf("its sector at %v past the sight, want L6", got)
+	}
+	walked(0, "omitted")
+	f.zoom(0.5)
+	f.look(geom.NewVec(sectorSide/2, sectorSide/2))
+	k := len(f.unfolded)
+	f.run(2)
+	walked(1, "back at L3")
+	if got := sectorsOf(f.unfolded[k:]); !slices.Equal(got, []int{0}) {
+		t.Errorf("unfolded again in sectors %v, want its own", got)
 	}
 }
 

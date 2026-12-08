@@ -1,6 +1,7 @@
 package navigation
 
 import (
+	"github.com/kjkrol/gram/plugins/navigation/internal/spacing"
 	"slices"
 	"testing"
 	"time"
@@ -61,7 +62,7 @@ var abstractLadder = lod.Ladder{Scales: [lod.Levels - 1]float32{0, 0, 0.5, 0.4, 
 // (two of the space's buckets of 256), observed as seen says, its units as given
 type abstractRig struct {
 	nw     *navWorld
-	g      grid.Grid
+	g      grid.Lattice
 	seen   *observed
 	q      *goke.Query
 	base   goke.Comp[world.Base]
@@ -443,8 +444,11 @@ func TestFar_MarchesAGroupAsUnits(t *testing.T) {
 				k, o, marked)
 		}
 	}
-	if c := r.nw.nav.Read(0).Counts(); c.Fills != 0 || c.Walks != 0 {
-		t.Errorf("%d fields filled, %d routes walked off them; want none", c.Fills, c.Walks)
+	// each its own route, read off the party's one field as near
+	if c := r.nw.nav.Read(0).Counts(); c.Fills != 1 || c.Walks < uint64(len(units)) ||
+		c.Climbs != 0 {
+		t.Errorf("%d fields filled, %d routes walked off them, %d climbed; want the party's one "+
+			"field, every route walked off it", c.Fills, c.Walks, c.Climbs)
 	}
 }
 
@@ -483,4 +487,50 @@ func TestFar_RoutesOnAPoolAreTheRoutesOfOneGoroutine(t *testing.T) {
 			t.Errorf("unit %d: on a pool %+v, alone %+v", k, pooled[k], alone[k])
 		}
 	}
+}
+
+// a party far off on a board past FieldAtOnce asks no route in the order's tick: its field grows
+// over the Updates after, each member reading its route off it once the field has settled its
+// cell, none climbed
+func TestFar_APartyOverALargeBoardHasItsFieldGrownOverUpdates(t *testing.T) {
+	const cols, rows = 320, 240
+	if cols*rows <= spacing.FieldAtOnce {
+		t.Fatalf("a board of %d cells is filled at once", cols*rows)
+	}
+	r := &abstractRig{g: grid.DefaultGrids{}.Square(cols, rows, legCellSize)}
+	units := make([]navUnit, 12)
+	for i := range units {
+		units[i] = r.walker(uint32(2+i%4), uint32(2+i/4), 2, 2, 4)
+		units[i].order, units[i].selected = nil, true
+	}
+	r = newAbstractRig(t, cols, rows, units, nil)
+	r.tick()
+	r.nw.nav.moves.Add(command.Nobody, MoveTo{Cell: r.g.At(cols-3, rows-3)})
+	routed := func() int {
+		n := 0
+		for k := range units {
+			if o, _, _, _, _ := r.unit(t, k); o != nil && o.Path.Length > 0 {
+				n++
+			}
+		}
+		return n
+	}
+	ticks := 0
+	for ; ticks < 100 && routed() < len(units); ticks++ {
+		r.tick()
+		if ticks == 0 && routed() > 0 {
+			t.Fatal("a member was routed in the order's tick, its field filled at once")
+		}
+	}
+	// the farthest corner settles past most of the board's nodes
+	least := cols * rows / 2 / spacing.FieldBudget
+	if routed() < len(units) || ticks < least {
+		t.Fatalf("%d of %d routed after %d ticks; want all, after %d ticks at least", routed(),
+			len(units), ticks, least)
+	}
+	if c := r.nw.nav.Read(0).Counts(); c.Fills != 1 || c.Climbs != 0 {
+		t.Errorf("%d fields filled, %d routes climbed; want the party's one field, none climbed",
+			c.Fills, c.Climbs)
+	}
+	t.Logf("%d far members routed off a field grown over %d ticks", len(units), ticks)
 }

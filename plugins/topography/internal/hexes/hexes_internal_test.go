@@ -59,7 +59,7 @@ func TestGround_LaysEveryCellToItsCornersWhateverItsKindsHeight(t *testing.T) {
 	})
 	b := board.NewPlugin(grid.DefaultGrids{}.Hex(4, 4, 20), &cell.MultipleOccupancy{}, w)
 	brd := b.Read(0).Board()
-	tall := brd.At(1, 1)
+	tall := brd.Grid.(grid.Lattice).At(1, 1)
 	b.Write().Board().Set(tall, cell.Kind{Name: cell.Named("tall"), Pace: 1, Height: 8})
 	r := relief.New(brd, nil)
 	r.SetHeights(func(p geom.Vec) float32 { return p.X/10 + p.Y/20 })
@@ -109,7 +109,7 @@ func TestGround_LaysEveryCellToItsCornersWhateverItsKindsHeight(t *testing.T) {
 				edged |= 1 << k
 			}
 		}
-		col, row, _ := brd.Coords(c)
+		col, row, _ := brd.Grid.(grid.Lattice).Coords(c)
 		place := float32((row+1)*6 + col + 1)
 		if laid[10] != float32(edged) || laid[11] != place {
 			t.Errorf("%v laid with the rectangle's edge along %b, its place %v; want %b, %v", c,
@@ -156,7 +156,7 @@ func TestGround_FacesEveryCornerTheWayTheGroundSlopesRoundIt(t *testing.T) {
 	g := b.Read(0).Board()
 	corners := map[int]bool{}
 	g.EachCell(func(c cell.ID) {
-		col, row, _ := g.Coords(c)
+		col, row, _ := g.Grid.(grid.Lattice).Coords(c)
 		for _, i := range relief.HexCorners(5, int(col), int(row)) {
 			corners[i] = true
 		}

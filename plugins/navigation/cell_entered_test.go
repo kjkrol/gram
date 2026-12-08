@@ -16,7 +16,7 @@ import (
 type enteredWorld struct {
 	ecs  *goke.ECS
 	id   uid.UID64
-	grid grid.Grid
+	grid grid.Lattice
 
 	entered  map[uid.UID64]cell.ID
 	hasOrder map[uid.UID64]bool

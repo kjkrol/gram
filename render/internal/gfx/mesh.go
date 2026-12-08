@@ -59,6 +59,15 @@ func NewIndices(indices []uint32) *Indices { return &Indices{i: gpu.NewIndices(i
 // Release frees the indices on the GPU.
 func (x *Indices) Release() { x.i.Release() }
 
+// Vertices are a Vertexed shader's vertices, its words each, kept on the GPU once drawn.
+type Vertices struct{ v *gpu.Vertices }
+
+// NewVertices keeps the vertices of words.
+func NewVertices(words []uint32) *Vertices { return &Vertices{v: gpu.NewVertices(words)} }
+
+// Release frees the vertices on the GPU.
+func (x *Vertices) Release() { x.v.Release() }
+
 // Instances are an Instanced shader's instances, its vec4s each, kept on the GPU once drawn.
 type Instances struct {
 	i     *gpu.Instances
@@ -123,6 +132,14 @@ func (s *Shader) Instanced(vec4s int) *Shader {
 	return s
 }
 
+// Vertexed has a mesh's shader take vertices of its own, words 32-bit words each
+// (DrawMeshOptions.Mesh), handed to its vertex stage at locations 0 up as vectors of u32 of four
+// words at most, an instance's vec4s after them. Call it before the first draw.
+func (s *Shader) Vertexed(words int) *Shader {
+	s.words = words
+	return s
+}
+
 // DrawMeshOptions is how a mesh is drawn: against Depth, written where WriteDepth says, without
 // one whole and untested. Primed, its depth is laid first alone by the shader's fs_prime, and its
 // colour then only where it lies nearest.
@@ -139,6 +156,8 @@ type DrawMeshOptions struct {
 	// drawn, at one go; none, every one.
 	Kept  *Instances
 	Spans []InstanceRange
+	// Mesh is a Vertexed shader's vertices, which the indices drawn number.
+	Mesh *Vertices
 	// ReadDepth is a depth buffer the shader reads (depthAt), another than Depth, at the size it
 	// was drawn at.
 	ReadDepth *Depth
@@ -190,6 +209,10 @@ func (i *Image) DrawMesh(idx *Indices, s *Shader, op *DrawMeshOptions) {
 		}
 		spans = op.Kept.spans
 	}
+	var vertices *gpu.Vertices
+	if op.Mesh != nil {
+		vertices = op.Mesh.v
+	}
 	gpu.Mesh(&gpu.MeshDraw{
 		Target:     i.gpu(),
 		Depth:      depth,
@@ -197,6 +220,7 @@ func (i *Image) DrawMesh(idx *Indices, s *Shader, op *DrawMeshOptions) {
 		Instances:  op.Instances,
 		Kept:       kept,
 		Spans:      spans,
+		Mesh:       vertices,
 		ReadDepth:  read,
 		ClearDepth: op.ClearDepth,
 		Write:      op.WriteDepth,

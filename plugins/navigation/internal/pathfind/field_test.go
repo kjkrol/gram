@@ -16,7 +16,7 @@ var grass = cell.Kind{Name: cell.Named("grass"), Pace: 1, Allows: cell.Land}
 
 // grass with rocks, mire and sand scattered over it, a road along a row and one slantwise,
 // linked cell to cell
-func scattered(g grid.Grid, along, slantwise int) (*board.BoardRead, *board.BoardWrite) {
+func scattered(g grid.Lattice, along, slantwise int) (*board.BoardRead, *board.BoardWrite) {
 	brd, brdW := board.NewBoard(g)
 	brdW.SetAll(grass)
 	rng := rand.New(rand.NewPCG(13, 29))
@@ -53,7 +53,7 @@ func scattered(g grid.Grid, along, slantwise int) (*board.BoardRead, *board.Boar
 }
 
 // the hills of rolling over g, a height a cell by its coordinates
-func hillsOver(g grid.Grid) rolling {
+func hillsOver(g grid.Lattice) rolling {
 	hills := rolling{grid: g, heights: make([]float64, g.CellCount())}
 	g.EachCell(func(c cell.ID) {
 		x, y, _ := g.Coords(c)
@@ -85,7 +85,7 @@ func near(a float64, b float32) bool { return math.Abs(a-float64(b)) <= 1e-4*a }
 
 // a field filled from every cell a unit stands on: each cell costs what the route Find gives
 // from it costs, and a walk off the field from it as much
-func fieldMatchesFind(t *testing.T, g grid.Grid, terrain cell.Terrain, pacing Pacing,
+func fieldMatchesFind(t *testing.T, g grid.Lattice, terrain cell.Terrain, pacing Pacing,
 	goal cell.ID) {
 	t.Helper()
 	f := New(g, terrain, pacing, &cell.MultipleOccupancy{}).WithLevels(flat{terrain})
@@ -143,7 +143,7 @@ func TestField_EveryCellCostsWhatASearchFromItCosts(t *testing.T) {
 // cost what climbing down costs to climb up
 func TestField_EveryCellCostsWhatASearchFromItCostsOverARelief(t *testing.T) {
 	for name, tc := range map[string]struct {
-		g                grid.Grid
+		g                grid.Lattice
 		along, slantwise int
 	}{
 		"square": {grid.DefaultGrids{}.Square(24, 24, 10), 3, 5},
@@ -303,5 +303,61 @@ func TestField_AFillAllocatesNothingTwice(t *testing.T) {
 	walk()
 	if allocs := testing.AllocsPerRun(10, walk); allocs != 0 {
 		t.Errorf("a walk allocates %v times; want none", allocs)
+	}
+}
+
+// a fill grown a few nodes at a time, other searches run between, is the one filled at once to
+// the bit; a node it tells settled keeps its way to the end
+func TestField_GrownOverManyCallsIsTheFieldFilledAtOnce(t *testing.T) {
+	for name, tc := range map[string]struct {
+		g                grid.Lattice
+		along, slantwise int
+	}{
+		"square": {grid.DefaultGrids{}.Square(24, 24, 10), 3, 5},
+		"hex":    {grid.DefaultGrids{}.Hex(24, 24, 10), 0, 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			brd, brdW := scattered(tc.g, tc.along, tc.slantwise)
+			goal := tc.g.At(17, 15)
+			brdW.Set(goal, grass)
+			f := New(tc.g, brd, hillsOver(tc.g), &cell.MultipleOccupancy{}).
+				WithLevels(flat{brd})
+			seeds := []cell.ID{tc.g.At(2, 2), tc.g.At(3, 20), tc.g.At(22, 1)}
+			var once, grown Field
+			want := f.FillField(&once, goal, Either, cell.Land, Body{}, seeds, 1.5)
+			if !f.StartField(&grown, goal, Either, cell.Land, Body{}, seeds[:1], 1.5) {
+				t.Fatal("the fill did not start")
+			}
+			grown.Seed(seeds[1])
+			var dst [256]cell.ID
+			calls, settled := 0, map[cell.ID]float32{}
+			for grown.Growing() {
+				if n := f.GrowField(&grown, 7); n > 7 {
+					t.Fatalf("a call settled %d nodes past its budget of 7", n)
+				}
+				if calls++; calls == 3 {
+					grown.Seed(seeds[2])
+				}
+				// another search between two calls, its reads its own
+				f.Find(1, cell.Land, Body{}, tc.g.At(0, 0), tc.g.At(23, 23), Either, dst[:])
+				tc.g.EachCell(func(c cell.ID) {
+					if _, ok := settled[c]; !ok && grown.Settled(c) {
+						settled[c], _ = grown.Cost(c, Either)
+					}
+				})
+			}
+			if grown.reached != want || calls < 10 {
+				t.Fatalf("grown in %d calls reaching %d seeds; want many calls and %d", calls,
+					grown.reached, want)
+			}
+			if !slices.Equal(once.cost, grown.cost) || !slices.Equal(once.next, grown.next) {
+				t.Error("the field grown differs from the one filled at once")
+			}
+			for c, was := range settled {
+				if cost, _ := grown.Cost(c, Either); cost != was {
+					t.Errorf("%v told settled at %v ends at %v", c, was, cost)
+				}
+			}
+		})
 	}
 }

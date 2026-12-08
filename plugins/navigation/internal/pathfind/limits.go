@@ -65,7 +65,7 @@ func (p *Finder) through(gap cell.Gap, from, to cell.ID, body Body) bool {
 		return false
 	}
 	if way, ok := grid.Way(p.grid, from, to); ok && from != to {
-		return breadth(p.grid.Step(way), body.Size) <= gap.Width
+		return breadth(p.grid.StepOf(from, way), body.Size) <= gap.Width
 	}
 	return min(body.Size.X, body.Size.Y) <= gap.Width
 }

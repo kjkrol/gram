@@ -2,7 +2,9 @@ package board
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"maps"
 	"math"
@@ -45,6 +47,16 @@ type waiting struct {
 	kind    *yaml.Node
 	row     reflect.Type
 	spawned bool
+	// of the file joined to the level that holds the row; nil, the level's own
+	joined *leveler
+}
+
+// of is the leveler of the file w's row is written in
+func (w *waiting) of(l *leveler) *leveler {
+	if w.joined != nil {
+		return w.joined
+	}
+	return l
 }
 
 // Heights is the ground's heights the level's relief gives, in world units; nil for a level
@@ -89,16 +101,21 @@ func (p *Plugin) Lay(fsys fs.FS, path string) (*Level, error) {
 	if err := dec.Decode(&file); err != nil {
 		return nil, fmt.Errorf("board: %s: %w", path, err)
 	}
+	if m, ok := p.board.Grid.(grid.Mapped); ok {
+		return p.layMapped(path, &file, m)
+	}
 	shape, ok := grid.ShapeOf(p.board.Grid)
 	if !ok {
 		return nil, fmt.Errorf("board: %s: a level lays a board of grid.DefaultGrids only", path)
 	}
+	lattice, _ := grid.LatticeOf(p.board.Grid)
 	l := &leveler{
-		p:      p,
-		path:   path,
-		shape:  shape,
-		names:  map[string]int{},
-		forded: map[cell.ID]bool{},
+		p:       p,
+		path:    path,
+		shape:   shape,
+		lattice: lattice,
+		names:   map[string]int{},
+		forded:  map[cell.ID]bool{},
 	}
 	level := &Level{l: l}
 	geo, err := l.geography(fsys, file.Geography)
@@ -173,7 +190,7 @@ func Spawn[R any](level *Level, sides Sides) error {
 		if w.row != row {
 			continue
 		}
-		e, r, err := l.entry(w, sides)
+		e, r, err := w.of(l).entry(w, sides)
 		if err != nil {
 			return err
 		}
@@ -181,7 +198,7 @@ func Spawn[R any](level *Level, sides Sides) error {
 			if l.p.where == nil {
 				l.p.where = map[cell.ID]string{}
 			}
-			l.p.where[at(r)] = fmt.Sprintf("%s:%d", l.path, w.node.Line)
+			l.p.where[at(r)] = fmt.Sprintf("%s:%d", w.of(l).path, w.node.Line)
 			if w.from != "" {
 				l.p.where[at(r)] = w.from
 			}
@@ -210,11 +227,11 @@ func Each[R any](level *Level, f func(kind string, row R, at string) error) erro
 		if w.row != row {
 			continue
 		}
-		_, r, err := l.entry(w, nil)
+		_, r, err := w.of(l).entry(w, nil)
 		if err != nil {
 			return err
 		}
-		at := fmt.Sprintf("%s:%d", l.path, w.node.Line)
+		at := fmt.Sprintf("%s:%d", w.of(l).path, w.node.Line)
 		if w.from != "" {
 			at = w.from
 		}
@@ -222,6 +239,48 @@ func Each[R any](level *Level, f func(kind string, row R, at string) error) erro
 			return fmt.Errorf("%s: %w", at, err)
 		}
 		w.spawned = true
+	}
+	return nil
+}
+
+// Join has the entities and units of the level file at path in fsys wait with level's, taken
+// by Spawn and Each as its own are: a file a map maker writes beside a game's own level. It
+// holds nothing else; Join is called in the Spawn section, after Lay.
+func (level *Level) Join(fsys fs.FS, path string) error {
+	l := level.l
+	if err := l.p.worldPlugin.InSection("a level joined", section.Spawn); err != nil {
+		return fmt.Errorf("board: %w", err)
+	}
+	data, err := fs.ReadFile(fsys, path)
+	if err != nil {
+		return fmt.Errorf("board: %w", err)
+	}
+	var file levelFile
+	dec := yaml.NewDecoder(bytes.NewReader(data))
+	dec.KnownFields(true)
+	if err := dec.Decode(&file); err != nil && !errors.Is(err, io.EOF) {
+		return fmt.Errorf("board: %s: %w", path, err)
+	}
+	if file.Geography != nil || file.Relief.Cells.Kind != 0 || file.Relief.Corners.Kind != 0 ||
+		len(file.Ways.Roads)+len(file.Ways.Rivers) > 0 ||
+		file.Board != nil && (file.Board.Default != "" || file.Board.Cells.Kind != 0 ||
+			len(file.Board.Legend) > 0) {
+		return fmt.Errorf("board: %s: a level joined to another holds its entities and units "+
+			"alone", path)
+	}
+	joined := *l
+	joined.path = path
+	var rows []yaml.Node
+	if file.Board != nil {
+		rows = file.Board.Entities
+	}
+	for _, n := range append(rows, file.Units...) {
+		w, err := joined.waiting(&n)
+		if err != nil {
+			return err
+		}
+		w.joined = &joined
+		level.waiting = append(level.waiting, w)
 	}
 	return nil
 }
@@ -234,7 +293,7 @@ func (level *Level) unspawned() error {
 				return fmt.Errorf("board: %s: nobody spawns the rows of %q: board.Spawn[%s]",
 					w.from, w.kind.Value, name)
 			}
-			return level.l.errorf(w.kind, "nobody spawns the rows of %q: board.Spawn[%s]",
+			return w.of(level.l).errorf(w.kind, "nobody spawns the rows of %q: board.Spawn[%s]",
 				w.kind.Value, name)
 		}
 	}
@@ -270,7 +329,9 @@ type leveler struct {
 	p     *Plugin
 	path  string
 	shape grid.Shape
-	names map[string]int // by the line giving each
+	// the board's grid as a lattice of columns and rows; nil over a map's own cells
+	lattice grid.Lattice
+	names   map[string]int // by the line giving each
 	// the rows the geography's features give, and the cells they ford
 	made   []made
 	forded map[cell.ID]bool
@@ -323,7 +384,6 @@ func (l *leveler) terrain(b *levelBoard, under map[cell.ID]string) (layout Layou
 		err := l.errorf(&b.Cells, "the drawing has %d rows, the board %d", len(rows), l.shape.Rows)
 		return layout, err
 	}
-	brd := &l.p.board.read
 	for y, row := range rows {
 		x := 0
 		for _, r := range row {
@@ -338,7 +398,7 @@ func (l *leveler) terrain(b *levelBoard, under map[cell.ID]string) (layout Layou
 			if x >= int(l.shape.Cols) {
 				return layout, l.errorf(at, "the row is longer than the board's %d", l.shape.Cols)
 			}
-			delete(under, brd.At(uint32(x), uint32(y)))
+			delete(under, l.lattice.At(uint32(x), uint32(y)))
 			if e.Kind == b.Default && e.Name == "" && e.Group == "" && e.Roles == 0 {
 				x++
 				continue
@@ -348,7 +408,7 @@ func (l *leveler) terrain(b *levelBoard, under map[cell.ID]string) (layout Layou
 					return layout, err
 				}
 			}
-			e.Cell = brd.At(uint32(x), uint32(y))
+			e.Cell = l.lattice.At(uint32(x), uint32(y))
 			layout.Cells = append(layout.Cells, e)
 			x++
 		}
@@ -499,7 +559,7 @@ func (l *leveler) ways(
 	}
 	for _, way := range roads.Ways() {
 		if _, both := rivers.Node(way.Cell); both {
-			x, y, _ := brd.Coords(way.Cell)
+			x, y, _ := l.lattice.Coords(way.Cell)
 			return l.errorIn(laidBy[way.Cell], "the %s runs over a river at [%d, %d]: lead it "+
 				"onto the bridge or the ford there, {onto: [%d, %d]}", way.Kind, x, y, x, y)
 		}
@@ -523,13 +583,13 @@ func (l *leveler) graded(roads *network.Network, laidBy map[cell.ID]*roadPath,
 		if kind, _ := l.p.kinds.Get(node.Kind); !kind.Graded {
 			continue
 		}
-		x, y, _ := brd.Coords(c)
+		x, y, _ := l.lattice.Coords(c)
 		var corners [6]float32
 		outline := brd.CellOutline(c, nil)
 		for k, p := range outline {
 			corners[k] = heights(p)
 		}
-		if !ground.RoadFits(brd, c, corners[:len(outline)], roads.Links(c)) {
+		if !ground.RoadFits(l.lattice, c, corners[:len(outline)], roads.Links(c)) {
 			return l.errorIn(laidBy[c], "the %s at [%d, %d] lies on ground no road may: level, or "+
 				"an even ramp it runs straight up", node.Kind, x, y)
 		}
@@ -731,6 +791,9 @@ func (l *leveler) route(from, to cell.ID) ([]cell.ID, bool) {
 }
 
 func (l *leveler) cell(n *yaml.Node) (cell.ID, error) {
+	if l.lattice == nil {
+		return l.placed(n)
+	}
 	var xy [2]int64
 	if n.Kind != yaml.SequenceNode || len(n.Content) != 2 || n.Decode(&xy) != nil {
 		return 0, l.errorf(n, "want a cell, [x, y]")
@@ -739,7 +802,21 @@ func (l *leveler) cell(n *yaml.Node) (cell.ID, error) {
 		return 0, l.errorf(n, "[%d, %d] is off the board of %d x %d",
 			xy[0], xy[1], l.shape.Cols, l.shape.Rows)
 	}
-	return (&l.p.board.read).At(uint32(xy[0]), uint32(xy[1])), nil
+	return l.lattice.At(uint32(xy[0]), uint32(xy[1])), nil
+}
+
+// placed is the cell under a place in metres, [x, y], on a board of a map's own cells, whose
+// world's unit is the metre
+func (l *leveler) placed(n *yaml.Node) (cell.ID, error) {
+	var xy [2]float32
+	if n.Kind != yaml.SequenceNode || len(n.Content) != 2 || n.Decode(&xy) != nil {
+		return 0, l.errorf(n, "want a place, [x, y] metres")
+	}
+	c, ok := l.p.board.read.CellAt(geom.NewVec(xy[0], xy[1]))
+	if !ok {
+		return 0, l.errorf(n, "[%g, %g] lies on no cell of the map", xy[0], xy[1])
+	}
+	return c, nil
 }
 
 func (l *leveler) relief(r *levelRelief, geo *geography) (func(p geom.Vec) float32, error) {
@@ -774,7 +851,7 @@ func (l *leveler) relief(r *levelRelief, geo *geography) (func(p geom.Vec) float
 	brd := &l.p.board.read
 	if cells {
 		return ground.MeanOfCells(brd, func(c cell.ID) float32 {
-			x, y, _ := brd.Coords(c)
+			x, y, _ := l.lattice.Coords(c)
 			return values[int(y)*cols+int(x)]
 		}), nil
 	}
@@ -925,20 +1002,38 @@ func keyOf(f reflect.StructField) (string, bool) {
 	return name, true
 }
 
-var cellType = reflect.TypeFor[cell.ID]()
+var (
+	cellType = reflect.TypeFor[cell.ID]()
+	vecType  = reflect.TypeFor[geom.Vec]()
+)
 
-// a cell.ID is read from [x, y] however deep it lies, the rest as YAML reads it
+// a cell.ID is read from [x, y] however deep it lies, and so is a place, a geom.Vec in the
+// world's units ({x, y} too), the rest as YAML reads it
 func (l *leveler) value(n *yaml.Node, v reflect.Value) error {
-	if !holdsCells(v.Type()) {
+	if !holdsPlaces(v.Type()) {
 		if err := n.Decode(v.Addr().Interface()); err != nil {
 			return l.errorf(n, "%v", err)
 		}
 		return nil
 	}
-	if v.Type() == cellType {
+	switch v.Type() {
+	case cellType:
 		c, err := l.cell(n)
 		v.Set(reflect.ValueOf(c))
 		return err
+	case vecType:
+		var xy [2]float32
+		switch {
+		case n.Kind == yaml.MappingNode:
+			if err := n.Decode(v.Addr().Interface()); err != nil {
+				return l.errorf(n, "%v", err)
+			}
+		case n.Kind != yaml.SequenceNode || len(n.Content) != 2 || n.Decode(&xy) != nil:
+			return l.errorf(n, "want a place, [x, y]")
+		default:
+			v.Set(reflect.ValueOf(geom.NewVec(xy[0], xy[1])))
+		}
+		return nil
 	}
 	switch v.Kind() {
 	case reflect.Pointer:
@@ -978,15 +1073,15 @@ func (l *leveler) value(n *yaml.Node, v reflect.Value) error {
 	return nil
 }
 
-func holdsCells(t reflect.Type) bool {
+func holdsPlaces(t reflect.Type) bool {
 	switch {
-	case t == cellType:
+	case t == cellType || t == vecType:
 		return true
 	case t.Kind() == reflect.Pointer || t.Kind() == reflect.Slice || t.Kind() == reflect.Array:
-		return holdsCells(t.Elem())
+		return holdsPlaces(t.Elem())
 	case t.Kind() == reflect.Struct:
 		for _, f := range reflect.VisibleFields(t) {
-			if _, ok := keyOf(f); ok && holdsCells(f.Type) {
+			if _, ok := keyOf(f); ok && holdsPlaces(f.Type) {
 				return true
 			}
 		}

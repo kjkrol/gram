@@ -6,7 +6,7 @@ import (
 	"github.com/kjkrol/gram/plugins/board/cell"
 )
 
-// as grid.Grid hands them out, through an interface
+// as grid.Lattice hands them out, through an interface
 type stepping interface {
 	Neighbors(c cell.ID) []cell.ID
 	Toward(c cell.ID, i int) (cell.ID, bool)

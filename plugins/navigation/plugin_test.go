@@ -121,7 +121,7 @@ func TestPlugin_DefaultBindings_TurnARightClickIntoMoveTo(t *testing.T) {
 // dragRig is navigation over a small board with one local player bound to its defaults, the
 // selection plugin ready to say whether the player has one
 type dragRig struct {
-	grid  grid.Grid
+	grid  grid.Lattice
 	w     *world.Plugin
 	sel   *selection.Plugin
 	nav   *Plugin

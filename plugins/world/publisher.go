@@ -291,7 +291,8 @@ func (s *renderer) publish(b *figures, cur *goke.Cursor, fields []Field, fixed b
 				continue
 			}
 		case fields != nil:
-			if !s.spread(id, bases[i].Pos.AABB, fields[i].Size) {
+			look := appearances[i].SpriteID
+			if !s.spread(id, bases[i].Pos.AABB, fields[i].Size, look, ruled) {
 				continue
 			}
 		case !s.kept(id, bases[i].Pos.AABB, keen, wa, appearances[i].SpriteID):
@@ -761,9 +762,11 @@ func (s *renderer) seesField(own plane.AABB, size geom.Vec) bool {
 }
 
 // spread has s.pieces the parts of the field id, standing over own and of size, one a sector it
-// covers, that a view draws; it reports whether it has any. A part in a sector the field is
-// unfolded in is none, its parts drawn there; a field is never thinned
-func (s *renderer) spread(id uid.UID64, own plane.AABB, size geom.Vec) bool {
+// covers, that a view draws in look, ruled or not; it reports whether it has any. A part in a
+// sector the field is unfolded in is none, its parts drawn there, and so is one every view seeing
+// it sees at a level look declares nothing at, look not ruled; a field is never thinned
+func (s *renderer) spread(id uid.UID64, own plane.AABB, size geom.Vec, look render.SpriteID,
+	ruled bool) bool {
 	if !s.found {
 		s.findUnfolded()
 	}
@@ -777,13 +780,23 @@ func (s *renderer) spread(id uid.UID64, own plane.AABB, size geom.Vec) bool {
 		box := plane.NewAABB(p.Box.TopLeft, p.Box.BottomRight.X-p.Box.TopLeft.X,
 			p.Box.BottomRight.Y-p.Box.TopLeft.Y)
 		for _, v := range s.seeing {
-			if _, ok := s.pieceAt(v, box); ok {
+			if level, ok := s.pieceAt(v, box); ok && (ruled || s.drawsAt(look, level)) {
 				s.pieces = append(s.pieces, box)
 				break
 			}
 		}
 	}
 	return len(s.pieces) > 0
+}
+
+// drawsAt reports whether the world's atlas draws look at level, its own or one declared there
+func (s *renderer) drawsAt(look render.SpriteID, level lod.Level) bool {
+	wa, _ := s.atlas.(*Atlas)
+	if wa == nil {
+		return true
+	}
+	_, drawn := wa.levels.at(look, level)
+	return drawn
 }
 
 // coverOf appends to dst the sectors box covers with its part in each; with no sectors one, 0,

@@ -15,7 +15,7 @@ import (
 // its foot in row 4
 type bridged struct {
 	*cell.TerrainMap
-	g grid.Grid
+	g grid.Lattice
 }
 
 func newBridged() bridged {

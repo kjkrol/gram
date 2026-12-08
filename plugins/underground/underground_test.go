@@ -55,7 +55,7 @@ func (*installer) Pool() *parallel.Pool                        { return nil }
 // and 60, its sides climbing over a cell each
 type massif struct {
 	t     *testing.T
-	g     grid.Grid
+	g     grid.Lattice
 	w     *world.Plugin
 	m     *motion.Plugin
 	col   *collision.Plugin
