@@ -58,6 +58,17 @@
 // sent across the board from then on finds its way along the roads built, and none along those
 // razed.
 //
+// # Over a board of squares or hexes, as lines of their own
+//
+// With Config.Table, what lies across each kind of road, a board of squares or hexes has its
+// roads as such a network too: Config.Roads the level's own, lines in metres ([Lines] reads
+// both from a file), Config.Cells the kind of cell each kind of road is walked as. The roads
+// are laid out, bent, built and razed as above, and drawn as bands over the tiles with their
+// junctions and roundabouts, as a [Look] says ([Plugin.WithLook], the scene's); the cells a
+// road's line runs through carry its way wholly faded, so the board walks them at the road's
+// pace and draws none. Without a table the roads are laid cell by cell, as the first section
+// says.
+//
 // # Rules of the game
 //
 // The price is the game's own work: Config.Tariff turns an [site.Estimate] into a number. The

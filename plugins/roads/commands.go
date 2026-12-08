@@ -119,7 +119,7 @@ func (p *Plugin) DefaultBindings() []control.Binding {
 			control.Drop{}).With(Tool),
 		control.Give(control.ToolHeld{}, "Keep the road in hand", Held{}).With(Tool),
 	}
-	if p.mapped == nil {
+	if p.net == nil {
 		return bindings
 	}
 	point := func(c control.Context) (Raze, bool) { return Raze{At: c.World(c.Cursor)}, true }

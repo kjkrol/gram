@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+**Added**
+- **Roads as a network over a board of squares or hexes** (`roads`): with `Config.Table` (what
+  lies across each kind of road), `Config.Roads` (the level's own, lines in metres; `roads.Lines`
+  reads both from a YAML file) and `Config.Cells` (the kind of cell each is walked as), roads lie
+  as lines of their own, drawn as bands over the tiles with their junctions and roundabouts
+  (`roads.Look`, `Plugin.WithLook`), and are built and razed as over a mosaic. The cells a
+  road's line runs through carry its way, wholly faded: walked at the road's pace, drawn by the
+  roads alone. Roads laid cell by cell stay as they were, on a board given no table.
+- `examples/board/streets-square`, `examples/board/streets-hex`: the two boards with a street, a
+  road, a track, a crossing and a roundabout, built on and razed.
+
 ## v0.28.0 — 2026-12-08
 
 A map's ground laid as a mosaic of cells, baked ahead, drawn and played on, and its roads a

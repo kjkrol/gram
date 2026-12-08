@@ -14,6 +14,7 @@ import (
 	"github.com/kjkrol/gram/plugins/board/cell"
 	"github.com/kjkrol/gram/plugins/board/grid"
 	"github.com/kjkrol/gram/plugins/board/ground"
+	"github.com/kjkrol/gram/plugins/board/mapfile"
 	"github.com/kjkrol/gram/plugins/mosaic"
 	"github.com/kjkrol/gram/plugins/roads/site"
 	"github.com/kjkrol/gram/plugins/world"
@@ -41,6 +42,13 @@ type Config struct {
 	MaxStep float32
 	InPause bool
 	Kinds   []string
+	// Table, over a board of squares or hexes, has roads laid as lines of their own, a network
+	// drawn as bands over the tiles: what lies across each kind of road, by its name. Roads are
+	// the level's own, lines in metres tagged highway; Cells the board's kind of cell each kind
+	// of road is walked as.
+	Table site.Table
+	Roads []mapfile.Feature
+	Cells map[string]string
 	// Baking is how the ground of a level whose roads lie as bands was baked: what a road built
 	// or razed on it reaches is baked anew alike (mosaic.Regrounding).
 	Baking mosaic.Baking
@@ -94,8 +102,13 @@ type Plugin struct {
 	levelled    bool // the levelling the router was made for
 	plan        planning
 	ground      boardGround
-	// the roads of a level whose roads lie as bands of their own; nil on any other board
+	// the roads laid as lines of their own and how they come to lie on the board; nil where
+	// roads are laid cell by cell. mapped is the bed over a level whose roads lie as bands
+	net    *network
+	bed    bed
 	mapped *mapped
+	// the bed over a board of squares or hexes, nil on any other
+	lattice *lattice
 
 	estimated host.StepRules[Estimated]
 	built     host.StepRules[Built]
@@ -157,7 +170,12 @@ func NewPlugin(w *world.Plugin, brd *board.Plugin, cfg Config) *Plugin {
 		}
 		if p.mapped != nil {
 			p.mapped.retell = brd.Write().Retell
+			p.net, p.bed = &p.mapped.network, p.mapped
 		}
+	}
+	if p.net == nil && len(cfg.Table.Sections) > 0 {
+		p.net, p.lattice = p.latticed()
+		p.bed = p.lattice
 	}
 	p.Res.Settings.Levelling = cfg.Levelling
 	p.kept = plugin.Keep(&p.Res)
@@ -165,6 +183,33 @@ func NewPlugin(w *world.Plugin, brd *board.Plugin, cfg Config) *Plugin {
 	p.ground = boardGround{p: p, standing: map[cell.ID]struct{}{}}
 	p.renderer = &renderer{p: p}
 	p.Self = world.NewSelf(w, p)
+	return p
+}
+
+// latticed is the network of the Config's roads over a board of squares or hexes and its bed.
+// It panics for a kind of road no kind of cell is named for.
+func (p *Plugin) latticed() (*network, *lattice) {
+	t := p.cfg.Table
+	space := p.worldPlugin.Res.Config.Space
+	size := geom.NewVec(float32(space.Width), float32(space.Height))
+	if t.Size == (geom.Vec{}) {
+		t.Size = size
+	}
+	for name := range t.Sections {
+		if _, ok := p.cfg.Cells[name]; !ok {
+			panic(fmt.Sprintf("roads: no kind of cell named for the road %q (Config.Cells)", name))
+		}
+	}
+	net := newNetwork(t, p.cfg.Roads, size, nil)
+	return &net, newLattice(p, &net)
+}
+
+// WithLook has a network's roads over a board of squares or hexes drawn as l says.
+func (p *Plugin) WithLook(l Look) *Plugin {
+	if p.lattice != nil {
+		p.lattice.bands.look = l
+		p.lattice.bands.told++
+	}
 	return p
 }
 
@@ -211,7 +256,7 @@ func (p *Plugin) Window() *ui.Element {
 // laid marked: shown while a road is in hand, not asked about.
 func (p *Plugin) Kinds() *ui.Element {
 	var rows []ui.Part
-	if p.mapped != nil {
+	if p.net != nil {
 		for _, name := range p.highways() {
 			rows = append(rows, ui.Fit(ui.ButtonOf(text{p: p, say: func(h *hand) (string,
 				bool) {
@@ -223,7 +268,7 @@ func (p *Plugin) Kinds() *ui.Element {
 		}
 	}
 	return ui.WindowOf(text{p: p, say: func(h *hand) (string, bool) {
-		return "Kind of road", p.mapped != nil && laying(h)
+		return "Kind of road", p.net != nil && laying(h)
 	}}, ui.Rows(rows...))
 }
 
@@ -262,6 +307,9 @@ func (p *Plugin) Install(ctx plugin.Installer) error {
 	ctx.UseModule(p.module)
 	ctx.Hosts(&p.estimated, &p.built, &p.razed)
 	ctx.Draws(p.renderer)
+	if p.lattice != nil {
+		ctx.Draws(p.lattice.bands)
+	}
 	return nil
 }
 
@@ -281,8 +329,8 @@ func (p *Plugin) Serializable() plugin.Serializable { return p.kept }
 // left them baked anew.
 func (p *Plugin) Restore() {
 	p.kept.Restore()
-	if p.mapped != nil {
-		p.mapped.restored()
+	if p.bed != nil {
+		p.bed.restored()
 	}
 }
 
