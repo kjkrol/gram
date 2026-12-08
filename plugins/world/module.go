@@ -21,6 +21,7 @@ import (
 	"github.com/kjkrol/gram/clock"
 	"github.com/kjkrol/gram/entity/kind"
 	ikinds "github.com/kjkrol/gram/plugins/world/internal/kinds"
+	"github.com/kjkrol/gram/plugins/world/outline"
 	"github.com/kjkrol/gram/plugins/world/sector"
 	"github.com/kjkrol/gram/plugins/world/view"
 	"github.com/kjkrol/gram/render"
@@ -53,6 +54,7 @@ type module struct {
 	viewRunnable goke.Runnable
 
 	sectors         *sectors
+	outlines        *outline.Register
 	sectorsRunnable goke.Runnable
 
 	clock           *clock.Clock
@@ -111,6 +113,7 @@ func newModule(cfg Config) *module {
 	w.rolesOf = w.effectCmds.RolesOf
 	w.moments = moments{clock: clk, tick: w.tick}
 	w.sectors = newSectors(w)
+	w.outlines = outline.NewRegister(w.sectors.grid)
 	w.wholes = newWholes(w)
 	w.despawner = newDespawnSystem(w)
 	return w
