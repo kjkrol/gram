@@ -92,7 +92,7 @@ func (p *Plugin) carryOut(d time.Duration) {
 			p.replan(h)
 		}
 	})
-	if p.mapped != nil {
+	if p.net != nil {
 		p.carryOutLines()
 	} else {
 		p.kinds.Drain(func(command.Issued[Kind]) {})
@@ -105,7 +105,7 @@ func (p *Plugin) carryOut(d time.Duration) {
 	p.builds.Drain(func(i command.Issued[Build]) {
 		switch h := p.handFor(i.Issuer); {
 		case h == nil || !h.asked:
-		case p.mapped != nil:
+		case p.net != nil:
 			p.buildLine(h)
 		default:
 			p.build(h)

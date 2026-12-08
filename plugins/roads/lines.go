@@ -44,12 +44,12 @@ const aimLapse = 3
 func (p *Plugin) highways() []string {
 	var out []string
 	for _, name := range p.cfg.Kinds {
-		if _, ok := p.mapped.table.Sections[name]; ok {
+		if _, ok := p.net.table.Sections[name]; ok {
 			out = append(out, name)
 		}
 	}
 	if len(out) == 0 {
-		out = slices.Sorted(maps.Keys(p.mapped.table.Sections))
+		out = slices.Sorted(maps.Keys(p.net.table.Sections))
 	}
 	return out
 }
@@ -93,7 +93,7 @@ func (p *Plugin) aimLine(h *hand, at geom.Vec) {
 	to := at
 	switch {
 	case len(h.line) == 1:
-		to, _ = p.mapped.snapped(at)
+		to, _ = p.net.snapped(at)
 	case markedAt(h.line, at) >= 0:
 		if h.aimed {
 			h.aimed = false
@@ -118,7 +118,7 @@ func (p *Plugin) markLine(h *hand, at geom.Vec) {
 	h.razing = false
 	switch n := len(h.line); {
 	case n < 2:
-		pt, _ := p.mapped.snapped(at)
+		pt, _ := p.net.snapped(at)
 		if n == 1 && dist(pt, h.line[0]) < snapEnd {
 			h.line = h.line[:0]
 		} else {
@@ -196,7 +196,7 @@ func (p *Plugin) razeAt(h *hand, cmd Raze) {
 	if h.asked {
 		return
 	}
-	r, ok := p.mapped.roadAt(cmd.At)
+	r, ok := p.net.roadAt(cmd.At)
 	if h.razing && ok == (len(h.razed.Path) > 0) && slices.Equal(r.Path, h.razed.Path) &&
 		!cmd.Pick {
 		return
@@ -230,11 +230,11 @@ func (p *Plugin) replanLine(h *hand) {
 			return
 		}
 		highway := p.highwayOf(h)
-		if least := p.mapped.least(highway, h.level); c.tightest < least {
+		if least := p.net.least(highway, h.level); c.tightest < least {
 			err = fmt.Errorf("bends %.0f m round, where a %s bends %.0f m round at the least",
 				c.tightest, highway, least)
 		} else {
-			e, err = p.mapped.estimate(c.line, highway, h.level)
+			e, err = p.net.estimate(c.line, highway, h.level)
 		}
 	}
 	if err != nil {
