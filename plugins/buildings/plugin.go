@@ -15,6 +15,7 @@ import (
 	"github.com/kjkrol/gram/plugin"
 	"github.com/kjkrol/gram/plugins/atmosphere/air"
 	"github.com/kjkrol/gram/plugins/board"
+	bground "github.com/kjkrol/gram/plugins/board/ground"
 	"github.com/kjkrol/gram/plugins/interiors"
 	"github.com/kjkrol/gram/plugins/world"
 )
@@ -53,6 +54,8 @@ type Plugin struct {
 	opened       command.Queue[OpenRooms]
 	openedBehind command.Queue[OpenRoomsBehind]
 	kept         *plugin.Kept[Resources]
+	// the outlines the buildings standing lie on the board by
+	lots []bground.Lot
 }
 
 // Resources is the state of buildings, saved with the game whole: the buildings standing, by
@@ -92,6 +95,7 @@ func NewPlugin(w *world.Plugin, brd *board.Plugin) *Plugin {
 	p.kept = plugin.Keep(&p.Res)
 	p.types.p, p.read.p, p.write.p = p, p, p
 	p.cage.stale = true
+	brd.Write().OutlineKind(Outline)
 	p.solids = &solids{p: p}
 	p.near = &near{s: p.solids}
 	p.Self = world.NewSelf(w, p)
@@ -144,6 +148,22 @@ func (p *Plugin) Restore() {
 		p.Res.Stood = map[int][]Stood{}
 	}
 	p.solids.stale, p.cage.stale = true, true
+	p.outlined()
+}
+
+// outlined has every building standing lie on the board by its outline, those of a game left
+// taken off first
+func (p *Plugin) outlined() {
+	for _, l := range p.lots {
+		p.board.Write().Lift(l)
+	}
+	p.lots = p.lots[:0]
+	for _, all := range p.Res.Stood {
+		for _, b := range all {
+			spec := p.types.Named(b.Kind)
+			p.lots = append(p.lots, p.board.Write().Lay(spec.of(b.Row).outline()))
+		}
+	}
 }
 
 func (p *Plugin) DefaultBindings() []control.Binding { return nil }

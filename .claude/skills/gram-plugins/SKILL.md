@@ -2056,6 +2056,16 @@ a level's board (`Map.Lay`), counts it (`CensusOf`) and bakes its ground into th
 - `Res.Orders` (roads confirmed, waiting for their step) and `Res.Receipts` (built, not read by
   the game yet) are saved with the settings; the hands are not: a load forgets a road in hand.
   The renderer draws the orders as waiting.
+- **What lies on the board is asked of the board** (2026-12-08, the user's design: outlines now,
+  sockets next): `board.Write.Lay(ground.Outline)` by `roads` (a band round each road of a
+  network, laid anew as the edits change, `network.outline`), `buildings` (each `Stood`, at
+  `stand` and `Restore`), asked by `forest` (`Plugin.covered` in `planting.grows` and in its
+  fell pass) and by `roads` for a plan (`Estimate.Over`). Kept by the world's sectors a box
+  covers (`world.Read.SectorsOver`), not by `Grid.Fit`'s tiers: a long road in a high tier
+  would be read by every question. Derived, never saved: every layer lays its own again. No
+  generic "overlapped" moment yet: the planner's own moment carries the word (`roads.Over`),
+  and the forest yields by its own rule (a tree stands only where one would be planted).
+  Roads laid cell by cell report no outline (the forest's `onWay` still serves them).
 - **Three ways a road lies, one plugin** (2026-12-08, the user's word: the old roads stay an
   option): cell by cell through the cells' middles (a lattice, no `Config.Table`); a network of
   lines over a mosaic's bands (`mapped`); a network of lines over a lattice (`lattice`, with

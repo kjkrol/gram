@@ -289,7 +289,7 @@ func (pl *planting) grows(at geom.Vec) bool {
 	}
 	decked := false
 	bd.DecksOver(at, func(cell.ID, cell.Floor) { decked = true })
-	return !decked
+	return !decked && !pl.p.covered(at, pl.widest())
 }
 
 // onWay reports whether q, seen from the middle of the cell c way runs across, lies within the

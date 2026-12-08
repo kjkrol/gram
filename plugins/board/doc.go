@@ -236,6 +236,15 @@
 // ([Atlas.Holds]). [Plugin.Surfaces], called in the Stage's Figures link, notes them, a later
 // setting taking the place of an earlier; none draws [DefaultGridLine] and [DefaultHoldWidth].
 //
+// # What lies on the board
+//
+// Whatever lies on the board, a road, a square, a building, lies there by its outline
+// (ground.Outline), whichever plugin laid it ([Write.Lay], of a kind named with
+// [Write.OutlineKind]; [Write.Lift] takes it off). [Read.Lying] tells what lies at a place and
+// [Read.Meeting] what a ring would lie over, so a plugin asks the board and knows no other
+// plugin; [Read.Outlined] counts a sector's changes. The outlines are no cells and no state
+// saved: each plugin lays its own again after a load.
+//
 // # Vocabulary
 //
 // Moments, for a role's rules: unit.Standing (every unit a step; places [Around], [Ahead]; its

@@ -38,6 +38,9 @@ type Estimate struct {
 	// Highway on Level (0 the ground's, over it a bridge's, under it a tunnel's), its bed
 	// raised Lift and dug Drop at the most; where Razes, what of the level's roads runs along
 	// it razed. Nil, a road of cells.
+	// Over are the kinds of what the road's band would come to lie over on the board, by their
+	// outlines, each once: what a rule may refuse the road for.
+	Over    []string
 	Line    []geom.Vec
 	Highway string
 	Level   int

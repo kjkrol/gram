@@ -71,6 +71,7 @@ type Plugin struct {
 	covers    map[tag.Tag[effect.States]]render.SpriteID
 
 	worldPlugin *world.Plugin
+	outlines    *outlines
 	motion      *motion.Plugin
 	mobility    cell.Mobility
 	module      *module
@@ -116,6 +117,7 @@ func NewPlugin(g grid.Grid, occupancy cell.Occupancy, worldPlugin *world.Plugin)
 	p.kept = plugin.Keep(&p.Res.Settings)
 	p.laid = plugin.Keep(&p.Res.Laid)
 	p.Self = world.NewSelf(worldPlugin, p)
+	p.outlines = newOutlines(p)
 	p.kinds.Guard = func(name string) {
 		if err := worldPlugin.InSection(fmt.Sprintf("cell kind %q defined", name),
 			section.Kinds); err != nil {
