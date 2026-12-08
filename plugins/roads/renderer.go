@@ -81,7 +81,7 @@ func (r *renderer) Publish() {
 	b := r.drawn.Back()
 	b.bands, b.marks, b.edges = b.bands[:0], b.marks[:0], b.edges[:0]
 	for _, h := range r.p.hands {
-		if r.p.mapped != nil {
+		if r.p.net != nil {
 			r.lineHand(b, h)
 			continue
 		}
@@ -128,7 +128,7 @@ func (r *renderer) lineHand(b *handed, h *hand) {
 
 // halfOf is how far either side of its line a road of a highway on a level is drawn
 func (r *renderer) halfOf(highway string, level int) float32 {
-	return r.p.mapped.wide(highway, site.Edit{Highway: highway, Level: level}.Tags())
+	return r.p.net.wide(highway, site.Edit{Highway: highway, Level: level}.Tags())
 }
 
 // lineBand lays a band half either side of a line in pieces over the ground as it is drawn

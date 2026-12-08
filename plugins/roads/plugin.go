@@ -94,7 +94,10 @@ type Plugin struct {
 	levelled    bool // the levelling the router was made for
 	plan        planning
 	ground      boardGround
-	// the roads of a level whose roads lie as bands of their own; nil on any other board
+	// the roads laid as lines of their own and how they come to lie on the board; nil where
+	// roads are laid cell by cell. mapped is the bed over a level whose roads lie as bands
+	net    *network
+	bed    bed
 	mapped *mapped
 
 	estimated host.StepRules[Estimated]
@@ -157,6 +160,7 @@ func NewPlugin(w *world.Plugin, brd *board.Plugin, cfg Config) *Plugin {
 		}
 		if p.mapped != nil {
 			p.mapped.retell = brd.Write().Retell
+			p.net, p.bed = &p.mapped.network, p.mapped
 		}
 	}
 	p.Res.Settings.Levelling = cfg.Levelling
@@ -211,7 +215,7 @@ func (p *Plugin) Window() *ui.Element {
 // laid marked: shown while a road is in hand, not asked about.
 func (p *Plugin) Kinds() *ui.Element {
 	var rows []ui.Part
-	if p.mapped != nil {
+	if p.net != nil {
 		for _, name := range p.highways() {
 			rows = append(rows, ui.Fit(ui.ButtonOf(text{p: p, say: func(h *hand) (string,
 				bool) {
@@ -223,7 +227,7 @@ func (p *Plugin) Kinds() *ui.Element {
 		}
 	}
 	return ui.WindowOf(text{p: p, say: func(h *hand) (string, bool) {
-		return "Kind of road", p.mapped != nil && laying(h)
+		return "Kind of road", p.net != nil && laying(h)
 	}}, ui.Rows(rows...))
 }
 
@@ -281,8 +285,8 @@ func (p *Plugin) Serializable() plugin.Serializable { return p.kept }
 // left them baked anew.
 func (p *Plugin) Restore() {
 	p.kept.Restore()
-	if p.mapped != nil {
-		p.mapped.restored()
+	if p.bed != nil {
+		p.bed.restored()
 	}
 }
 
