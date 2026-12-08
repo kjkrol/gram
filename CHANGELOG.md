@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## v0.30.0 — 2026-12-08
+
+What stands in the world for good lies in it by its outline, asked of the world.
 
 **Added**
 - **What stands in the world for good, by its outline** (`world`, the new `world/outline`): a
