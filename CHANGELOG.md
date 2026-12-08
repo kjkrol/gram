@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## v0.29.0 — 2026-12-08
+
+Roads as a network of lines over boards of squares and hexes too.
 
 **Added**
 - **Roads as a network over a board of squares or hexes** (`roads`): with `Config.Table` (what
