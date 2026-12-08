@@ -55,7 +55,7 @@ func (s *fellSystem) Init(si *goke.SysInit) {
 }
 
 func (s *fellSystem) Update(cb *goke.CmdBuf, _ time.Duration) {
-	now := s.p.board.Read(0).OutlinedAnywhere()
+	now := s.p.worldPlugin.Read(0).Outlines().ChangedAnywhere()
 	if now == s.seen {
 		return
 	}

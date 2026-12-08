@@ -32,6 +32,7 @@ import (
 	"github.com/kjkrol/gram/plugins/forest"
 	"github.com/kjkrol/gram/plugins/motion"
 	"github.com/kjkrol/gram/plugins/world"
+	"github.com/kjkrol/gram/plugins/world/outline"
 	"github.com/kjkrol/gram/plugins/world/sector"
 	"github.com/kjkrol/gram/render"
 	"github.com/kjkrol/uid"
@@ -876,8 +877,8 @@ func TestOutlines_ATreeStandsUnderNothingLaidOnTheBoardAndGoesAsSomethingIs(t *t
 	if in == 0 || out == 0 {
 		t.Fatalf("%d oaks on the lot and %d off it before anything lies there, want both", in, out)
 	}
-	g.board.Write().OutlineKind("square")
-	g.board.Write().Lay(ground.Outline{Kind: "square", Ring: []geom.Vec{lot.TopLeft,
+	g.w.Write().Outlines().Kind("square")
+	g.w.Write().Outlines().Lay(outline.Outline{Kind: "square", Ring: []geom.Vec{lot.TopLeft,
 		geom.NewVec(lot.BottomRight.X, lot.TopLeft.Y), lot.BottomRight,
 		geom.NewVec(lot.TopLeft.X, lot.BottomRight.Y)}})
 	g.run(2)

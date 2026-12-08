@@ -7,13 +7,13 @@ import (
 	"github.com/kjkrol/gram/plugins/board"
 	"github.com/kjkrol/gram/plugins/board/cell"
 	"github.com/kjkrol/gram/plugins/board/grid"
-	"github.com/kjkrol/gram/plugins/board/ground"
 	"github.com/kjkrol/gram/plugins/board/mapfile"
 	"github.com/kjkrol/gram/plugins/collision"
 	"github.com/kjkrol/gram/plugins/motion"
 	"github.com/kjkrol/gram/plugins/roads"
 	"github.com/kjkrol/gram/plugins/roads/site"
 	"github.com/kjkrol/gram/plugins/world"
+	"github.com/kjkrol/gram/plugins/world/outline"
 )
 
 const laneCell = "lane"
@@ -145,17 +145,19 @@ func TestLattice_ABoardWithNoTableLaysRoadsCellByCell(t *testing.T) {
 
 func (f *field) lyingAt(at geom.Vec) []string {
 	var kinds []string
-	f.board.Read(0).Lying(at, cell.OnGround, func(l ground.Laid) bool {
+	outlines := f.board.Read(0).World().Read(0).Outlines()
+	outlines.At(at, uint8(cell.OnGround), func(l outline.Laid) bool {
 		kinds = append(kinds, l.Kind)
 		return true
 	})
 	return kinds
 }
 
-func TestLattice_TheRoadsLieOnTheBoardByTheirOutlinesAndAPlanTellsWhatItWouldLieOver(t *testing.T) {
+func TestLattice_TheRoadsLieByTheirOutlinesAndAPlanTellsWhatItWouldLieOver(t *testing.T) {
 	f := latticeField(t, grid.DefaultGrids{}.Square(40, 30, 10))
-	f.board.Write().OutlineKind("house")
-	f.board.Write().Lay(ground.Outline{Kind: "house", Ring: []geom.Vec{geom.NewVec(190, 80),
+	outlines := f.board.Read(0).World().Write().Outlines()
+	outlines.Kind("house")
+	outlines.Lay(outline.Outline{Kind: "house", Ring: []geom.Vec{geom.NewVec(190, 80),
 		geom.NewVec(210, 80), geom.NewVec(210, 100), geom.NewVec(190, 100)}})
 	f.start()
 	f.ticks(1)

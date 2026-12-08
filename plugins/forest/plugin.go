@@ -3,7 +3,6 @@ package forest
 import (
 	"fmt"
 	"github.com/kjkrol/aabbworld/geom"
-	"github.com/kjkrol/gram/plugins/board/ground"
 	"time"
 
 	"github.com/kjkrol/ceremony/act"
@@ -14,6 +13,7 @@ import (
 	"github.com/kjkrol/gram/plugins/atmosphere/air"
 	"github.com/kjkrol/gram/plugins/board"
 	"github.com/kjkrol/gram/plugins/world"
+	"github.com/kjkrol/gram/plugins/world/outline"
 	"github.com/kjkrol/gram/render"
 )
 
@@ -34,7 +34,7 @@ type Plugin struct {
 	farTrees    *far
 	module      *module
 	// the square round a tree's place asked of the board's outlines
-	reach  ground.Outline
+	reach  outline.Outline
 	sky    Sky
 	ground Ground
 }
@@ -114,14 +114,14 @@ func (p *Plugin) Install(ctx plugin.Installer) error {
 // RunPlan takes away the trees standing where something has come to lie on the board.
 func (p *Plugin) RunPlan(ctx goke.RunCtx, d time.Duration) { p.module.RunPlan(ctx, d) }
 
-// covered reports whether anything lies on the board, by its outline, within a crown's reach
+// covered reports whether anything lies in the world, by its outline, within a crown's reach
 // of a place: no tree grows there
 func (p *Plugin) covered(at geom.Vec, crown float32) bool {
 	h := crown / 2
 	p.reach.Ring = append(p.reach.Ring[:0], geom.NewVec(at.X-h, at.Y-h),
 		geom.NewVec(at.X+h, at.Y-h), geom.NewVec(at.X+h, at.Y+h), geom.NewVec(at.X-h, at.Y+h))
 	met := false
-	p.board.Read(0).Meeting(p.reach, func(ground.Laid) bool {
+	p.worldPlugin.Read(0).Outlines().Meeting(p.reach, func(outline.Laid) bool {
 		met = true
 		return false
 	})
