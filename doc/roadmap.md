@@ -197,8 +197,8 @@ What is left to do. Take an item out when it lands.
   bigger lever the cutout pass left); the board's standing things (houses) as cutouts, measured;
   what stands far off through a camera with an eye as billboards of the kinds' Side sprites in
   place of points (the GPU scene of stage `v`; the forest's own far trees do it where no sheet
-  lies, a lattice's sheets still stand in for them there); a road built through a standing
-  forest felling its trees (#57).
+  lies, a lattice's sheets still stand in for them there); a road laid cell by cell through a
+  standing forest felling its trees, as a network's road does by its outline (#57).
 - **The shade in tiles, what is left** (2026-11-07) — the trees' `Baked` shadow is a look
   decision (`NoShadow` on the demo's trees is the other); a tile fades not, and overwrites the
   band's "before" where a band of the same frame overlaps it; the frame budget's `Coarse`
