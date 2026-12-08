@@ -71,7 +71,7 @@
 //
 // # Rules of the game
 //
-// A network's roads lie on the board by their outlines (the kind [Outline]), and a plan tells
+// A network's roads lie in the world by their outlines (the kind [Outline]), and a plan tells
 // what its road would come to lie over (site.Estimate.Over, the word [Over]): a game's rule
 // refuses a road through a building, or prices one through a wood.
 //

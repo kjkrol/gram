@@ -7,12 +7,11 @@ import (
 	"strconv"
 
 	"github.com/kjkrol/aabbworld/geom"
-	"github.com/kjkrol/gram/plugins/board"
 	"github.com/kjkrol/gram/plugins/board/cell"
-	"github.com/kjkrol/gram/plugins/board/ground"
 	"github.com/kjkrol/gram/plugins/board/mapfile"
 	msite "github.com/kjkrol/gram/plugins/mosaic/site"
 	"github.com/kjkrol/gram/plugins/roads/site"
+	"github.com/kjkrol/gram/plugins/world/outline"
 )
 
 // The rules a road is laid by as a line of its own, metres.
@@ -40,21 +39,20 @@ type network struct {
 	roads    []mapfile.Road
 	size     geom.Vec
 	ground   func(geom.Vec) float32
-	// the outlines the roads lie on the board by, and how many edits they are of, -1 none yet
-	lots     []ground.Lot
+	// the outlines the roads lie in the world by, and how many edits they are of, -1 none yet
+	lots     []outline.Lot
 	outlined int
 }
 
-// Outline is the kind of the outlines a network's roads lie on the board by.
+// Outline is the kind of the outlines a network's roads lie in the world by.
 const Outline = "road"
 
-// outline has the roads lie on the board by their outlines as edits edits left them
-func (d *network) outline(brd *board.Plugin, edits int) {
+// outline has the roads lie in the world by their outlines as edits edits left them
+func (d *network) outline(w *outline.Register, edits int) {
 	if d.outlined == edits {
 		return
 	}
 	d.outlined = edits
-	w := brd.Write()
 	for _, l := range d.lots {
 		w.Lift(l)
 	}
@@ -64,20 +62,20 @@ func (d *network) outline(brd *board.Plugin, edits int) {
 		if levelOf(r.Tags) != 0 {
 			level = cell.OnDeck
 		}
-		d.lots = append(d.lots, w.Lay(ground.Outline{
-			Ring:  ground.Band(r.Path, d.wide(r.Highway, r.Tags)),
-			Level: level,
+		d.lots = append(d.lots, w.Lay(outline.Outline{
+			Ring:  outline.Band(r.Path, d.wide(r.Highway, r.Tags)),
+			Layer: uint8(level),
 			Kind:  Outline,
 		}))
 	}
 }
 
 // over are the kinds of what a road laid along a line, half either side of it, would come to
-// lie over on the board, the roads themselves left out
-func (d *network) over(brd *board.Plugin, line []geom.Vec, half float32) []string {
+// lie over, the roads themselves left out
+func (d *network) over(r *outline.Read, line []geom.Vec, half float32) []string {
 	var kinds []string
-	band := ground.Outline{Ring: ground.Band(line, half)}
-	brd.Read(0).Meeting(band, func(l ground.Laid) bool {
+	band := outline.Outline{Ring: outline.Band(line, half)}
+	r.Meeting(band, func(l outline.Laid) bool {
 		if l.Kind != Outline && !slices.Contains(kinds, l.Kind) {
 			kinds = append(kinds, l.Kind)
 		}

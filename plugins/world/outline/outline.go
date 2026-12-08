@@ -1,27 +1,26 @@
-package ground
+package outline
 
 import (
 	"math"
 
 	"github.com/kjkrol/aabbworld/geom"
-	"github.com/kjkrol/gram/plugins/board/cell"
 	"github.com/kjkrol/uid"
 )
 
-// Outline is what a thing takes of the board: the ring round it in the world's units, on which
-// level it lies, what kind of thing it is, by a name its plugin gave, and whose it is, the
-// zero id the map's own.
+// Outline is what a thing standing for good takes of the world: the ring round it in the world's
+// units, its layer, what kind of thing it is, by a name its plugin gave, and whose it is, the
+// zero id the map's own. Outlines of two layers never meet; what a layer is its user says.
 type Outline struct {
 	Ring  []geom.Vec
-	Level cell.Level
+	Layer uint8
 	Kind  string
 	Owner uid.UID64
 }
 
-// Lot names an outline laid on a board, the zero Lot none.
+// Lot names an outline laid in a register, the zero Lot none.
 type Lot uint64
 
-// Laid is an outline lying on a board and its name there.
+// Laid is an outline lying in a register and its name there.
 type Laid struct {
 	Lot Lot
 	Outline
@@ -54,10 +53,10 @@ func (o Outline) Holds(at geom.Vec) bool {
 	return in
 }
 
-// Meets reports whether two outlines of one level share any ground: their rings cross, or one
+// Meets reports whether two outlines of one layer share any ground: their rings cross, or one
 // lies within the other.
 func (o Outline) Meets(other Outline) bool {
-	if o.Level != other.Level || len(o.Ring) < 3 || len(other.Ring) < 3 {
+	if o.Layer != other.Layer || len(o.Ring) < 3 || len(other.Ring) < 3 {
 		return false
 	}
 	a, b := o.Box(), other.Box()

@@ -13,8 +13,8 @@ import (
 	"github.com/kjkrol/gram/internal/f32"
 	"github.com/kjkrol/gram/plugins/board"
 	"github.com/kjkrol/gram/plugins/board/cell"
-	bground "github.com/kjkrol/gram/plugins/board/ground"
 	"github.com/kjkrol/gram/plugins/world"
+	"github.com/kjkrol/gram/plugins/world/outline"
 )
 
 // Roof is the shape of the roof over a part's walls.
@@ -188,18 +188,18 @@ func (s Spec) of(r Row) standing {
 	return b
 }
 
-// Outline is the kind of the outlines buildings lie on the board by (board.Read.Lying).
+// Outline is the kind of the outlines buildings lie in the world by (world.Read.Outlines).
 const Outline = "building"
 
 // outline is the building's walls' ring on the ground
-func (b standing) outline() bground.Outline {
+func (b standing) outline() outline.Outline {
 	hx, hy := b.size.X/2, b.size.Y/2
 	ring := make([]geom.Vec, 0, 4)
 	for _, c := range [4][2]float32{{-hx, -hy}, {hx, -hy}, {hx, hy}, {-hx, hy}} {
 		ring = append(ring, geom.NewVec(b.mid.X+c[0]*b.dir.X-c[1]*b.dir.Y,
 			b.mid.Y+c[0]*b.dir.Y+c[1]*b.dir.X))
 	}
-	return bground.Outline{Ring: ring, Kind: Outline}
+	return outline.Outline{Ring: ring, Kind: Outline}
 }
 
 // Wash is a colour a kind's buildings are washed in and the share of them washed in it.

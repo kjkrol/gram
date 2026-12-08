@@ -22,11 +22,11 @@ import (
 	"github.com/kjkrol/gram/plugins/board"
 	"github.com/kjkrol/gram/plugins/board/cell"
 	"github.com/kjkrol/gram/plugins/board/grid"
-	"github.com/kjkrol/gram/plugins/board/ground"
 	"github.com/kjkrol/gram/plugins/buildings"
 	"github.com/kjkrol/gram/plugins/cameras/cameratest"
 	"github.com/kjkrol/gram/plugins/motion"
 	"github.com/kjkrol/gram/plugins/world"
+	"github.com/kjkrol/gram/plugins/world/outline"
 	"github.com/kjkrol/gram/plugins/world/sector"
 )
 
@@ -251,7 +251,8 @@ func TestResources_TheBuildingsStandingComeBackWithALoad(t *testing.T) {
 
 func (g *town) lying(x, y float32) int {
 	n := 0
-	g.b.Read(0).Lying(geom.NewVec(x, y), cell.OnGround, func(l ground.Laid) bool {
+	outlines := g.b.Read(0).World().Read(0).Outlines()
+	outlines.At(geom.NewVec(x, y), uint8(cell.OnGround), func(l outline.Laid) bool {
 		if l.Kind == buildings.Outline {
 			n++
 		}
