@@ -10,7 +10,7 @@ require (
 	github.com/gogpu/wgpu v0.34.15
 	github.com/kjkrol/aabbworld v1.21.2
 	github.com/kjkrol/ceremony v0.3.3
-	github.com/kjkrol/goke/v3 v3.6.1
+	github.com/kjkrol/goke/v3 v3.7.0
 	github.com/kjkrol/hpastar v1.6.1
 	github.com/kjkrol/mosaic v0.1.0
 	github.com/kjkrol/uid v1.3.0
