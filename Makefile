@@ -11,7 +11,7 @@ DIRTY       := $(shell git diff --quiet || echo "-dirty")
 RESULT_FILE := bench_results/bench_$(COMMIT_DATE)_$(COMMIT_HASH)$(DIRTY).txt
 BENCH_COUNT ?= 5
 
-.PHONY: all demo-start-minimal demo-start-scenes demo-start-split-screen demo-look-animation demo-look-material demo-look-sky demo-look-light demo-look-ground level-look-ground demo-rules-dialog demo-rules-effect demo-rules-guard demo-rules-mechanisms demo-rules-vision demo-board-atlas demo-board-custom-map demo-board-mine demo-board-roads demo-board-streets level-board-streets demo-board-buildings demo-board-forest-army demo-navigation-hex demo-navigation-spawn demo-navigation-square demo-motion-bullet demo-motion-collision demo-motion-expanse demo-motion-platformer deps tidy build test bench bench-save clean
+.PHONY: all demo-start-minimal demo-start-scenes demo-start-split-screen demo-look-animation demo-look-material demo-look-sky demo-look-light demo-look-ground level-look-ground demo-rules-dialog demo-rules-effect demo-rules-guard demo-rules-mechanisms demo-rules-vision demo-board-atlas demo-board-custom-map demo-board-mine demo-board-roads demo-board-streets level-board-streets demo-board-streets-square demo-board-streets-hex demo-board-buildings demo-board-forest-army demo-navigation-hex demo-navigation-spawn demo-navigation-square demo-motion-bullet demo-motion-collision demo-motion-expanse demo-motion-platformer deps tidy build test bench bench-save clean
 
 all: demo-motion-collision
 
@@ -63,6 +63,12 @@ demo-board-mine: deps
 	$(GO) run ./examples/board/mine
 demo-board-roads: deps
 	$(GO) run ./examples/board/roads
+demo-board-streets-square: deps
+	$(GO) run ./examples/board/streets-square
+
+demo-board-streets-hex: deps
+	$(GO) run ./examples/board/streets-hex
+
 demo-board-streets: deps level-board-streets
 	$(GO) run ./examples/board/streets
 

@@ -227,7 +227,8 @@ func (b *bands) paint(bed *msite.Bed, quad func(c color.RGBA, p, q, r, s geom.Ve
 			if whole {
 				piece(0, l)
 			} else {
-				for n := float32(math.Floor(float64(along / paintEvery))); n*paintEvery < along+l; n++ {
+				n := float32(math.Floor(float64(along / paintEvery)))
+				for ; n*paintEvery < along+l; n++ {
 					from, to := max(n*paintEvery, along), min(n*paintEvery+paintDash, along+l)
 					if to > from {
 						piece(from-along, to-along)

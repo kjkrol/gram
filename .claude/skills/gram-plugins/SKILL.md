@@ -2056,6 +2056,18 @@ a level's board (`Map.Lay`), counts it (`CensusOf`) and bakes its ground into th
 - `Res.Orders` (roads confirmed, waiting for their step) and `Res.Receipts` (built, not read by
   the game yet) are saved with the settings; the hands are not: a load forgets a road in hand.
   The renderer draws the orders as waiting.
+- **Three ways a road lies, one plugin** (2026-12-08, the user's word: the old roads stay an
+  option): cell by cell through the cells' middles (a lattice, no `Config.Table`); a network of
+  lines over a mosaic's bands (`mapped`); a network of lines over a lattice (`lattice`, with
+  `Config.Table`). The two networks share `network` (features, roads, snapping, `fits`,
+  `estimate`) and differ by their `bed` alone (`edited`, `want`, `step`, `restored`): the
+  mosaic's bakes ground and retells cells, the lattice's sets `cell.Way` on the cells each
+  road's line runs through (sampled a quarter cell apart, linked along the line) and draws the
+  bands itself (`bands.go`, its own WGSL, `mosaic/site.OnGround` at height zero). A lattice's
+  road way is `Fade` 1: walked and priced (the passage hash ignores Fade) and drawn by neither
+  the board's tiles nor the painter, with no new field, which would refuse every earlier save
+  (goke's layouts). A unit still walks cell middles under the road, not its curve. No bridges
+  or tunnels there; over a relief the bands are not drawn to the ground yet.
 - **Over a level whose roads lie as bands** (2026-12-04): `Res.Edits` (`site.Edit`: a road
   laid along a line, or one razed between two meetings by its vertices) over the level's own
   features (`mosaic.Map.Features`); `site.Edited` replays them, taking back a point it gave a
