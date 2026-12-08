@@ -39,7 +39,7 @@ type network struct {
 	roads    []mapfile.Road
 	size     geom.Vec
 	ground   func(geom.Vec) float32
-	// the outlines the roads lie on the board by, and how many edits they are of, -1 none yet
+	// the outlines the roads lie in the world by, and how many edits they are of, -1 none yet
 	lots     []outline.Lot
 	outlined int
 }

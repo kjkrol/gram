@@ -188,7 +188,7 @@ func (s Spec) of(r Row) standing {
 	return b
 }
 
-// Outline is the kind of the outlines buildings lie on the board by (board.Read.Lying).
+// Outline is the kind of the outlines buildings lie in the world by (world.Read.Outlines).
 const Outline = "building"
 
 // outline is the building's walls' ring on the ground

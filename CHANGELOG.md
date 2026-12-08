@@ -3,21 +3,22 @@
 ## Unreleased
 
 **Added**
-- **What lies on the board, by its outline** (`board`, `board/ground`): a plugin lays a
-  `ground.Outline` (a ring, a level, a kind it named with `Write.OutlineKind`, an owner) with
-  `Write.Lay` and takes it off with `Lift`; anyone asks what lies at a place (`Read.Lying`) or
-  what a ring would lie over (`Read.Meeting`), and reads `Read.Outlined(sector)` to know when a
+- **What stands in the world for good, by its outline** (`world`, the new `world/outline`): a
+  plugin lays an `outline.Outline` (a ring, a layer, a kind it named with `Register.Kind`, an
+  owner) in the world's register (`world.Write.Outlines`: `Lay`, `Lift`); anyone asks what lies
+  at a place (`world.Read.Outlines`: `At`) or what a ring would lie over (`Meeting`), whether
+  its entity stands there or is folded away, and reads `Changed(sector)` to know when a
   sector's changed. The outlines are kept by the world's sectors and worked out of what each
-  plugin keeps, laid again after a load. `ground.Band` is the ring round a line;
-  `world.Read.SectorsOver` the sectors a box covers.
-- `roads`: a network's roads lie on the board by their outlines (`roads.Outline`); a plan tells
+  plugin keeps, laid again after a load. `outline.Band` is the ring round a line;
+  `world.Read.LevelOver` the level of what stands for good over a box, an outline's among them.
+- `roads`: a network's roads lie in the world by their outlines (`roads.Outline`); a plan tells
   the kinds of what its road would lie over (`site.Estimate.Over`), the word `roads.Over(kind)`
   letting a rule refuse it or price it.
-- `buildings`: a building standing lies on the board by its walls' outline
+- `buildings`: a building standing lies in the world by its walls' outline
   (`buildings.Outline`).
 
 **Changed**
-- `forest`: a tree grows where nothing lies on the board within half its crown, near and far
+- `forest`: a tree grows where nothing lies by its outline within half its crown, near and far
   off, and a tree standing goes as something comes to lie there: the forest has a pass of its
   own now (`Plugin.RunPlan`), which a game runs after the board's.
 

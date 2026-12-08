@@ -54,7 +54,7 @@ type Plugin struct {
 	opened       command.Queue[OpenRooms]
 	openedBehind command.Queue[OpenRoomsBehind]
 	kept         *plugin.Kept[Resources]
-	// the outlines the buildings standing lie on the board by
+	// the outlines the buildings standing lie in the world by
 	lots []outline.Lot
 }
 
