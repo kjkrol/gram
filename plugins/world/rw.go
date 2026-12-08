@@ -551,3 +551,9 @@ func (w *Write) GiveWay(on bool) { w.p.Res.Settings.Covers = !on }
 // GiveWayRiding has what gives way do so before a camera riding a unit too, or stand whole
 // there (GiveWayRiding, Settings.GivesWayRiding).
 func (w *Write) GiveWayRiding(on bool) { w.p.Res.Settings.GivesWayRiding = on }
+
+// SectorsOver appends to dst each sector a box covers, once, with the part of the box within
+// it; in a world of no sectors, the one sector 0 with the box whole.
+func (r *Read) SectorsOver(box geom.AABB, dst []sector.Part) []sector.Part {
+	return r.p.module.sectors.cover(box, dst)
+}
