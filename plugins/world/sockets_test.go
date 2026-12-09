@@ -60,6 +60,7 @@ func newStreet(t *testing.T) *street {
 			outlines.Kind(woodKind)
 			outlines.SocketKind(doorSocket)
 			outlines.Fits(doorSocket, roadKind)
+			outlines.Bars(doorSocket, woodKind)
 			s.lay()
 			// a wood before the second house's door, which fits no door
 			outlines.Lay(outline.Outline{Kind: woodKind, Ring: []geom.Vec{
@@ -78,6 +79,16 @@ func newStreet(t *testing.T) *street {
 					Name: "parted",
 					When: cond.Self.If(cond.Always),
 					Then: act.Self.Do(heard{Rule: "parted"}),
+				},
+				act.Branch[world.Barred]{
+					Name: "barred",
+					When: cond.Self.If(cond.Always),
+					Then: act.Self.Do(heard{Rule: "barred"}),
+				},
+				act.Branch[world.Cleared]{
+					Name: "cleared",
+					When: cond.Self.If(cond.Always),
+					Then: act.Self.Do(heard{Rule: "cleared"}),
 				})
 		}).
 		Kinds(func() {
@@ -160,5 +171,27 @@ func TestSockets_AnEntityIsToldOnceAsWhatFitsItsSocketComesToLieBeforeItAndGoes(
 	loaded.w.Write().Outlines().Lift(loaded.road)
 	if got := loaded.run(2); len(got) != 1 || got[0] != "parted" {
 		t.Fatalf("the street gone in a game loaded, the houses heard %v, want one parted", got)
+	}
+}
+
+func TestSockets_AnEntityIsToldOnceAsWhatBarsItsSocketComesToLieOnItsThresholdAndGoes(t *testing.T) {
+	s := newStreet(t)
+	if err := s.eng.Init(); err != nil {
+		t.Fatalf("Init: %v", err)
+	}
+	s.run(4)
+	// a wood grown up to the second house's door
+	wood := s.w.Write().Outlines().Lay(outline.Outline{Kind: woodKind, Ring: []geom.Vec{
+		geom.NewVec(640, 301), geom.NewVec(660, 301), geom.NewVec(660, 309),
+		geom.NewVec(640, 309)}})
+	if got := s.run(2); len(got) != 1 || got[0] != "barred" {
+		t.Fatalf("a wood on a door's threshold, the houses heard %v, want one barred", got)
+	}
+	if got := s.run(4); len(got) != 0 {
+		t.Fatalf("nothing changing, the houses heard %v", got)
+	}
+	s.w.Write().Outlines().Lift(wood)
+	if got := s.run(2); len(got) != 1 || got[0] != "cleared" {
+		t.Fatalf("the wood gone, the houses heard %v, want one cleared", got)
 	}
 }
