@@ -308,3 +308,13 @@ fn framed(along: f32, up: f32, wide: f32, bay: f32, storey: f32, eaves: f32, doo
     return abs(along - mid) < half + frame && fract(y) > U.SolidPane.y - 0.06 &&
         fract(y) < U.SolidPane.z + 0.06;
 }
+
+// givenWay reports whether what lies at depth at the target's pixel px gives way, within the
+// rectangle of the target the uncovered lie in (U.SolidUncoveredIn)
+fn givenWay(px: vec2<f32>, depth: f32) -> bool {
+    if U.SolidUncovering < 0.5 || px.x < U.SolidUncoveredIn.x || px.y < U.SolidUncoveredIn.y ||
+        px.x > U.SolidUncoveredIn.z || px.y > U.SolidUncoveredIn.w {
+        return false;
+    }
+    return givesWayAt(px, depth);
+}

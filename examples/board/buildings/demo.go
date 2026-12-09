@@ -138,7 +138,9 @@ func (a *arena) makePlugins(w *world.Plugin) {
 		WithCollision(a.collision)
 	a.topography = topography.NewPlugin(a.world, a.board, a.light, topography.Config{})
 	a.interiors = interiors.NewPlugin(a.world, a.board)
-	a.buildings = buildings.NewPlugin(a.world, a.board).WithRooms(a.interiors)
+	a.buildings = buildings.NewPlugin(a.world, a.board).
+		WithRooms(a.interiors).
+		WithCollision(a.collision)
 	a.selection = selection.NewPlugin(a.world)
 	a.driving = driving.NewPlugin(a.world, a.motion, a.selection).WithGround(a.board)
 	a.cameras = cameras.NewPlugin(a.world, cameras.Config{
