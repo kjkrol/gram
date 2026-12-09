@@ -75,7 +75,8 @@ fn fs_main(s: Leaf) -> @location(0) vec4<f32> {
     let outside = U.Ambience + U.LightColor * (diffuse + bounce) * U.LightStrength * s.lit.w;
     // the room's own light, as its walls take it (interior.wgsl)
     let dusk = 1.0 - smoothstep(0.08, 0.2, dot(U.Ambience, vec3<f32>(0.3, 0.59, 0.11)));
-    let room = U.Ambience * U.SolidIndoor.x + U.SolidLamp * s.size.w * dusk +
+    // by its wall, far from the plafond: what of the lamp's light is thrown round, and a little
+    let room = U.Ambience * U.SolidIndoor.x + U.SolidLamp * s.size.w * dusk * 0.6 +
         U.LightColor * U.LightStrength * U.SolidIndoor.y * max(sun.z, 0.0);
     rgb = rgb * (mix(outside, room, inner) + s.lit.rgb);
     if U.SolidHaze.x > 0.0 {

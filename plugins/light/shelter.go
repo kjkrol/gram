@@ -10,13 +10,16 @@ import (
 // Shelter is a roof over part of the world, a knob of the entity standing for it, its floor as
 // high as the entity's world.Z: what of the sky's light gets under it, Sky of the sky's and Bounce
 // of the distant light's thrown round from where it falls in, its own Lamp's light, burning as
-// the sky's goes or ByDay too, and its first Open Openings, by which the distant light gets in.
+// the sky's goes or ByDay too, hung at LampAt, LampOver above the floor (0: nowhere, its light
+// even), and its first Open Openings, by which the distant light gets in.
 type Shelter struct {
 	Openings    [MaxOpenings]Opening
 	Open        int
 	Sky, Bounce float32
 	Lamp        [3]float32
 	ByDay       bool
+	LampAt      geom.Vec
+	LampOver    float32
 }
 
 // MaxOpenings is how many openings a shelter keeps: its windows and its doors.
@@ -133,8 +136,10 @@ func (p *Plugin) shelter(b *render.Lights) {
 func (s *shelters) lay(row *render.Shelter, sh Shelter, floor float32) bool {
 	n := min(sh.Open, MaxOpenings)
 	same := row.Floor == floor && row.Sky == sh.Sky && row.Bounce == sh.Bounce &&
-		row.Lamp == render.Light(sh.Lamp) && row.ByDay == sh.ByDay && len(row.Openings) == n
+		row.Lamp == render.Light(sh.Lamp) && row.ByDay == sh.ByDay && len(row.Openings) == n &&
+		row.LampAt == [2]float32{sh.LampAt.X, sh.LampAt.Y} && row.LampOver == sh.LampOver
 	row.Floor, row.Sky, row.Bounce = floor, sh.Sky, sh.Bounce
+	row.LampAt, row.LampOver = [2]float32{sh.LampAt.X, sh.LampAt.Y}, sh.LampOver
 	row.Lamp, row.ByDay = render.Light(sh.Lamp), sh.ByDay
 	if len(row.Openings) != n {
 		row.Openings = append(row.Openings[:0], make([]render.Opening, n)...)

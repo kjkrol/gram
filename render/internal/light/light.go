@@ -33,14 +33,6 @@ type Illumination struct {
 	Shelter uint16
 }
 
-// Sheltered is i under the shelter s names (Shadowing.Shelter); i itself for none.
-func (i Illumination) Sheltered(s uint16) Illumination {
-	if s == 0 {
-		return i
-	}
-	return Illumination{Light: i.Lamps, Lamps: i.Lamps, Takes: TakesLamps, Shelter: s}
-}
-
 // Uniformer takes the uniforms of a frame by name.
 type Uniformer interface {
 	Uniform(name string, v ...float32)

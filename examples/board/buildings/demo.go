@@ -84,8 +84,8 @@ func main() {
 			"own code. The hero walks on WSAD, the camera over it (= and - or the wheel " +
 			"zoom, the cursor in a corner turns), and in by a house's door onto its level " +
 			"floor, dug into the slope uphill: the house gives way over the room it stands " +
-			"in, the sun falls in by the windows and the door, and the room's lamp burns " +
-			"from dusk. V rides the hero, behind him and in him: the camera stays out of the " +
+			"in, the sun falls in by the windows and the door, and the plafond on the " +
+			"room's ceiling burns from dusk, as the street lamps by the road do. V rides the hero, behind him and in him: the camera stays out of the " +
 			"walls, and in a house it sees the room from inside or, behind him, through the " +
 			"house opened round him. Near, the buildings stand whole, their windows lit as " +
 			"the sun goes down and their shadows swinging round; zoomed out to the whole " +
@@ -210,7 +210,7 @@ func (a *arena) defineFigures() {
 	a.board.Surfaces(surface{})
 	// the doors' role before the hero's rules, which name it
 	a.buildings.Figures(homes{})
-	a.board.Figures(village{}, hero{})
+	a.board.Figures(village{}, hero{}, lantern{})
 }
 
 func (a *arena) spawn() error {
@@ -231,6 +231,7 @@ func (a *arena) spawn() error {
 	})
 	return errors.Join(
 		board.Spawn[villageRow](level, nil),
+		board.Spawn[lanternRow](level, nil),
 		board.Spawn[heroRow](level, board.Sides{
 			PlayerSide: {players.Give{To: a.player.ID}, selection.Allow{}},
 		}),

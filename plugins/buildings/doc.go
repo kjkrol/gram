@@ -29,7 +29,8 @@
 // ground uphill, the ground cut where it rises into it, on a plinth downhill; the storeys are
 // counted from it. Its handle is a room of the interiors plugin (interiors.Room) under a
 // light.Shelter: the sun gets in by the windows of its storey where the ground outside lies under
-// their sills and by its door, its lamp burning from dusk; [Plugin.WithRooms] takes the keeper of
+// their sills and by its door, its lamp, a plafond in the middle of its ceiling, burning from
+// dusk; [Plugin.WithRooms] takes the keeper of
 // the rooms, so a room an uncovered entity stands in opens before the cameras the [Settings] say
 // and its lamp burns as its shelter says.
 //

@@ -351,6 +351,13 @@ Madeira at 100 m a cell, gram's own examples till v0.22.0.
 - The bake: nothing over a hex relief or without a sun; level ground is baked only while a
   `Baked` block stands, which gives a flat board its towers' and bridges' shadows; a bake asked
   before the frame holds the heights plans the whole anew.
+- A picture's lamps are a grid over what its camera sees (`render/internal/light/grid.go`: 64
+  by 64 cells a power of two wide, six lamps a cell, the weakest giving way), in the frame's
+  image `Lights` over the shelters' rows; laid anew only as the window crosses a cell or a lamp
+  changes. A frame's images are full at nine, hence one texture for the lamps and the shelters.
+  `lampLightAt` counts every lamp, `lampLightUnder` those under one shelter (the figures under
+  a roof), `lampLightIndoors` those under any (a room's walls, which know no row of their
+  own). A lamp `AtDusk` is dimmed on the CPU before the grid is laid.
 - "Shadows follow the frame budget" (`AdaptShadows`) makes the light a `cameras.Lever`: as the
   rate falls it drops the lamps' shadows first, then bakes coarse; back the other way.
 - The blocks go a set a sector (`Lights.Casts`, `d/shade`, 2026-11-07), each with a running hash

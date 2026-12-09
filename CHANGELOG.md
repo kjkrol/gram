@@ -27,13 +27,29 @@
   step (`collision.Walled`); `buildings.Plugin.WithCollision` gives the leaves of the doors
   swung off their walls, so a leaf pushes whoever stands in its swing out of its way and stops
   whoever walks into it.
+- **Any number of lamps light a picture** (`light`, `render`): every lamp reaching what a
+  camera sees, `light.MaxLamps` (1024) at most and `MaxLampsAt` (6) one place, where the eight
+  nearest the camera did; a lamp's shadow is still cast by the nearest alone (`LampShadows`).
+- **A lamp shines within a cone** (`light.Source.Way`, `Spread`): a street lamp's light falls
+  from under its shade, none of it going up; `Source.Raised` hangs it over its entity's
+  middle, `Source.AtDusk` has it burn as the sky's light goes, as a lit window does.
+- **A shelter's lamp hangs somewhere** (`light.Shelter.LampAt`, `LampOver`): what stands under
+  the shelter is lit from there, brightest under it. A room of `buildings` has a plafond in
+  the middle of its ceiling, its floor and walls lit from it.
 - `render.Instances.Patch`: a few of the instances kept changed in place, between frames.
 - `buildings.Stateful`: a game's buildings with effects of their own.
 - `examples/board/buildings`: the doors hang shut; the hero come up to one swings it open
   with Space and shut again, a label saying so; a cottage whose door a shed stands before
   stays shut.
+- `examples/board/buildings`: street lamps on the verges light the road from dusk.
 
 **Changed**
+- `light`: a lamp burning in the open lights nothing under a shelter and no room of
+  `buildings`, where the lamps burning under a shelter alone do: a street lamp shines through
+  no wall. `render.Frame.LitUnder` replaces `Illumination.Sheltered`.
+- `render`: the frame's image `Shelters` is `Lights`, the picture's lamps over the shelters'
+  rows; the uniforms `LampCount` and `Lamp0At`..`Lamp7Color` are gone, `LampGrid` in their
+  place (`lampLightAt` reads as before).
 - `buildings`: a wall another building stands against takes no windows, outside, from inside
   its room and for the sun getting in; far off, at the strategic scale, a building keeps its
   windows and its door, painted flat, a pixel spanning a window taking the wall's share of
