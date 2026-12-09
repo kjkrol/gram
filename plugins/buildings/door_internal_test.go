@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kjkrol/aabbworld/collide"
 	"github.com/kjkrol/aabbworld/geom"
 	"github.com/kjkrol/ceremony"
 	"github.com/kjkrol/ceremony/act"
@@ -15,9 +16,11 @@ import (
 	"github.com/kjkrol/gram/game"
 	"github.com/kjkrol/gram/game/stage"
 	"github.com/kjkrol/gram/internal/engine"
+	"github.com/kjkrol/gram/internal/f32"
 	"github.com/kjkrol/gram/plugins/board"
 	"github.com/kjkrol/gram/plugins/board/cell"
 	"github.com/kjkrol/gram/plugins/board/grid"
+	"github.com/kjkrol/gram/plugins/collision"
 	"github.com/kjkrol/gram/plugins/world"
 	"github.com/kjkrol/gram/plugins/world/outline"
 )
@@ -200,6 +203,21 @@ func TestDoor_IsToldOfItsSocketAndHangsShutWhereItIsBarredOrItsLeafSays(t *testi
 	if !leads(3) || leads(11) || p.turn[cellAt(brd, 11)] != 0 {
 		t.Fatalf("the doors lead out: %v, %v; want the barred one's swung shut", leads(3),
 			leads(11))
+	}
+	// the open door's leaf stands out of its wall, a wall to a body, told once to a box over
+	// several of the buckets it lies in; the shut one's is none
+	open, barred := p.leaves.walls[cellAt(brd, 3)], p.leaves.walls[cellAt(brd, 11)]
+	if barred.wall.Half != 0 || open.wall.Half == 0 ||
+		f32.Abs(open.wall.A.X-open.wall.B.X) > 1e-3 || open.wall.A.Y == open.wall.B.Y {
+		t.Fatalf("the leaves stand as walls %v and %v, want the open one's square to its wall "+
+			"and none of the shut one's", open.wall, barred.wall)
+	}
+	told := 0
+	p.leaves.Walls(0, collision.Everywhere,
+		geom.NewAABBAt(open.wall.A.Sub(geom.NewVec(600, 600)), 1200, 1200),
+		func(collide.FieldWall) bool { told++; return true })
+	if told != 1 {
+		t.Fatalf("a box over every bucket is told %d leaves, want the open one once", told)
 	}
 	w.Write().Outlines().Lift(shed)
 	if got := run(2); len(got) != 1 || got[0] != "cleared" {

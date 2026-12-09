@@ -83,6 +83,10 @@ func NewInstances(data []float32) *Instances { return &Instances{i: gpu.NewInsta
 // Release frees the instances on the GPU.
 func (x *Instances) Release() { x.i.Release() }
 
+// Patch writes floats over those kept from the float at on: a few instances changed with no
+// keeping anew. Call it between frames, as a plugin's swap is.
+func (x *Instances) Patch(at int, floats []float32) { x.i.Patch(at, floats) }
+
 // PackInstances keeps the instances of every block's groups, floats each, a block after
 // another and a block's groups in the order of their keys, and says where each group lies.
 func PackInstances(floats int, blocks ...map[int][]float32) (*Instances,

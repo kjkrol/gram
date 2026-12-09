@@ -140,13 +140,19 @@ Madeira at 100 m a cell, gram's own examples till v0.22.0.
   (`Turn`, 0 shut to 1); the `doors` system swings it shut where `Leaf.Shut` or `Joint.Barred`
   and, as it passes half open, takes the link out of the room's door cell or puts it back and
   shuts or opens the shelter's first opening (the door is laid first so it is always kept).
-  The leaf is six more vertices of the body's part, swung out on its jamb (the user's word,
-  2026-12-09: a door opens physically, animated, outward, so "barred" means no room to
-  swing); its turn rides in the door's height given the shaders (`turnStep`), the interior
-  taking a height under zero while no sun gets in. The solids are laid anew every frame a door
-  swings (`Plugin.turn`, a cache by door cell): fine for a village, to be made a draw of its
-  own before thousands of doors swing at once. The demo's key is Space: E and Q turn the
-  camera. Water barring a door waits for
+  The leaf swings out on its jamb (the user's word, 2026-12-09: a door opens physically,
+  animated, outward, so "barred" means no room to swing) and is two things besides the
+  entity. To bodies a wall of the collision's field (`leaves`, a `collision.Walled` given by
+  `WithCollision`: aabbworld's `collide.FieldWall`, a segment at any angle, so the door always
+  wins and a body in its swing is pushed ahead of it; the leaf stopping on a body or pushed by
+  one was weighed and dropped, the user's word; kept in buckets so a body asks only the leaves
+  near it; rebuilt from the hinges after a load). To the eye a draw of its own (`leaf.wgsl`,
+  twelve floats a door, gathered a frame from the rooms of the sectors drawn near, the turn
+  of those swinging from the frame's copy of `Plugin.swinging`): the user's word, 2026-12-09,
+  a swing must not lay the buildings anew. The solids know only shut or open (`openStep` over
+  the door's height, the inside's height under zero), changed as the door passes half open by
+  patching the one house's floats in place at the swap (`render.Instances.Patch`,
+  `stock.hang`), never a relay. The demo's key is Space: E and Q turn the camera. Water barring a door waits for
   Madeira. A door one side only: two sockets come with doors between rooms.
 - **A wall built against another building is blind** (2026-12-09, the user's word): its
   middle a little out lying in another building's outline (`Plugin.blind`, a bit a wall, given

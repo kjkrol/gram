@@ -16,6 +16,7 @@ import (
 	"github.com/kjkrol/gram/plugins/atmosphere/air"
 	"github.com/kjkrol/gram/plugins/board"
 	"github.com/kjkrol/gram/plugins/board/cell"
+	"github.com/kjkrol/gram/plugins/collision"
 	"github.com/kjkrol/gram/plugins/interiors"
 	"github.com/kjkrol/gram/plugins/world"
 	"github.com/kjkrol/gram/plugins/world/outline"
@@ -60,6 +61,10 @@ type Plugin struct {
 	// derived of the doors' entities each step: how far open the door of the room's cell has
 	// swung, 0 shut to 1
 	turn map[cell.ID]float32
+	// those of them neither shut nor open, for the frame's leaves
+	swinging map[cell.ID]float32
+	// the leaves swung off their walls, as bodies are pushed out of them
+	leaves *leaves
 }
 
 // Resources is the state of buildings, saved with the game whole: the buildings standing, by
@@ -96,7 +101,9 @@ func NewPlugin(w *world.Plugin, brd *board.Plugin) *Plugin {
 			"on a ground in relief")
 	}
 	p := &Plugin{worldPlugin: w, board: brd, Res: Resources{Stood: map[int][]Stood{}},
-		turn: map[cell.ID]float32{}}
+		turn: map[cell.ID]float32{}, swinging: map[cell.ID]float32{}}
+	p.leaves = &leaves{span: 4 * brd.Read(0).Board().Grid.CellSpan(),
+		walls: map[cell.ID]leafWall{}, at: map[[2]int32][]cell.ID{}}
 	p.kept = plugin.Keep(&p.Res)
 	p.types.p, p.read.p, p.write.p = p, p, p
 	p.cage.stale = true
@@ -116,6 +123,12 @@ func NewPlugin(w *world.Plugin, brd *board.Plugin) *Plugin {
 // over a room an uncovered entity stands in gives way to it whole.
 func (p *Plugin) WithRooms(rooms *interiors.Plugin) *Plugin {
 	p.rooms = rooms
+	return p
+}
+
+// WithCollision has c push bodies out of the leaves of the doors swung off their walls.
+func (p *Plugin) WithCollision(c *collision.Plugin) *Plugin {
+	c.WithWalls(p.leaves)
 	return p
 }
 
@@ -156,6 +169,8 @@ func (p *Plugin) Restore() {
 	}
 	p.solids.stale, p.cage.stale = true, true
 	clear(p.turn)
+	clear(p.swinging)
+	p.leaves.clear()
 	p.outlined()
 }
 

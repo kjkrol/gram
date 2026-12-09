@@ -92,11 +92,12 @@ func (t *Types) roomsOf(name string, spec Spec) {
 		reach = span / 2
 	}
 	kind.Define[doorRow](w.Kinds(), doorName(name), append(kind.Spec{
-		// as wide as the door and as far either side of it: whoever comes up to it, out or in
+		// three doors wide and two deep either side of it: whoever comes up to it, out or in,
+		// and whoever its leaf has pushed out of its way
 		comp.Load(func(r doorRow) world.Position {
 			along := geom.NewVec(f32.Abs(r.Out.Y), f32.Abs(r.Out.X))
-			half := geom.NewVec(along.X*door.Width/2+f32.Abs(r.Out.X)*door.Width,
-				along.Y*door.Width/2+f32.Abs(r.Out.Y)*door.Width)
+			half := geom.NewVec(along.X*1.5*door.Width+f32.Abs(r.Out.X)*2*door.Width,
+				along.Y*1.5*door.Width+f32.Abs(r.Out.Y)*2*door.Width)
 			return world.Position{AABB: plane.NewAABB(r.At.Sub(half), 2*half.X, 2*half.Y)}
 		}),
 		comp.Const(world.Velocity{}),
@@ -118,7 +119,8 @@ func (t *Types) roomsOf(name string, spec Spec) {
 		}),
 		comp.Const(Leaf{Shut: spec.Shut}),
 		comp.Load(func(r doorRow) hinge {
-			h := hinge{Cell: r.Cell, Way: r.Way, Tall: door.Height, Swing: spec.swing()}
+			h := hingeOf(r.At, r.Out, r.Floor, door.Width, spec.doorTall())
+			h.Cell, h.Way, h.Swing = r.Cell, r.Way, spec.swing()
 			if spec.Shut {
 				h.Shut = true
 			} else {
@@ -159,17 +161,22 @@ type house struct {
 	door   cell.ID
 	way    int
 	doorAt geom.Vec // the middle of the edge it opens across
+	out    geom.Vec // the way out by it
 	floor  float32
 }
 
 // opening is the door of h of a building of spec, as the shaders take it: its middle, half its
 // width and its height
 func (h house) opening(spec Spec) [4]float32 {
-	tall := spec.Door.Height
-	if tall <= 0 || tall > spec.Storey {
-		tall = spec.Storey
+	return [4]float32{h.doorAt.X, h.doorAt.Y, spec.Door.Width / 2, spec.doorTall()}
+}
+
+// doorTall is how tall the door of a building of the kind is: a storey where it says none
+func (s Spec) doorTall() float32 {
+	if tall := s.Door.Height; tall > 0 && tall <= s.Storey {
+		return tall
 	}
-	return [4]float32{h.doorAt.X, h.doorAt.Y, spec.Door.Width / 2, tall}
+	return s.Storey
 }
 
 // houseOf is where the building of the kind spec on row stands its room on the ground ground
@@ -229,6 +236,7 @@ func (p *Plugin) houseOf(spec Spec, row Row, ground func(geom.Vec) float32) (hou
 	m := g.CellCenter(h.door)
 	dx, dy := g.Offset(h.way)
 	h.doorAt = geom.NewVec(m.X+float32(dx)*size/2, m.Y+float32(dy)*size/2)
+	h.out = geom.NewVec(float32(dx), float32(dy))
 	h.floor = ground(h.doorAt)
 	return h, nil
 }
@@ -308,19 +316,16 @@ func (s Spec) swing() float32 {
 	return float32(s.Swing.Seconds())
 }
 
-// turnOf is how far open the door of the house h has swung, as its kind starts it where no
-// step has hung it yet
-func (p *Plugin) turnOf(h *house) float32 {
+// shutOf reports whether the door of the house h hangs under half open, as its kind starts it
+// where no step has hung it yet
+func (p *Plugin) shutOf(h *house) bool {
 	if h == nil {
-		return 0
+		return false
 	}
 	if t, ok := p.turn[h.door]; ok {
-		return t
+		return t < 0.5
 	}
-	if h.spec.Shut {
-		return 0
-	}
-	return 1
+	return h.spec.Shut
 }
 
 func scaled(v geom.Vec, k float32) geom.Vec { return geom.NewVec(v.X*k, v.Y*k) }
@@ -361,7 +366,6 @@ func (p *Plugin) lay(name string, h house, ground func(geom.Vec) float32) {
 		lo = geom.NewVec(min(lo.X, m.X), min(lo.Y, m.Y))
 		hi = geom.NewVec(max(hi.X, m.X), max(hi.Y, m.Y))
 	}
-	dx, dy := g.Offset(h.way)
 	whole := houseRow{
 		At:      geom.NewVec(lo.X-half, lo.Y-half),
 		Size:    geom.NewVec(hi.X-lo.X+2*half, hi.Y-lo.Y+2*half),
@@ -370,7 +374,7 @@ func (p *Plugin) lay(name string, h house, ground func(geom.Vec) float32) {
 	}
 	pieces = append(pieces, kind.EntryOf(doorName(name), doorRow{
 		At:    h.doorAt,
-		Out:   geom.NewVec(float32(dx), float32(dy)),
+		Out:   h.out,
 		Floor: h.floor,
 		Cell:  h.door,
 		Way:   uint8(h.way),

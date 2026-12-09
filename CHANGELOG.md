@@ -23,6 +23,11 @@
   and no light gets in by it. It is a socket of the kind `buildings.Door` reaching
   `Spec.Reach` before it: another building on its threshold bars it, or ground further off its
   floor than `Spec.Step`, and a door barred swings shut whatever its leaf says.
+- `collision.Plugin.WithWalls`: walls besides the field's, standing or moving, asked anew each
+  step (`collision.Walled`); `buildings.Plugin.WithCollision` gives the leaves of the doors
+  swung off their walls, so a leaf pushes whoever stands in its swing out of its way and stops
+  whoever walks into it.
+- `render.Instances.Patch`: a few of the instances kept changed in place, between frames.
 - `buildings.Stateful`: a game's buildings with effects of their own.
 - `examples/board/buildings`: the doors hang shut; the hero come up to one swings it open
   with Space and shut again, a label saying so; a cottage whose door a shed stands before

@@ -44,7 +44,8 @@
 // Spec's Reach, a street by its outline, and
 // world.Barred as another building comes to stand on its threshold or the ground there lies
 // further over or under its floor than its Spec's Step. A door barred swings shut whatever its
-// leaf says.
+// leaf says. Given the collision ([Plugin.WithCollision]) a leaf swung off its wall is a wall
+// to a body: one in its way is pushed out of it as it swings, one walking into it stopped.
 //
 // # Holding the cameras
 //

@@ -223,6 +223,26 @@ type Instances struct {
 	data   []float32
 	buf    *wgpu.Buffer
 	floats int
+	// the floats changed since they went to the GPU, written there at the next draw
+	patches []patch
+}
+
+type patch struct {
+	at   int
+	data []float32
+}
+
+// Patch writes data over the floats kept from at on; call it between frames, as a swap is.
+func (x *Instances) Patch(at int, data []float32) {
+	if x.buf == nil {
+		if at >= 0 && at+len(data) <= len(x.data) {
+			copy(x.data[at:], data)
+		}
+		return
+	}
+	if at >= 0 && at+len(data) <= x.floats {
+		x.patches = append(x.patches, patch{at: at, data: append([]float32(nil), data...)})
+	}
 }
 
 // NewInstances keeps the instances of data, going to the GPU at their first draw.
@@ -232,6 +252,13 @@ func NewInstances(data []float32) *Instances {
 
 func (x *Instances) gpuBuffer(d *device) *wgpu.Buffer {
 	if x.buf != nil {
+		for _, p := range x.patches {
+			data := appendF32s(make([]byte, 0, 4*len(p.data)), p.data)
+			if err := d.queue.WriteBuffer(x.buf, uint64(4*p.at), data); err != nil {
+				panic(fmt.Errorf("gpu: patching a mesh's instances: %w", err))
+			}
+		}
+		x.patches = x.patches[:0]
 		return x.buf
 	}
 	data := appendF32s(make([]byte, 0, 4*len(x.data)), x.data)
