@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"image/color"
 	"math"
+	"time"
 
 	"github.com/kjkrol/aabbworld/geom"
 	"github.com/kjkrol/aabbworld/plane"
@@ -82,8 +83,10 @@ type Spec struct {
 	// Step is how far over or under its floor the ground before a house's door may lie without
 	// barring it, world units; zero, any.
 	Step float32
-	// Shut has a house's door hang shut till something opens it (Leaf).
-	Shut bool
+	// Shut has a house's door hang shut till something opens it (Leaf); Swing is how long it
+	// takes to swing open or shut, half a second where zero.
+	Shut  bool
+	Swing time.Duration
 	// Doorway is what the entity of a house's door carries besides: the roles it plays, told
 	// of its socket (world.Joined, world.Barred), a collider for whoever comes up to it.
 	Doorway kind.Spec
@@ -209,8 +212,9 @@ const Outline = "building"
 // it.
 const Door = "door"
 
-// Leaf is a house's door as it hangs, on the door's entity: shut, nobody passes it and no light
-// gets in by it. A door whose socket is barred (world.Barred) stays shut whatever it says.
+// Leaf is how a house's door is to hang, on the door's entity: it swings out to open and back
+// to shut, and shut nobody passes it and no light gets in by it. A door whose socket is barred
+// (world.Barred) swings shut whatever it says.
 type Leaf struct{ Shut bool }
 
 // Knob: an effect may turn it (effect.Knob).

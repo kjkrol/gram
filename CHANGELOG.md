@@ -18,14 +18,14 @@
   before every entity's socket, green where it is joined, red where barred.
 - **A house's door is an entity that hangs open or shut** (`buildings`): a piece of its house
   in its doorway carrying `buildings.Leaf`, a knob an effect turns, and what the kind's
-  `Spec.Doorway` says besides (roles, a collider); `Spec.Shut` starts it shut. Shut, nobody
-  passes it, no light gets in by it and its leaf is drawn in the wall, outside and in. It is a
-  socket of the kind `buildings.Door` reaching `Spec.Reach` before it: another building on its
-  threshold bars it, or ground further off its floor than `Spec.Step`, and a door barred stays
-  shut whatever its leaf says.
+  `Spec.Doorway` says besides (roles, a collider); `Spec.Shut` starts it shut. Its leaf swings
+  out on its jamb in `Spec.Swing`, half a second unless set: under half open nobody passes it
+  and no light gets in by it. It is a socket of the kind `buildings.Door` reaching
+  `Spec.Reach` before it: another building on its threshold bars it, or ground further off its
+  floor than `Spec.Step`, and a door barred swings shut whatever its leaf says.
 - `buildings.Stateful`: a game's buildings with effects of their own.
-- `examples/board/buildings`: the doors hang shut; the hero come up to one opens it with E and
-  shuts it again, a label saying so; a cottage whose door a shed stands before stays shut.
+- `examples/board/buildings`: the doors hang shut; the hero come up to one swings it open
+  with Space and shut again, a label saying so; a cottage whose door a shed stands before stays shut.
 
 **Changed**
 - `buildings`: a wall another building stands against takes no windows, outside, from inside

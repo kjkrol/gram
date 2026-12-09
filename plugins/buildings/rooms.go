@@ -118,7 +118,13 @@ func (t *Types) roomsOf(name string, spec Spec) {
 		}),
 		comp.Const(Leaf{Shut: spec.Shut}),
 		comp.Load(func(r doorRow) hinge {
-			return hinge{Cell: r.Cell, Way: r.Way, Tall: door.Height}
+			h := hinge{Cell: r.Cell, Way: r.Way, Tall: door.Height, Swing: spec.swing()}
+			if spec.Shut {
+				h.Shut = true
+			} else {
+				h.Turn = 1
+			}
+			return h
 		}),
 		comp.Const(light.Shadow{Cast: light.NoShadow}),
 		comp.Const(vision.Transparency{Value: 1}),
@@ -247,8 +253,11 @@ func openings(spec Spec, b standing, h house, ground func(geom.Vec) float32,
 		run = geom.NewVec(0, f32.Copysign(1, run.Y))
 	}
 	at := geom.NewVec(door[0], door[1])
-	room.Opens(light.Opening{A: at.Sub(scaled(run, door[2])), B: at.Add(scaled(run, door[2])),
-		Top: door[3]})
+	opening := light.Opening{A: at.Sub(scaled(run, door[2])), B: at.Add(scaled(run, door[2]))}
+	if !spec.Shut {
+		opening.Top = door[3]
+	}
+	room.Opens(opening)
 	if spec.Bay > 0 && !spec.Parts[0].Blind {
 		for k, w := range [4]struct {
 			mid, run, out geom.Vec
@@ -291,6 +300,29 @@ func byDoor(door [4]float32, mid, run, out geom.Vec, at, half, step float32) boo
 	return f32.Abs(at-(q.X*run.X+q.Y*run.Y))-half-door[2] < (1-paneWide)*step/2
 }
 
+// swing is how long a door of the kind takes to swing open or shut
+func (s Spec) swing() float32 {
+	if s.Swing <= 0 {
+		return 0.5
+	}
+	return float32(s.Swing.Seconds())
+}
+
+// turnOf is how far open the door of the house h has swung, as its kind starts it where no
+// step has hung it yet
+func (p *Plugin) turnOf(h *house) float32 {
+	if h == nil {
+		return 0
+	}
+	if t, ok := p.turn[h.door]; ok {
+		return t
+	}
+	if h.spec.Shut {
+		return 0
+	}
+	return 1
+}
+
 func scaled(v geom.Vec, k float32) geom.Vec { return geom.NewVec(v.X*k, v.Y*k) }
 
 // lay seeds the room h of the building of the kind name on the ground ground gives: a floor on
@@ -316,7 +348,7 @@ func (p *Plugin) lay(name string, h house, ground func(geom.Vec) float32) {
 				links |= 1 << way
 			}
 		}
-		if c == h.door {
+		if c == h.door && !h.spec.Shut {
 			links |= 1 << h.way
 		}
 		m := g.CellCenter(c)

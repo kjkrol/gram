@@ -90,8 +90,8 @@ func main() {
 			"house opened round him. Near, the buildings stand whole, their windows lit as " +
 			"the sun goes down and their shadows swinging round; zoomed out to the whole " +
 			"village they are bodies alone, their windows and doors painted flat, and no " +
-			"longer entities. A door hangs shut till the hero, come up to it, opens it with " +
-			"E, and shuts it again from either side; the cottage up the slope whose door a " +
+			"longer entities. A door hangs shut till the hero, come up to it, swings it open " +
+			"with Space, and shut again from either side; the cottage up the slope whose door a " +
 			"shed stands before stays shut. The sockets of the doors are shown on F10.",
 		ScreenWidth: ScreenWidth, ScreenHeight: ScreenHeight, Resizable: true,
 		TargetTPS: TPS,
@@ -192,14 +192,14 @@ func (a *arena) definePlayer() error {
 	)...)
 }
 
-// E has the hero reach for the door he stands at
+// Space has the hero reach for the door he stands at
 func (a *arena) defineCommands() {
 	reaching := a.world.Write().Effects().Named(ReachingEf)
 	a.world.Commands().Define(UseCmd, ceremony.Put(reaching).On(ceremony.Named(HeroName)))
 }
 
 func (a *arena) bindKeys() error {
-	return a.player.Bind(control.Give(control.KeyPress{Key: control.KeyE},
+	return a.player.Bind(control.Give(control.KeyPress{Key: control.KeySpace},
 		"Open, or shut, the door at hand", a.world.Commands().Named(UseCmd)))
 }
 

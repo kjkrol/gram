@@ -28,7 +28,7 @@ func TestLay_StandsABuildingOnItsLowestGroundItsStoreysOverItsHighest(t *testing
 		},
 	}
 	b := spec.of(Row{Mid: [2]float32{100, 50}, Size: [2]float32{40, 20}, Floors: 3})
-	whole := lay(nil, spec, b, slope, 0.5, true, nil, 0, false)
+	whole := lay(nil, spec, b, slope, 0.5, true, nil, 0, 0)
 	if len(whole) != 2*solidFloats {
 		t.Fatalf("%d floats of a body and a turret, want %d", len(whole), 2*solidFloats)
 	}
@@ -52,13 +52,13 @@ func TestLay_StandsABuildingOnItsLowestGroundItsStoreysOverItsHighest(t *testing
 		t.Errorf("the turret stands %v, want it a quarter of the length west, 6 over the "+
 			"walls, a pyramid 2 high and blind", turret)
 	}
-	coarse := lay(nil, spec, b, slope, 0.5, false, nil, 0, false)
+	coarse := lay(nil, spec, b, slope, 0.5, false, nil, 0, 0)
 	if len(coarse) != solidFloats || coarse[11] != whole[11] {
 		t.Errorf("far off %d floats, a bay of %v; want the body alone, with its windows' bay %v",
 			len(coarse), coarse[11], whole[11])
 	}
 	// the walls its width runs to first and its length runs to last stand against others
-	if shared := lay(nil, spec, b, slope, 0.5, true, nil, 0b1001, false); shared[11] !=
+	if shared := lay(nil, spec, b, slope, 0.5, true, nil, 0b1001, 0); shared[11] !=
 		whole[11]+9*blindStep || shared[solidFloats+11] != 0 {
 		t.Errorf("with two walls shared its body's bay is %v and its turret's %v; want %v "+
 			"and none", shared[11], shared[solidFloats+11], whole[11]+9*blindStep)

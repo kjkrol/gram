@@ -35,7 +35,7 @@ var yard = scale.Units(10)
 var doorstep = scale.Units(1)
 
 // a door swings as long, turned again only once it rests
-const swing = 300 * time.Millisecond
+const swing = 500 * time.Millisecond
 
 // a door swung open hangs open; one something stands before is barred
 func (homes) Effects(p *buildings.Plugin) {
@@ -92,6 +92,7 @@ func (homes) Define(p *buildings.Plugin) {
 		Reach:   yard,
 		Step:    doorstep,
 		Shut:    true,
+		Swing:   swing,
 		Doorway: door,
 	})
 	p.Types().Define(TownhouseKind, buildings.Spec{
@@ -107,6 +108,7 @@ func (homes) Define(p *buildings.Plugin) {
 		Reach:   yard,
 		Step:    doorstep,
 		Shut:    true,
+		Swing:   swing,
 		Doorway: door,
 	})
 	p.Types().Define(HallKind, buildings.Spec{
@@ -130,6 +132,7 @@ func (homes) Define(p *buildings.Plugin) {
 		Reach:   yard,
 		Step:    doorstep,
 		Shut:    true,
+		Swing:   swing,
 		Doorway: door,
 	})
 	p.Types().Define(ShedKind, buildings.Spec{

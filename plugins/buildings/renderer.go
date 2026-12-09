@@ -46,14 +46,15 @@ var (
 		solidUniforms).Instanced(6)
 )
 
-// a part's floats and its vertices: the two walls seen, two slopes and two ends, and far off
+// a part's floats and its vertices: the two walls seen, two slopes, two ends and its door's
+// leaf, and far off
 // the two walls and a lid; a room's floats; its faces before the reveals of its windows: its
 // floor, its four walls, its ceiling, the tops of its walls, their ends at its corners, the
 // reveals of its door, its threshold and the top of its wall cut low past it; and, bared, the
 // first three
 const (
 	solidFloats   = 28
-	solidVertices = 30
+	solidVertices = 36
 	farVertices   = 18
 	innerFloats   = 24
 	innerFaces    = 19
@@ -143,8 +144,8 @@ type laidRoom struct {
 	at     int
 	lamp   float32
 	parts  render.InstanceRange
-	// whether its door was laid shut
-	shut bool
+	// how far open its door was laid
+	turn float32
 }
 
 // rooms is a frame's rooms: those an uncovered entity stands in, by their place among the
@@ -192,7 +193,7 @@ func (r *solids) Publish() {
 	read := r.p.rooms.Read(0)
 	for k, room := range st.rooms {
 		id, ok := read.At(room.cell, RoomStorey)
-		if r.lampOf(id, ok) != room.lamp || r.p.shut[room.cell] != room.shut {
+		if r.lampOf(id, ok) != room.lamp || r.p.turn[room.cell] != room.turn {
 			r.stale = true
 		}
 		if ok && read.Bared(id) {
@@ -238,12 +239,12 @@ func (r *solids) lay() {
 			at := spec.of(b.Row)
 			first := len(fine[k]) / solidFloats
 			blind := r.p.blind(at)
-			shut := h != nil && r.p.shut[h.door]
-			fine[k] = lay(fine[k], spec, at, heights.At, seed, true, h, blind, shut)
-			coarse[k] = lay(coarse[k], spec, at, heights.At, seed, false, h, blind, shut)
+			turn := r.p.turnOf(h)
+			fine[k] = lay(fine[k], spec, at, heights.At, seed, true, h, blind, turn)
+			coarse[k] = lay(coarse[k], spec, at, heights.At, seed, false, h, blind, turn)
 			if h != nil {
-				room := laidRoom{sector: k, cell: h.door, shut: shut,
-					inner: inside(spec, at, *h, seed, blind, shut),
+				room := laidRoom{sector: k, cell: h.door, turn: turn,
+					inner: inside(spec, at, *h, seed, blind, turn < 0.5),
 					at:    len(insides[k]) / innerFloats,
 					parts: render.InstanceRange{First: first, Count: len(spec.Parts)}}
 				if bay := room.inner[13]; bay > 0 {
@@ -299,10 +300,17 @@ func (r *solids) Swap() {
 	r.shown, r.next = r.next, nil
 }
 
+// how far open a door has swung is given the shaders with its height, turnSteps steps of
+// turnStep each over it (solid.wgsl)
+const (
+	turnStep  = 4096
+	turnSteps = 100
+)
+
 // lay appends to dst the parts of the building b of spec standing on the ground at, as solidsOf
-// stands them, its body's door open or shut; whole, with its fine parts
+// stands them, its body's door swung turn open, 0 shut to 1; whole, with its fine parts
 func lay(dst []float32, spec Spec, b standing, at func(geom.Vec) float32, seed float32,
-	whole bool, h *house, blind uint8, shut bool) []float32 {
+	whole bool, h *house, blind uint8, turn float32) []float32 {
 	for k, s := range solidsOf(spec, b, at, h) {
 		part := spec.Parts[k]
 		if part.Fine && !whole {
@@ -319,9 +327,7 @@ func lay(dst []float32, spec Spec, b standing, at func(geom.Vec) float32, seed f
 		var door [4]float32
 		if h != nil && k == 0 {
 			door = h.opening(spec)
-			if shut {
-				door[3] = -door[3]
-			}
+			door[3] += turnStep * f32.Round(turn*turnSteps)
 		}
 		var dressed float32
 		if spec.Stone != (color.RGBA{}) {

@@ -11,13 +11,16 @@ import (
 	"github.com/kjkrol/uid"
 )
 
-// a door's place in its house and how it was last hung: the room's cell it opens off by which
-// of its links, how tall it is, and whether it is shut there
+// a door's place in its house and how it hangs: the room's cell it opens off by which of its
+// links, how tall it is, how many seconds it swings, how far open it has swung, 0 shut to 1,
+// and whether nobody passes it, as it is under half open
 type hinge struct {
-	Cell cell.ID
-	Way  uint8
-	Tall float32
-	Shut bool
+	Cell  cell.ID
+	Way   uint8
+	Tall  float32
+	Swing float32
+	Turn  float32
+	Shut  bool
 }
 
 // hangs every door as its Leaf and its socket say: shut, its room's cell no longer leads out by
@@ -47,7 +50,7 @@ func (s *doors) Init(si *goke.SysInit) {
 	s.turned, s.houses = map[cell.ID]hinge{}, map[uid.UID64]hinge{}
 }
 
-func (s *doors) Update(*goke.CmdBuf, time.Duration) {
+func (s *doors) Update(_ *goke.CmdBuf, d time.Duration) {
 	p := s.p
 	clear(s.turned)
 	clear(s.houses)
@@ -57,15 +60,19 @@ func (s *doors) Update(*goke.CmdBuf, time.Duration) {
 		joints, pieces := s.joint.Slice(cur), s.piece.Slice(cur)
 		for i := range hinges {
 			h := &hinges[i]
-			shut := leaves[i].Shut || joints[i].Barred
-			if was, known := p.shut[h.Cell]; !known || was != shut {
-				p.shut[h.Cell] = shut
+			step := float32(d.Seconds()) / h.Swing
+			if leaves[i].Shut || joints[i].Barred {
+				h.Turn = max(h.Turn-step, 0)
+			} else {
+				h.Turn = min(h.Turn+step, 1)
 			}
-			if shut == h.Shut {
-				continue
+			if was, known := p.turn[h.Cell]; !known || was != h.Turn {
+				p.turn[h.Cell] = h.Turn
 			}
-			h.Shut = shut
-			s.turned[h.Cell], s.houses[pieces[i].Whole] = *h, *h
+			if shut := h.Turn < 0.5; shut != h.Shut {
+				h.Shut = shut
+				s.turned[h.Cell], s.houses[pieces[i].Whole] = *h, *h
+			}
 		}
 	}
 	if len(s.turned) == 0 {
