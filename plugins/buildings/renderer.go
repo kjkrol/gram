@@ -286,7 +286,7 @@ func (r *solids) lay() {
 					room.lamp = 1
 				}
 				room.inner[15] = room.lamp
-			room.leaf[9] = room.lamp
+				room.leaf[9] = room.lamp
 				rooms = append(rooms, room)
 				insides[k] = append(insides[k], room.inner[:]...)
 			}
