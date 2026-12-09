@@ -61,3 +61,21 @@ func TestLamp_ShinesWithinItsConeAndUnderItsShelterAlone(t *testing.T) {
 		t.Error("a lamp under a shelter lights nothing under it")
 	}
 }
+
+func TestGrid_LeavesOutALampTooSmallToShowFromSoFar(t *testing.T) {
+	lamps := []Lamp{
+		{X: 500, Y: 500, Z: 5, Reach: 3, Color: Light{1, 1, 1}},
+		{X: 600, Y: 500, Z: 5, Reach: 40, Color: Light{1, 1, 1}},
+	}
+	var g Grid
+	// cells 32 wide: a lamp reaching 3 lights under a tenth of one
+	g.Lay(lamps, [4]float32{0, 0, 2000, 2000})
+	if len(g.Lamps) != 1 || g.Lamps[0].Reach != 40 {
+		t.Errorf("a grid of cells %v wide keeps %d lamps, want the one reaching 40 alone", g.Cell,
+			len(g.Lamps))
+	}
+	g.Lay(lamps, [4]float32{480, 480, 620, 620})
+	if len(g.Lamps) != 2 {
+		t.Errorf("a grid of cells %v wide keeps %d lamps, want both", g.Cell, len(g.Lamps))
+	}
+}

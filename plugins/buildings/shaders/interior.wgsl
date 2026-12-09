@@ -1,6 +1,6 @@
 // A building's room an instance, seen from inside: its floor and the inner faces of its walls, a
-// wall's thickness in from the building's, the two across it from the eye and, where the eye
-// stands in it or the room is open round it (U.SolidOpen), the two by the eye, and its ceiling
+// wall's thickness in from the building's, those showing the eye no outer face and, where the
+// eye stands in it or the room is open round it (U.SolidOpen), the others, and its ceiling
 // where the eye stands in it; the reveals of its door and of the windows of its storey through
 // the walls' thickness; open, the tops of its walls, those showing the eye their outer faces cut
 // low, and the ends of those standing over the low ones. Its openings left out, lit by the sun
@@ -103,7 +103,10 @@ fn vs_main(
         n = vec3<f32>(-w.out, 0.0);
         at = vec3<f32>(u * reach, p.z - a.z, w.wide);
         colour = vec4<f32>(inner, 1.0);
-        stands = first || open || eyeIn(a.xy, half, along, a.z, a.w);
+        // from outside too a wall stands that shows the eye no outer face: seen by a window of
+        // the next wall, it would open onto what stands behind it
+        stands = first || open || eyeIn(a.xy, half, along, a.z, a.w) ||
+            !shows(w, a.xy, a.z, a.w);
     } else if face == ceilingFace {
         p = vec3<f32>(a.xy + along * u * (half.x - thick) +
             side * (v0 * 2.0 - 1.0) * (half.y - thick), a.w);

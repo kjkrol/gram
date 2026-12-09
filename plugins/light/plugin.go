@@ -262,6 +262,7 @@ func (p *Plugin) refresh() {
 			p.lamps = append(p.lamps, lamp)
 		}
 	}
+	p.spill()
 }
 
 // shone is the distant light as its source scales it

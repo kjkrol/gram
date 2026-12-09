@@ -271,7 +271,8 @@ func openings(spec Spec, b standing, h house, ground func(geom.Vec) float32,
 		run = geom.NewVec(0, f32.Copysign(1, run.Y))
 	}
 	at := geom.NewVec(door[0], door[1])
-	opening := light.Opening{A: at.Sub(scaled(run, door[2])), B: at.Add(scaled(run, door[2]))}
+	opening := light.Opening{A: at.Sub(scaled(run, door[2])), B: at.Add(scaled(run, door[2]))}.
+		Facing(at.Sub(b.mid))
 	if !spec.Shut {
 		opening.Top = door[3]
 	}
@@ -300,7 +301,7 @@ func openings(spec Spec, b standing, h house, ground func(geom.Vec) float32,
 					continue
 				}
 				room.Opens(light.Opening{A: off(mid, w.run, w.out, -half, 0),
-					B: off(mid, w.run, w.out, half, 0), Bottom: sill, Top: head})
+					B: off(mid, w.run, w.out, half, 0), Bottom: sill, Top: head}.Facing(w.out))
 			}
 		}
 	}

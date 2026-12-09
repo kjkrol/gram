@@ -358,6 +358,12 @@ Madeira at 100 m a cell, gram's own examples till v0.22.0.
   `lampLightAt` counts every lamp, `lampLightUnder` those under one shelter (the figures under
   a roof), `lampLightIndoors` those under any (a room's walls, which know no row of their
   own). A lamp `AtDusk` is dimmed on the CPU before the grid is laid.
+- A shelter with a lamp spills it by every opening that lets through (`shelter.go`, `spill`): a
+  cone lamp of the open air in the opening, `AtDusk` whatever the shelter's `ByDay` (by day the
+  sun drowns it), so the ground, the walls and the figures outside take it with no shader's
+  help. The way out is the right of A to B: an opening made with `Facing`. A lamp reaching
+  under a quarter of a grid's cell is left out of the grid, or a town's windows seen from far
+  up would fill it.
 - "Shadows follow the frame budget" (`AdaptShadows`) makes the light a `cameras.Lever`: as the
   rate falls it drops the lamps' shadows first, then bakes coarse; back the other way.
 - The blocks go a set a sector (`Lights.Casts`, `d/shade`, 2026-11-07), each with a running hash
