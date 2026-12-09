@@ -32,11 +32,6 @@ func (d *darkening) Compose(f *render.Frame, _ camera.Camera) {
 	f.Uniform("LightStrength", 1)
 	f.Uniform("LightColor", 1, 1, 1)
 	f.Uniform("Ambience", 0, 0, 0)
-	if d.lamp {
-		f.Uniform("LampCount", 1)
-		f.Uniform("Lamp0At", 16, 16, 10, 100)
-		f.Uniform("Lamp0Color", 1, 1, 1)
-	}
 	f.GroundShade(render.GroundShade{Now: d.dark, Was: d.dark, Area: [4]float32{0, 0, 256, 256},
 		Span: 10, Band: 1, Mix: [render.ShadeBands]float32{1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
 			1, 1, 1}})
@@ -61,7 +56,13 @@ func TestRenderer_ShadesTheTilesAsTheFrameSaysWhereTheCellsTakeIt(t *testing.T) 
 	cam.SetViewport(256, 256)
 	draw := func(r *look.Renderer, lamp bool) []byte {
 		screen := render.NewImage(256, 256)
-		render.NewComposer(&darkening{dark, lamp}, r).DrawWorld(screen, cam)
+		c := render.NewComposer(&darkening{dark, lamp}, r)
+		if lamp {
+			lamps := &render.Lights{Lamps: []render.Lamp{{X: 16, Y: 16, Z: 10, Reach: 100,
+				Color: render.Light{1, 1, 1}}}}
+			c.Light(func() *render.Lights { return lamps })
+		}
+		c.DrawWorld(screen, cam)
 		pix := make([]byte, 4*256*256)
 		screen.ReadPixels(pix)
 		return pix

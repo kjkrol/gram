@@ -5,7 +5,8 @@
 // the walls' thickness; open, the tops of its walls, those showing the eye their outer faces cut
 // low, and the ends of those standing over the low ones. Its openings left out, lit by the sun
 // where it comes in by a window or the door (sunIn), by as much of the sky as gets in, by the
-// room's own lamp after dusk and by the frame's lamps.
+// room's own lamp after dusk, a plafond in the middle of its ceiling, and by the frame's lamps
+// burning indoors.
 
 struct Inner {
     @builtin(position) clip: vec4<f32>,
@@ -18,13 +19,18 @@ struct Inner {
     @location(5) @interpolate(flat) c: vec4<f32>,
     @location(6) @interpolate(flat) d: vec4<f32>,
     // its colour, and what it is: 0 the floor, 1 a wall's face with openings, 2 one without, 3
-    // a wall's section where it is cut, lit as the outside
+    // a wall's section where it is cut, lit as the outside, 4 the ceiling, its plafond on it
     @location(7) @interpolate(flat) colour: vec4<f32>,
     @location(8) @interpolate(flat) thick: f32,
 }
 
 // how much darker than the walls a room's ceiling is
 const ceilingShade = 0.9;
+// a room's plafond, in storeys: how far under the ceiling its light hangs (plafondOver of
+// rooms.go), its glass's radius and its rim's
+const plafondOver = 0.94;
+const plafondGlass = 0.085;
+const plafondRim = 0.1;
 
 // a room's faces, six vertices each: its floor, its four walls, its ceiling, the tops of its four
 // walls, the ends of its walls at its four corners, the reveals of its door, its threshold and the
@@ -102,7 +108,7 @@ fn vs_main(
         p = vec3<f32>(a.xy + along * u * (half.x - thick) +
             side * (v0 * 2.0 - 1.0) * (half.y - thick), a.w);
         n = vec3<f32>(0.0, 0.0, -1.0);
-        colour = vec4<f32>(inner * ceilingShade, 2.0);
+        colour = vec4<f32>(inner * ceilingShade, 4.0);
         stands = !open && eyeIn(a.xy, half, along, a.z, a.w);
     } else if face < endFaces {
         // open, the top of a wall, low where it shows the eye its outer face, up to its door there
@@ -328,17 +334,19 @@ fn fs_main(s: Inner) -> @location(0) vec4<f32> {
     let sun = lightWay();
     // its own lamp burns as the sky's light goes, as the windows glow
     let dusk = 1.0 - smoothstep(0.08, 0.2, dot(U.Ambience, vec3<f32>(0.3, 0.59, 0.11)));
-    let lamps = U.SolidLamp * s.d.w * dusk + lampLightAt(s.world);
+    let burns = U.SolidLamp * s.d.w * dusk;
+    let hung = vec3<f32>(s.a.xy, s.a.z + plafondOver * storey);
     var rgb = s.colour.rgb;
-    var light = lamps;
-    if s.colour.w > 2.5 {
+    var light = burns * hungLamp(s.world, s.normal, hung, plafondOver * storey);
+    if s.colour.w > 2.5 && s.colour.w < 3.5 {
         // a wall's section where it is cut: the plaster of its outside in the outside's light
         let off = s.world.xy - s.a.xy;
         let q = vec2<f32>(dot(off, s.b.zw), dot(off, vec2<f32>(-s.b.w, s.b.z))) / storey;
         rgb = plaster(rgb, q + vec2<f32>(0.0, 9.0), span);
-        light += U.Ambience + U.LightColor * U.LightStrength * max(dot(s.normal, sun), 0.0);
+        light += lampLightAt(s.world) + U.Ambience +
+            U.LightColor * U.LightStrength * max(dot(s.normal, sun), 0.0);
     } else {
-        light += U.Ambience * U.SolidIndoor.x;
+        light += lampLightIndoors(s.world) + U.Ambience * U.SolidIndoor.x;
         if sun.z > 0.0 {
             // what falls in thrown round the room, and the sun itself where it comes in
             light += U.LightColor * U.LightStrength * (U.SolidIndoor.y * sun.z +
@@ -352,6 +360,16 @@ fn fs_main(s: Inner) -> @location(0) vec4<f32> {
         }
     }
     rgb *= light;
+    if s.colour.w > 3.5 {
+        let r = distance(s.world.xy, s.a.xy) / storey;
+        if r < plafondGlass {
+            // its glass, milky, glowing as it burns, the brightest in its middle
+            let dome = 1.0 - 0.45 * r * r / (plafondGlass * plafondGlass);
+            rgb = vec3<f32>(0.9, 0.88, 0.82) * light + burns * 1.8 * dome;
+        } else if r < plafondRim {
+            rgb = vec3<f32>(0.42, 0.33, 0.2) * (light + burns * 0.6);
+        }
+    }
     if U.SolidHaze.x > 0.0 {
         rgb = mix(rgb, U.Fog, 1.0 - exp(-hazeDepth(s.world) / U.SolidHaze.x));
     }

@@ -1,9 +1,9 @@
 // The frame's light, in every shader: U.LightWay is the way towards the distant light,
 // U.LightStrength how much it lights a surface facing it square on, U.LightColor and
 // U.AmbientColor the colours of its light and of the ambient light, U.Ambience the light every
-// surface gets anyway; U.Lamp0At .. U.Lamp7At are where each lamp in the picture stands (x, y, z)
-// and how far it reaches (w), U.Lamp0Color .. U.Lamp7Color its light at full strength,
-// U.LampCount how many shine.
+// surface gets anyway; the Lights image holds the picture's lamps (render's light.Grid), a grid
+// of cells from U.LampGrid.xy, each U.LampGrid.z a side, naming the lamps that reach it, and
+// under them the shelters' rows.
 
 // shadowReach is how many times its caster's height a shadow reaches at most, whatever casts it
 // (light.ShadowReach).
@@ -14,63 +14,116 @@ fn lightWay() -> vec3<f32> {
     return U.LightWay / max(length(U.LightWay), 1e-6);
 }
 
-// lampAt is the lamp k's place and reach.
-fn lampAt(k: u32) -> vec4<f32> {
-    switch k {
-        case 0u: { return U.Lamp0At; }
-        case 1u: { return U.Lamp1At; }
-        case 2u: { return U.Lamp2At; }
-        case 3u: { return U.Lamp3At; }
-        case 4u: { return U.Lamp4At; }
-        case 5u: { return U.Lamp5At; }
-        case 6u: { return U.Lamp6At; }
-        default: { return U.Lamp7At; }
-    }
+const lampCells: i32 = 64;
+const lampSlots: u32 = 6u;
+const lampRow: u32 = 16u;
+const lampRows: i32 = 64;
+// how far past a cone's edge, in the cosine of the angle, its light fades out
+const coneSoft: f32 = 0.15;
+
+// lampFloat is the float j of the lamp k: its place, its reach, its colour, its way, the cosine
+// of half its cone, the shelter it burns under.
+fn lampFloat(k: u32, j: u32) -> f32 {
+    let at = vec2<i32>(i32((k % lampRow) * 16u + j), lampCells + i32(k / lampRow));
+    return bitcast<f32>(pack4x8unorm(textureLoad(Lights, at, 0)));
 }
 
-// lampColor is the lamp k's light at full strength.
-fn lampColor(k: u32) -> vec3<f32> {
-    switch k {
-        case 0u: { return U.Lamp0Color; }
-        case 1u: { return U.Lamp1Color; }
-        case 2u: { return U.Lamp2Color; }
-        case 3u: { return U.Lamp3Color; }
-        case 4u: { return U.Lamp4Color; }
-        case 5u: { return U.Lamp5Color; }
-        case 6u: { return U.Lamp6Color; }
-        default: { return U.Lamp7Color; }
-    }
-}
+// which lamps light a place, beside those burning under one shelter (its row and one more, 0 the
+// open): every lamp, or those under any shelter
+const lampsAll: i32 = -1;
+const lampsIndoors: i32 = -2;
 
-// lampLightAt is the lamps' light at the world point p, each fading by the square of the share of
-// its reach left.
-fn lampLightAt(p: vec3<f32>) -> vec3<f32> {
+// lampsLight is the light at the world point p of the lamps of: each fading by the square of
+// the share of its reach left, and past the edge of its cone.
+fn lampsLight(p: vec3<f32>, of: i32) -> vec3<f32> {
     var sum = vec3<f32>(0.0);
-    let n = u32(U.LampCount);
-    for (var k = 0u; k < 8u; k = k + 1u) {
-        if k >= n {
+    if U.LampGrid.z <= 0.0 {
+        return sum;
+    }
+    let c = vec2<i32>(floor((p.xy - U.LampGrid.xy) / U.LampGrid.z));
+    if c.x < 0 || c.y < 0 || c.x >= lampCells || c.y >= lampCells {
+        return sum;
+    }
+    let n = u32(textureLoad(Lights, vec2<i32>(c.x * 4, c.y), 0).x * 255.0 + 0.5);
+    for (var s = 0u; s < lampSlots; s = s + 1u) {
+        if s >= n {
             break;
         }
-        let at = lampAt(k);
-        let d = distance(p, at.xyz);
-        if at.w > 0.0 && d < at.w {
-            let left = 1.0 - d / at.w;
-            sum = sum + lampColor(k) * left * left;
+        let t = textureLoad(Lights, vec2<i32>(c.x * 4 + 1 + i32(s / 2u), c.y), 0) * 255.0 + 0.5;
+        var k = u32(t.x) + 256u * u32(t.y);
+        if s % 2u == 1u {
+            k = u32(t.z) + 256u * u32(t.w);
         }
+        let at = vec3<f32>(lampFloat(k, 0u), lampFloat(k, 1u), lampFloat(k, 2u));
+        let reach = lampFloat(k, 3u);
+        let d = distance(p, at);
+        if d >= reach {
+            continue;
+        }
+        if of != lampsAll {
+            let under = i32(lampFloat(k, 11u) + 0.5);
+            if (of == lampsIndoors && under == 0) || (of >= 0 && under != of) {
+                continue;
+            }
+        }
+        let left = 1.0 - d / reach;
+        var lit = left * left;
+        let way = vec3<f32>(lampFloat(k, 7u), lampFloat(k, 8u), lampFloat(k, 9u));
+        if dot(way, way) > 0.0 && d > 0.0 {
+            let spread = lampFloat(k, 10u);
+            lit *= smoothstep(spread - coneSoft, spread, dot(p - at, way) / d);
+        }
+        sum += vec3<f32>(lampFloat(k, 4u), lampFloat(k, 5u), lampFloat(k, 6u)) * lit;
     }
     return sum;
 }
 
-// The roofs over the world (render.Shelter), a row each of the frame's Shelters image, a float32
+// lampLightAt is every lamp's light at the world point p.
+fn lampLightAt(p: vec3<f32>) -> vec3<f32> {
+    return lampsLight(p, lampsAll);
+}
+
+// lampLightUnder is the light at the world point p of the lamps burning under the shelter of
+// row alone: no lamp of the open air shines through a wall.
+fn lampLightUnder(p: vec3<f32>, row: u32) -> vec3<f32> {
+    return lampsLight(p, i32(row) + 1);
+}
+
+// lampLightIndoors is the light at the world point p of the lamps burning under any shelter.
+fn lampLightIndoors(p: vec3<f32>) -> vec3<f32> {
+    return lampsLight(p, lampsIndoors);
+}
+
+// The roofs over the world (render.Shelter), a row each of the frame's Lights image under its
+// lamps, a float32
 // a texel in its four bytes: the shelter's floor, its shares of the sky's light and of the sun's
-// thrown round, its lamp's light and whether it burns by day, how many openings it has, then each
-// opening's line from A to B and its bottom and top over the floor. A thing drawn under one
+// thrown round, its lamp's light and whether it burns by day, how many openings it has, where
+// its lamp hangs and how high over the floor (0: nowhere, its light even), then each opening's
+// line from A to B and its bottom and top over the floor. A thing drawn under one
 // carries its row and one more past the bits of its Taking and of givesWay (shelterOf).
 const shelterOpenings: u32 = 32u;
+const shelterHead: u32 = 12u;
+// how much of a hung lamp's light a surface gets whichever way it faces, thrown round, and how
+// much straight from it right under it
+const hungRound: f32 = 0.35;
+const hungUnder: f32 = 0.9;
+
+// hungLamp is the share of the light of a lamp hung at at, over above the floor, that a surface
+// at p facing n takes: all of it, evenly, where it hangs nowhere (over 0).
+fn hungLamp(p: vec3<f32>, n: vec3<f32>, at: vec3<f32>, over: f32) -> f32 {
+    if over <= 0.0 {
+        return 1.0;
+    }
+    let to = at - p;
+    let d = max(length(to), 1e-3);
+    let far = d / over;
+    return hungRound + hungUnder * max(dot(n, to / d), 0.0) * 2.0 / (1.0 + far * far);
+}
 const shelterBit: u32 = 512u;
 
 fn shelterFloat(row: u32, k: u32) -> f32 {
-    return bitcast<f32>(pack4x8unorm(textureLoad(Shelters, vec2<i32>(i32(k), i32(row)), 0)));
+    let at = vec2<i32>(i32(k), lampCells + lampRows + i32(row));
+    return bitcast<f32>(pack4x8unorm(textureLoad(Lights, at, 0)));
 }
 
 // shelterOf is the shelter the float t of a Taking's bits names, its row and one more: 0 in the
@@ -87,7 +140,7 @@ fn sunThrough(p: vec3<f32>, row: u32, floor: f32, n: u32, way: vec3<f32>) -> f32
         if k >= n {
             break;
         }
-        let at = 8u + 6u * k;
+        let at = shelterHead + 6u * k;
         let a = vec2<f32>(shelterFloat(row, at), shelterFloat(row, at + 1u));
         let run = vec2<f32>(shelterFloat(row, at + 2u), shelterFloat(row, at + 3u)) - a;
         let den = way.x * run.y - way.y * run.x;
@@ -123,7 +176,10 @@ fn shelteredLight(p: vec3<f32>, row: u32, lamps: vec3<f32>) -> vec3<f32> {
     }
     let lamp = vec3<f32>(shelterFloat(row, 3u), shelterFloat(row, 4u), shelterFloat(row, 5u));
     let burns = shelterBurns(shelterFloat(row, 6u) > 0.5);
-    return lamps + U.Ambience * shelterFloat(row, 1u) + sun + lamp * burns;
+    let over = shelterFloat(row, 10u);
+    let hung = vec3<f32>(shelterFloat(row, 8u), shelterFloat(row, 9u), floor + over);
+    return lamps + U.Ambience * shelterFloat(row, 1u) + sun +
+        lamp * burns * hungLamp(p, vec3<f32>(0.0, 0.0, 1.0), hung, over);
 }
 
 // shelterBurns is how much a shelter's own lamp burns: as the sky's light goes, as a lit window

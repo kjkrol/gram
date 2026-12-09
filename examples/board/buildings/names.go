@@ -12,6 +12,7 @@ const (
 	ShedKind      = "shed"
 	VillageKind   = "village"
 	HeroKind      = "hero"
+	LanternKind   = "lantern"
 
 	VillageRole = "village"
 	DoorRole    = "door"

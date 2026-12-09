@@ -241,13 +241,23 @@ func (p *Plugin) houseOf(spec Spec, row Row, ground func(geom.Vec) float32) (hou
 	return h, nil
 }
 
+// plafondOver is how high over a room's floor its lamp hangs, in storeys: a plafond on the
+// ceiling (interior.wgsl)
+const plafondOver = 0.94
+
 // openings are the room h of the building b of spec as the sky's light gets into it: by the
 // windows of its storey where the ground outside lies under their sills, as its shaders draw
 // them (paneOf), and by its door; as much of the sky's and of the sun's thrown round as they
 // light it with (interior.wgsl), and its lamp
 func openings(spec Spec, b standing, h house, ground func(geom.Vec) float32,
 	blind uint8) light.Shelter {
-	room := light.Shelter{Sky: indoorSky, Bounce: indoorBounce, Lamp: roomLamp}
+	room := light.Shelter{
+		Sky:      indoorSky,
+		Bounce:   indoorBounce,
+		Lamp:     roomLamp,
+		LampAt:   b.mid,
+		LampOver: plafondOver * spec.Storey,
+	}
 	along := b.dir
 	side := geom.NewVec(-b.dir.Y, b.dir.X)
 	hx, hy := b.size.X/2, b.size.Y/2
