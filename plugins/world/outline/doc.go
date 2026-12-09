@@ -16,7 +16,16 @@
 // and counts a sector's changes ([Read.Changed]). Whether what meets may is the game's to say.
 // An outline's level of detail is that of what stands over its box (world.Read.LevelOver).
 //
+// # Socket
+//
+// A [Socket] is where a thing joins another: a place on its edge, the way out, how wide and how
+// far it reaches, of a kind its plugin named ([Register.SocketKind]). It is joined to the
+// outlines of the kinds fitting its own ([Register.Fits], said by whoever knows both, a game or
+// a plugin given the other) lying on the ground before it ([Read.Joined]): a door to the
+// street before it. A join is asked, never kept; an entity carrying one is told as it comes
+// and goes (world.Socket).
+//
 // # Vocabulary
 //
-// Types: [Outline], [Lot], [Laid], [Register], [Read].
+// Types: [Outline], [Lot], [Laid], [Socket], [SocketKind], [Register], [Read].
 package outline

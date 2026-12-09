@@ -189,7 +189,11 @@
 // its own in the world's register ([Write.Outlines]) and anyone asks what lies at a place or
 // under a ring ([Read.Outlines]), whether the thing's entity stands there or is folded away.
 // [Read.LevelOver] is the level of what stands for good over a box, an outline's among them:
-// the finest of the sectors under the cell of the tiers it lives in.
+// the finest of the sectors under the cell of the tiers it lives in. An entity standing for good
+// with a [Socket] (a door, as its kind says) is told [Joined] once as an outline of a kind
+// fitting its socket's comes to lie on the ground before it, [JoinedTo] the word of which, and
+// [Parted] once as it goes; what fits what a game says (outline.Register.Fits). A game loaded
+// tells neither again.
 //
 // # Aggregates
 //
@@ -264,13 +268,14 @@
 //
 // Moments, for a role's rules: [Unfold] (a stretch of an aggregate come down finer than L4, its
 // subject the stretch), [Fold] (one folding; its word [Parts]), [Folding] (each part of it, its
-// subject the aggregate), [Met] (a pair of aggregates on the abstract graph, host.Met). Marks:
+// subject the aggregate), [Met] (a pair of aggregates on the abstract graph, host.Met), [Joined]
+// and [Parted] (an entity's socket; the word [JoinedTo]). Marks:
 // [Aggregate] and [Field] (on a kind), [PartOf] (on a part), [Unfolded] (on an aggregate, for the
 // plugins: a rule reads no component), [Fixed] (on a kind standing for good, what the sheets of
 // the strategic scale are photographed of), [Whole] (on the kind of the handle of a thing standing
 // in pieces, its joint box and no sprite, despawning its pieces as it goes), [PieceOf] (on a
-// piece, its handle's), [Unseen] (on a kind none of the world's looks draw, its plugin drawing it
-// by a source of its own). A thing standing for good lives in a tier of sectors (sector.Grid.Fit):
+// piece, its handle's), [Socket] (on a kind joining what lies before it), [Unseen] (on a kind
+// none of the world's looks draw, its plugin drawing it by a source of its own). A thing standing for good lives in a tier of sectors (sector.Grid.Fit):
 // one no longer than [SectorsCfg] Small by its centre, a longer one in the lowest holding it whole.
 // Knobs, for an effect's Alter:
 // render.Appearance, the look's.

@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+**Added**
+- **Sockets: where a thing standing for good joins another** (`world`, `world/outline`): an
+  `outline.Socket` (a place on a thing's edge, the way out, its width and reach, a kind its
+  plugin named with `Register.SocketKind`) is joined to the outlines lying on the ground before
+  it whose kinds fit its own (`Register.Fits`, said by a game or a plugin knowing both;
+  `Read.Joined` asks). An entity carrying a `world.Socket` is told `world.Joined` once as such
+  an outline comes to lie there (`world.JoinedTo(kind)` its word) and `world.Parted` as it
+  goes, neither again after a load.
+- `buildings`: a house's door is a socket of the kind `buildings.Door`; its room plays its
+  kind's `Spec.RoomRoles` and is told as a street comes to lie before the door and goes.
+
 ## v0.30.0 — 2026-12-08
 
 What stands in the world for good lies in it by its outline, asked of the world.
