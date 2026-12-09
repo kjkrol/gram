@@ -55,6 +55,14 @@ func TestRegister_ASocketIsJoinedToWhatFitsItLyingBeforeItOnItsLayer(t *testing.
 				t.Errorf("sectors %v: %s is joined to %v", sectors, name, got)
 			}
 		}
+		far := door(r, 300, 491, 0, 1)
+		if got := joined(read, far); len(got) != 0 {
+			t.Errorf("sectors %v: a door 3 off the road reaching 1 is joined to %v", sectors, got)
+		}
+		far.Reach = 4
+		if got := joined(read, far); len(got) != 1 {
+			t.Errorf("sectors %v: a door 3 off the road reaching 4 is joined to %v", sectors, got)
+		}
 		r.Lift(lot)
 		if got := joined(read, facing); len(got) != 0 {
 			t.Errorf("sectors %v: the road gone, its door is joined to %v", sectors, got)

@@ -10,13 +10,14 @@ import (
 
 // Socket is where a thing standing for good joins another: a place on its edge and how high it
 // is there, the way out of it, how wide the opening, its layer, what kind of socket it is and
-// whose it is. It is joined to an outline of a kind fitting its own (Register.Fits) lying
-// before it on its layer, another's than its owner's.
+// whose it is. It is joined to an outline of a kind fitting its own (Register.Fits) lying on
+// its layer within Reach before it, half its width where zero, another's than its owner's.
 type Socket struct {
 	At     geom.Vec
 	Way    geom.Vec
 	Height float32
 	Width  float32
+	Reach  float32
 	Owner  uid.UID64
 	Kind   SocketKind
 	Layer  uint8
@@ -25,14 +26,21 @@ type Socket struct {
 // SocketKind is a kind of socket a plugin named (Register.SocketKind), the zero none.
 type SocketKind uint8
 
-// Before is the place half the socket's width out of it, where what it joins lies.
-func (s Socket) Before() geom.Vec {
+// Before appends the ring of the ground before the socket, as wide as it and its Reach long;
+// none for a socket leading no way or of no width.
+func (s Socket) Before(dst []geom.Vec) []geom.Vec {
 	l := f32.Hypot(s.Way.X, s.Way.Y)
-	if l == 0 {
-		return s.At
+	if l == 0 || s.Width <= 0 {
+		return dst
 	}
-	k := s.Width / 2 / l
-	return geom.NewVec(s.At.X+s.Way.X*k, s.At.Y+s.Way.Y*k)
+	reach := s.Reach
+	if reach <= 0 {
+		reach = s.Width / 2
+	}
+	out := geom.NewVec(s.Way.X/l*reach, s.Way.Y/l*reach)
+	side := geom.NewVec(-s.Way.Y/l*s.Width/2, s.Way.X/l*s.Width/2)
+	a, b := s.At.Sub(side), s.At.Add(side)
+	return append(dst, a, b, b.Add(out), a.Add(out))
 }
 
 // SocketKind names a kind of socket, for the sockets its plugin gives; a name given twice is
@@ -78,13 +86,14 @@ func (r *Read) SocketName(k SocketKind) string {
 }
 
 // Joined calls each for every outline a socket is joined to, till it says false: those of a
-// kind fitting its own lying before it on its layer, another's than its owner's.
+// kind fitting its own lying on the ground before it on its layer, another's than its owner's.
 func (r *Read) Joined(s Socket, each func(Laid) bool) {
 	if s.Kind == 0 || int(s.Kind) > len(r.r.fits) {
 		return
 	}
 	fits := r.r.fits[s.Kind-1]
-	r.At(s.Before(), s.Layer, func(l Laid) bool {
+	r.ring = s.Before(r.ring[:0])
+	r.Meeting(Outline{Ring: r.ring, Layer: s.Layer}, func(l Laid) bool {
 		if _, ok := fits[l.Kind]; !ok || s.Owner != 0 && l.Owner == s.Owner {
 			return true
 		}

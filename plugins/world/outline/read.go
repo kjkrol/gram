@@ -12,6 +12,7 @@ type Read struct {
 	r     *Register
 	parts []sector.Part
 	seen  []uint32
+	ring  []geom.Vec
 }
 
 // Fork reads the same register through a reader of its own, for another goroutine.
