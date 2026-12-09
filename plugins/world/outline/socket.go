@@ -1,0 +1,93 @@
+package outline
+
+import (
+	"fmt"
+
+	"github.com/kjkrol/aabbworld/geom"
+	"github.com/kjkrol/gram/internal/f32"
+	"github.com/kjkrol/uid"
+)
+
+// Socket is where a thing standing for good joins another: a place on its edge and how high it
+// is there, the way out of it, how wide the opening, its layer, what kind of socket it is and
+// whose it is. It is joined to an outline of a kind fitting its own (Register.Fits) lying
+// before it on its layer, another's than its owner's.
+type Socket struct {
+	At     geom.Vec
+	Way    geom.Vec
+	Height float32
+	Width  float32
+	Owner  uid.UID64
+	Kind   SocketKind
+	Layer  uint8
+}
+
+// SocketKind is a kind of socket a plugin named (Register.SocketKind), the zero none.
+type SocketKind uint8
+
+// Before is the place half the socket's width out of it, where what it joins lies.
+func (s Socket) Before() geom.Vec {
+	l := f32.Hypot(s.Way.X, s.Way.Y)
+	if l == 0 {
+		return s.At
+	}
+	k := s.Width / 2 / l
+	return geom.NewVec(s.At.X+s.Way.X*k, s.At.Y+s.Way.Y*k)
+}
+
+// SocketKind names a kind of socket, for the sockets its plugin gives; a name given twice is
+// one kind.
+func (r *Register) SocketKind(name string) {
+	if _, ok := r.sockets[name]; ok {
+		return
+	}
+	if len(r.fits) == 255 {
+		panic("outline: more than 255 kinds of sockets")
+	}
+	r.fits = append(r.fits, map[string]struct{}{})
+	r.socketNames = append(r.socketNames, name)
+	r.sockets[name] = SocketKind(len(r.fits))
+}
+
+// SocketNamed is the kind of socket named name; it panics for one no plugin named.
+func (r *Register) SocketNamed(name string) SocketKind {
+	k, ok := r.sockets[name]
+	if !ok {
+		panic(fmt.Sprintf("outline: sockets of the kind %q, which no plugin named", name))
+	}
+	return k
+}
+
+// Fits has sockets of a kind join outlines of a kind, both named before: whoever knows the two
+// says it, a game or a plugin given the other.
+func (r *Register) Fits(socket, outline string) {
+	k := r.SocketNamed(socket)
+	if _, ok := r.kinds[outline]; !ok {
+		panic(fmt.Sprintf("outline: outlines of the kind %q, which no plugin named", outline))
+	}
+	r.fits[k-1][outline] = struct{}{}
+	r.version++
+}
+
+// SocketName is the name a kind of socket was given, empty for none.
+func (r *Read) SocketName(k SocketKind) string {
+	if k == 0 || int(k) > len(r.r.socketNames) {
+		return ""
+	}
+	return r.r.socketNames[k-1]
+}
+
+// Joined calls each for every outline a socket is joined to, till it says false: those of a
+// kind fitting its own lying before it on its layer, another's than its owner's.
+func (r *Read) Joined(s Socket, each func(Laid) bool) {
+	if s.Kind == 0 || int(s.Kind) > len(r.r.fits) {
+		return
+	}
+	fits := r.r.fits[s.Kind-1]
+	r.At(s.Before(), s.Layer, func(l Laid) bool {
+		if _, ok := fits[l.Kind]; !ok || s.Owner != 0 && l.Owner == s.Owner {
+			return true
+		}
+		return each(l)
+	})
+}
