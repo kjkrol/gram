@@ -117,3 +117,36 @@ func TestRegister_WhatFitsIsAChangeAndAKindUnnamedIsRefused(t *testing.T) {
 		}()
 	}
 }
+
+func TestRegister_ASocketIsBarredByWhatBarsItLyingOnItsThreshold(t *testing.T) {
+	r, _ := register(true)
+	r.SocketKind("door")
+	r.Fits("door", "road")
+	r.Bars("door", "house")
+	read := r.Read()
+	r.Lay(street())
+	r.Lay(outline.Outline{Kind: "house", Ring: box(600, 506, 640, 530), Owner: 7})
+	barred := func(s outline.Socket) []string {
+		var kinds []string
+		read.Barred(s, func(l outline.Laid) bool {
+			kinds = append(kinds, l.Kind)
+			return true
+		})
+		return kinds
+	}
+	if got := barred(door(r, 620, 531.5, 0, -1)); len(got) != 1 || got[0] != "house" {
+		t.Errorf("a door 1.5 off a house, 2 wide, is barred by %v, want the house", got)
+	}
+	own := door(r, 620, 531.5, 0, -1)
+	own.Owner = 7
+	for name, s := range map[string]outline.Socket{
+		"a door 3 off the house":            door(r, 620, 533, 0, -1),
+		"a door onto the road, which fits":  door(r, 300, 493.5, 0, 1),
+		"the house's own door":              own,
+		"a door facing away from the house": door(r, 620, 531.5, 0, 1),
+	} {
+		if got := barred(s); len(got) != 0 {
+			t.Errorf("%s is barred by %v", name, got)
+		}
+	}
+}

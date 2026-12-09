@@ -39,5 +39,7 @@ func (m *mainScene) screen() *ui.Element {
 		ui.Image(render.NewFeed(cam, a.world.Read(0).Picture())).
 			Input(a.players.Through(a.player)),
 		ui.Drawer(a.world.Read(0).Clock().HUD()),
+		ui.Label("E: open the door").Under(a.world.Write().Effects().Named(AtShutDoorEf)),
+		ui.Label("E: shut the door").Under(a.world.Write().Effects().Named(AtOpenDoorEf)),
 	)
 }

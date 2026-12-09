@@ -10,7 +10,8 @@ import (
 )
 
 // ShowSockets has the ground before every entity's Socket outlined (Settings.Sockets), green
-// where it is joined: a look for finding out what joins what. The settings screen alone.
+// where it is joined, red where barred: a look for finding out what joins what. The settings
+// screen alone.
 type ShowSockets struct{ On bool }
 
 func (ShowSockets) Command() {}
@@ -19,7 +20,8 @@ var _ command.Command = ShowSockets{}
 
 var (
 	joinedColor = color.RGBA{R: 60, G: 220, B: 90, A: 255}
-	partedColor = color.RGBA{R: 235, G: 60, B: 50, A: 255}
+	partedColor = color.RGBA{R: 225, G: 225, B: 215, A: 255}
+	barredColor = color.RGBA{R: 235, G: 60, B: 50, A: 255}
 )
 
 const (
@@ -30,11 +32,12 @@ const (
 	socketRaise = 0.05
 )
 
-// a socket as drawn: the ring of the ground before it, how high it lies and whether joined
+// a socket as drawn: the ring of the ground before it, how high it lies and how it stands
 type socketMark struct {
 	ring   [4]geom.Vec
 	height float32
 	joined bool
+	barred bool
 }
 
 // socketsView outlines the ground before every socket while the setting says, as published once
@@ -64,7 +67,10 @@ func (v *socketsView) Swap() { v.drawn.Swap() }
 func (v *socketsView) Compose(f *render.Frame, cam camera.Camera) {
 	for _, m := range *v.drawn.Front() {
 		c := partedColor
-		if m.joined {
+		switch {
+		case m.barred:
+			c = barredColor
+		case m.joined:
 			c = joinedColor
 		}
 		z := m.height + socketRaise

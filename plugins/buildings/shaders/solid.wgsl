@@ -227,7 +227,8 @@ fn fs_main(s: Solid) -> @location(0) vec4<f32> {
         let way = s.normal.xy;
         let door = doorIn(s.door, s.world.xy, s.at.x, way, vec2<f32>(way.y, -way.x), 0.0);
         let pane = paneOf(s.at.x, s.at.y, s.face.w, bay, storey, s.tiles.w, door);
-        if opened(s.world, s.normal.xy, s.door, floor, pane, storey) {
+        // far off nothing opens: a door and the panes of its storey are painted as the rest
+        if U.SolidFar < 0.5 && opened(s.world, s.normal.xy, s.door, floor, pane, storey) {
             discard;
         }
         // in storeys, one building and one wall apart from the next
@@ -238,7 +239,8 @@ fn fs_main(s: Solid) -> @location(0) vec4<f32> {
             if q.y < 0.0 {
                 rgb = ashlar(s.stone.rgb, q + apart, span);
             } else if quoined(s.at.x, s.at.y, s.face.w, storey, s.tiles.w) ||
-                framed(s.at.x, s.at.y, s.face.w, bay, storey, s.tiles.w, door, s.door.w) {
+                framed(s.at.x, s.at.y, s.face.w, bay, storey, s.tiles.w, door,
+                abs(s.door.w)) {
                 // dressed in courses as tall as the corners' stones, faded where a pixel spans them
                 let dressed = ashlar(s.stone.rgb, q * 1.09 + apart, span);
                 rgb = mix(rgb, dressed, detailOf(0.2, span));
@@ -263,6 +265,14 @@ fn fs_main(s: Solid) -> @location(0) vec4<f32> {
             }
             rgb = mix(rgb, vec3<f32>(0.16, 0.2, 0.25), glass);
             glow = lamp * lit;
+        }
+        if doorAt(s.world, way, s.door, floor, 0.0) {
+            // shut, its leaf; open and far off, the dark of its room
+            glow = vec3<f32>(0.0);
+            rgb = vec3<f32>(0.1, 0.09, 0.08);
+            if s.door.w < 0.0 {
+                rgb = leaf(s.at.x - door.x, s.world.z - floor, door.y, -s.door.w);
+            }
         }
     }
     let reached = s.lit.w;

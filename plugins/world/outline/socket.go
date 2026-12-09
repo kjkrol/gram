@@ -29,13 +29,34 @@ type SocketKind uint8
 // Before appends the ring of the ground before the socket, as wide as it and its Reach long;
 // none for a socket leading no way or of no width.
 func (s Socket) Before(dst []geom.Vec) []geom.Vec {
-	l := f32.Hypot(s.Way.X, s.Way.Y)
-	if l == 0 || s.Width <= 0 {
-		return dst
-	}
 	reach := s.Reach
 	if reach <= 0 {
 		reach = s.Width / 2
+	}
+	return s.before(dst, reach)
+}
+
+// Threshold appends the ring of the ground whoever passes the socket stands on, as wide as it
+// and as long, clear of the edge the socket is on; none for a socket leading no way or of no
+// width.
+func (s Socket) Threshold(dst []geom.Vec) []geom.Vec {
+	l := f32.Hypot(s.Way.X, s.Way.Y)
+	if l == 0 {
+		return dst
+	}
+	off := thresholdGap * s.Width / l
+	s.At = geom.NewVec(s.At.X+s.Way.X*off, s.At.Y+s.Way.Y*off)
+	return s.before(dst, s.Width*(1-thresholdGap))
+}
+
+// how far out of its socket's edge a threshold begins, a share of its width: the thing the
+// socket is on does not bar it
+const thresholdGap = 0.05
+
+func (s Socket) before(dst []geom.Vec, reach float32) []geom.Vec {
+	l := f32.Hypot(s.Way.X, s.Way.Y)
+	if l == 0 || s.Width <= 0 {
+		return dst
 	}
 	out := geom.NewVec(s.Way.X/l*reach, s.Way.Y/l*reach)
 	side := geom.NewVec(-s.Way.Y/l*s.Width/2, s.Way.X/l*s.Width/2)
@@ -53,6 +74,7 @@ func (r *Register) SocketKind(name string) {
 		panic("outline: more than 255 kinds of sockets")
 	}
 	r.fits = append(r.fits, map[string]struct{}{})
+	r.bars = append(r.bars, map[string]struct{}{})
 	r.socketNames = append(r.socketNames, name)
 	r.sockets[name] = SocketKind(len(r.fits))
 }
@@ -77,6 +99,17 @@ func (r *Register) Fits(socket, outline string) {
 	r.version++
 }
 
+// Bars has outlines of a kind bar sockets of a kind, both named before: one lying on a socket's
+// threshold leaves nobody room to pass it.
+func (r *Register) Bars(socket, outline string) {
+	k := r.SocketNamed(socket)
+	if _, ok := r.kinds[outline]; !ok {
+		panic(fmt.Sprintf("outline: outlines of the kind %q, which no plugin named", outline))
+	}
+	r.bars[k-1][outline] = struct{}{}
+	r.version++
+}
+
 // SocketName is the name a kind of socket was given, empty for none.
 func (r *Read) SocketName(k SocketKind) string {
 	if k == 0 || int(k) > len(r.r.socketNames) {
@@ -95,6 +128,26 @@ func (r *Read) Joined(s Socket, each func(Laid) bool) {
 	r.ring = s.Before(r.ring[:0])
 	r.Meeting(Outline{Ring: r.ring, Layer: s.Layer}, func(l Laid) bool {
 		if _, ok := fits[l.Kind]; !ok || s.Owner != 0 && l.Owner == s.Owner {
+			return true
+		}
+		return each(l)
+	})
+}
+
+// Barred calls each for every outline barring a socket, till it says false: those of a kind
+// barring its own (Register.Bars) lying on its threshold on its layer, another's than its
+// owner's.
+func (r *Read) Barred(s Socket, each func(Laid) bool) {
+	if s.Kind == 0 || int(s.Kind) > len(r.r.bars) {
+		return
+	}
+	bars := r.r.bars[s.Kind-1]
+	if len(bars) == 0 {
+		return
+	}
+	r.ring = s.Threshold(r.ring[:0])
+	r.Meeting(Outline{Ring: r.ring, Layer: s.Layer}, func(l Laid) bool {
+		if _, ok := bars[l.Kind]; !ok || s.Owner != 0 && l.Owner == s.Owner {
 			return true
 		}
 		return each(l)

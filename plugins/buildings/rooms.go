@@ -6,7 +6,6 @@ import (
 
 	"github.com/kjkrol/aabbworld/geom"
 	"github.com/kjkrol/aabbworld/plane"
-	"github.com/kjkrol/ceremony"
 	"github.com/kjkrol/ceremony/comp"
 	"github.com/kjkrol/gram/entity/kind"
 	"github.com/kjkrol/gram/internal/f32"
@@ -32,19 +31,26 @@ type roomRow struct {
 	Height float32
 }
 
-// a house's room whole: the box over its cells from its corner At, its floor, the light that
-// gets into it by its windows and door, and the middle of the edge its door opens across with
-// the way out
+// a house's room whole: the box over its cells from its corner At, its floor and the light that
+// gets into it by its door and its windows
 type houseRow struct {
 	At, Size geom.Vec
 	Floor    float32
 	Shelter  light.Shelter
-	Door     geom.Vec
-	Out      geom.Vec
+}
+
+// a house's door: the middle of the edge it opens across with the way out, the room's floor
+// there, and the cell of the room it opens off by which of its links
+type doorRow struct {
+	At, Out geom.Vec
+	Floor   float32
+	Cell    cell.ID
+	Way     uint8
 }
 
 func roomName(name string) string  { return name + ".room" }
 func houseName(name string) string { return name + ".house" }
+func doorName(name string) string  { return name + ".door" }
 
 // roomsOf defines the kinds of the room of a building of the kind name with a door: its pieces,
 // a floor a cell as high as a storey, and their handle
@@ -65,15 +71,6 @@ func (t *Types) roomsOf(name string, spec Spec) {
 		// the plugin draws it with its building
 		comp.Const(world.Unseen{}),
 	)
-	socket := w.Write().Outlines().SocketNamed(Door)
-	reach := spec.Reach
-	if reach <= 0 {
-		reach = span / 2
-	}
-	var plays []*ceremony.Part
-	for _, r := range spec.RoomRoles {
-		plays = append(plays, w.Roles().Named(r))
-	}
 	kind.Define[houseRow](w.Kinds(), houseName(name), kind.Spec{
 		comp.Load(func(r houseRow) world.Position {
 			return world.Position{AABB: plane.NewAABB(r.At, r.Size.X, r.Size.Y)}
@@ -83,23 +80,51 @@ func (t *Types) roomsOf(name string, spec Spec) {
 			return world.Z{Altitude: r.Floor, Height: spec.Storey}
 		}),
 		comp.Const(interiors.Room{}),
-		comp.Load(func(r houseRow) world.Socket {
-			return world.Socket{Socket: outline.Socket{
-				At:     r.Door,
-				Way:    r.Out,
-				Height: r.Floor,
-				Width:  door.Width,
-				Reach:  reach,
-				Kind:   socket,
-			}}
-		}),
 		comp.Load(func(r houseRow) light.Shelter { return r.Shelter }),
 		comp.Const(light.Shadow{Cast: light.NoShadow}),
 		comp.Const(vision.Transparency{Value: 1}),
 		comp.Const(world.Fixed{}),
 		comp.Const(world.Whole{}),
-		ceremony.Plays(plays...),
 	})
+	socket := w.Write().Outlines().SocketNamed(Door)
+	reach := spec.Reach
+	if reach <= 0 {
+		reach = span / 2
+	}
+	kind.Define[doorRow](w.Kinds(), doorName(name), append(kind.Spec{
+		// as wide as the door and as far either side of it: whoever comes up to it, out or in
+		comp.Load(func(r doorRow) world.Position {
+			along := geom.NewVec(f32.Abs(r.Out.Y), f32.Abs(r.Out.X))
+			half := geom.NewVec(along.X*door.Width/2+f32.Abs(r.Out.X)*door.Width,
+				along.Y*door.Width/2+f32.Abs(r.Out.Y)*door.Width)
+			return world.Position{AABB: plane.NewAABB(r.At.Sub(half), 2*half.X, 2*half.Y)}
+		}),
+		comp.Const(world.Velocity{}),
+		comp.Load(func(r doorRow) world.Z {
+			return world.Z{Altitude: r.Floor, Height: door.Height}
+		}),
+		comp.Load(func(r doorRow) world.Socket {
+			return world.Socket{
+				Socket: outline.Socket{
+					At:     r.At,
+					Way:    r.Out,
+					Height: r.Floor,
+					Width:  door.Width,
+					Reach:  reach,
+					Kind:   socket,
+				},
+				Step: spec.Step,
+			}
+		}),
+		comp.Const(Leaf{Shut: spec.Shut}),
+		comp.Load(func(r doorRow) hinge {
+			return hinge{Cell: r.Cell, Way: r.Way, Tall: door.Height}
+		}),
+		comp.Const(light.Shadow{Cast: light.NoShadow}),
+		comp.Const(vision.Transparency{Value: 1}),
+		comp.Const(world.Fixed{}),
+		comp.Const(world.Unseen{}),
+	}, spec.Doorway...))
 }
 
 // roomFloor is the floor of the piece r of the room of a building of the kind s, its door door:
@@ -214,6 +239,16 @@ func openings(spec Spec, b standing, h house, ground func(geom.Vec) float32,
 	hx, hy := b.size.X/2, b.size.Y/2
 	sill, head := paneFrom*spec.Storey, paneTo*spec.Storey
 	door := h.opening(spec)
+	// its door first: a hinge shuts and opens it there
+	run := geom.NewVec(-(door[1] - b.mid.Y), door[0]-b.mid.X)
+	if f32.Abs(run.X) > f32.Abs(run.Y) {
+		run = geom.NewVec(f32.Copysign(1, run.X), 0)
+	} else {
+		run = geom.NewVec(0, f32.Copysign(1, run.Y))
+	}
+	at := geom.NewVec(door[0], door[1])
+	room.Opens(light.Opening{A: at.Sub(scaled(run, door[2])), B: at.Add(scaled(run, door[2])),
+		Top: door[3]})
 	if spec.Bay > 0 && !spec.Parts[0].Blind {
 		for k, w := range [4]struct {
 			mid, run, out geom.Vec
@@ -242,15 +277,6 @@ func openings(spec Spec, b standing, h house, ground func(geom.Vec) float32,
 			}
 		}
 	}
-	run := geom.NewVec(-(door[1] - b.mid.Y), door[0]-b.mid.X)
-	if f32.Abs(run.X) > f32.Abs(run.Y) {
-		run = geom.NewVec(f32.Copysign(1, run.X), 0)
-	} else {
-		run = geom.NewVec(0, f32.Copysign(1, run.Y))
-	}
-	at := geom.NewVec(door[0], door[1])
-	room.Opens(light.Opening{A: at.Sub(scaled(run, door[2])), B: at.Add(scaled(run, door[2])),
-		Top: door[3]})
 	return room
 }
 
@@ -309,8 +335,13 @@ func (p *Plugin) lay(name string, h house, ground func(geom.Vec) float32) {
 		Size:    geom.NewVec(hi.X-lo.X+2*half, hi.Y-lo.Y+2*half),
 		Floor:   h.floor,
 		Shelter: openings(h.spec, h.at, h, ground, p.blind(h.at)),
-		Door:    h.doorAt,
-		Out:     geom.NewVec(float32(dx), float32(dy)),
 	}
+	pieces = append(pieces, kind.EntryOf(doorName(name), doorRow{
+		At:    h.doorAt,
+		Out:   geom.NewVec(float32(dx), float32(dy)),
+		Floor: h.floor,
+		Cell:  h.door,
+		Way:   uint8(h.way),
+	}))
 	p.worldPlugin.Write().SeedWhole(kind.EntryOf(houseName(name), whole), pieces...)
 }

@@ -9,6 +9,7 @@ import (
 	"github.com/kjkrol/aabbworld/plane"
 	"github.com/kjkrol/ceremony"
 	"github.com/kjkrol/ceremony/comp"
+	"github.com/kjkrol/ceremony/effect"
 	"github.com/kjkrol/gram/entity/kind"
 	"github.com/kjkrol/gram/internal/f32"
 	"github.com/kjkrol/gram/plugins/board"
@@ -78,9 +79,14 @@ type Spec struct {
 	// Reach is how far before its door a house is joined to what lies there (world.Socket);
 	// zero, to the middle of the cell the door opens onto.
 	Reach float32
-	// RoomRoles are the roles the room of a house of the kind plays, its handle: told as its
-	// door is joined to what lies before it and parted (world.Joined).
-	RoomRoles []string
+	// Step is how far over or under its floor the ground before a house's door may lie without
+	// barring it, world units; zero, any.
+	Step float32
+	// Shut has a house's door hang shut till something opens it (Leaf).
+	Shut bool
+	// Doorway is what the entity of a house's door carries besides: the roles it plays, told
+	// of its socket (world.Joined, world.Barred), a collider for whoever comes up to it.
+	Doorway kind.Spec
 	// Wall is how thick the walls of a house with a room are, world units; zero, a twelfth of a
 	// storey.
 	Wall float32
@@ -199,8 +205,18 @@ func (s Spec) of(r Row) standing {
 const Outline = "building"
 
 // Door is the kind of the socket a building's door is (world.Socket): a game says what it is
-// joined to, a street's outline (outline.Register.Fits).
+// joined to, a street's outline (outline.Register.Fits); another building on its threshold bars
+// it.
 const Door = "door"
+
+// Leaf is a house's door as it hangs, on the door's entity: shut, nobody passes it and no light
+// gets in by it. A door whose socket is barred (world.Barred) stays shut whatever it says.
+type Leaf struct{ Shut bool }
+
+// Knob: an effect may turn it (effect.Knob).
+func (Leaf) Knob() {}
+
+var _ effect.Knob = Leaf{}
 
 // outline is the building's walls' ring on the ground
 func (b standing) outline() outline.Outline {

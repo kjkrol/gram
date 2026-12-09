@@ -128,7 +128,20 @@ Madeira at 100 m a cell, gram's own examples till v0.22.0.
   joins are not made: a house on a lattice opens its door itself, steps and pavements are the
   road network's own lines; they wait for a house on a mosaic or a bridge built in play, in
   the board. Sockets of things without an entity (a road's end) wait for their first user too.
-  First user: `buildings.Door` on a room's handle (`Spec.RoomRoles` its roles).
+  First user: `buildings.Door`.
+- **A door is the visible face of its socket** (the user's word, 2026-12-09: "it can be opened
+  only where the ground before it allows", meaning nothing in the way, so a house on a meadow
+  opens). Two questions of one socket: joined (something fitting within `Reach`, a street) and
+  barred (something of a kind `Bars` named on its threshold, as deep as the socket is wide and
+  clear of its own edge by `thresholdGap`, or the ground there off its `Height` by more than
+  `world.Socket.Step`; the ground is asked only as the outlines change). The world keeps both
+  in `world.Joint`, exported for the plugin owning the socket to read. A house's door is an
+  entity of its own, a piece of the house (`<kind>.door`): `Leaf` the wish, `hinge` how it was
+  hung; the `doors` system hangs it shut where `Leaf.Shut` or `Joint.Barred`, taking the link
+  out of the room's door cell, closing the shelter's first opening (the door is laid first so
+  it is always kept) and having the solids laid anew (`Plugin.shut`, a cache by door cell; a
+  shut door is given the shaders as a height under zero). Water barring a door waits for
+  Madeira. A door one side only: two sockets come with doors between rooms.
 - **A wall built against another building is blind** (2026-12-09, the user's word): its
   middle a little out lying in another building's outline (`Plugin.blind`, a bit a wall, given
   the shaders in the bay, `blindStep`). A level's buildings lay every outline before any

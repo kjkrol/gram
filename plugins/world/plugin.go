@@ -220,7 +220,8 @@ func (p *Plugin) Install(ctx plugin.Installer) error {
 	ctx.Setup(p.kinds)
 	wh := p.module.wholes
 	ctx.Hosts(&p.module.moments.host, &wh.unfolds, &wh.folds, &wh.foldings, &wh.meets,
-		&p.module.sockets.joined, &p.module.sockets.parted)
+		&p.module.sockets.joined, &p.module.sockets.parted, &p.module.sockets.barred,
+		&p.module.sockets.cleared)
 	ctx.Draws(p.renderer, p.sectors, &socketsView{p: p})
 	ctx.Looks(p.dress)
 	p.reads = parallel.NewReads(&p.read, ctx.Pool())

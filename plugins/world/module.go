@@ -246,7 +246,7 @@ func (w *module) LoadComps() []goke.CompToken {
 		goke.LoadComp[stretch](),
 		goke.LoadComp[meeting](),
 		goke.LoadComp[Socket](),
-		goke.LoadComp[joint](),
+		goke.LoadComp[Joint](),
 	}, w.effects.Module().LoadComps()...)
 	tokens = append(tokens, w.selves.tokens()...)
 	return append(tokens, w.plansSys.LoadComps()...)

@@ -20,6 +20,8 @@ type Register struct {
 	sockets     map[string]SocketKind
 	socketNames []string
 	fits        []map[string]struct{}
+	// and the kinds of outlines barring it
+	bars []map[string]struct{}
 	// the outlines of a sector, by their places in laid; how many times each sector's changed,
 	// and any
 	by      map[int][]uint32
