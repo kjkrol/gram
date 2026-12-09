@@ -25,7 +25,8 @@
   floor than `Spec.Step`, and a door barred swings shut whatever its leaf says.
 - `buildings.Stateful`: a game's buildings with effects of their own.
 - `examples/board/buildings`: the doors hang shut; the hero come up to one swings it open
-  with Space and shut again, a label saying so; a cottage whose door a shed stands before stays shut.
+  with Space and shut again, a label saying so; a cottage whose door a shed stands before
+  stays shut.
 
 **Changed**
 - `buildings`: a wall another building stands against takes no windows, outside, from inside
