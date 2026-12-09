@@ -62,7 +62,9 @@
 // [Sheltered] under one, as whoever keeps who stands where writes it, is drawn in the light that
 // gets in there, worked out on the GPU pixel by pixel (render.Shelter), taking no shade of the
 // open air and casting no shadow: of the lamps, those burning under the same shelter alone light
-// it, none of the open air through a wall.
+// it, none of the open air through a wall. A shelter's lamp shines out by its openings as the
+// sky's light goes, onto the ground and the walls before each: a window's, an open door's, a
+// tunnel's mouth's; an [Opening] says which way is out ([Opening.Facing]).
 //
 // # Vocabulary
 //

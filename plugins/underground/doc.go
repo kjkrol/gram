@@ -22,7 +22,8 @@
 // own lamps, lit by none of the sun, in its kind's Look: a road's tunnel, concrete and asphalt,
 // unless the kind gives colours of its own, rough rock and timber sets for a mine. Each structure
 // is a room of the interiors plugin (interiors.Room) under a light.Shelter letting none of the sun
-// in, its lamps burning by day and night ([Roof]), so whoever walks in it is lit as it is drawn;
+// in, its lamps burning by day and night ([Roof]) and shining out by a tunnel's mouths after
+// dusk, so whoever walks in it is lit as it is drawn;
 // a game lighting what of a level's ground lies in its tubes the same hands [Roof] to the
 // topography.
 //

@@ -36,12 +36,21 @@
 - **A shelter's lamp hangs somewhere** (`light.Shelter.LampAt`, `LampOver`): what stands under
   the shelter is lit from there, brightest under it. A room of `buildings` has a plafond in
   the middle of its ceiling, its floor and walls lit from it.
+- **A shelter's lamp shines out by its openings** (`light`): from dusk a lamp of the open air
+  in each opening that lets anything through, shining out and down, so a room's light lies on
+  the ground under its windows and before its open door, and a tunnel's before its mouths (a
+  tunnel laid by `underground`'s own rules; a map's tubes not yet). `light.Opening.Facing`
+  says which way is out of the shelter.
 - `render.Instances.Patch`: a few of the instances kept changed in place, between frames.
 - `buildings.Stateful`: a game's buildings with effects of their own.
 - `examples/board/buildings`: the doors hang shut; the hero come up to one swings it open
   with Space and shut again, a label saying so; a cottage whose door a shed stands before
   stays shut.
 - `examples/board/buildings`: street lamps on the verges light the road from dusk.
+
+**Fixed**
+- `buildings`: seen from outside by a window, a room showed no wall beside it where the eye
+  stood within the house's length: the neighbour's outer wall, or the open, in its place.
 
 **Changed**
 - `light`: a lamp burning in the open lights nothing under a shelter and no room of

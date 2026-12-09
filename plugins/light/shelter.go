@@ -3,6 +3,7 @@ package light
 import (
 	"github.com/kjkrol/aabbworld/geom"
 	"github.com/kjkrol/ceremony/effect"
+	"github.com/kjkrol/gram/internal/f32"
 	"github.com/kjkrol/gram/render"
 	"github.com/kjkrol/uid"
 )
@@ -39,10 +40,19 @@ func (Shelter) Knob() {}
 var _ effect.Knob = Shelter{}
 
 // Opening is where a shelter's wall lets the distant light in, a window or a door: the stretch of
-// its line from A to B, from Bottom to Top over the shelter's floor.
+// its line from A to B, from Bottom to Top over the shelter's floor. The way out of the shelter
+// lies on the right of the way from A to B ([Opening.Facing]).
 type Opening struct {
 	A, B        geom.Vec
 	Bottom, Top float32
+}
+
+// Facing is the opening with out the way out of its shelter: its ends in the order that says so.
+func (o Opening) Facing(out geom.Vec) Opening {
+	if (o.B.Y-o.A.Y)*out.X-(o.B.X-o.A.X)*out.Y < 0 {
+		o.A, o.B = o.B, o.A
+	}
+	return o
 }
 
 // Sheltered is the entity whose Shelter an entity stands under, as whoever keeps who stands where
@@ -130,6 +140,65 @@ func (p *Plugin) shelter(b *render.Lights) {
 		b.Shelters[k].Openings = openings
 	}
 	b.SheltersVersion = s.version
+}
+
+// How a shelter's lamp shines out by an opening, a lamp of the open air in it: how far, in the
+// heights of the opening's top over the floor, within what angle of the way out, radians, how
+// far that way leans down, and how strong, by the opening's size against a square of that
+// height, up to spillMost of the lamp's own.
+const (
+	spillReach  = 2.4
+	spillSpread = 1.15
+	spillDown   = 0.45
+	spillShare  = 3
+	spillMost   = 0.8
+)
+
+// spill adds to the lamps what every shelter with a lamp shines out by its openings: a lamp in
+// each that lets anything through, shining out and down as the sky's light goes
+func (p *Plugin) spill() {
+	if p.shelters == nil {
+		return
+	}
+	for p.shelters.All(); p.shelters.Next(); {
+		cur := p.shelters.Cursor()
+		zs := p.shelterZ.Slice(cur)
+		for i := range p.shelterOf.Slice(cur) {
+			sh := &p.shelterOf.Slice(cur)[i]
+			if sh.Lamp == ([3]float32{}) {
+				continue
+			}
+			for _, o := range sh.Openings[:min(sh.Open, MaxOpenings)] {
+				if lamp, ok := sh.spilt(o, zs[i].Altitude); ok {
+					p.lamps = append(p.lamps, lamp)
+				}
+			}
+		}
+	}
+}
+
+// spilt is the lamp the shelter s, its floor at floor, shines out with by its opening o; false
+// for one letting nothing through
+func (s *Shelter) spilt(o Opening, floor float32) (Lamp, bool) {
+	run := o.B.Sub(o.A)
+	wide, tall := f32.Hypot(run.X, run.Y), o.Top-o.Bottom
+	if wide <= 0 || tall <= 0 {
+		return Lamp{}, false
+	}
+	out := geom.NewVec(run.Y/wide, -run.X/wide)
+	high := max(o.Top, tall)
+	share := min(spillShare*wide*tall/(high*high), spillMost)
+	n := f32.Hypot(1, spillDown)
+	return Lamp{
+		X:      (o.A.X + o.B.X) / 2,
+		Y:      (o.A.Y + o.B.Y) / 2,
+		Z:      floor + (o.Bottom+o.Top)/2,
+		Reach:  spillReach * high,
+		Color:  render.Light{s.Lamp[0] * share, s.Lamp[1] * share, s.Lamp[2] * share},
+		Way:    [3]float32{out.X / n, out.Y / n, -spillDown / n},
+		Spread: f32.Cos(spillSpread),
+		AtDusk: true,
+	}, true
 }
 
 // lay has row stand for sh, its floor at floor, reporting whether it changed
