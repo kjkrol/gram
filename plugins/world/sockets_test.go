@@ -1,0 +1,164 @@
+package world_test
+
+import (
+	"testing"
+	"time"
+
+	"github.com/kjkrol/aabbworld/geom"
+	"github.com/kjkrol/aabbworld/plane"
+	"github.com/kjkrol/ceremony"
+	"github.com/kjkrol/ceremony/act"
+	"github.com/kjkrol/ceremony/command"
+	"github.com/kjkrol/ceremony/comp"
+	"github.com/kjkrol/ceremony/cond"
+	"github.com/kjkrol/goke/v3"
+	"github.com/kjkrol/gram/entity/kind"
+	"github.com/kjkrol/gram/game"
+	"github.com/kjkrol/gram/game/stage"
+	"github.com/kjkrol/gram/internal/engine"
+	"github.com/kjkrol/gram/plugins/world"
+	"github.com/kjkrol/gram/plugins/world/outline"
+)
+
+const (
+	houseKind  = "house"
+	houseRole  = "house"
+	doorSocket = "door"
+	roadKind   = "road"
+	woodKind   = "wood"
+)
+
+// a house 20 a side with its door in the middle of its south wall, at x
+type houseRow struct{ x float32 }
+
+// a street running west to east just south of two houses' doors, the second's standing off it
+type street struct {
+	eng    *engine.Engine
+	w      *world.Plugin
+	ecs    *goke.ECS
+	orders heards
+	heard  []string
+	road   outline.Lot
+}
+
+func newStreet(t *testing.T) *street {
+	t.Helper()
+	s := &street{}
+	st := stage.New("street").
+		World(world.Config{
+			Space:    world.SpaceCfg{Width: 1024, Height: 1024},
+			Entities: world.EntitiesCfg{MaxCount: 8, MinSize: 5, MaxSize: 20},
+			Sectors:  world.SectorsCfg{Buckets: 1},
+		}).
+		Plugins(func(w *world.Plugin) {
+			s.w = w
+			if err := w.Carry(&s.orders); err != nil {
+				t.Fatal(err)
+			}
+			outlines := w.Write().Outlines()
+			outlines.Kind(roadKind)
+			outlines.Kind(woodKind)
+			outlines.SocketKind(doorSocket)
+			outlines.Fits(doorSocket, roadKind)
+			s.lay()
+			// a wood before the second house's door, which fits no door
+			outlines.Lay(outline.Outline{Kind: woodKind, Ring: []geom.Vec{
+				geom.NewVec(600, 310), geom.NewVec(700, 310), geom.NewVec(700, 400),
+				geom.NewVec(600, 400)}})
+		}).
+		Effects(func(ctx game.Initializer) { s.ecs = ctx.ECS() }).
+		Rules(func() {
+			s.w.Roles().Define(houseRole,
+				act.Branch[world.Joined]{
+					Name: "joined",
+					When: cond.Self.If(world.JoinedTo(roadKind)),
+					Then: act.Self.Do(heard{Rule: "joined"}),
+				},
+				act.Branch[world.Parted]{
+					Name: "parted",
+					When: cond.Self.If(cond.Always),
+					Then: act.Self.Do(heard{Rule: "parted"}),
+				})
+		}).
+		Kinds(func() {
+			door := s.w.Write().Outlines().SocketNamed(doorSocket)
+			kind.Define[houseRow](s.w.Kinds(), houseKind, kind.Spec{
+				comp.Load(func(r houseRow) world.Position {
+					return world.Position{AABB: plane.NewAABB(geom.NewVec(r.x-10, 280), 20, 20)}
+				}),
+				comp.Const(world.Velocity{}),
+				comp.Const(world.Fixed{}),
+				comp.Load(func(r houseRow) world.Socket {
+					return world.Socket{Socket: outline.Socket{
+						At:    geom.NewVec(r.x, 300),
+						Way:   geom.NewVec(0, 1),
+						Width: 2,
+						Kind:  door,
+					}}
+				}),
+				ceremony.Plays(s.w.Roles().Named(houseRole)),
+			})
+		}).
+		Spawn(func() {
+			houses := kind.Named[houseRow](s.w.Kinds(), houseKind)
+			s.w.Write().Seed(houses.Entry(houseRow{300}), houses.Entry(houseRow{650}))
+		}).
+		Update(func(ctx goke.RunCtx, dt time.Duration) { s.w.RunPlan(ctx, dt) })
+	s.eng = engine.NewEngine(oneStageGame{stage: st})
+	return s
+}
+
+func (s *street) lay() {
+	s.road = s.w.Write().Outlines().Lay(outline.Outline{Kind: roadKind, Ring: outline.Band(
+		[]geom.Vec{geom.NewVec(20, 304), geom.NewVec(500, 304)}, 4)})
+}
+
+// runs ticks and is what the houses' rules said in them
+func (s *street) run(ticks int) []string {
+	var said []string
+	for range ticks {
+		s.ecs.Tick(frame)
+		s.orders.Drain(func(i command.Issued[heard]) { said = append(said, i.Command.Rule) })
+	}
+	return said
+}
+
+func TestSockets_AnEntityIsToldOnceAsWhatFitsItsSocketComesToLieBeforeItAndGoes(t *testing.T) {
+	s := newStreet(t)
+	if err := s.eng.Init(); err != nil {
+		t.Fatalf("Init: %v", err)
+	}
+	if got := s.run(4); len(got) != 1 || got[0] != "joined" {
+		t.Fatalf("a house by a street and one by a wood heard %v, want one joined", got)
+	}
+	if got := s.run(4); len(got) != 0 {
+		t.Fatalf("nothing changing, the houses heard %v", got)
+	}
+	s.w.Write().Outlines().Lift(s.road)
+	if got := s.run(2); len(got) != 1 || got[0] != "parted" {
+		t.Fatalf("the street gone, the houses heard %v, want one parted", got)
+	}
+	s.lay()
+	if got := s.run(2); len(got) != 1 || got[0] != "joined" {
+		t.Fatalf("the street laid again, the houses heard %v, want one joined", got)
+	}
+
+	t.Chdir(t.TempDir())
+	if err := s.eng.Save(""); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+	loaded := newStreet(t)
+	if err := loaded.eng.Load("", ""); err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if err := loaded.eng.Init(); err != nil {
+		t.Fatalf("Init: %v", err)
+	}
+	if got := loaded.run(4); len(got) != 0 {
+		t.Fatalf("a game loaded, the houses joined before it heard %v", got)
+	}
+	loaded.w.Write().Outlines().Lift(loaded.road)
+	if got := loaded.run(2); len(got) != 1 || got[0] != "parted" {
+		t.Fatalf("the street gone in a game loaded, the houses heard %v, want one parted", got)
+	}
+}
