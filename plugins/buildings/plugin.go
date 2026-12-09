@@ -168,6 +168,10 @@ func (p *Plugin) outlined() {
 	}
 }
 
+func (p *Plugin) outline(b standing) {
+	p.lots = append(p.lots, p.worldPlugin.Write().Outlines().Lay(b.outline()))
+}
+
 func (p *Plugin) DefaultBindings() []control.Binding { return nil }
 
 func (p *Plugin) String() string { return fmt.Sprintf("buildings %v", p.types.names) }

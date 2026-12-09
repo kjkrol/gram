@@ -88,8 +88,8 @@ const (
 var roomLamp = [3]float32{0.9, 0.74, 0.45}
 
 // solids draws the buildings of the level's file, a part an instance, each sector's as its
-// level in the camera's view says: whole at the close and standard scales, their bodies alone
-// and without windows at the strategic one
+// level in the camera's view says: whole at the close and standard scales, their bodies alone,
+// their windows painted flat, at the strategic one
 type solids struct {
 	p *Plugin
 
@@ -235,10 +235,11 @@ func (r *solids) lay() {
 			}
 			at := spec.of(b.Row)
 			first := len(fine[k]) / solidFloats
-			fine[k] = lay(fine[k], spec, at, heights.At, seed, true, h)
-			coarse[k] = lay(coarse[k], spec, at, heights.At, seed, false, h)
+			blind := r.p.blind(at)
+			fine[k] = lay(fine[k], spec, at, heights.At, seed, true, h, blind)
+			coarse[k] = lay(coarse[k], spec, at, heights.At, seed, false, h, blind)
 			if h != nil {
-				room := laidRoom{sector: k, cell: h.door, inner: inside(spec, at, *h, seed),
+				room := laidRoom{sector: k, cell: h.door, inner: inside(spec, at, *h, seed, blind),
 					at:    len(insides[k]) / innerFloats,
 					parts: render.InstanceRange{First: first, Count: len(spec.Parts)}}
 				if bay := room.inner[13]; bay > 0 {
@@ -297,15 +298,17 @@ func (r *solids) Swap() {
 // lay appends to dst the parts of the building b of spec standing on the ground at, as solidsOf
 // stands them, its body's door open; whole, with its windows and its fine parts
 func lay(dst []float32, spec Spec, b standing, at func(geom.Vec) float32, seed float32,
-	whole bool, h *house) []float32 {
+	whole bool, h *house, blind uint8) []float32 {
 	for k, s := range solidsOf(spec, b, at, h) {
 		part := spec.Parts[k]
 		if part.Fine && !whole {
 			continue
 		}
 		bay := spec.Bay
-		if part.Blind || !whole {
+		if part.Blind {
 			bay = 0
+		} else if k == 0 {
+			bay = bayOf(bay, blind)
 		}
 		wr, wg, wb := straight(part.Walls, spec.washOf(b))
 		tr, tg, tb := straight(part.Tiles, spec.Tiles)
@@ -396,7 +399,7 @@ func solidsOf(spec Spec, b standing, at func(geom.Vec) float32, h *house) []soli
 // inside is the instance of the inside of the room h of the building b of spec, seed apart from
 // the others: its floor and ceiling, its body's rectangle, its door and windows, the floor's
 // colour and the walls' outside
-func inside(spec Spec, b standing, h house, seed float32) [innerFloats]float32 {
+func inside(spec Spec, b standing, h house, seed float32, blind uint8) [innerFloats]float32 {
 	body := spec.Parts[0]
 	walls := body.Height
 	if walls <= 0 {
@@ -405,7 +408,7 @@ func inside(spec Spec, b standing, h house, seed float32) [innerFloats]float32 {
 	door := h.opening(spec)
 	fr, fg, fb := straight(spec.Floor, woodFloor)
 	wr, wg, wb := straight(body.Walls, spec.washOf(b))
-	bay := spec.Bay
+	bay := bayOf(spec.Bay, blind)
 	if body.Blind {
 		bay = 0
 	}
@@ -436,7 +439,7 @@ func straight(c, other color.RGBA) (r, g, b float32) {
 }
 
 // Compose gathers the sectors cam sees at the strategic scale or coarser with their parts,
-// drawn with the ground: their bodies alone, without windows.
+// drawn with the ground: their bodies alone, their windows painted flat.
 func (r *solids) Compose(f *render.Frame, cam camera.Camera) {
 	r.sectors = r.sectors[:0]
 	st := r.shown

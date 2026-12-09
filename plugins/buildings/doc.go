@@ -55,8 +55,9 @@
 // relief's shade and the air's haze ([Plugin.WithAir]): whole where the camera sees their sector
 // at the close and standard scales, among the figures, giving way to what is uncovered as the
 // world's settings say (world.Write.GivesWay), a room's door and the windows of its storey open
-// and its inside drawn, lit by the sun where it falls in; their bodies alone, without windows,
-// under a level lid with the ground at the strategic one. No sheet holds them.
+// and its inside drawn, lit by the sun where it falls in; their bodies alone, their windows
+// painted flat, under a level lid with the ground at the strategic one. A wall another building
+// stands against takes no windows. No sheet holds them.
 //
 // A building is an entity only where its settlement's sector has come near: the game's
 // settlement, a field aggregate, gives itself [Raise] under its world.Unfold, and the plugin

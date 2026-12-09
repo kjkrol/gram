@@ -32,6 +32,37 @@ fn hazeDepth(p: vec3<f32>) -> f32 {
     return max(U.SolidHaze.y - p.z, 0.0) / max(-U.SolidHazeWay.z, 0.05);
 }
 
+// what a wall's bit of a building's blind walls counts for in the bay it is given with
+const blindStep = 1024.0;
+
+// bayOn is the bay of the wall facing way out of a building running along, of the bay it was
+// given with its blind walls: none on a wall another building stands against
+fn bayOn(given: f32, way: vec2<f32>, along: vec2<f32>) -> f32 {
+    let mask = u32(floor(given / blindStep));
+    let bay = given - f32(mask) * blindStep;
+    let across = dot(way, vec2<f32>(-along.y, along.x));
+    let down = dot(way, along);
+    var bit = 0u;
+    if abs(across) > abs(down) {
+        if across < 0.0 {
+            bit = 1u;
+        }
+    } else if down > 0.0 {
+        bit = 2u;
+    } else {
+        bit = 3u;
+    }
+    if ((mask >> bit) & 1u) == 1u {
+        return 0.0;
+    }
+    return bay;
+}
+
+// bayOver is the bay a building was given, whatever walls of it are blind
+fn bayOver(given: f32) -> f32 {
+    return given - floor(given / blindStep) * blindStep;
+}
+
 // paneOf is the window the point along a wall wide either side of its middle and up over the
 // ground the storeys are counted from lies in under the eaves: its bay and its storey, and 1 in
 // a pane, 0 between them. A pane a bay a storey, none cut by the wall's corners, as much of a bay

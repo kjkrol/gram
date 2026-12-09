@@ -206,7 +206,8 @@ func (p *Plugin) houseOf(spec Spec, row Row, ground func(geom.Vec) float32) (hou
 // windows of its storey where the ground outside lies under their sills, as its shaders draw
 // them (paneOf), and by its door; as much of the sky's and of the sun's thrown round as they
 // light it with (interior.wgsl), and its lamp
-func openings(spec Spec, b standing, h house, ground func(geom.Vec) float32) light.Shelter {
+func openings(spec Spec, b standing, h house, ground func(geom.Vec) float32,
+	blind uint8) light.Shelter {
 	room := light.Shelter{Sky: indoorSky, Bounce: indoorBounce, Lamp: roomLamp}
 	along := b.dir
 	side := geom.NewVec(-b.dir.Y, b.dir.X)
@@ -214,7 +215,7 @@ func openings(spec Spec, b standing, h house, ground func(geom.Vec) float32) lig
 	sill, head := paneFrom*spec.Storey, paneTo*spec.Storey
 	door := h.opening(spec)
 	if spec.Bay > 0 && !spec.Parts[0].Blind {
-		for _, w := range [4]struct {
+		for k, w := range [4]struct {
 			mid, run, out geom.Vec
 			wide          float32
 		}{
@@ -223,6 +224,9 @@ func openings(spec Spec, b standing, h house, ground func(geom.Vec) float32) lig
 			{off(b.mid, along, side, hx, 0), side, along, hy},
 			{off(b.mid, along, side, -hx, 0), side, scaled(along, -1), hy},
 		} {
+			if blind&(1<<k) != 0 {
+				continue
+			}
 			bays := max(f32.Floor(2*w.wide/spec.Bay), 1)
 			step := 2 * w.wide / bays
 			for k := float32(0); k < bays; k++ {
@@ -304,7 +308,7 @@ func (p *Plugin) lay(name string, h house, ground func(geom.Vec) float32) {
 		At:      geom.NewVec(lo.X-half, lo.Y-half),
 		Size:    geom.NewVec(hi.X-lo.X+2*half, hi.Y-lo.Y+2*half),
 		Floor:   h.floor,
-		Shelter: openings(h.spec, h.at, h, ground),
+		Shelter: openings(h.spec, h.at, h, ground, p.blind(h.at)),
 		Door:    h.doorAt,
 		Out:     geom.NewVec(float32(dx), float32(dy)),
 	}

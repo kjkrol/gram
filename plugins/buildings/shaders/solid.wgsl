@@ -154,12 +154,17 @@ fn vs_main(
     s.at = at;
     s.walls = d;
     s.tiles = vec4<f32>(e.rgb, a.w - e.w);
-    s.face = vec4<f32>(kind, c.z, c.w, wide);
+    // a wall takes its own bay: none where another building stands against it
+    var bay = bayOver(c.w);
+    if kind < 0.5 {
+        bay = bayOn(c.w, n.xy, along);
+    }
+    s.face = vec4<f32>(kind, c.z, bay, wide);
     // a vertex's share of the sun serves its face: the shade changes slowly over a building;
-    // one far off, drawn without its windows, takes the relief's shade alone
+    // one far off takes the relief's shade alone
     var reached = groundShadeAt(p.xy, max(p.z - e.w, 0.0), 0.25 * c.z);
     var lamps = vec3<f32>(0.0);
-    if c.w > 0.0 {
+    if c.w > 0.0 && !far {
         if U.Cover > 0.0 && U.CloudsShadeFigures > 0.5 {
             reached *= 1.0 - cloudShade(cloudsShadeAt(p, 2.0 * wide));
         }
@@ -239,15 +244,25 @@ fn fs_main(s: Solid) -> @location(0) vec4<f32> {
                 rgb = mix(rgb, dressed, detailOf(0.2, span));
             }
         }
-        if pane.z > 0.5 {
-            rgb = vec3<f32>(0.16, 0.2, 0.25);
-            let side = dot(s.normal.xy, vec2<f32>(3.0, 5.0));
-            let which = vec3<f32>(pane.x + 7.0 * s.walls.w, pane.y, side);
+        if bay > 0.0 && s.at.y > 0.0 && s.at.y < s.tiles.w {
             // as the sky's light goes: the moon's is as strong as a low sun's
             let dusk = 1.0 - smoothstep(0.08, 0.2, dot(U.Ambience, vec3<f32>(0.3, 0.59, 0.11)));
-            if chance(which) < U.SolidPane.w {
-                glow = vec3<f32>(1.0, 0.82, 0.5) * 0.9 * dusk;
+            let lamp = vec3<f32>(1.0, 0.82, 0.5) * 0.9 * dusk;
+            // a pixel spanning a window takes the wall's share of glass, so none is lost far off
+            let sharp = detailOf(0.5, span);
+            let share = U.SolidPane.x * (U.SolidPane.z - U.SolidPane.y) * (1.0 - sharp);
+            var glass = share;
+            var lit = share * U.SolidPane.w;
+            if pane.z > 0.5 {
+                let side = dot(s.normal.xy, vec2<f32>(3.0, 5.0));
+                let which = vec3<f32>(pane.x + 7.0 * s.walls.w, pane.y, side);
+                glass += sharp;
+                if chance(which) < U.SolidPane.w {
+                    lit += sharp;
+                }
             }
+            rgb = mix(rgb, vec3<f32>(0.16, 0.2, 0.25), glass);
+            glow = lamp * lit;
         }
     }
     let reached = s.lit.w;

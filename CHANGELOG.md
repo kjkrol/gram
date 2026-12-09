@@ -19,6 +19,11 @@
   sockets are shown; 1 and 2 shut a half of the street and open it, the houses along it
   parted and joined, one joined burning its lamp by day too.
 
+**Changed**
+- `buildings`: a wall another building stands against takes no windows, outside, from inside
+  its room and for the sun getting in; far off, at the strategic scale, a building keeps its
+  windows, painted flat, a pixel spanning one taking the wall's share of glass.
+
 ## v0.30.0 — 2026-12-08
 
 What stands in the world for good lies in it by its outline, asked of the world.

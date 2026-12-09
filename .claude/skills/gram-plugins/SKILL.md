@@ -129,6 +129,11 @@ Madeira at 100 m a cell, gram's own examples till v0.22.0.
   road network's own lines; they wait for a house on a mosaic or a bridge built in play, in
   the board. Sockets of things without an entity (a road's end) wait for their first user too.
   First user: `buildings.Door` on a room's handle (`Spec.RoomRoles` its roles).
+- **A wall built against another building is blind** (2026-12-09, the user's word): its
+  middle a little out lying in another building's outline (`Plugin.blind`, a bit a wall, given
+  the shaders in the bay, `blindStep`). A level's buildings lay every outline before any
+  stands, so the first of two knows the second; one stood alone later knows only those before
+  it. Far off the windows stay, painted flat and faded to the wall's share of glass.
 - **The space holds no L6 entity** (the index, motion's rebuild and collision skip them), so
   asking it would never find them again: the sleepers are listed by sector, laid anew at the
   first tick and after a load (`restart`), and woken by sector. A top-down zoom across a
