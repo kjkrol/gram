@@ -37,8 +37,21 @@ func (s Socket) Before(dst []geom.Vec) []geom.Vec {
 }
 
 // Threshold appends the ring of the ground whoever passes the socket stands on, as wide as it
-// and as long; none for a socket leading no way or of no width.
-func (s Socket) Threshold(dst []geom.Vec) []geom.Vec { return s.before(dst, s.Width) }
+// and as long, clear of the edge the socket is on; none for a socket leading no way or of no
+// width.
+func (s Socket) Threshold(dst []geom.Vec) []geom.Vec {
+	l := f32.Hypot(s.Way.X, s.Way.Y)
+	if l == 0 {
+		return dst
+	}
+	off := thresholdGap * s.Width / l
+	s.At = geom.NewVec(s.At.X+s.Way.X*off, s.At.Y+s.Way.Y*off)
+	return s.before(dst, s.Width*(1-thresholdGap))
+}
+
+// how far out of its socket's edge a threshold begins, a share of its width: the thing the
+// socket is on does not bar it
+const thresholdGap = 0.05
 
 func (s Socket) before(dst []geom.Vec, reach float32) []geom.Vec {
 	l := f32.Hypot(s.Way.X, s.Way.Y)

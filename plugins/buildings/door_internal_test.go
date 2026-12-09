@@ -5,11 +5,13 @@ import (
 	"time"
 
 	"github.com/kjkrol/aabbworld/geom"
+	"github.com/kjkrol/ceremony"
 	"github.com/kjkrol/ceremony/act"
 	"github.com/kjkrol/ceremony/command"
 	"github.com/kjkrol/ceremony/cond"
 	"github.com/kjkrol/goke/v3"
 	"github.com/kjkrol/gram/control"
+	"github.com/kjkrol/gram/entity/kind"
 	"github.com/kjkrol/gram/game"
 	"github.com/kjkrol/gram/game/stage"
 	"github.com/kjkrol/gram/internal/engine"
@@ -23,6 +25,7 @@ import (
 const (
 	cottageKind = "cottage"
 	cottageRole = "cottage"
+	lodgeKind   = "lodge"
 	streetKind  = "street"
 )
 
@@ -45,7 +48,8 @@ type heards struct{ command.Queue[heard] }
 func (h *heards) Queues() []command.CommandQueue     { return []command.CommandQueue{&h.Queue} }
 func (h *heards) DefaultBindings() []control.Binding { return nil }
 
-// cottages is the kind of a house with a door whose room says what its door is told
+// cottages is the kind of a house with a door that says what its socket is told, and of a lodge
+// whose door hangs shut
 type cottages struct{}
 
 var (
@@ -64,22 +68,39 @@ func (cottages) Rules(p *Plugin) {
 			Name: "parted",
 			When: cond.Self.If(cond.Always),
 			Then: act.Self.Do(heard{Rule: "parted"}),
+		},
+		act.Branch[world.Barred]{
+			Name: "barred",
+			When: cond.Self.If(cond.Always),
+			Then: act.Self.Do(heard{Rule: "barred"}),
+		},
+		act.Branch[world.Cleared]{
+			Name: "cleared",
+			When: cond.Self.If(cond.Always),
+			Then: act.Self.Do(heard{Rule: "cleared"}),
 		})
 }
 
 func (cottages) Define(p *Plugin) {
 	p.Types().Define(cottageKind, Spec{
-		Storey:    12,
-		Floors:    1,
-		Door:      cell.Gap{Width: 4, Height: 8},
-		RoomRoles: []string{cottageRole},
+		Storey:  12,
+		Floors:  1,
+		Door:    cell.Gap{Width: 4, Height: 8},
+		Doorway: kind.Spec{ceremony.Plays(p.World().Roles().Named(cottageRole))},
+	})
+	p.Types().Define(lodgeKind, Spec{
+		Storey: 12,
+		Floors: 1,
+		Door:   cell.Gap{Width: 4, Height: 8},
+		Shut:   true,
 	})
 }
 
-func TestDoor_AHousesRoomIsToldAsAStreetComesToLieBeforeItsDoorAndGoes(t *testing.T) {
+func TestDoor_IsToldOfItsSocketAndHangsShutWhereItIsBarredOrItsLeafSays(t *testing.T) {
 	var (
 		w      *world.Plugin
 		p      *Plugin
+		brd    *board.Plugin
 		ecs    *goke.ECS
 		orders heards
 		update func(goke.RunCtx, time.Duration)
@@ -92,7 +113,7 @@ func TestDoor_AHousesRoomIsToldAsAStreetComesToLieBeforeItsDoorAndGoes(t *testin
 		}).
 		Plugins(func(wp *world.Plugin) {
 			w = wp
-			brd := board.NewPlugin(grid.DefaultGrids{}.Square(16, 8, 32),
+			brd = board.NewPlugin(grid.DefaultGrids{}.Square(16, 8, 32),
 				&cell.MultipleOccupancy{}, w)
 			brd.Write().Board().SetAll(cell.Kind{Pace: 1, Allows: cell.Land})
 			p = NewPlugin(w, brd)
@@ -112,14 +133,18 @@ func TestDoor_AHousesRoomIsToldAsAStreetComesToLieBeforeItsDoorAndGoes(t *testin
 		Effects(func(ctx game.Initializer) { ecs = ctx.ECS() }).
 		Spawn(func() {
 			level := func(geom.Vec) float32 { return 0 }
-			// two houses of two cells, their doors in the middle of a south edge at y 128
-			for _, x := range []float32{128, 384} {
+			// three houses of two cells, their doors in the middle of a south edge at y 128
+			for x, name := range map[float32]string{
+				128: cottageKind,
+				256: lodgeKind,
+				384: cottageKind,
+			} {
 				row := Row{
 					Mid:  [2]float32{x, 112},
 					Size: [2]float32{64, 32},
 					Door: [2]float32{x - 16, 128},
 				}
-				if err := p.write.stand(cottageKind, row, level, false); err != nil {
+				if err := p.write.stand(name, row, level, false); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -136,12 +161,21 @@ func TestDoor_AHousesRoomIsToldAsAStreetComesToLieBeforeItsDoorAndGoes(t *testin
 		}
 		return said
 	}
+	// whether the door of the house whose first cell is the column x leads out
+	leads := func(x uint32) bool {
+		g, _ := brd.Read(0).Board().Lattice()
+		return brd.Read(0).Board().Along(g.At(x, 3), g.At(x, 4))
+	}
 	if got := run(4); len(got) != 0 {
 		t.Fatalf("no street lying, the houses heard %v", got)
 	}
+	if !leads(3) || leads(7) || !leads(11) {
+		t.Fatalf("the doors lead out: %v, %v, %v; want the lodge's alone shut",
+			leads(3), leads(7), leads(11))
+	}
 	// along the middles of the cells south of the first house alone, 8 wide: 8 short of its wall
 	street := w.Write().Outlines().Lay(outline.Outline{Kind: streetKind, Ring: outline.Band(
-		[]geom.Vec{geom.NewVec(16, 144), geom.NewVec(240, 144)}, 4)})
+		[]geom.Vec{geom.NewVec(16, 144), geom.NewVec(200, 144)}, 4)})
 	if got := run(2); len(got) != 1 || got[0] != "joined" {
 		t.Fatalf("a street laid before one house's door, the houses heard %v, want one joined",
 			got)
@@ -150,4 +184,27 @@ func TestDoor_AHousesRoomIsToldAsAStreetComesToLieBeforeItsDoorAndGoes(t *testin
 	if got := run(2); len(got) != 1 || got[0] != "parted" {
 		t.Fatalf("the street razed, the houses heard %v, want one parted", got)
 	}
+	// a shed built up to the third house's door
+	shed := w.Write().Outlines().Lay(outline.Outline{Kind: Outline, Ring: []geom.Vec{
+		geom.NewVec(352, 129), geom.NewVec(384, 129), geom.NewVec(384, 150),
+		geom.NewVec(352, 150)}})
+	if got := run(2); len(got) != 1 || got[0] != "barred" {
+		t.Fatalf("a building on one house's threshold, the houses heard %v, want one barred",
+			got)
+	}
+	if !leads(3) || leads(11) || !p.shut[cellAt(brd, 11)] {
+		t.Fatalf("the doors lead out: %v, %v; want the barred one's shut", leads(3), leads(11))
+	}
+	w.Write().Outlines().Lift(shed)
+	if got := run(2); len(got) != 1 || got[0] != "cleared" {
+		t.Fatalf("the building gone, the houses heard %v, want one cleared", got)
+	}
+	if !leads(11) || p.shut[cellAt(brd, 11)] {
+		t.Fatal("cleared, the door stays shut")
+	}
+}
+
+func cellAt(brd *board.Plugin, x uint32) cell.ID {
+	g, _ := brd.Read(0).Board().Lattice()
+	return g.At(x, 3)
 }

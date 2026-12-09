@@ -111,7 +111,7 @@ fn vs_main(
         if shows(w, a.xy, a.z, a.w) {
             top = low;
             let door = doorIn(c, a.xy + w.out * w.deep, 0.0, w.out, w.run, 0.0);
-            if door.y > 0.0 {
+            if door.y > 0.0 && c.w > 0.0 {
                 to = door.x - door.y;
             }
         }
@@ -185,7 +185,8 @@ fn vs_main(
         } else if k == 4u {
             colour = vec4<f32>(f.rgb, 3.0);
         }
-        stands = stands && c.z > 0.0;
+        // a door hanging shut has no reveals: its leaf fills its wall
+        stands = stands && c.z > 0.0 && c.w > 0.0;
     } else {
         // the reveals of a window of the room's storey: either side of it, over it, under it
         let i = face - paneFaces;
@@ -348,6 +349,12 @@ fn fs_main(s: Inner) -> @location(0) vec4<f32> {
             rgb *= 0.92 + 0.08 * step(0.5, fract(dot(s.world.xy - s.a.xy, s.b.zw) / 6.0));
         } else if s.colour.w < 1.5 {
             rgb = plaster(rgb, s.at.xy / storey, span);
+            let way = -s.normal.xy;
+            if s.c.w < 0.0 && doorAt(s.world, way, s.c, s.a.z, s.thick) {
+                let door = doorIn(s.c, s.world.xy, s.at.x, way, vec2<f32>(way.y, -way.x),
+                    s.thick);
+                rgb = leaf(s.at.x - door.x, s.at.y, door.y, -s.c.w);
+            }
         }
     }
     rgb *= light;

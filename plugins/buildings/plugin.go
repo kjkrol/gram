@@ -15,6 +15,7 @@ import (
 	"github.com/kjkrol/gram/plugin"
 	"github.com/kjkrol/gram/plugins/atmosphere/air"
 	"github.com/kjkrol/gram/plugins/board"
+	"github.com/kjkrol/gram/plugins/board/cell"
 	"github.com/kjkrol/gram/plugins/interiors"
 	"github.com/kjkrol/gram/plugins/world"
 	"github.com/kjkrol/gram/plugins/world/outline"
@@ -56,6 +57,8 @@ type Plugin struct {
 	kept         *plugin.Kept[Resources]
 	// the outlines the buildings standing lie in the world by
 	lots []outline.Lot
+	// derived of the doors' entities each step: whether the door of the room's cell hangs shut
+	shut map[cell.ID]bool
 }
 
 // Resources is the state of buildings, saved with the game whole: the buildings standing, by
@@ -91,12 +94,14 @@ func NewPlugin(w *world.Plugin, brd *board.Plugin) *Plugin {
 		panic("buildings: the world has no heights (world.Config.Heights): a solid stands " +
 			"on a ground in relief")
 	}
-	p := &Plugin{worldPlugin: w, board: brd, Res: Resources{Stood: map[int][]Stood{}}}
+	p := &Plugin{worldPlugin: w, board: brd, Res: Resources{Stood: map[int][]Stood{}},
+		shut: map[cell.ID]bool{}}
 	p.kept = plugin.Keep(&p.Res)
 	p.types.p, p.read.p, p.write.p = p, p, p
 	p.cage.stale = true
 	w.Write().Outlines().Kind(Outline)
 	w.Write().Outlines().SocketKind(Door)
+	w.Write().Outlines().Bars(Door, Outline)
 	p.solids = &solids{p: p}
 	p.near = &near{s: p.solids}
 	p.Self = world.NewSelf(w, p)
@@ -149,6 +154,7 @@ func (p *Plugin) Restore() {
 		p.Res.Stood = map[int][]Stood{}
 	}
 	p.solids.stale, p.cage.stale = true, true
+	clear(p.shut)
 	p.outlined()
 }
 

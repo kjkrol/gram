@@ -104,10 +104,10 @@ fn byDoor(mid: f32, half: f32, step: f32, door: vec2<f32>) -> bool {
     return door.y > 0.0 && abs(mid - door.x) - half - door.y < (1.0 - U.SolidPane.x) * step / 2.0;
 }
 
-// doorOf reports whether the point p of a wall facing way out, deep in from its outer face,
-// lies in the door door says: its middle on the outer face's foot, half its width and its height
-// over the floor at floor
-fn doorOf(p: vec3<f32>, way: vec2<f32>, door: vec4<f32>, floor: f32, deep: f32) -> bool {
+// doorAt reports whether the point p of a wall facing way out, deep in from its outer face,
+// lies in the door door says, open or shut: its middle on the outer face's foot, half its width
+// and its height over the floor at floor, given under zero where it hangs shut
+fn doorAt(p: vec3<f32>, way: vec2<f32>, door: vec4<f32>, floor: f32, deep: f32) -> bool {
     if door.z <= 0.0 {
         return false;
     }
@@ -115,7 +115,27 @@ fn doorOf(p: vec3<f32>, way: vec2<f32>, door: vec4<f32>, floor: f32, deep: f32) 
     let across = abs(dot(off, way));
     let along = abs(dot(off, vec2<f32>(-way.y, way.x)));
     return across < deep + 0.5 && along < door.z && p.z >= floor - 0.01 &&
-        p.z < floor + door.w;
+        p.z < floor + abs(door.w);
+}
+
+// doorOf reports whether the point p lies in the door (doorAt) and the door is open
+fn doorOf(p: vec3<f32>, way: vec2<f32>, door: vec4<f32>, floor: f32, deep: f32) -> bool {
+    return door.w > 0.0 && doorAt(p, way, door, floor, deep);
+}
+
+// leaf is a door's leaf at along off its middle and up over its floor, half half wide and tall
+// tall: boards, a rail across their head and their foot, a handle
+fn leaf(along: f32, up: f32, half: f32, tall: f32) -> vec3<f32> {
+    var rgb = vec3<f32>(0.33, 0.21, 0.13);
+    let board = (along + half) / (2.0 * half) * 4.0;
+    rgb *= 0.9 + 0.14 * hash2(vec2<f32>(floor(board), 5.0));
+    if abs(fract(board) - 0.5) > 0.46 || up < 0.08 * tall || up > 0.92 * tall {
+        rgb *= 0.72;
+    }
+    if distance(vec2<f32>(along, up), vec2<f32>(0.62 * half, 0.46 * tall)) < 0.09 * half {
+        rgb = vec3<f32>(0.7, 0.62, 0.36);
+    }
+    return rgb;
 }
 
 // eyeIn reports whether the eye stands in a room: within the walls of the rectangle half wide

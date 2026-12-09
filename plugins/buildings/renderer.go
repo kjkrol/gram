@@ -143,6 +143,8 @@ type laidRoom struct {
 	at     int
 	lamp   float32
 	parts  render.InstanceRange
+	// whether its door was laid shut
+	shut bool
 }
 
 // rooms is a frame's rooms: those an uncovered entity stands in, by their place among the
@@ -190,7 +192,7 @@ func (r *solids) Publish() {
 	read := r.p.rooms.Read(0)
 	for k, room := range st.rooms {
 		id, ok := read.At(room.cell, RoomStorey)
-		if r.lampOf(id, ok) != room.lamp {
+		if r.lampOf(id, ok) != room.lamp || r.p.shut[room.cell] != room.shut {
 			r.stale = true
 		}
 		if ok && read.Bared(id) {
@@ -236,10 +238,12 @@ func (r *solids) lay() {
 			at := spec.of(b.Row)
 			first := len(fine[k]) / solidFloats
 			blind := r.p.blind(at)
-			fine[k] = lay(fine[k], spec, at, heights.At, seed, true, h, blind)
-			coarse[k] = lay(coarse[k], spec, at, heights.At, seed, false, h, blind)
+			shut := h != nil && r.p.shut[h.door]
+			fine[k] = lay(fine[k], spec, at, heights.At, seed, true, h, blind, shut)
+			coarse[k] = lay(coarse[k], spec, at, heights.At, seed, false, h, blind, shut)
 			if h != nil {
-				room := laidRoom{sector: k, cell: h.door, inner: inside(spec, at, *h, seed, blind),
+				room := laidRoom{sector: k, cell: h.door, shut: shut,
+					inner: inside(spec, at, *h, seed, blind, shut),
 					at:    len(insides[k]) / innerFloats,
 					parts: render.InstanceRange{First: first, Count: len(spec.Parts)}}
 				if bay := room.inner[13]; bay > 0 {
@@ -296,9 +300,9 @@ func (r *solids) Swap() {
 }
 
 // lay appends to dst the parts of the building b of spec standing on the ground at, as solidsOf
-// stands them, its body's door open; whole, with its windows and its fine parts
+// stands them, its body's door open or shut; whole, with its fine parts
 func lay(dst []float32, spec Spec, b standing, at func(geom.Vec) float32, seed float32,
-	whole bool, h *house, blind uint8) []float32 {
+	whole bool, h *house, blind uint8, shut bool) []float32 {
 	for k, s := range solidsOf(spec, b, at, h) {
 		part := spec.Parts[k]
 		if part.Fine && !whole {
@@ -313,8 +317,11 @@ func lay(dst []float32, spec Spec, b standing, at func(geom.Vec) float32, seed f
 		wr, wg, wb := straight(part.Walls, spec.washOf(b))
 		tr, tg, tb := straight(part.Tiles, spec.Tiles)
 		var door [4]float32
-		if h != nil && k == 0 && whole {
+		if h != nil && k == 0 {
 			door = h.opening(spec)
+			if shut {
+				door[3] = -door[3]
+			}
 		}
 		var dressed float32
 		if spec.Stone != (color.RGBA{}) {
@@ -399,13 +406,17 @@ func solidsOf(spec Spec, b standing, at func(geom.Vec) float32, h *house) []soli
 // inside is the instance of the inside of the room h of the building b of spec, seed apart from
 // the others: its floor and ceiling, its body's rectangle, its door and windows, the floor's
 // colour and the walls' outside
-func inside(spec Spec, b standing, h house, seed float32, blind uint8) [innerFloats]float32 {
+func inside(spec Spec, b standing, h house, seed float32, blind uint8,
+	shut bool) [innerFloats]float32 {
 	body := spec.Parts[0]
 	walls := body.Height
 	if walls <= 0 {
 		walls = b.walls + body.Above
 	}
 	door := h.opening(spec)
+	if shut {
+		door[3] = -door[3]
+	}
 	fr, fg, fb := straight(spec.Floor, woodFloor)
 	wr, wg, wb := straight(body.Walls, spec.washOf(b))
 	bay := bayOf(spec.Bay, blind)
