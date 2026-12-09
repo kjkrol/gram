@@ -22,8 +22,10 @@
 // far it reaches, of a kind its plugin named ([Register.SocketKind]). It is joined to the
 // outlines of the kinds fitting its own ([Register.Fits], said by whoever knows both, a game or
 // a plugin given the other) lying on the ground before it ([Read.Joined]): a door to the
-// street before it. A join is asked, never kept; an entity carrying one is told as it comes
-// and goes (world.Socket).
+// street before it. It is barred by the outlines of the kinds barring its own ([Register.Bars])
+// lying on its threshold, as far before it as it is wide ([Read.Barred]): a door by a wall
+// built up to it. Either is asked, never kept; an entity carrying one is told as it comes and
+// goes (world.Socket).
 //
 // # Vocabulary
 //

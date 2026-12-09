@@ -174,7 +174,7 @@ func TestSockets_AnEntityIsToldOnceAsWhatFitsItsSocketComesToLieBeforeItAndGoes(
 	}
 }
 
-func TestSockets_AnEntityIsToldOnceAsWhatBarsItsSocketComesToLieOnItsThresholdAndGoes(t *testing.T) {
+func TestSockets_AnEntityIsToldAsWhatBarsItsSocketComesOnItsThresholdAndGoes(t *testing.T) {
 	s := newStreet(t)
 	if err := s.eng.Init(); err != nil {
 		t.Fatalf("Init: %v", err)

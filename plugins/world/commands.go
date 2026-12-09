@@ -164,7 +164,8 @@ type Settings struct {
 	// before a camera riding a unit too, behind it or inside it.
 	Covers         bool
 	GivesWayRiding bool
-	// Sockets has the ground before every entity's Socket outlined, green where it is joined.
+	// Sockets has the ground before every entity's Socket outlined, green where it is joined
+	// and red where barred.
 	Sockets bool
 }
 

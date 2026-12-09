@@ -1,41 +1,65 @@
 package main
 
 import (
+	"time"
+
 	"github.com/kjkrol/aabbworld/geom"
+	"github.com/kjkrol/ceremony"
 	"github.com/kjkrol/ceremony/act"
+	"github.com/kjkrol/ceremony/comp"
 	"github.com/kjkrol/ceremony/cond"
+	"github.com/kjkrol/ceremony/effect"
+	"github.com/kjkrol/gram/entity/kind"
 	"github.com/kjkrol/gram/plugins/board/cell"
 	"github.com/kjkrol/gram/plugins/buildings"
+	"github.com/kjkrol/gram/plugins/collision"
 	"github.com/kjkrol/gram/plugins/world"
 )
 
 // homes is the kinds of buildings of the village, their sizes in metres as in life: a cottage
-// under a hipped roof, a house of a street under a gabled one, a hall under a flat one with a
-// room on it, each with a door where its line gives it one, and a chapel with its tower under
-// a pyramid.
+// under a hipped roof, a shed, a house of a street under a gabled one, a hall under a flat one
+// with a room on it, each with a door where its line gives it one, and a chapel with its tower
+// under a pyramid.
 type homes struct{}
 
 var (
-	_ buildings.Figure = homes{}
-	_ buildings.Ruled  = homes{}
+	_ buildings.Figure   = homes{}
+	_ buildings.Stateful = homes{}
+	_ buildings.Ruled    = homes{}
 )
 
 // a house's door is joined to a street lying within a front yard's depth of it, 10 m
 var yard = scale.Units(10)
 
-// a house whose door a street comes to lie before burns its lamp by day too, till it goes
+// the ground before a door may lie a metre over or under its floor
+var doorstep = scale.Units(1)
+
+// a door swings as long, turned again only once it rests
+const swing = 300 * time.Millisecond
+
+// a door swung open hangs open; one something stands before is barred
+func (homes) Effects(p *buildings.Plugin) {
+	fx := p.World().Write().Effects()
+	fx.Define(OpenEf, effect.Spec{
+		effect.Alter(func(l *buildings.Leaf) { l.Shut = false }),
+	})
+	fx.Define(SwingingEf, effect.Spec{effect.Lasts(swing)})
+	fx.Define(BarredEf, effect.Spec{})
+}
+
+// a door is told as something comes to stand before it and goes
 func (homes) Rules(p *buildings.Plugin) {
-	byStreet := p.World().Write().Effects().Named(ByStreetEf)
-	p.World().Roles().Define(HomeRole,
-		act.Branch[world.Joined]{
-			Name: "a street before its door",
-			When: cond.Self.If(world.JoinedTo(StreetOutline)),
-			Then: act.Self.Put(byStreet),
-		},
-		act.Branch[world.Parted]{
-			Name: "no street before its door",
+	barred := p.World().Write().Effects().Named(BarredEf)
+	p.World().Roles().Define(DoorRole,
+		act.Branch[world.Barred]{
+			Name: "something before it",
 			When: cond.Self.If(cond.Always),
-			Then: act.Self.Take(byStreet),
+			Then: act.Self.Put(barred),
+		},
+		act.Branch[world.Cleared]{
+			Name: "nothing before it",
+			When: cond.Self.If(cond.Always),
+			Then: act.Self.Take(barred),
 		})
 }
 
@@ -44,6 +68,11 @@ var doorway = cell.Gap{Width: scale.Units(1.1), Height: scale.Units(2.2)}
 
 func (homes) Define(p *buildings.Plugin) {
 	m := scale.Units
+	// a door hangs shut till the hero opens it, met by whoever comes up to it
+	door := kind.Spec{
+		comp.Const(collision.Collider{}),
+		ceremony.Plays(p.World().Roles().Named(DoorRole)),
+	}
 	p.Types().Define(CottageKind, buildings.Spec{
 		Storey: m(3),
 		Floors: 1,
@@ -55,26 +84,30 @@ func (homes) Define(p *buildings.Plugin) {
 			{Colour: ochreColor, Share: 12},
 			{Colour: pinkColor, Share: 8},
 		},
-		Stone:     stoneColor,
-		Tiles:     tileColor,
-		Bay:       m(2),
-		Parts:     []buildings.Part{{Roof: buildings.Hip, Pitch: 0.5}},
-		Door:      doorway,
-		Reach:     yard,
-		RoomRoles: []string{HomeRole},
+		Stone:   stoneColor,
+		Tiles:   tileColor,
+		Bay:     m(2),
+		Parts:   []buildings.Part{{Roof: buildings.Hip, Pitch: 0.5}},
+		Door:    doorway,
+		Reach:   yard,
+		Step:    doorstep,
+		Shut:    true,
+		Doorway: door,
 	})
 	p.Types().Define(TownhouseKind, buildings.Spec{
-		Storey:    m(3),
-		Floors:    3,
-		Size:      geom.NewVec(m(7.5), m(6)),
-		Walls:     ochreColor,
-		Stone:     stoneColor,
-		Tiles:     tileColor,
-		Bay:       m(1.5),
-		Parts:     []buildings.Part{{Roof: buildings.Gable, Pitch: 0.45}},
-		Door:      doorway,
-		Reach:     yard,
-		RoomRoles: []string{HomeRole},
+		Storey:  m(3),
+		Floors:  3,
+		Size:    geom.NewVec(m(7.5), m(6)),
+		Walls:   ochreColor,
+		Stone:   stoneColor,
+		Tiles:   tileColor,
+		Bay:     m(1.5),
+		Parts:   []buildings.Part{{Roof: buildings.Gable, Pitch: 0.45}},
+		Door:    doorway,
+		Reach:   yard,
+		Step:    doorstep,
+		Shut:    true,
+		Doorway: door,
 	})
 	p.Types().Define(HallKind, buildings.Spec{
 		Storey: m(4),
@@ -93,9 +126,19 @@ func (homes) Define(p *buildings.Plugin) {
 				Blind: true,
 			},
 		},
-		Door:      doorway,
-		Reach:     yard,
-		RoomRoles: []string{HomeRole},
+		Door:    doorway,
+		Reach:   yard,
+		Step:    doorstep,
+		Shut:    true,
+		Doorway: door,
+	})
+	p.Types().Define(ShedKind, buildings.Spec{
+		Storey: m(2.4),
+		Floors: 1,
+		Size:   geom.NewVec(m(6), m(4)),
+		Walls:  brickColor,
+		Tiles:  slateColor,
+		Parts:  []buildings.Part{{Roof: buildings.Gable, Pitch: 0.4}},
 	})
 	p.Types().Define(ChapelKind, buildings.Spec{
 		Storey: m(4.5),

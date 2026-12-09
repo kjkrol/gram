@@ -10,19 +10,28 @@
   `Read.Joined` asks). An entity carrying a `world.Socket` is told `world.Joined` once as such
   an outline comes to lie there (`world.JoinedTo(kind)` its word) and `world.Parted` as it
   goes, neither again after a load.
+- **A socket is barred where nothing can pass it**: by an outline of a kind barring its own
+  (`Register.Bars`, `Read.Barred`) lying on its threshold, as far before it as it is wide, or
+  by the ground there lying further over or under it than its `world.Socket.Step`. Its entity
+  is told `world.Barred` and `world.Cleared`; how it stands is its `world.Joint`.
 - `world`: the setting "Sockets" (`world.ShowSockets`, `Write.ShowSockets`) outlines the ground
-  before every entity's socket, green where it is joined, red where not.
-- `buildings`: a house's door is a socket of the kind `buildings.Door`, reaching `Spec.Reach`
-  before it (half a cell unless set); its room plays its kind's `Spec.RoomRoles` and is told as
-  a street comes to lie before the door and goes.
-- `examples/board/buildings`: the street lies in the world by its outline and the doors'
-  sockets are shown; 1 and 2 shut a half of the street and open it, the houses along it
-  parted and joined, one joined burning its lamp by day too.
+  before every entity's socket, green where it is joined, red where barred.
+- **A house's door is an entity that hangs open or shut** (`buildings`): a piece of its house
+  in its doorway carrying `buildings.Leaf`, a knob an effect turns, and what the kind's
+  `Spec.Doorway` says besides (roles, a collider); `Spec.Shut` starts it shut. Shut, nobody
+  passes it, no light gets in by it and its leaf is drawn in the wall, outside and in. It is a
+  socket of the kind `buildings.Door` reaching `Spec.Reach` before it: another building on its
+  threshold bars it, or ground further off its floor than `Spec.Step`, and a door barred stays
+  shut whatever its leaf says.
+- `buildings.Stateful`: a game's buildings with effects of their own.
+- `examples/board/buildings`: the doors hang shut; the hero come up to one opens it with E and
+  shuts it again, a label saying so; a cottage whose door a shed stands before stays shut.
 
 **Changed**
 - `buildings`: a wall another building stands against takes no windows, outside, from inside
   its room and for the sun getting in; far off, at the strategic scale, a building keeps its
-  windows, painted flat, a pixel spanning one taking the wall's share of glass.
+  windows and its door, painted flat, a pixel spanning a window taking the wall's share of
+  glass.
 
 ## v0.30.0 — 2026-12-08
 
