@@ -57,9 +57,13 @@ func TestFar_SettingsOnlyInAWorldCutIntoSectorsAndNoKeys(t *testing.T) {
 			labels[s.Label] = s
 		}
 	}
-	if len(labels) != 5 {
-		t.Errorf("settings %v, want the tempo, the sectors drawn, their levels, the far units "+
-			"and the counts", labels)
+	if len(labels) != 6 {
+		t.Errorf("settings %v, want the tempo, the sockets, the sectors drawn, their levels, "+
+			"the far units and the counts", labels)
+	}
+	sockets, ok := labels["Sockets"].(control.Switch)
+	if !ok || sockets.Get() || sockets.Set(true) != (ShowSockets{On: true}) {
+		t.Errorf("the sockets' setting %+v, want a switch, off, setting ShowSockets on", sockets)
 	}
 	far, ok := labels["Far units"].(control.Choice)
 	if !ok || far.Section != control.Graphics || len(far.Options) != 2 || far.Get() != 0 ||
