@@ -74,6 +74,9 @@ type Spec struct {
 	// Door is how wide and tall a building's door is where its line of the map gives it one;
 	// zero, none does.
 	Door cell.Gap
+	// Reach is how far before its door a house is joined to what lies there (world.Socket);
+	// zero, to the middle of the cell the door opens onto.
+	Reach float32
 	// RoomRoles are the roles the room of a house of the kind plays, its handle: told as its
 	// door is joined to what lies before it and parted (world.Joined).
 	RoomRoles []string

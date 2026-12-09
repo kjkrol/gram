@@ -193,7 +193,7 @@
 // with a [Socket] (a door, as its kind says) is told [Joined] once as an outline of a kind
 // fitting its socket's comes to lie on the ground before it, [JoinedTo] the word of which, and
 // [Parted] once as it goes; what fits what a game says (outline.Register.Fits). A game loaded
-// tells neither again.
+// tells neither again. [ShowSockets] outlines the ground before each, green where joined.
 //
 // # Aggregates
 //
@@ -275,7 +275,8 @@
 // the strategic scale are photographed of), [Whole] (on the kind of the handle of a thing standing
 // in pieces, its joint box and no sprite, despawning its pieces as it goes), [PieceOf] (on a
 // piece, its handle's), [Socket] (on a kind joining what lies before it), [Unseen] (on a kind
-// none of the world's looks draw, its plugin drawing it by a source of its own). A thing standing for good lives in a tier of sectors (sector.Grid.Fit):
+// none of the world's looks draw, its plugin drawing it by a source of its own). A thing
+// standing for good lives in a tier of sectors (sector.Grid.Fit):
 // one no longer than [SectorsCfg] Small by its centre, a longer one in the lowest holding it whole.
 // Knobs, for an effect's Alter:
 // render.Appearance, the look's.

@@ -3,6 +3,7 @@ package world
 import (
 	"time"
 
+	"github.com/kjkrol/aabbworld/geom"
 	"github.com/kjkrol/ceremony/cond"
 	cgoke "github.com/kjkrol/ceremony/goke"
 	"github.com/kjkrol/ceremony/host"
@@ -84,6 +85,9 @@ type sockets struct {
 	finds        bool
 	first        func(outline.Laid) bool
 	socketsOfRow []Socket
+	// while they are shown, every socket as the last step left it
+	marks []socketMark
+	ring  []geom.Vec
 }
 
 func newSockets(w *module) *sockets {
@@ -134,6 +138,7 @@ func (s *sockets) Update(cb *goke.CmdBuf, d time.Duration) {
 			s.again = true
 		}
 	}
+	s.mark()
 	if !ask {
 		return
 	}
@@ -161,5 +166,29 @@ func (s *sockets) Update(cb *goke.CmdBuf, d time.Duration) {
 		}
 		s.parted.RunWhere(t, s.cols.Row(cur), len(cur.IDs), s.wentAt, s.partedOf)
 		s.joined.RunWhere(t, s.cols.Row(cur), len(cur.IDs), s.cameAt, s.joinedOf)
+	}
+}
+
+// mark notes every socket for the view while the setting has them shown: as the step began,
+// a joint turning this step shown from the next
+func (s *sockets) mark() {
+	s.marks = s.marks[:0]
+	if !s.w.p.Res.Settings.Sockets {
+		return
+	}
+	for s.all.All(); s.all.Next(); {
+		cur := s.all.Cursor()
+		joints := s.joint.Slice(cur)
+		for i, sock := range s.socket.Slice(cur) {
+			s.ring = sock.Before(s.ring[:0])
+			if len(s.ring) != 4 {
+				continue
+			}
+			s.marks = append(s.marks, socketMark{
+				ring:   [4]geom.Vec(s.ring),
+				height: sock.Height,
+				joined: joints[i].Joined,
+			})
+		}
 	}
 }

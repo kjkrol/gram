@@ -10,8 +10,14 @@
   `Read.Joined` asks). An entity carrying a `world.Socket` is told `world.Joined` once as such
   an outline comes to lie there (`world.JoinedTo(kind)` its word) and `world.Parted` as it
   goes, neither again after a load.
-- `buildings`: a house's door is a socket of the kind `buildings.Door`; its room plays its
-  kind's `Spec.RoomRoles` and is told as a street comes to lie before the door and goes.
+- `world`: the setting "Sockets" (`world.ShowSockets`, `Write.ShowSockets`) outlines the ground
+  before every entity's socket, green where it is joined, red where not.
+- `buildings`: a house's door is a socket of the kind `buildings.Door`, reaching `Spec.Reach`
+  before it (half a cell unless set); its room plays its kind's `Spec.RoomRoles` and is told as
+  a street comes to lie before the door and goes.
+- `examples/board/buildings`: the street lies in the world by its outline and the doors'
+  sockets are shown; 1 and 2 shut a half of the street and open it, the houses along it
+  parted and joined, one joined burning its lamp by day too.
 
 ## v0.30.0 — 2026-12-08
 

@@ -33,7 +33,8 @@
 // the rooms, so a room an uncovered entity stands in opens before the cameras the [Settings] say
 // and its lamp burns as its shelter says.
 // Its door is a socket of the kind [Door] (world.Socket) reaching the middle of the cell it opens
-// onto: the room, playing its Spec's RoomRoles, is told world.Joined as what a game says fits a
+// onto, or as far as its Spec's Reach: the room, playing its Spec's RoomRoles, is told
+// world.Joined as what a game says fits a
 // door comes to lie there, a street by its outline, and world.Parted as it goes. The door opens
 // whether joined or not.
 //

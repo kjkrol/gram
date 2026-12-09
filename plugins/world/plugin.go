@@ -221,7 +221,7 @@ func (p *Plugin) Install(ctx plugin.Installer) error {
 	wh := p.module.wholes
 	ctx.Hosts(&p.module.moments.host, &wh.unfolds, &wh.folds, &wh.foldings, &wh.meets,
 		&p.module.sockets.joined, &p.module.sockets.parted)
-	ctx.Draws(p.renderer, p.sectors)
+	ctx.Draws(p.renderer, p.sectors, &socketsView{p: p})
 	ctx.Looks(p.dress)
 	p.reads = parallel.NewReads(&p.read, ctx.Pool())
 	return nil

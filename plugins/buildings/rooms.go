@@ -66,6 +66,10 @@ func (t *Types) roomsOf(name string, spec Spec) {
 		comp.Const(world.Unseen{}),
 	)
 	socket := w.Write().Outlines().SocketNamed(Door)
+	reach := spec.Reach
+	if reach <= 0 {
+		reach = span / 2
+	}
 	var plays []*ceremony.Part
 	for _, r := range spec.RoomRoles {
 		plays = append(plays, w.Roles().Named(r))
@@ -79,14 +83,13 @@ func (t *Types) roomsOf(name string, spec Spec) {
 			return world.Z{Altitude: r.Floor, Height: spec.Storey}
 		}),
 		comp.Const(interiors.Room{}),
-		// joined to what lies as far out as the middle of the cell its door opens onto
 		comp.Load(func(r houseRow) world.Socket {
 			return world.Socket{Socket: outline.Socket{
 				At:     r.Door,
 				Way:    r.Out,
 				Height: r.Floor,
 				Width:  door.Width,
-				Reach:  span / 2,
+				Reach:  reach,
 				Kind:   socket,
 			}}
 		}),
