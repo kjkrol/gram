@@ -136,11 +136,17 @@ Madeira at 100 m a cell, gram's own examples till v0.22.0.
   clear of its own edge by `thresholdGap`, or the ground there off its `Height` by more than
   `world.Socket.Step`; the ground is asked only as the outlines change). The world keeps both
   in `world.Joint`, exported for the plugin owning the socket to read. A house's door is an
-  entity of its own, a piece of the house (`<kind>.door`): `Leaf` the wish, `hinge` how it was
-  hung; the `doors` system hangs it shut where `Leaf.Shut` or `Joint.Barred`, taking the link
-  out of the room's door cell, closing the shelter's first opening (the door is laid first so
-  it is always kept) and having the solids laid anew (`Plugin.shut`, a cache by door cell; a
-  shut door is given the shaders as a height under zero). Water barring a door waits for
+  entity of its own, a piece of the house (`<kind>.door`): `Leaf` the wish, `hinge` how it hangs
+  (`Turn`, 0 shut to 1); the `doors` system swings it shut where `Leaf.Shut` or `Joint.Barred`
+  and, as it passes half open, takes the link out of the room's door cell or puts it back and
+  shuts or opens the shelter's first opening (the door is laid first so it is always kept).
+  The leaf is six more vertices of the body's part, swung out on its jamb (the user's word,
+  2026-12-09: a door opens physically, animated, outward, so "barred" means no room to
+  swing); its turn rides in the door's height given the shaders (`turnStep`), the interior
+  taking a height under zero while no sun gets in. The solids are laid anew every frame a door
+  swings (`Plugin.turn`, a cache by door cell): fine for a village, to be made a draw of its
+  own before thousands of doors swing at once. The demo's key is Space: E and Q turn the
+  camera. Water barring a door waits for
   Madeira. A door one side only: two sockets come with doors between rooms.
 - **A wall built against another building is blind** (2026-12-09, the user's word): its
   middle a little out lying in another building's outline (`Plugin.blind`, a bit a wall, given

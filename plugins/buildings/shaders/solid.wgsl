@@ -21,12 +21,20 @@ struct Solid {
     @location(6) lit: vec4<f32>,
     // a building with a room: its door's middle, half its width and its height; 0 wide, none
     @location(7) @interpolate(flat) door: vec4<f32>,
+    // how far open its door has swung, 0 shut to 1
+    @location(9) @interpolate(flat) turn: f32,
     // the stone its plinth, its corners and its openings' frames are dressed in, 1 where it is
     @location(8) @interpolate(flat) stone: vec4<f32>,
 }
 
 const wallVertices = 12u;
 const slopeVertices = 12u;
+const endVertices = 6u;
+
+// what a step of a door's swing counts for in the height it is given with, and how many make
+// it open (turnStep, turnSteps of the renderer)
+const turnStep = 4096.0;
+const turnSteps = 100.0;
 
 @vertex
 fn vs_main(
@@ -51,6 +59,9 @@ fn vs_main(
     var at = vec2<f32>(0.0);
     var kind = 0.0;
     var wide = 0.0;
+    let turn = floor(f.w / turnStep) / turnSteps;
+    let door = vec4<f32>(f.xyz, f.w - floor(f.w / turnStep) * turnStep);
+    var leafed = false;
     // far off a part is its walls under a level lid, half its roof's rise up
     let far = U.SolidFar > 0.5;
     var top = a.w;
@@ -111,6 +122,35 @@ fn vs_main(
         at = vec2<f32>(u * reach, length(vec2<f32>(half.y, rise)) * v);
         kind = 1.0;
         wide = half.x;
+    } else if vid >= wallVertices + slopeVertices + endVertices {
+        // its door's leaf, hung on the jamb its wall runs from and swung out a quarter turn
+        // at the most; cut as low as its wall where the house stands open round its room
+        leafed = true;
+        let k = vid - wallVertices - slopeVertices - endVertices;
+        let u = across[k % 6u];
+        let v = up[k % 6u];
+        let q = door.xy - a.xy;
+        let local = vec2<f32>(dot(q, along), dot(q, side));
+        var j = 0u;
+        if abs(local.x) / half.x > abs(local.y) / half.y {
+            j = select(3u, 2u, local.x > 0.0);
+        } else if local.y < 0.0 {
+            j = 1u;
+        }
+        let w = wallOf(j, along, half);
+        let angle = turn * 1.5707963;
+        let swung = w.run * cos(angle) + w.out * sin(angle);
+        var tall = door.w;
+        if open && shows(w, a.xy, a.z, top) {
+            tall = min(tall, c.z * U.SolidOpen.y);
+        }
+        let hinge = door.xy - w.run * door.z + w.out * 0.02;
+        p = vec3<f32>(hinge + swung * u * 2.0 * door.z, e.w + v * tall);
+        n = vec3<f32>(w.out * cos(angle) - w.run * sin(angle), 0.0);
+        at = vec2<f32>((u * 2.0 - 1.0) * door.z, v * tall);
+        kind = 2.0;
+        wide = door.z;
+        stands = door.z > 0.0 && !far;
     } else {
         // the ends: a slope of a hipped roof, the wall's gable where the ridge runs through
         let k = vid - wallVertices - slopeVertices;
@@ -146,7 +186,8 @@ fn vs_main(
     let from = p.xy - U.SolidEye.xy;
     s.clip = U.SolidViewProj * vec4<f32>(p.xy, p.z - U.SolidBend * dot(from, from), 1.0);
     // a house's body seen from its room: its walls lie on the room's, the rest over its ceiling
-    if !stands || (f.z > 0.0 && eyeIn(a.xy, half, along, e.w, e.w + c.z)) {
+    // but its door's leaf, which whoever stands in the room sees too
+    if !stands || (!leafed && f.z > 0.0 && eyeIn(a.xy, half, along, e.w, e.w + c.z)) {
         s.clip = vec4<f32>(2.0, 2.0, 2.0, 1.0); // off the picture
     }
     s.world = p;
@@ -171,7 +212,8 @@ fn vs_main(
         lamps = lampLightAt(p);
     }
     s.lit = vec4<f32>(lamps, reached);
-    s.door = f;
+    s.door = door;
+    s.turn = turn;
     s.stone = g;
     return s;
 }
@@ -216,7 +258,9 @@ fn fs_main(s: Solid) -> @location(0) vec4<f32> {
     var glow = vec3<f32>(0.0);
     let storey = s.face.y;
     let bay = s.face.z;
-    if s.face.x > 0.5 {
+    if s.face.x > 1.5 {
+        rgb = leaf(s.at.x, s.at.y, s.face.w, s.door.w);
+    } else if s.face.x > 0.5 {
         rgb = s.tiles.rgb * (0.92 + 0.16 * chance(vec3<f32>(s.walls.w, 3.0, 1.0)));
         if bay > 0.0 && s.normal.z < 0.999 {
             // the tiles' courses down the slope
@@ -240,7 +284,7 @@ fn fs_main(s: Solid) -> @location(0) vec4<f32> {
                 rgb = ashlar(s.stone.rgb, q + apart, span);
             } else if quoined(s.at.x, s.at.y, s.face.w, storey, s.tiles.w) ||
                 framed(s.at.x, s.at.y, s.face.w, bay, storey, s.tiles.w, door,
-                abs(s.door.w)) {
+                s.door.w) {
                 // dressed in courses as tall as the corners' stones, faded where a pixel spans them
                 let dressed = ashlar(s.stone.rgb, q * 1.09 + apart, span);
                 rgb = mix(rgb, dressed, detailOf(0.2, span));
@@ -266,12 +310,12 @@ fn fs_main(s: Solid) -> @location(0) vec4<f32> {
             rgb = mix(rgb, vec3<f32>(0.16, 0.2, 0.25), glass);
             glow = lamp * lit;
         }
-        if doorAt(s.world, way, s.door, floor, 0.0) {
-            // shut, its leaf; open and far off, the dark of its room
+        if U.SolidFar > 0.5 && doorAt(s.world, way, s.door, floor, 0.0) {
+            // far off its door is painted: its leaf, or open the dark of its room
             glow = vec3<f32>(0.0);
             rgb = vec3<f32>(0.1, 0.09, 0.08);
-            if s.door.w < 0.0 {
-                rgb = leaf(s.at.x - door.x, s.world.z - floor, door.y, -s.door.w);
+            if s.turn < 0.5 {
+                rgb = leaf(s.at.x - door.x, s.world.z - floor, door.y, s.door.w);
             }
         }
     }

@@ -37,12 +37,12 @@
 //
 // A house's door is an entity of its own in its doorway, a piece of the house, carrying what its
 // kind's Spec.Doorway says besides (its roles, a collider for whoever comes up to it). It hangs
-// as its [Leaf] says, open unless the kind starts it Shut or an effect turns it: shut, the
-// room's cell no longer leads out by it, no light gets in and its leaf is drawn in the wall,
-// outside and in. It is a socket of the kind [Door] (world.Socket): told world.Joined as what a
+// as its [Leaf] says, open unless the kind starts it Shut or an effect turns it, its leaf
+// swinging out on its jamb in the time its Spec's Swing says: under half open, the room's cell
+// no longer leads out by it and no light gets in. It is a socket of the kind [Door] (world.Socket): told world.Joined as what a
 // game says fits a door comes to lie within its Spec's Reach, a street by its outline, and
 // world.Barred as another building comes to stand on its threshold or the ground there lies
-// further over or under its floor than its Spec's Step. A door barred stays shut whatever its
+// further over or under its floor than its Spec's Step. A door barred swings shut whatever its
 // leaf says.
 //
 // # Holding the cameras

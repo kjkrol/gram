@@ -192,14 +192,21 @@ func TestDoor_IsToldOfItsSocketAndHangsShutWhereItIsBarredOrItsLeafSays(t *testi
 		t.Fatalf("a building on one house's threshold, the houses heard %v, want one barred",
 			got)
 	}
-	if !leads(3) || leads(11) || !p.shut[cellAt(brd, 11)] {
-		t.Fatalf("the doors lead out: %v, %v; want the barred one's shut", leads(3), leads(11))
+	if !leads(11) {
+		t.Fatal("barred, the door shut at once, want it swung shut")
+	}
+	// half a second's swing
+	run(40)
+	if !leads(3) || leads(11) || p.turn[cellAt(brd, 11)] != 0 {
+		t.Fatalf("the doors lead out: %v, %v; want the barred one's swung shut", leads(3),
+			leads(11))
 	}
 	w.Write().Outlines().Lift(shed)
 	if got := run(2); len(got) != 1 || got[0] != "cleared" {
 		t.Fatalf("the building gone, the houses heard %v, want one cleared", got)
 	}
-	if !leads(11) || p.shut[cellAt(brd, 11)] {
+	run(40)
+	if !leads(11) || p.turn[cellAt(brd, 11)] != 1 {
 		t.Fatal("cleared, the door stays shut")
 	}
 }

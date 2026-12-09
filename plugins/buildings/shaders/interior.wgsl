@@ -41,7 +41,8 @@ fn vs_main(
     @builtin(vertex_index) vid: u32,
     @location(0) a: vec4<f32>, // its middle, its floor and its ceiling
     @location(1) b: vec4<f32>, // half its outer length and width, the way its length runs
-    @location(2) c: vec4<f32>, // its door: its middle, half its width and its height
+    // its door: its middle, half its width and its height, under zero while it lets no sun in
+    @location(2) c: vec4<f32>,
     @location(3) d: vec4<f32>, // a storey, a bay, the eaves over the floor, its lamp's strength
     @location(4) e: vec4<f32>, // the floor's colour, how thick its walls are
     @location(5) f: vec4<f32>, // its walls' colour outside, its building's seed
@@ -111,7 +112,7 @@ fn vs_main(
         if shows(w, a.xy, a.z, a.w) {
             top = low;
             let door = doorIn(c, a.xy + w.out * w.deep, 0.0, w.out, w.run, 0.0);
-            if door.y > 0.0 && c.w > 0.0 {
+            if door.y > 0.0 {
                 to = door.x - door.y;
             }
         }
@@ -151,7 +152,7 @@ fn vs_main(
         let w = wallOf(j, along, half);
         let mid = dot(q, w.run);
         let cut = open && shows(w, a.xy, a.z, a.w);
-        var top = a.z + c.w;
+        var top = a.z + abs(c.w);
         if cut {
             top = min(top, low);
         }
@@ -168,7 +169,7 @@ fn vs_main(
             n = vec3<f32>(w.run * into, 0.0);
         } else if k == 2u {
             p = vec3<f32>(a.xy + w.run * (mid + u * c.z) +
-                w.out * mix(w.deep - thick, w.deep, v0), a.z + c.w);
+                w.out * mix(w.deep - thick, w.deep, v0), a.z + abs(c.w));
             n = vec3<f32>(0.0, 0.0, -1.0);
             stands = !cut;
         } else if k == 3u {
@@ -185,8 +186,7 @@ fn vs_main(
         } else if k == 4u {
             colour = vec4<f32>(f.rgb, 3.0);
         }
-        // a door hanging shut has no reveals: its leaf fills its wall
-        stands = stands && c.z > 0.0 && c.w > 0.0;
+        stands = stands && c.z > 0.0;
     } else {
         // the reveals of a window of the room's storey: either side of it, over it, under it
         let i = face - paneFaces;
@@ -319,7 +319,7 @@ fn fs_main(s: Inner) -> @location(0) vec4<f32> {
         let way = -s.normal.xy;
         let door = doorIn(s.c, s.world.xy, s.at.x, way, vec2<f32>(way.y, -way.x), s.thick);
         let pane = paneOf(s.at.x, s.at.y, s.at.z, bayOn(s.d.y, way, s.b.zw), s.d.x, s.d.z, door);
-        if doorOf(s.world, way, s.c, s.a.z, s.thick) || (pane.z > 0.5 && pane.y < 0.5 &&
+        if doorAt(s.world, way, s.c, s.a.z, s.thick) || (pane.z > 0.5 && pane.y < 0.5 &&
             groundHeightAt(s.world.xy + way * (s.thick + 0.5)) <
             s.a.z + U.SolidPane.y * s.d.x) {
             discard;
@@ -349,12 +349,6 @@ fn fs_main(s: Inner) -> @location(0) vec4<f32> {
             rgb *= 0.92 + 0.08 * step(0.5, fract(dot(s.world.xy - s.a.xy, s.b.zw) / 6.0));
         } else if s.colour.w < 1.5 {
             rgb = plaster(rgb, s.at.xy / storey, span);
-            let way = -s.normal.xy;
-            if s.c.w < 0.0 && doorAt(s.world, way, s.c, s.a.z, s.thick) {
-                let door = doorIn(s.c, s.world.xy, s.at.x, way, vec2<f32>(way.y, -way.x),
-                    s.thick);
-                rgb = leaf(s.at.x - door.x, s.at.y, door.y, -s.c.w);
-            }
         }
     }
     rgb *= light;

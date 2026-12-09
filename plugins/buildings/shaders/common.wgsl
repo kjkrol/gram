@@ -118,7 +118,7 @@ fn doorAt(p: vec3<f32>, way: vec2<f32>, door: vec4<f32>, floor: f32, deep: f32) 
         p.z < floor + abs(door.w);
 }
 
-// doorOf reports whether the point p lies in the door (doorAt) and the door is open
+// doorOf reports whether the point p lies in the door (doorAt) and the door lets through
 fn doorOf(p: vec3<f32>, way: vec2<f32>, door: vec4<f32>, floor: f32, deep: f32) -> bool {
     return door.w > 0.0 && doorAt(p, way, door, floor, deep);
 }
