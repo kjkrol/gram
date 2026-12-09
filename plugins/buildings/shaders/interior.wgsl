@@ -192,7 +192,8 @@ fn vs_main(
         let bays = max(u32(U.SolidBays), 1u);
         let k = (i / 4u) % bays;
         let w = wallOf(min(i / (4u * bays), 3u), along, half);
-        let count = max(floor(2.0 * w.wide / max(d.y, 1e-3)), 1.0);
+        let bay = bayOn(d.y, w.out, along);
+        let count = max(floor(2.0 * w.wide / max(bay, 1e-3)), 1.0);
         let step = 2.0 * w.wide / count;
         let mid = -w.wide + (f32(k) + 0.5) * step;
         let wide = U.SolidPane.x * step / 2.0;
@@ -225,7 +226,7 @@ fn vs_main(
         // clear of the door
         let outside = a.xy + w.run * mid + w.out * (w.deep + 0.5);
         let door = doorIn(c, a.xy + w.out * w.deep, 0.0, w.out, w.run, 0.0);
-        stands = d.y > 0.0 && f32(k) < count && d.x <= d.z + 1e-3 &&
+        stands = bay > 0.0 && f32(k) < count && d.x <= d.z + 1e-3 &&
             groundHeightAt(outside) < sill && !(open && shows(w, a.xy, a.z, a.w)) &&
             !byDoor(mid, wide, step, door);
     }
@@ -288,7 +289,8 @@ fn opening(p: vec3<f32>, way: vec3<f32>, a: vec4<f32>, b: vec4<f32>, c: vec4<f32
     if doorOf(out, wall, c, a.z, deep) {
         return true;
     }
-    let pane = paneOf(on, over, wide, d.y, d.x, d.z, doorIn(c, out.xy, on, wall, run, deep));
+    let pane = paneOf(on, over, wide, bayOn(d.y, wall, b.zw), d.x, d.z,
+        doorIn(c, out.xy, on, wall, run, deep));
     return pane.z > 0.5 && pane.y < 0.5 &&
         groundHeightAt(out.xy + wall * (deep + 0.5)) < a.z + U.SolidPane.y * d.x;
 }
@@ -315,7 +317,7 @@ fn fs_main(s: Inner) -> @location(0) vec4<f32> {
         // on its outer face
         let way = -s.normal.xy;
         let door = doorIn(s.c, s.world.xy, s.at.x, way, vec2<f32>(way.y, -way.x), s.thick);
-        let pane = paneOf(s.at.x, s.at.y, s.at.z, s.d.y, s.d.x, s.d.z, door);
+        let pane = paneOf(s.at.x, s.at.y, s.at.z, bayOn(s.d.y, way, s.b.zw), s.d.x, s.d.z, door);
         if doorOf(s.world, way, s.c, s.a.z, s.thick) || (pane.z > 0.5 && pane.y < 0.5 &&
             groundHeightAt(s.world.xy + way * (s.thick + 0.5)) <
             s.a.z + U.SolidPane.y * s.d.x) {

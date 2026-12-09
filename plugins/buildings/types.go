@@ -66,7 +66,8 @@ type Spec struct {
 	Size   geom.Vec
 	Walls  color.RGBA
 	Tiles  color.RGBA
-	// Bay is how wide a window's bay is along a wall, world units; zero, no windows.
+	// Bay is how wide a window's bay is along a wall, world units; zero, no windows. A wall
+	// another building stands against takes none.
 	Bay   float32
 	Parts []Part
 	// Roles are the roles a building of the kind plays beside BuildingRole.
@@ -74,6 +75,9 @@ type Spec struct {
 	// Door is how wide and tall a building's door is where its line of the map gives it one;
 	// zero, none does.
 	Door cell.Gap
+	// Reach is how far before its door a house is joined to what lies there (world.Socket);
+	// zero, to the middle of the cell the door opens onto.
+	Reach float32
 	// RoomRoles are the roles the room of a house of the kind plays, its handle: told as its
 	// door is joined to what lies before it and parted (world.Joined).
 	RoomRoles []string
@@ -208,6 +212,43 @@ func (b standing) outline() outline.Outline {
 	}
 	return outline.Outline{Ring: ring, Kind: Outline}
 }
+
+// blind are the walls of b another building stands against at their middles, which take no
+// windows, a bit a wall: the two along it, the one its width runs to first, then its two ends,
+// the one its length runs to first (blindStep in the shaders)
+func (p *Plugin) blind(b standing) uint8 {
+	side := geom.NewVec(-b.dir.Y, b.dir.X)
+	read := p.worldPlugin.Read(0).Outlines()
+	var mask uint8
+	for k, out := range [4]geom.Vec{
+		scaled(side, b.size.Y/2+partyGap),
+		scaled(side, -b.size.Y/2-partyGap),
+		scaled(b.dir, b.size.X/2+partyGap),
+		scaled(b.dir, -b.size.X/2-partyGap),
+	} {
+		read.At(b.mid.Add(out), 0, func(l outline.Laid) bool {
+			if l.Kind == Outline {
+				mask |= 1 << k
+			}
+			return l.Kind != Outline
+		})
+	}
+	return mask
+}
+
+// how far out of a wall another building's wall may stand and still be built against it
+const partyGap = 0.5
+
+// bayOf is a bay as the shaders take it with the walls blind says take no windows
+func bayOf(bay float32, blind uint8) float32 {
+	if bay <= 0 {
+		return 0
+	}
+	return bay + blindStep*float32(blind)
+}
+
+// what a wall's bit of the blind walls counts for in a bay the shaders take (common.wgsl)
+const blindStep = 1024
 
 // Wash is a colour a kind's buildings are washed in and the share of them washed in it.
 type Wash struct {

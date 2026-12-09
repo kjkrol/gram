@@ -119,7 +119,7 @@ func TestDoor_AHousesRoomIsToldAsAStreetComesToLieBeforeItsDoorAndGoes(t *testin
 					Size: [2]float32{64, 32},
 					Door: [2]float32{x - 16, 128},
 				}
-				if err := p.write.stand(cottageKind, row, level); err != nil {
+				if err := p.write.stand(cottageKind, row, level, false); err != nil {
 					t.Fatal(err)
 				}
 			}

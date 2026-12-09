@@ -6,6 +6,8 @@ import (
 	"slices"
 	"time"
 
+	"github.com/kjkrol/ceremony"
+	"github.com/kjkrol/ceremony/effect"
 	"github.com/kjkrol/goke/v3"
 	"github.com/kjkrol/gram"
 	"github.com/kjkrol/gram/camera"
@@ -71,6 +73,9 @@ type arena struct {
 	players    *players.Plugin
 
 	player *players.Player
+
+	// derived each tick of the world's effects: the street's halves lying by their outlines
+	street []*stretch
 }
 
 func main() {
@@ -88,11 +93,14 @@ func main() {
 			"walls, and in a house it sees the room from inside or, behind him, through the " +
 			"house opened round him. Near, the buildings stand whole, their windows lit as " +
 			"the sun goes down and their shadows swinging round; zoomed out to the whole " +
-			"village they are bodies alone, and no longer entities.",
+			"village they are bodies alone, and no longer entities. A house whose door a " +
+			"street lies before, within its front yard, burns its lamp by day too: 1 shuts " +
+			"the street's west half and opens it again, 2 its east half, and the houses " +
+			"along it go dark and light up.",
 		ScreenWidth: ScreenWidth, ScreenHeight: ScreenHeight, Resizable: true,
 		TargetTPS: TPS,
 	}
-	a := &arena{}
+	a := &arena{street: stretches()}
 	mainStage := stage.New(BoardBuildingsStage).
 		World(world.Config{
 			Space: world.SpaceCfg{Width: WorldWidth, Height: WorldHeight},
@@ -114,6 +122,9 @@ func main() {
 		Plugins(a.makePlugins).
 		Figures(a.defineFigures).
 		Players(a.definePlayer).
+		Effects(a.defineEffects).
+		Commands(a.defineCommands).
+		Controls(a.bindKeys).
 		Spawn(a.spawn).
 		Scenes(a.defineScenes).
 		Shows(MainScene, telemetry.SceneName).
@@ -148,6 +159,10 @@ func (a *arena) makePlugins(w *world.Plugin) {
 	a.players = players.NewPlugin(a.world, a.collision, a.cameras, a.board, a.topography,
 		a.buildings, a.selection, a.driving, a.light)
 	a.board.Write().ShowGrid(false)
+	outlines := a.world.Write().Outlines()
+	outlines.Kind(StreetOutline)
+	outlines.Fits(buildings.Door, StreetOutline)
+	a.world.Write().ShowSockets(true)
 }
 
 func (a *arena) definePlayer() error {
@@ -180,6 +195,33 @@ func (a *arena) definePlayer() error {
 		walk.Bindings(),
 		inside.Bindings(),
 	)...)
+}
+
+// a house by a street burns its lamp by day too; the world under WestShutEf or EastShutEf has
+// that half of its street lie nowhere
+func (a *arena) defineEffects() {
+	fx := a.world.Write().Effects()
+	fx.Define(ByStreetEf, effect.Spec{
+		effect.Alter(func(s *light.Shelter) { s.ByDay = true }),
+	})
+	fx.Define(WestShutEf, effect.Spec{})
+	fx.Define(EastShutEf, effect.Spec{})
+}
+
+func (a *arena) defineCommands() {
+	for cmd, ef := range map[string]string{WestShutCmd: WestShutEf, EastShutCmd: EastShutEf} {
+		a.world.Commands().Define(cmd, ceremony.Toggle(a.effect(ef)).On(ceremony.World))
+	}
+}
+
+// bindKeys binds the game's own keys: 1 and 2 shutting and opening a half of the street
+func (a *arena) bindKeys() error {
+	return a.player.Bind(
+		control.Give(control.KeyPress{Key: control.Key1},
+			"Shut the street's west half, or open it", a.world.Commands().Named(WestShutCmd)),
+		control.Give(control.KeyPress{Key: control.Key2},
+			"Shut the street's east half, or open it", a.world.Commands().Named(EastShutCmd)),
+	)
 }
 
 func (a *arena) defineFigures() {
@@ -221,6 +263,7 @@ func (a *arena) defineScenes() []game.Scene {
 }
 
 func (a *arena) update(ctx goke.RunCtx, d time.Duration) {
+	a.pave()
 	a.buildings.RunPlan(ctx, d)
 	a.world.RunPlan(ctx, d)
 	a.light.WithDistant(sunAt(a.world.Read(0).Clock().Time())) // the game's own sun, of the moment

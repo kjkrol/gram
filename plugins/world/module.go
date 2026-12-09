@@ -93,6 +93,7 @@ type module struct {
 	// what is drawn of the sectors, switched by sectorSwitches
 	sectorsShown   SectorsShown
 	sectorSwitches command.Queue[SwitchSectors]
+	socketSwitches command.Queue[ShowSockets]
 	spawns         command.Queue[Spawn]
 	spawnParts     command.Queue[SpawnPart]
 	spawnWholes    command.Queue[SpawnWhole]
@@ -178,6 +179,9 @@ func (w *module) RunPlan(ctx goke.RunCtx, d time.Duration) {
 		w.p.write.GiveWayRiding(i.Command.On)
 	})
 	w.switchSectors()
+	w.socketSwitches.Drain(func(i command.Issued[ShowSockets]) {
+		w.p.write.ShowSockets(i.Command.On)
+	})
 	ctx.Run(w.clockRunnable, d)
 	ctx.Run(w.sectorsRunnable, d)
 	// a plugin run before the world may have synced since the last tick
