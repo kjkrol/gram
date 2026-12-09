@@ -12,6 +12,7 @@ type Read struct {
 	r     *Register
 	parts []sector.Part
 	seen  []uint32
+	ring  []geom.Vec
 }
 
 // Fork reads the same register through a reader of its own, for another goroutine.
@@ -42,7 +43,8 @@ func (r *Read) Meeting(o Outline, each func(Laid) bool) {
 // worked out of them works it out anew as the count moves.
 func (r *Read) Changed(sector int) uint64 { return r.r.changed[sector] }
 
-// ChangedAnywhere is how many times the outlines lying in the world changed.
+// ChangedAnywhere is how many times the outlines lying in the world, or what fits them,
+// changed.
 func (r *Read) ChangedAnywhere() uint64 { return r.r.version }
 
 // over calls each for every outline of a layer whose box meets box, each once, till it says

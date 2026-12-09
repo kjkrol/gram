@@ -64,6 +64,8 @@ type module struct {
 	clockRunnable   goke.Runnable
 	momentsRunnable goke.Runnable
 	wholes          *wholes
+	sockets         *sockets
+	socketsRunnable goke.Runnable
 	wholesRunnable  goke.Runnable
 
 	selves selves
@@ -115,6 +117,7 @@ func newModule(cfg Config) *module {
 	w.sectors = newSectors(w)
 	w.outlines = outline.NewRegister(w.sectors.grid)
 	w.wholes = newWholes(w)
+	w.sockets = newSockets(w)
 	w.despawner = newDespawnSystem(w)
 	return w
 }
@@ -156,6 +159,7 @@ func (w *module) RegSystems(ecs *goke.ECS) {
 	w.plansRunnable = ecs.RegSys(w.plansSys)
 	w.momentsRunnable = ecs.RegSys(w.moments.system())
 	w.wholesRunnable = ecs.RegSys(w.wholes)
+	w.socketsRunnable = ecs.RegSys(w.sockets)
 	w.effects.Module().RegSystems(ecs)
 }
 
@@ -193,6 +197,7 @@ func (w *module) simulate(ctx goke.RunCtx, step time.Duration) {
 	ctx.Run(w.effectCmdsRunnable, step)
 	ctx.Run(w.momentsRunnable, step)
 	ctx.Run(w.wholesRunnable, step)
+	ctx.Run(w.socketsRunnable, step)
 	// lands the spawns and despawns, the clock settling the space after it
 	ctx.Sync()
 	w.effects.Module().RunPlan(ctx, step)
@@ -236,6 +241,8 @@ func (w *module) LoadComps() []goke.CompToken {
 		goke.LoadComp[Fixed](),
 		goke.LoadComp[stretch](),
 		goke.LoadComp[meeting](),
+		goke.LoadComp[Socket](),
+		goke.LoadComp[joint](),
 	}, w.effects.Module().LoadComps()...)
 	tokens = append(tokens, w.selves.tokens()...)
 	return append(tokens, w.plansSys.LoadComps()...)

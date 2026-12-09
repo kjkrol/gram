@@ -117,6 +117,18 @@ Madeira at 100 m a cell, gram's own examples till v0.22.0.
   again. An answer never depends on the level (a forest far off would plant on a road); the
   level is for what is held in memory and how coarsely it is drawn, each waiting for its first
   user (map parts read by reach; far forms of roads).
+- **A socket joins an outline, never another socket** (2026-12-09): a street is joined along
+  its whole side, which points cannot say; two things meeting at one place each put a socket
+  into the other's outline. A join is a question (`outline.Read.Joined`: the ring before the
+  socket, as wide as it and its `Reach` long, meeting outlines of the kinds `Fits` named),
+  kept nowhere. An entity's socket is a component (`world.Socket`), not a register entry: who
+  plugs one does not know its entity's id before the world spawns it. The world's `sockets`
+  pass asks them all as the register's count moves, a new one the step after it appears
+  (`joint`, the world's own mark, saved, so a load tells nothing twice). Walk links out of
+  joins are not made: a house on a lattice opens its door itself, steps and pavements are the
+  road network's own lines; they wait for a house on a mosaic or a bridge built in play, in
+  the board. Sockets of things without an entity (a road's end) wait for their first user too.
+  First user: `buildings.Door` on a room's handle (`Spec.RoomRoles` its roles).
 - **The space holds no L6 entity** (the index, motion's rebuild and collision skip them), so
   asking it would never find them again: the sleepers are listed by sector, laid anew at the
   first tick and after a load (`restart`), and woken by sector. A top-down zoom across a

@@ -74,6 +74,9 @@ type Spec struct {
 	// Door is how wide and tall a building's door is where its line of the map gives it one;
 	// zero, none does.
 	Door cell.Gap
+	// RoomRoles are the roles the room of a house of the kind plays, its handle: told as its
+	// door is joined to what lies before it and parted (world.Joined).
+	RoomRoles []string
 	// Wall is how thick the walls of a house with a room are, world units; zero, a twelfth of a
 	// storey.
 	Wall float32
@@ -190,6 +193,10 @@ func (s Spec) of(r Row) standing {
 
 // Outline is the kind of the outlines buildings lie in the world by (world.Read.Outlines).
 const Outline = "building"
+
+// Door is the kind of the socket a building's door is (world.Socket): a game says what it is
+// joined to, a street's outline (outline.Register.Fits).
+const Door = "door"
 
 // outline is the building's walls' ring on the ground
 func (b standing) outline() outline.Outline {

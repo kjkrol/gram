@@ -15,6 +15,11 @@ type Register struct {
 	kinds map[string]struct{}
 	laid  []entry
 	free  []uint32
+	// the kinds of sockets by their names, and by kind less one its name and the kinds of
+	// outlines it fits
+	sockets     map[string]SocketKind
+	socketNames []string
+	fits        []map[string]struct{}
 	// the outlines of a sector, by their places in laid; how many times each sector's changed,
 	// and any
 	by      map[int][]uint32
@@ -32,8 +37,13 @@ type entry struct {
 
 // NewRegister is an empty register over a world's sectors; a nil grid is a world of one.
 func NewRegister(grid *sector.Grid) *Register {
-	return &Register{grid: grid, kinds: map[string]struct{}{}, by: map[int][]uint32{},
-		changed: map[int]uint64{}}
+	return &Register{
+		grid:    grid,
+		kinds:   map[string]struct{}{},
+		sockets: map[string]SocketKind{},
+		by:      map[int][]uint32{},
+		changed: map[int]uint64{},
+	}
 }
 
 // Read is a reader of the register for one goroutine.

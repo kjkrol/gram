@@ -6,6 +6,7 @@ import (
 
 	"github.com/kjkrol/aabbworld/geom"
 	"github.com/kjkrol/aabbworld/plane"
+	"github.com/kjkrol/ceremony"
 	"github.com/kjkrol/ceremony/comp"
 	"github.com/kjkrol/gram/entity/kind"
 	"github.com/kjkrol/gram/internal/f32"
@@ -16,6 +17,7 @@ import (
 	"github.com/kjkrol/gram/plugins/light"
 	"github.com/kjkrol/gram/plugins/vision"
 	"github.com/kjkrol/gram/plugins/world"
+	"github.com/kjkrol/gram/plugins/world/outline"
 )
 
 // RoomStorey is the storey of the board's cells a building's room is laid on: the last, the
@@ -30,12 +32,15 @@ type roomRow struct {
 	Height float32
 }
 
-// a house's room whole: the box over its cells from its corner At, its floor, and the light that
-// gets into it by its windows and door
+// a house's room whole: the box over its cells from its corner At, its floor, the light that
+// gets into it by its windows and door, and the middle of the edge its door opens across with
+// the way out
 type houseRow struct {
 	At, Size geom.Vec
 	Floor    float32
 	Shelter  light.Shelter
+	Door     geom.Vec
+	Out      geom.Vec
 }
 
 func roomName(name string) string  { return name + ".room" }
@@ -60,6 +65,11 @@ func (t *Types) roomsOf(name string, spec Spec) {
 		// the plugin draws it with its building
 		comp.Const(world.Unseen{}),
 	)
+	socket := w.Write().Outlines().SocketNamed(Door)
+	var plays []*ceremony.Part
+	for _, r := range spec.RoomRoles {
+		plays = append(plays, w.Roles().Named(r))
+	}
 	kind.Define[houseRow](w.Kinds(), houseName(name), kind.Spec{
 		comp.Load(func(r houseRow) world.Position {
 			return world.Position{AABB: plane.NewAABB(r.At, r.Size.X, r.Size.Y)}
@@ -69,11 +79,23 @@ func (t *Types) roomsOf(name string, spec Spec) {
 			return world.Z{Altitude: r.Floor, Height: spec.Storey}
 		}),
 		comp.Const(interiors.Room{}),
+		// joined to what lies as far out as the middle of the cell its door opens onto
+		comp.Load(func(r houseRow) world.Socket {
+			return world.Socket{Socket: outline.Socket{
+				At:     r.Door,
+				Way:    r.Out,
+				Height: r.Floor,
+				Width:  door.Width,
+				Reach:  span / 2,
+				Kind:   socket,
+			}}
+		}),
 		comp.Load(func(r houseRow) light.Shelter { return r.Shelter }),
 		comp.Const(light.Shadow{Cast: light.NoShadow}),
 		comp.Const(vision.Transparency{Value: 1}),
 		comp.Const(world.Fixed{}),
 		comp.Const(world.Whole{}),
+		ceremony.Plays(plays...),
 	})
 }
 
@@ -274,11 +296,14 @@ func (p *Plugin) lay(name string, h house, ground func(geom.Vec) float32) {
 		lo = geom.NewVec(min(lo.X, m.X), min(lo.Y, m.Y))
 		hi = geom.NewVec(max(hi.X, m.X), max(hi.Y, m.Y))
 	}
+	dx, dy := g.Offset(h.way)
 	whole := houseRow{
 		At:      geom.NewVec(lo.X-half, lo.Y-half),
 		Size:    geom.NewVec(hi.X-lo.X+2*half, hi.Y-lo.Y+2*half),
 		Floor:   h.floor,
 		Shelter: openings(h.spec, h.at, h, ground),
+		Door:    h.doorAt,
+		Out:     geom.NewVec(float32(dx), float32(dy)),
 	}
 	p.worldPlugin.Write().SeedWhole(kind.EntryOf(houseName(name), whole), pieces...)
 }
