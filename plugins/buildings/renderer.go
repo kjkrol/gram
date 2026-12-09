@@ -286,6 +286,7 @@ func (r *solids) lay() {
 					room.lamp = 1
 				}
 				room.inner[15] = room.lamp
+			room.leaf[9] = room.lamp
 				rooms = append(rooms, room)
 				insides[k] = append(insides[k], room.inner[:]...)
 			}
@@ -359,7 +360,7 @@ const openStep = 4096
 
 // leaf is the leaf of the door of h of a building of spec as its shader takes it, shut: the
 // jamb it hangs on, its floor and its height, the way it runs shut, its width, how far open it
-// has swung, and a storey
+// has swung, a storey and how strongly its room's lamp burns, told as it is laid
 func (h house) leaf(spec Spec) [leafFloats]float32 {
 	door := h.opening(spec)
 	hung := hingeOf(h.doorAt, h.out, h.floor, 2*door[2], door[3])
