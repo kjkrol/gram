@@ -27,9 +27,11 @@ const (
 // laid over, found by the cell a point lies in.
 type Grid struct {
 	X0, Y0, Cell float32
-	Lamps        []Lamp
-	cells        [GridCells * GridCells]gridCell
-	from         []Lamp
+	// Low is the height the lamps' are written from in the image: the lowest of theirs.
+	Low   float32
+	Lamps []Lamp
+	cells [GridCells * GridCells]gridCell
+	from  []Lamp
 }
 
 type gridCell struct {
@@ -59,6 +61,12 @@ func (g *Grid) Lay(lamps []Lamp, box [4]float32) bool {
 		}
 		g.Lamps = append(g.Lamps, l)
 		g.reach(uint16(len(g.Lamps)-1), l)
+	}
+	g.Low = 0
+	for i, l := range g.Lamps {
+		if i == 0 || l.Z < g.Low {
+			g.Low = l.Z
+		}
 	}
 	return true
 }
@@ -133,9 +141,18 @@ func (g *Grid) Light(x, y, z float32, shelter uint16, all bool) Light {
 	return sum
 }
 
-// Pixels appends to dst the grid as the Lamps image holds it, RGBA row by row: a cell four
-// texels, how many lamps reach it and their places two a texel, then the lamps, a float32 a
-// texel in its four bytes.
+// How the image holds a lamp's place and reach: in 16 bits, gridStep steps a cell, the place
+// from gridBefore cells before the grid's start and from the height Low. A float32 a texel, taken
+// apart for every lamp of every pixel, cost the frame more than the lamps' light itself.
+const (
+	gridStep   = 256
+	gridBefore = 96
+)
+
+// Pixels appends to dst the grid as the Lights image holds it, RGBA row by row: a cell four
+// texels, how many lamps reach it and their places two a texel, then the lamps, five texels each:
+// where it stands, how high and how far it reaches, 16 bits each; its colour, a byte a channel
+// of the fourth's sixteenths; its way and its cone's cosine, a byte each; its shelter, 16 bits.
 func (g *Grid) Pixels(dst []byte) []byte {
 	at := len(dst)
 	dst = append(dst, make([]byte, 4*GridWide*GridHigh)...)
@@ -148,12 +165,42 @@ func (g *Grid) Pixels(dst []byte) []byte {
 			binary.LittleEndian.PutUint16(pix[o+4+2*j:], k)
 		}
 	}
+	fixed := func(v float32) uint16 {
+		return uint16(min(max(math.Round(float64(v/g.Cell)*gridStep), 0), math.MaxUint16))
+	}
 	for k, l := range g.Lamps {
 		o := 4 * ((GridCells+k/GridRow)*GridWide + (k%GridRow)*LampTexels)
-		for j, v := range [12]float32{l.X, l.Y, l.Z, l.Reach, l.Color[0], l.Color[1], l.Color[2],
-			l.Way[0], l.Way[1], l.Way[2], l.Spread, float32(l.Shelter)} {
-			binary.LittleEndian.PutUint32(pix[o+4*j:], math.Float32bits(v))
+		for j, v := range [4]uint16{
+			fixed(l.X - g.X0 + gridBefore*g.Cell),
+			fixed(l.Y - g.Y0 + gridBefore*g.Cell),
+			fixed(l.Z - g.Low),
+			fixed(l.Reach),
+		} {
+			binary.LittleEndian.PutUint16(pix[o+2*j:], v)
 		}
+		packColor(pix[o+8:], l.Color)
+		for j, v := range [4]float32{l.Way[0], l.Way[1], l.Way[2], l.Spread} {
+			pix[o+12+j] = uint8(math.Round(float64(min(max(v, -1), 1))*127) + 128)
+		}
+		binary.LittleEndian.PutUint16(pix[o+16:], l.Shelter)
 	}
 	return dst
+}
+
+// the strongest light a lamp's colour is written with
+const colorMost = 16
+
+// packColor writes c into the four bytes of dst: a byte a channel, of the fourth's share of
+// colorMost, so a lamp of any strength keeps eight bits of its brightest.
+func packColor(dst []byte, c Light) {
+	m := min(max(c[0], c[1], c[2]), colorMost)
+	if m <= 0 {
+		clear(dst[:4])
+		return
+	}
+	a := math.Ceil(float64(m) / colorMost * 255)
+	for j, v := range c {
+		dst[j] = uint8(math.Round(min(max(float64(v)*255/(a*colorMost), 0), 1) * 255))
+	}
+	dst[3] = uint8(a)
 }
