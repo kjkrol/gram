@@ -223,6 +223,7 @@ func (l *lighting) lamp(f *Frame, cam camera.Camera) {
 	l.grid = &g.grid
 	f.Image("Lights", g.img)
 	f.Uniform("LampGrid", x0, y0, cell, float32(len(g.grid.Lamps)))
+	f.Uniform("LampLow", g.grid.Low)
 }
 
 // write writes into dst what of g waits

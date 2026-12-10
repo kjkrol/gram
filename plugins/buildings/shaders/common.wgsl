@@ -203,32 +203,15 @@ fn hash2(p: vec2<f32>) -> f32 {
     return fract(sin(dot(p, vec2<f32>(127.1, 311.7))) * 43758.5453);
 }
 
-// valueNoise is smooth noise in [0, 1) at p, a cell a unit
-fn valueNoise(p: vec2<f32>) -> f32 {
-    let i = floor(p);
-    let f = p - i;
-    let u = f * f * (3.0 - 2.0 * f);
-    let a = hash2(i);
-    let b = hash2(i + vec2<f32>(1.0, 0.0));
-    let c = hash2(i + vec2<f32>(0.0, 1.0));
-    let d = hash2(i + vec2<f32>(1.0, 1.0));
-    return a + (b - a) * u.x + (c - a) * u.y + (a - b - c + d) * u.x * u.y;
+// grainAt is the walls' grain (the plugin's image 0, repeating past its edges) at uv, an image
+// a unit: in red a noise of four octaves, grainBlots cells of its coarsest across, in green a
+// noise of grainFine cells
+fn grainAt(uv: vec2<f32>) -> vec4<f32> {
+    return textureSampleLevel(image0, wrapped, uv, 0.0);
 }
 
-// fbm is valueNoise at p over four octaves
-fn fbm(p0: vec2<f32>) -> f32 {
-    var p = p0;
-    var sum = 0.0;
-    var amp = 0.5;
-    var all = 0.0;
-    for (var i = 0; i < 4; i++) {
-        sum += amp * valueNoise(p);
-        all += amp;
-        p = p * 2.03 + vec2<f32>(17.0, 31.0);
-        amp *= 0.5;
-    }
-    return sum / all;
-}
+const grainBlots: f32 = 16.0;
+const grainFine: f32 = 64.0;
 
 // a storey's height in metres, the measure the walls' textures are made to
 const storeyMetres = 3.0;
@@ -244,10 +227,12 @@ fn detailOf(size: f32, span: f32) -> f32 {
 // damp darker over its foot
 fn plaster(base: vec3<f32>, q: vec2<f32>, span: f32) -> vec3<f32> {
     let m = q * storeyMetres;
-    var k = 1.0 + 0.07 * (fbm(m * 0.7) - 0.5);
-    k += 0.05 * (valueNoise(m * 14.0) - 0.5) * detailOf(0.07, span);
-    if m.y > 0.0 {
-        k -= 0.1 * exp(-m.y / 0.35) * (0.6 + 0.4 * fbm(vec2<f32>(m.x * 1.5, 3.0)));
+    var k = 1.0 + 0.07 * (grainAt(m * 0.7 / grainBlots).r - 0.5);
+    k += 0.05 * (grainAt(m * 14.0 / grainFine).g - 0.5) * detailOf(0.07, span);
+    // past two metres up the damp is under a hundredth of itself
+    if m.y > 0.0 && m.y < 2.0 {
+        let run = grainAt(vec2<f32>(m.x * 1.5 / grainBlots, 0.37)).r;
+        k -= 0.1 * exp(-m.y / 0.35) * (0.6 + 0.4 * run);
     }
     return base * k;
 }
@@ -261,7 +246,7 @@ fn ashlar(stone: vec3<f32>, q: vec2<f32>, span: f32) -> vec3<f32> {
     let off = hash2(vec2<f32>(row, 7.0)) * 0.9;
     let long = 0.55 + 0.35 * hash2(vec2<f32>(row, 3.0));
     let col = floor((m.x + off) / long);
-    var k = 0.88 + 0.2 * hash2(vec2<f32>(col, row)) + 0.08 * (valueNoise(m * 9.0) - 0.5);
+    var k = 0.88 + 0.2 * hash2(vec2<f32>(col, row)) + 0.08 * (grainAt(m * 9.0 / grainFine).g - 0.5);
     let joint = min(fract((m.x + off) / long) * long, fract(m.y / course) * course);
     let jointed = (1.0 - step(0.025, joint)) * detailOf(0.025, span);
     return mix(stone * k, mix(stone, vec3<f32>(1.0), 0.4), jointed);

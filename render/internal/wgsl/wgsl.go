@@ -35,6 +35,7 @@ var libraryUniforms = []gpu.Uniform{
 	{Name: "AmbientColor", Size: 3},
 	{Name: "Ambience", Size: 3},
 	{Name: "LampGrid", Size: 4},
+	{Name: "LampLow", Size: 1},
 }
 
 var (

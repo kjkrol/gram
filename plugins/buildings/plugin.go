@@ -20,6 +20,7 @@ import (
 	"github.com/kjkrol/gram/plugins/interiors"
 	"github.com/kjkrol/gram/plugins/world"
 	"github.com/kjkrol/gram/plugins/world/outline"
+	"github.com/kjkrol/gram/render"
 )
 
 // BuildingRole is the role every building plays, the plugin's own: a building goes as its
@@ -47,10 +48,12 @@ type Plugin struct {
 	types       Types
 	module      *module
 	solids      *solids
-	near        *near
-	read        Read
-	write       Write
-	cage        cage
+	// the walls' grain, an image made as a draw first asks for it
+	grain *render.Image
+	near  *near
+	read  Read
+	write Write
+	cage  cage
 
 	raises       command.Queue[Raise]
 	opened       command.Queue[OpenRooms]

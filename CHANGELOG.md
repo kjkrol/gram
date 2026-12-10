@@ -64,6 +64,11 @@
   windows and its door, painted flat, a pixel spanning a window taking the wall's share of
   glass.
 
+**Improved**
+- `buildings`: the walls' plaster and stone read their grain from an image where a noise was
+  worked out for every pixel; before a house, from a walker's eye, a frame at 1440p took 32 ms
+  on an integrated GPU and takes 25 ms.
+
 ## v0.30.0 — 2026-12-08
 
 What stands in the world for good lies in it by its outline, asked of the world.

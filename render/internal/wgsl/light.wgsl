@@ -21,12 +21,17 @@ const lampRows: i32 = 64;
 // how far past a cone's edge, in the cosine of the angle, its light fades out
 const coneSoft: f32 = 0.15;
 
-// lampFloat is the float j of the lamp k: its place, its reach, its colour, its way, the cosine
-// of half its cone, the shelter it burns under.
-fn lampFloat(k: u32, j: u32) -> f32 {
+// lampTexel is the texel j of the lamp k (light.Grid's Pixels): where it stands, how high and
+// how far it reaches, its colour, its way and its cone, the shelter it burns under.
+fn lampTexel(k: u32, j: u32) -> vec4<f32> {
     let at = vec2<i32>(i32((k % lampRow) * 16u + j), lampCells + i32(k / lampRow));
-    return bitcast<f32>(pack4x8unorm(textureLoad(Lights, at, 0)));
+    return textureLoad(Lights, at, 0);
 }
+
+// a texel's two bytes as the 16 bits they hold, in the grid's cells: 256 steps a cell
+const lampFixed: vec2<f32> = vec2<f32>(0.99609375, 255.0);
+// how many cells before the grid's start a lamp's place is written from
+const lampBefore: f32 = 96.0;
 
 // which lamps light a place, beside those burning under one shelter (its row and one more, 0 the
 // open): every lamp, or those under any shelter
@@ -54,26 +59,32 @@ fn lampsLight(p: vec3<f32>, of: i32) -> vec3<f32> {
         if s % 2u == 1u {
             k = u32(t.z) + 256u * u32(t.w);
         }
-        let at = vec3<f32>(lampFloat(k, 0u), lampFloat(k, 1u), lampFloat(k, 2u));
-        let reach = lampFloat(k, 3u);
+        let place = lampTexel(k, 0u);
+        let span = lampTexel(k, 1u);
+        let at = vec3<f32>(
+            U.LampGrid.xy + (vec2<f32>(dot(place.xy, lampFixed), dot(place.zw, lampFixed))
+                - lampBefore) * U.LampGrid.z,
+            U.LampLow + dot(span.xy, lampFixed) * U.LampGrid.z);
+        let reach = dot(span.zw, lampFixed) * U.LampGrid.z;
         let d = distance(p, at);
         if d >= reach {
             continue;
         }
         if of != lampsAll {
-            let under = i32(lampFloat(k, 11u) + 0.5);
+            let under = i32(dot(lampTexel(k, 4u).xy, vec2<f32>(255.0, 65280.0)) + 0.5);
             if (of == lampsIndoors && under == 0) || (of >= 0 && under != of) {
                 continue;
             }
         }
         let left = 1.0 - d / reach;
         var lit = left * left;
-        let way = vec3<f32>(lampFloat(k, 7u), lampFloat(k, 8u), lampFloat(k, 9u));
-        if dot(way, way) > 0.0 && d > 0.0 {
-            let spread = lampFloat(k, 10u);
-            lit *= smoothstep(spread - coneSoft, spread, dot(p - at, way) / d);
+        let cone = lampTexel(k, 3u) * (255.0 / 127.0) - 128.0 / 127.0;
+        let aim = length(cone.xyz);
+        if aim > 0.5 && d > 0.0 {
+            lit *= smoothstep(cone.w - coneSoft, cone.w, dot(p - at, cone.xyz) / (d * aim));
         }
-        sum += vec3<f32>(lampFloat(k, 4u), lampFloat(k, 5u), lampFloat(k, 6u)) * lit;
+        let color = lampTexel(k, 2u);
+        sum += color.rgb * (color.a * 16.0 * lit);
     }
     return sum;
 }
