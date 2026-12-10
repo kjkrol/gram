@@ -603,6 +603,7 @@ func shownOf(dst []render.InstanceRange, sectors []seen, cam camera.Camera,
 // scene sets the uniforms every program of the plugin draws through cam by: its transform tr,
 // the air and the sight, the panes and the rooms' light; nothing gives way
 func (p *Plugin) scene(d *drawer, cam camera.Camera, tr *camera.Transform, hazed bool) {
+	d.opts.Images[0] = p.wallGrain()
 	d.set("SolidViewProj", tr.M[:]...)
 	d.set("SolidEye", tr.Eye[:]...)
 	d.set("SolidBend", tr.Bend)
