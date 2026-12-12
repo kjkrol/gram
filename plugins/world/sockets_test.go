@@ -63,7 +63,7 @@ func newStreet(t *testing.T) *street {
 			outlines.Bars(doorSocket, woodKind)
 			s.lay()
 			// a wood before the second house's door, which fits no door
-			outlines.Lay(outline.Outline{Kind: woodKind, Ring: []geom.Vec{
+			outlines.Lay(outline.Outline{Kind: outlines.Named(woodKind), Ring: []geom.Vec{
 				geom.NewVec(600, 310), geom.NewVec(700, 310), geom.NewVec(700, 400),
 				geom.NewVec(600, 400)}})
 		}).
@@ -120,7 +120,8 @@ func newStreet(t *testing.T) *street {
 }
 
 func (s *street) lay() {
-	s.road = s.w.Write().Outlines().Lay(outline.Outline{Kind: roadKind, Ring: outline.Band(
+	outlines := s.w.Write().Outlines()
+	s.road = outlines.Lay(outline.Outline{Kind: outlines.Named(roadKind), Ring: outline.Band(
 		[]geom.Vec{geom.NewVec(20, 304), geom.NewVec(500, 304)}, 4)})
 }
 
@@ -181,7 +182,8 @@ func TestSockets_AnEntityIsToldAsWhatBarsItsSocketComesOnItsThresholdAndGoes(t *
 	}
 	s.run(4)
 	// a wood grown up to the second house's door
-	wood := s.w.Write().Outlines().Lay(outline.Outline{Kind: woodKind, Ring: []geom.Vec{
+	outlines := s.w.Write().Outlines()
+	wood := outlines.Lay(outline.Outline{Kind: outlines.Named(woodKind), Ring: []geom.Vec{
 		geom.NewVec(640, 301), geom.NewVec(660, 301), geom.NewVec(660, 309),
 		geom.NewVec(640, 309)}})
 	if got := s.run(2); len(got) != 1 || got[0] != "barred" {
@@ -193,5 +195,34 @@ func TestSockets_AnEntityIsToldAsWhatBarsItsSocketComesOnItsThresholdAndGoes(t *
 	s.w.Write().Outlines().Lift(wood)
 	if got := s.run(2); len(got) != 1 || got[0] != "cleared" {
 		t.Fatalf("the wood gone, the houses heard %v, want one cleared", got)
+	}
+}
+
+func TestSockets_AnOutlineLaidFarOffAsksNoSocketAndWhatFitsSaidAnewAsksEveryOne(t *testing.T) {
+	s := newStreet(t)
+	if err := s.eng.Init(); err != nil {
+		t.Fatalf("Init: %v", err)
+	}
+	s.run(4)
+	outlines := s.w.Write().Outlines()
+	asked := s.w.SocketsAsked()
+	outlines.Lay(outline.Outline{Kind: outlines.Named(woodKind), Ring: []geom.Vec{
+		geom.NewVec(900, 900), geom.NewVec(950, 900), geom.NewVec(950, 950),
+		geom.NewVec(900, 950)}})
+	if got := s.run(2); len(got) != 0 || s.w.SocketsAsked() != asked {
+		t.Fatalf("a wood laid far off, the houses heard %v and %d sockets were asked, want none",
+			got, s.w.SocketsAsked()-asked)
+	}
+	outlines.Lay(outline.Outline{Kind: outlines.Named(woodKind), Ring: []geom.Vec{
+		geom.NewVec(280, 320), geom.NewVec(320, 320), geom.NewVec(320, 340),
+		geom.NewVec(280, 340)}})
+	if got := s.run(2); len(got) != 0 || s.w.SocketsAsked() != asked+1 {
+		t.Fatalf("a wood laid by the first house, the houses heard %v and %d sockets were "+
+			"asked, want the one", got, s.w.SocketsAsked()-asked)
+	}
+	outlines.Fits(doorSocket, woodKind)
+	if got := s.run(2); len(got) != 0 || s.w.SocketsAsked() != asked+3 {
+		t.Fatalf("a wood said to fit a door, the houses heard %v and %d sockets were asked, "+
+			"want both asked", got, s.w.SocketsAsked()-asked-1)
 	}
 }

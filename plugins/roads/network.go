@@ -65,7 +65,7 @@ func (d *network) outline(w *outline.Register, edits int) {
 		d.lots = append(d.lots, w.Lay(outline.Outline{
 			Ring:  outline.Band(r.Path, d.wide(r.Highway, r.Tags)),
 			Layer: uint8(level),
-			Kind:  Outline,
+			Kind:  w.Named(Outline),
 		}))
 	}
 }
@@ -76,8 +76,8 @@ func (d *network) over(r *outline.Read, line []geom.Vec, half float32) []string 
 	var kinds []string
 	band := outline.Outline{Ring: outline.Band(line, half)}
 	r.Meeting(band, func(l outline.Laid) bool {
-		if l.Kind != Outline && !slices.Contains(kinds, l.Kind) {
-			kinds = append(kinds, l.Kind)
+		if kind := r.Name(l.Kind); kind != Outline && !slices.Contains(kinds, kind) {
+			kinds = append(kinds, kind)
 		}
 		return true
 	})

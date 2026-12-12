@@ -23,10 +23,13 @@ type Socket struct {
 }
 
 // Joint is how an entity's Socket stood as its rules were last told: joined to what fits it,
-// barred by what lies on its threshold or by the ground there. The world's to write.
+// barred by what lies on its threshold or by the ground there, and one more than the count of
+// the outlines' changes round it (outline.Read.ChangedOver) it was asked at. The world's to
+// write.
 type Joint struct {
 	Joined bool
 	Barred bool
+	Asked  uint64
 }
 
 // Joined is the moment an entity's Socket comes to be joined, once as it does: Kind is its
@@ -105,6 +108,8 @@ type sockets struct {
 	// them all at the next step whatever it is
 	at    uint64
 	again bool
+	// how many sockets were asked about, ever
+	asked uint64
 	// a chunk's: what lies before each socket and whether its joint turned
 	ids          []uid.UID64
 	now          []outline.Laid
@@ -136,7 +141,7 @@ func newSockets(w *module) *sockets {
 		return Joined{
 			ID:    s.ids[i],
 			Kind:  s.w.p.read.outlines.SocketName(s.socketsOfRow[i].Kind),
-			To:    s.now[i].Kind,
+			To:    s.w.p.read.outlines.Name(s.now[i].Kind),
 			Other: s.now[i].Owner,
 		}
 	}
@@ -152,7 +157,7 @@ func newSockets(w *module) *sockets {
 		return Barred{
 			ID:    s.ids[i],
 			Kind:  s.w.p.read.outlines.SocketName(s.socketsOfRow[i].Kind),
-			By:    s.bars[i].Kind,
+			By:    s.w.p.read.outlines.Name(s.bars[i].Kind),
 			Other: s.bars[i].Owner,
 		}
 	}
@@ -209,6 +214,13 @@ func (s *sockets) Update(cb *goke.CmdBuf, d time.Duration) {
 		turned, barred := false, false
 		for i, id := range cur.IDs {
 			sock := socks[i].Socket
+			asked := read.ChangedOver(sock.Box()) + 1
+			if joints[i].Asked == asked {
+				s.skip()
+				continue
+			}
+			joints[i].Asked = asked
+			s.asked++
 			sock.Owner = id
 			s.found, s.finds = outline.Laid{}, false
 			read.Joined(sock, s.first)
@@ -235,6 +247,14 @@ func (s *sockets) Update(cb *goke.CmdBuf, d time.Duration) {
 			s.barred.RunWhere(t, s.cols.Row(cur), len(cur.IDs), s.shutAt, s.barredOf)
 		}
 	}
+}
+
+// skip leaves a socket of the chunk as it stood, nothing round it changed
+func (s *sockets) skip() {
+	s.now = append(s.now, outline.Laid{})
+	s.came, s.went = append(s.came, false), append(s.went, false)
+	s.bars = append(s.bars, outline.Laid{})
+	s.shut, s.freed = append(s.shut, false), append(s.freed, false)
 }
 
 // stepped reports whether the ground at the far end of sock's threshold lies further over or
