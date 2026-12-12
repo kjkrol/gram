@@ -415,7 +415,7 @@ func (s *renderer) Compose(f *render.Frame, cam camera.Camera) {
 		lit := f.Lit(mid.X, mid.Y, z.Altitude, e.shadow.Take)
 		// guarded: Compose is past what the compiler inlines a call into
 		if e.shadow.Shelter != 0 {
-			lit = lit.Sheltered(e.shadow.Shelter)
+			lit = f.LitUnder(mid.X, mid.Y, z.Altitude, e.shadow.Shelter)
 		}
 		for _, l := range layers {
 			id, ok := levels.at(l.SpriteID, level)

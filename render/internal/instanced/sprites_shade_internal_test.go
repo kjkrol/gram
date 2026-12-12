@@ -1,6 +1,7 @@
 package instanced
 
 import (
+	"image"
 	"image/color"
 	"testing"
 
@@ -75,10 +76,11 @@ func sheltered(window bool) map[string]any {
 		in.Openings = []light.Opening{{A: [2]float32{64, 0}, B: [2]float32{64, 64}, Bottom: 10,
 			Top: 40}}
 	}
-	rows := gfx.NewImage(light.ShelterTexels, 1)
-	rows.WritePixels(light.ShelterRows(nil, []light.Shelter{in}))
+	rows := gfx.NewImage(light.GridWide, light.GridHigh+1)
+	rows.SubImage(image.Rect(0, light.GridHigh, light.ShelterTexels, light.GridHigh+1)).
+		WritePixels(light.ShelterRows(nil, []light.Shelter{in}))
 	return map[string]any{
-		"Shelters":      rows,
+		"Lights":        rows,
 		"LightWay":      []float32{1, 0, 1},
 		"LightStrength": []float32{1},
 		"LightColor":    []float32{1, 1, 1},

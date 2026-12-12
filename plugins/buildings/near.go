@@ -1,6 +1,8 @@
 package buildings
 
 import (
+	"slices"
+
 	"github.com/kjkrol/aabbworld/geom"
 	"github.com/kjkrol/gram/camera"
 	"github.com/kjkrol/gram/lod"
@@ -35,7 +37,10 @@ type near struct {
 	open, openIn, whole []render.InstanceRange
 	holes               []render.InstanceRange
 	cutParts, cutIn     []render.InstanceRange
-	d                   drawer
+	// the leaves of the doors of the houses drawn: of those open, of those shut round an
+	// uncovered entity, and of the rest
+	leavesOpen, leavesWhole, leaves []float32
+	d                               drawer
 }
 
 // Overlies: drawn among the figures over the ground's layers (render.Overlying).
@@ -135,6 +140,7 @@ func (n *near) Draw(t render.Target, cam camera.Camera, u render.Uniforms) {
 	}
 	n.holes = append(append(n.holes[:0], n.open...), n.whole...)
 	n.cutParts = cut(n.cutParts, n.ranges, n.holes)
+	n.hang()
 	if len(n.cutParts) > 0 {
 		if (n.gives || len(n.bared) > 0) && t.Uncovered != nil {
 			x0, y0, x1, y1 := within(t, w, h)
@@ -145,6 +151,7 @@ func (n *near) Draw(t render.Target, cam camera.Camera, u render.Uniforms) {
 		n.d.opts.Kept, n.d.opts.Instances = st.kept, nil
 		n.d.opts.Vertices, n.d.opts.Spans = solidVertices, n.cutParts
 		t.Screen.DrawMesh(nil, solidShader, &n.d.opts)
+		n.drawLeaves(t, n.leaves)
 		n.d.opts.ReadDepth = nil
 		n.d.set("SolidUncovering", 0)
 	}
@@ -153,6 +160,7 @@ func (n *near) Draw(t render.Target, cam camera.Camera, u render.Uniforms) {
 		n.d.opts.Kept, n.d.opts.Instances = st.kept, nil
 		n.d.opts.Vertices, n.d.opts.Spans = solidVertices, n.whole
 		t.Screen.DrawMesh(nil, solidShader, &n.d.opts)
+		n.drawLeaves(t, n.leavesWhole)
 	}
 	n.insides = shownOf(n.insides[:0], n.sectors, cam, &tr, w, h, true)
 	n.cutIn = cut(n.cutIn, n.insides, n.openIn)
@@ -169,10 +177,51 @@ func (n *near) Draw(t render.Target, cam camera.Camera, u render.Uniforms) {
 	n.d.opts.Kept, n.d.opts.Instances = st.kept, nil
 	n.d.opts.Vertices, n.d.opts.Spans = solidVertices, n.open
 	t.Screen.DrawMesh(nil, solidShader, &n.d.opts)
+	n.drawLeaves(t, n.leavesOpen)
 	n.d.opts.Kept = st.inside
 	n.d.opts.Vertices, n.d.opts.Spans = innerVertices(st.bays), n.openIn
 	t.Screen.DrawMesh(nil, innerShader, &n.d.opts)
 	n.d.set("SolidOpen", 0, openWalls, 0, 0)
+}
+
+// hang gathers the leaves of the doors of the houses drawn, each as far open as it has swung
+func (n *near) hang() {
+	st, fr := n.s.shown, &n.s.frames[n.s.frame]
+	n.leaves, n.leavesOpen, n.leavesWhole = n.leaves[:0], n.leavesOpen[:0], n.leavesWhole[:0]
+	for i := range n.sectors {
+		in := st.roomsIn[n.sectors[i].sector]
+		for k := in.First; k < in.First+in.Count; k++ {
+			room := &st.rooms[k]
+			if !inSpans(n.ranges, room.parts) {
+				continue
+			}
+			leaf := room.leaf
+			if turn, ok := fr.swinging[room.cell]; ok {
+				leaf[7] = turn
+			} else if !room.shut {
+				leaf[7] = 1
+			}
+			switch {
+			case slices.Contains(n.bared, k):
+				n.leavesOpen = append(n.leavesOpen, leaf[:]...)
+			case slices.Contains(n.shut, k):
+				n.leavesWhole = append(n.leavesWhole, leaf[:]...)
+			default:
+				n.leaves = append(n.leaves, leaf[:]...)
+			}
+		}
+	}
+}
+
+// drawLeaves draws leaves under the uniforms set
+func (n *near) drawLeaves(t render.Target, leaves []float32) {
+	if len(leaves) == 0 {
+		return
+	}
+	n.d.opts.Kept, n.d.opts.Instances = nil, leaves
+	n.d.opts.Vertices, n.d.opts.Spans = leafVertices, nil
+	t.Screen.DrawMesh(nil, leafShader, &n.d.opts)
+	n.d.opts.Instances = nil
 }
 
 // inSpans reports whether r lies whole within one of spans

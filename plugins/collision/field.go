@@ -18,3 +18,49 @@ type Field interface {
 
 // FieldBox is one solid box of a Field.
 type FieldBox = collide.FieldBox
+
+// Walled gives walls besides a Field's, standing or moving (Plugin.WithWalls): a door's leaf.
+// Walls visits every wall an entity on layers spanning band may overlap within box.
+type Walled interface {
+	Walls(layers world.Layers, band Band, box geom.AABB, visit func(collide.FieldWall) bool)
+}
+
+// a field with walls besides its own; no field, the walls alone
+type walled struct {
+	field Field
+	walls []Walled
+}
+
+var _ Field = walled{}
+
+func (w walled) Solid(layers world.Layers, band Band, box geom.AABB,
+	visit func(FieldBox) bool) {
+	if w.field != nil {
+		w.field.Solid(layers, band, box, visit)
+	}
+}
+
+func (w walled) Walls(layers world.Layers, band Band, box geom.AABB,
+	visit func(collide.FieldWall) bool) {
+	more := true
+	each := func(wall collide.FieldWall) bool {
+		more = visit(wall)
+		return more
+	}
+	if w.field != nil {
+		w.field.Walls(layers, band, box, each)
+	}
+	for _, src := range w.walls {
+		if !more {
+			return
+		}
+		src.Walls(layers, band, box, each)
+	}
+}
+
+func (w walled) Overhang(layers world.Layers, box geom.AABB) float32 {
+	if w.field == nil {
+		return 0
+	}
+	return w.field.Overhang(layers, box)
+}

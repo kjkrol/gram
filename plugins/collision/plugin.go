@@ -29,6 +29,7 @@ type Plugin struct {
 	pairs    host.PairRules[Meeting]
 	entities host.Rules[Struck]
 	field    Field
+	walls    []Walled
 	stats    *ContactStats
 	log      *log.Logger
 
@@ -66,8 +67,7 @@ func (p *Plugin) Name() string { return "gram.collision" }
 
 func (p *Plugin) Install(ctx plugin.Installer) error {
 	p.module = newModule(p.worldPlugin.Write().Space(), ctx.ECS(), &p.pairs, &p.entities)
-	p.module.fieldOf, p.module.clock = func() Field { return p.field }, p.worldPlugin.Write().
-		Clock()
+	p.module.fieldOf, p.module.clock = p.ground, p.worldPlugin.Write().Clock()
 	p.module.heights = p.worldPlugin.Read(0).HasHeights()
 	p.module.stats, p.module.log = p.stats, p.log
 	p.module.tick = p.worldPlugin.Read(0).Tick
@@ -98,6 +98,21 @@ func (p *Plugin) WithLog(l *log.Logger) *Plugin {
 func (p *Plugin) WithField(f Field) *Plugin {
 	p.field = f
 	return p
+}
+
+// WithWalls has colliders pushed out of the walls w gives too, each tick as they stand then; call
+// before Use.
+func (p *Plugin) WithWalls(w Walled) *Plugin {
+	p.walls = append(p.walls, w)
+	return p
+}
+
+// ground is the field colliders are pushed out of: the one given, with the walls given besides
+func (p *Plugin) ground() Field {
+	if len(p.walls) == 0 {
+		return p.field
+	}
+	return walled{field: p.field, walls: p.walls}
 }
 
 // RunPlan runs the collisions in the simulation; call it after motion's RunPlan.

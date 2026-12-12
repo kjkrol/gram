@@ -1,5 +1,81 @@
 # Changelog
 
+## Unreleased
+
+**Added**
+- **Sockets: where a thing standing for good joins another** (`world`, `world/outline`): an
+  `outline.Socket` (a place on a thing's edge, the way out, its width and reach, a kind its
+  plugin named with `Register.SocketKind`) is joined to the outlines lying on the ground before
+  it whose kinds fit its own (`Register.Fits`, said by a game or a plugin knowing both;
+  `Read.Joined` asks). An entity carrying a `world.Socket` is told `world.Joined` once as such
+  an outline comes to lie there (`world.JoinedTo(kind)` its word) and `world.Parted` as it
+  goes, neither again after a load.
+- **A socket is barred where nothing can pass it**: by an outline of a kind barring its own
+  (`Register.Bars`, `Read.Barred`) lying on its threshold, as far before it as it is wide, or
+  by the ground there lying further over or under it than its `world.Socket.Step`. Its entity
+  is told `world.Barred` and `world.Cleared`; how it stands is its `world.Joint`.
+- `world`: the setting "Sockets" (`world.ShowSockets`, `Write.ShowSockets`) outlines the ground
+  before every entity's socket, green where it is joined, red where barred.
+- **A house's door is an entity that hangs open or shut** (`buildings`): a piece of its house
+  in its doorway carrying `buildings.Leaf`, a knob an effect turns, and what the kind's
+  `Spec.Doorway` says besides (roles, a collider); `Spec.Shut` starts it shut. Its leaf swings
+  out on its jamb in `Spec.Swing`, half a second unless set: under half open nobody passes it
+  and no light gets in by it. It is a socket of the kind `buildings.Door` reaching
+  `Spec.Reach` before it: another building on its threshold bars it, or ground further off its
+  floor than `Spec.Step`, and a door barred swings shut whatever its leaf says.
+- `collision.Plugin.WithWalls`: walls besides the field's, standing or moving, asked anew each
+  step (`collision.Walled`); `buildings.Plugin.WithCollision` gives the leaves of the doors
+  swung off their walls, so a leaf pushes whoever stands in its swing out of its way and stops
+  whoever walks into it.
+- **Any number of lamps light a picture** (`light`, `render`): every lamp reaching what a
+  camera sees, `light.MaxLamps` (1024) at most and `MaxLampsAt` (6) one place, where the eight
+  nearest the camera did; a lamp's shadow is still cast by the nearest alone (`LampShadows`).
+- **A lamp shines within a cone** (`light.Source.Way`, `Spread`): a street lamp's light falls
+  from under its shade, none of it going up; `Source.Raised` hangs it over its entity's
+  middle, `Source.AtDusk` has it burn as the sky's light goes, as a lit window does.
+- **A shelter's lamp hangs somewhere** (`light.Shelter.LampAt`, `LampOver`): what stands under
+  the shelter is lit from there, brightest under it. A room of `buildings` has a plafond in
+  the middle of its ceiling, its floor and walls lit from it.
+- **A shelter's lamp shines out by its openings** (`light`): from dusk a lamp of the open air
+  in each opening that lets anything through, shining out and down, so a room's light lies on
+  the ground under its windows and before its open door, and a tunnel's before its mouths (a
+  tunnel laid by `underground`'s own rules; a map's tubes not yet). `light.Opening.Facing`
+  says which way is out of the shelter.
+- `render.Instances.Patch`: a few of the instances kept changed in place, between frames.
+- `buildings.Stateful`: a game's buildings with effects of their own.
+- `examples/board/buildings`: the doors hang shut; the hero come up to one swings it open
+  with Space and shut again, a label saying so; a cottage whose door a shed stands before
+  stays shut.
+- `examples/board/buildings`: street lamps on the verges light the road from dusk.
+
+**Fixed**
+- `buildings`: seen from outside by a window, a room showed no wall beside it where the eye
+  stood within the house's length: the neighbour's outer wall, or the open, in its place.
+
+**Changed**
+- Breaking: `outline.Outline.Kind` is an `outline.Kind`, a number the register gives the name
+  (`Register.Named`, `Read.Name` the name again), where it was the name itself; `Register.Lay`
+  panics for one it did not give. `Read.ChangedOver` counts the changes under a box.
+- `light`: a lamp burning in the open lights nothing under a shelter and no room of
+  `buildings`, where the lamps burning under a shelter alone do: a street lamp shines through
+  no wall. `render.Frame.LitUnder` replaces `Illumination.Sheltered`.
+- `render`: the frame's image `Shelters` is `Lights`, the picture's lamps over the shelters'
+  rows; the uniforms `LampCount` and `Lamp0At`..`Lamp7Color` are gone, `LampGrid` in their
+  place (`lampLightAt` reads as before).
+- `buildings`: a wall another building stands against takes no windows, outside, from inside
+  its room and for the sun getting in; far off, at the strategic scale, a building keeps its
+  windows and its door, painted flat, a pixel spanning a window taking the wall's share of
+  glass.
+
+**Improved**
+- `world`: a socket is asked what lies before it only as the outlines of the sectors round it
+  change, where every socket was as any outline did, and a kind fitting or barring it is a bit
+  read, not a name looked up: with 4096 doors, a step in which one outline is laid and one
+  lifted took 4.8 ms and takes 0.25 ms (`Benchmark_Outlines_Sockets`).
+- `buildings`: the walls' plaster and stone read their grain from an image where a noise was
+  worked out for every pixel; before a house, from a walker's eye, a frame at 1440p took 32 ms
+  on an integrated GPU and takes 25 ms.
+
 ## v0.30.0 — 2026-12-08
 
 What stands in the world for good lies in it by its outline, asked of the world.

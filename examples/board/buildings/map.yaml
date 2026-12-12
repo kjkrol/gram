@@ -11,7 +11,7 @@ board:
     ................................
     ................................
     ................................
-    ................................
+    ............#...................
     ................................
     ................................
     ......................##........
@@ -35,11 +35,27 @@ board:
     - {kind: townhouse, mid: [368, 272], size: [32, 32], turn: 0, floors: 2, door: [368, 288]}
     - {kind: townhouse, mid: [400, 272], size: [32, 32], turn: 0, floors: 3, door: [400, 288]}
     - {kind: hall, mid: [544, 272], size: [64, 32], turn: 0, floors: 1, door: [528, 288]}
+    # a cottage up the slope and a shed half a metre before its door, which bars it
+    - {kind: cottage, mid: [400, 144], size: [32, 32], turn: 0, floors: 1, door: [400, 160]}
+    - {kind: shed, mid: [400, 170], size: [24, 16], turn: 0, floors: 1}
     - {kind: chapel, mid: [736, 256], size: [48, 24], turn: 20, floors: 1}
     - {kind: cottage, mid: [176, 400], size: [32, 32], turn: 180, floors: 1, door: [176, 384]}
     - {kind: townhouse, mid: [304, 400], size: [32, 32], turn: 0, floors: 2, door: [304, 384]}
     - {kind: townhouse, mid: [336, 400], size: [32, 32], turn: 0, floors: 3, door: [336, 384]}
     - {kind: hall, mid: [480, 400], size: [64, 32], turn: 0, floors: 1, door: [464, 384]}
+    # street lamps on the verges, either side in turn
+    - {kind: lantern, at: [3, 9]}
+    - {kind: lantern, at: [9, 9]}
+    - {kind: lantern, at: [15, 9]}
+    - {kind: lantern, at: [21, 9]}
+    - {kind: lantern, at: [27, 9]}
+    - {kind: lantern, at: [6, 11]}
+    - {kind: lantern, at: [12, 11]}
+    - {kind: lantern, at: [17, 11]}
+    - {kind: lantern, at: [24, 11]}
+    - {kind: lantern, at: [29, 11]}
+    - {kind: lantern, at: [20, 14]}
+    - {kind: lantern, at: [18, 17]}
 relief:
   corners: |
     10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10.1 10.3 10.6 11.2 11.9 12.8 13.4 13.7 13.4 12.8 11.9 11.2 10.6

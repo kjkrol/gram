@@ -31,6 +31,10 @@
 // other goes the whole way. Ground turning to water under an entity is no push: it stays, fallen
 // in.
 //
+// A game's other plugins may give walls besides the field's, standing or moving, asked anew each
+// step ([Plugin.WithWalls], a [Walled]): a door's leaf pushes whoever stands in its swing out of
+// its way.
+//
 // # Heights
 //
 // In a world with heights (world.Config.Heights) a pair meets only where the [Band]s the two span

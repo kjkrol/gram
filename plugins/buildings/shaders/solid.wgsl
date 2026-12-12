@@ -21,12 +21,18 @@ struct Solid {
     @location(6) lit: vec4<f32>,
     // a building with a room: its door's middle, half its width and its height; 0 wide, none
     @location(7) @interpolate(flat) door: vec4<f32>,
+    // whether its door hangs open, 1, or shut
+    @location(9) @interpolate(flat) turn: f32,
     // the stone its plinth, its corners and its openings' frames are dressed in, 1 where it is
     @location(8) @interpolate(flat) stone: vec4<f32>,
 }
 
 const wallVertices = 12u;
 const slopeVertices = 12u;
+const endVertices = 6u;
+
+// what a door hanging open is given over its height (openStep of the renderer)
+const openStep = 4096.0;
 
 @vertex
 fn vs_main(
@@ -51,6 +57,8 @@ fn vs_main(
     var at = vec2<f32>(0.0);
     var kind = 0.0;
     var wide = 0.0;
+    let turn = floor(f.w / openStep);
+    let door = vec4<f32>(f.xyz, f.w - turn * openStep);
     // far off a part is its walls under a level lid, half its roof's rise up
     let far = U.SolidFar > 0.5;
     var top = a.w;
@@ -154,31 +162,27 @@ fn vs_main(
     s.at = at;
     s.walls = d;
     s.tiles = vec4<f32>(e.rgb, a.w - e.w);
-    s.face = vec4<f32>(kind, c.z, c.w, wide);
+    // a wall takes its own bay: none where another building stands against it
+    var bay = bayOver(c.w);
+    if kind < 0.5 {
+        bay = bayOn(c.w, n.xy, along);
+    }
+    s.face = vec4<f32>(kind, c.z, bay, wide);
     // a vertex's share of the sun serves its face: the shade changes slowly over a building;
-    // one far off, drawn without its windows, takes the relief's shade alone
+    // one far off takes the relief's shade alone
     var reached = groundShadeAt(p.xy, max(p.z - e.w, 0.0), 0.25 * c.z);
     var lamps = vec3<f32>(0.0);
-    if c.w > 0.0 {
+    if c.w > 0.0 && !far {
         if U.Cover > 0.0 && U.CloudsShadeFigures > 0.5 {
             reached *= 1.0 - cloudShade(cloudsShadeAt(p, 2.0 * wide));
         }
         lamps = lampLightAt(p);
     }
     s.lit = vec4<f32>(lamps, reached);
-    s.door = f;
+    s.door = door;
+    s.turn = turn;
     s.stone = g;
     return s;
-}
-
-// givenWay reports whether what lies at depth at the target's pixel px gives way, within the
-// rectangle of the target the uncovered lie in (U.SolidUncoveredIn)
-fn givenWay(px: vec2<f32>, depth: f32) -> bool {
-    if U.SolidUncovering < 0.5 || px.x < U.SolidUncoveredIn.x || px.y < U.SolidUncoveredIn.y ||
-        px.x > U.SolidUncoveredIn.z || px.y > U.SolidUncoveredIn.w {
-        return false;
-    }
-    return givesWayAt(px, depth);
 }
 
 // opened reports whether a wall's point p of a building with a room lies in an opening: its door,
@@ -222,7 +226,8 @@ fn fs_main(s: Solid) -> @location(0) vec4<f32> {
         let way = s.normal.xy;
         let door = doorIn(s.door, s.world.xy, s.at.x, way, vec2<f32>(way.y, -way.x), 0.0);
         let pane = paneOf(s.at.x, s.at.y, s.face.w, bay, storey, s.tiles.w, door);
-        if opened(s.world, s.normal.xy, s.door, floor, pane, storey) {
+        // far off nothing opens: a door and the panes of its storey are painted as the rest
+        if U.SolidFar < 0.5 && opened(s.world, s.normal.xy, s.door, floor, pane, storey) {
             discard;
         }
         // in storeys, one building and one wall apart from the next
@@ -233,20 +238,39 @@ fn fs_main(s: Solid) -> @location(0) vec4<f32> {
             if q.y < 0.0 {
                 rgb = ashlar(s.stone.rgb, q + apart, span);
             } else if quoined(s.at.x, s.at.y, s.face.w, storey, s.tiles.w) ||
-                framed(s.at.x, s.at.y, s.face.w, bay, storey, s.tiles.w, door, s.door.w) {
+                framed(s.at.x, s.at.y, s.face.w, bay, storey, s.tiles.w, door,
+                s.door.w) {
                 // dressed in courses as tall as the corners' stones, faded where a pixel spans them
                 let dressed = ashlar(s.stone.rgb, q * 1.09 + apart, span);
                 rgb = mix(rgb, dressed, detailOf(0.2, span));
             }
         }
-        if pane.z > 0.5 {
-            rgb = vec3<f32>(0.16, 0.2, 0.25);
-            let side = dot(s.normal.xy, vec2<f32>(3.0, 5.0));
-            let which = vec3<f32>(pane.x + 7.0 * s.walls.w, pane.y, side);
+        if bay > 0.0 && s.at.y > 0.0 && s.at.y < s.tiles.w {
             // as the sky's light goes: the moon's is as strong as a low sun's
             let dusk = 1.0 - smoothstep(0.08, 0.2, dot(U.Ambience, vec3<f32>(0.3, 0.59, 0.11)));
-            if chance(which) < U.SolidPane.w {
-                glow = vec3<f32>(1.0, 0.82, 0.5) * 0.9 * dusk;
+            let lamp = vec3<f32>(1.0, 0.82, 0.5) * 0.9 * dusk;
+            // a pixel spanning a window takes the wall's share of glass, so none is lost far off
+            let sharp = detailOf(0.5, span);
+            let share = U.SolidPane.x * (U.SolidPane.z - U.SolidPane.y) * (1.0 - sharp);
+            var glass = share;
+            var lit = share * U.SolidPane.w;
+            if pane.z > 0.5 {
+                let side = dot(s.normal.xy, vec2<f32>(3.0, 5.0));
+                let which = vec3<f32>(pane.x + 7.0 * s.walls.w, pane.y, side);
+                glass += sharp;
+                if chance(which) < U.SolidPane.w {
+                    lit += sharp;
+                }
+            }
+            rgb = mix(rgb, vec3<f32>(0.16, 0.2, 0.25), glass);
+            glow = lamp * lit;
+        }
+        if U.SolidFar > 0.5 && doorAt(s.world, way, s.door, floor, 0.0) {
+            // far off its door is painted: its leaf, or open the dark of its room
+            glow = vec3<f32>(0.0);
+            rgb = vec3<f32>(0.1, 0.09, 0.08);
+            if s.turn < 0.5 {
+                rgb = leaf(s.at.x - door.x, s.world.z - floor, door.y, s.door.w);
             }
         }
     }

@@ -29,9 +29,24 @@
 // ground uphill, the ground cut where it rises into it, on a plinth downhill; the storeys are
 // counted from it. Its handle is a room of the interiors plugin (interiors.Room) under a
 // light.Shelter: the sun gets in by the windows of its storey where the ground outside lies under
-// their sills and by its door, its lamp burning from dusk; [Plugin.WithRooms] takes the keeper of
+// their sills and by its door, its lamp, a plafond in the middle of its ceiling, burning from
+// dusk; [Plugin.WithRooms] takes the keeper of
 // the rooms, so a room an uncovered entity stands in opens before the cameras the [Settings] say
 // and its lamp burns as its shelter says.
+//
+// # Door
+//
+// A house's door is an entity of its own in its doorway, a piece of the house, carrying what its
+// kind's Spec.Doorway says besides (its roles, a collider for whoever comes up to it). It hangs
+// as its [Leaf] says, open unless the kind starts it Shut or an effect turns it, its leaf
+// swinging out on its jamb in the time its Spec's Swing says: under half open, the room's cell
+// no longer leads out by it and no light gets in. It is a socket of the kind [Door]
+// (world.Socket): told world.Joined as what a game says fits a door comes to lie within its
+// Spec's Reach, a street by its outline, and
+// world.Barred as another building comes to stand on its threshold or the ground there lies
+// further over or under its floor than its Spec's Step. A door barred swings shut whatever its
+// leaf says. Given the collision ([Plugin.WithCollision]) a leaf swung off its wall is a wall
+// to a body: one in its way is pushed out of it as it swings, one walking into it stopped.
 //
 // # Holding the cameras
 //
@@ -50,8 +65,9 @@
 // relief's shade and the air's haze ([Plugin.WithAir]): whole where the camera sees their sector
 // at the close and standard scales, among the figures, giving way to what is uncovered as the
 // world's settings say (world.Write.GivesWay), a room's door and the windows of its storey open
-// and its inside drawn, lit by the sun where it falls in; their bodies alone, without windows,
-// under a level lid with the ground at the strategic one. No sheet holds them.
+// and its inside drawn, lit by the sun where it falls in; their bodies alone, their windows
+// painted flat, under a level lid with the ground at the strategic one. A wall another building
+// stands against takes no windows. No sheet holds them.
 //
 // A building is an entity only where its settlement's sector has come near: the game's
 // settlement, a field aggregate, gives itself [Raise] under its world.Unfold, and the plugin
@@ -68,6 +84,7 @@
 //
 //   - [Raise]: the command a settlement gives itself under a world.Unfold to have the buildings
 //     of the stretch unfolding spawned as its parts.
+//   - [Leaf]: a knob, for an effect's Alter: a door hanging shut or open.
 //   - [OpenRooms], [OpenRoomsBehind]: a player's settings, whether a house a unit stands in opens
 //     round its room before a camera of the tactical view and before one behind a unit.
 package buildings

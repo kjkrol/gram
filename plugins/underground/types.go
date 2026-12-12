@@ -76,10 +76,23 @@ type boreRow struct {
 	Width  float32
 }
 
-// a structure whole: the box over its cells, from its corner At, and its lowest floor
+// a structure whole: the box over its cells, from its corner At, its lowest floor, and of a
+// tunnel its mouths, as its roof's openings
 type wholeRow struct {
 	At, Size geom.Vec
 	Floor    float32
+	Mouths   [2]light.Opening
+}
+
+// roof is the light under the structure's roof, open at its mouths: its lamps shine out by them
+func (r wholeRow) roof() light.Shelter {
+	s := Roof
+	for _, m := range r.Mouths {
+		if m.Top > m.Bottom {
+			s.Opens(m)
+		}
+	}
+	return s
 }
 
 // Types is the register of the kinds of structures under the ground, defined on the Stage's
@@ -184,7 +197,7 @@ func (t *Types) define(name string, spec Spec) {
 		}),
 		// a room no sun gets into, lit by its lamps as the tube is
 		comp.Const(interiors.Room{}),
-		comp.Const(Roof),
+		comp.Load(wholeRow.roof),
 		comp.Const(light.Shadow{Cast: light.NoShadow}),
 		comp.Const(vision.Transparency{Value: 1}),
 		comp.Const(world.Fixed{}),

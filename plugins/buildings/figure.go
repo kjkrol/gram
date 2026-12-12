@@ -3,8 +3,11 @@ package buildings
 import "github.com/kjkrol/gram/plugins/world"
 
 // Figure is a game's buildings in one piece: their kinds defined on the plugin's Types in the
-// Kinds section. One with roles and rules of its own is Ruled.
+// Kinds section. One with effects of its own is Stateful, one with roles and rules Ruled.
 type Figure interface{ Define(p *Plugin) }
+
+// Stateful is a Figure with effects of its own, defined in the Effects section.
+type Stateful interface{ Effects(p *Plugin) }
 
 // Ruled is a Figure with roles and rules of its own, defined in the Rules section.
 type Ruled interface{ Rules(p *Plugin) }
@@ -29,6 +32,11 @@ type raised struct {
 
 func (r raised) Define(*world.Plugin)           { r.f.Define(r.p) }
 func (raised) Look(*world.Atlas, *world.Plugin) {}
+func (r raised) Effects(*world.Plugin) {
+	if stateful, ok := r.f.(Stateful); ok {
+		stateful.Effects(r.p)
+	}
+}
 func (r raised) Rules(*world.Plugin) {
 	if ruled, ok := r.f.(Ruled); ok {
 		ruled.Rules(r.p)

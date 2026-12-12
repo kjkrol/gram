@@ -32,6 +32,37 @@ fn hazeDepth(p: vec3<f32>) -> f32 {
     return max(U.SolidHaze.y - p.z, 0.0) / max(-U.SolidHazeWay.z, 0.05);
 }
 
+// what a wall's bit of a building's blind walls counts for in the bay it is given with
+const blindStep = 1024.0;
+
+// bayOn is the bay of the wall facing way out of a building running along, of the bay it was
+// given with its blind walls: none on a wall another building stands against
+fn bayOn(given: f32, way: vec2<f32>, along: vec2<f32>) -> f32 {
+    let mask = u32(floor(given / blindStep));
+    let bay = given - f32(mask) * blindStep;
+    let across = dot(way, vec2<f32>(-along.y, along.x));
+    let down = dot(way, along);
+    var bit = 0u;
+    if abs(across) > abs(down) {
+        if across < 0.0 {
+            bit = 1u;
+        }
+    } else if down > 0.0 {
+        bit = 2u;
+    } else {
+        bit = 3u;
+    }
+    if ((mask >> bit) & 1u) == 1u {
+        return 0.0;
+    }
+    return bay;
+}
+
+// bayOver is the bay a building was given, whatever walls of it are blind
+fn bayOver(given: f32) -> f32 {
+    return given - floor(given / blindStep) * blindStep;
+}
+
 // paneOf is the window the point along a wall wide either side of its middle and up over the
 // ground the storeys are counted from lies in under the eaves: its bay and its storey, and 1 in
 // a pane, 0 between them. A pane a bay a storey, none cut by the wall's corners, as much of a bay
@@ -73,10 +104,10 @@ fn byDoor(mid: f32, half: f32, step: f32, door: vec2<f32>) -> bool {
     return door.y > 0.0 && abs(mid - door.x) - half - door.y < (1.0 - U.SolidPane.x) * step / 2.0;
 }
 
-// doorOf reports whether the point p of a wall facing way out, deep in from its outer face,
-// lies in the door door says: its middle on the outer face's foot, half its width and its height
-// over the floor at floor
-fn doorOf(p: vec3<f32>, way: vec2<f32>, door: vec4<f32>, floor: f32, deep: f32) -> bool {
+// doorAt reports whether the point p of a wall facing way out, deep in from its outer face,
+// lies in the door door says, open or shut: its middle on the outer face's foot, half its width
+// and its height over the floor at floor, given under zero where it hangs shut
+fn doorAt(p: vec3<f32>, way: vec2<f32>, door: vec4<f32>, floor: f32, deep: f32) -> bool {
     if door.z <= 0.0 {
         return false;
     }
@@ -84,7 +115,27 @@ fn doorOf(p: vec3<f32>, way: vec2<f32>, door: vec4<f32>, floor: f32, deep: f32) 
     let across = abs(dot(off, way));
     let along = abs(dot(off, vec2<f32>(-way.y, way.x)));
     return across < deep + 0.5 && along < door.z && p.z >= floor - 0.01 &&
-        p.z < floor + door.w;
+        p.z < floor + abs(door.w);
+}
+
+// doorOf reports whether the point p lies in the door (doorAt) and the door lets through
+fn doorOf(p: vec3<f32>, way: vec2<f32>, door: vec4<f32>, floor: f32, deep: f32) -> bool {
+    return door.w > 0.0 && doorAt(p, way, door, floor, deep);
+}
+
+// leaf is a door's leaf at along off its middle and up over its floor, half half wide and tall
+// tall: boards, a rail across their head and their foot, a handle
+fn leaf(along: f32, up: f32, half: f32, tall: f32) -> vec3<f32> {
+    var rgb = vec3<f32>(0.33, 0.21, 0.13);
+    let board = (along + half) / (2.0 * half) * 4.0;
+    rgb *= 0.9 + 0.14 * hash2(vec2<f32>(floor(board), 5.0));
+    if abs(fract(board) - 0.5) > 0.46 || up < 0.08 * tall || up > 0.92 * tall {
+        rgb *= 0.72;
+    }
+    if distance(vec2<f32>(along, up), vec2<f32>(0.62 * half, 0.46 * tall)) < 0.09 * half {
+        rgb = vec3<f32>(0.7, 0.62, 0.36);
+    }
+    return rgb;
 }
 
 // eyeIn reports whether the eye stands in a room: within the walls of the rectangle half wide
@@ -152,32 +203,15 @@ fn hash2(p: vec2<f32>) -> f32 {
     return fract(sin(dot(p, vec2<f32>(127.1, 311.7))) * 43758.5453);
 }
 
-// valueNoise is smooth noise in [0, 1) at p, a cell a unit
-fn valueNoise(p: vec2<f32>) -> f32 {
-    let i = floor(p);
-    let f = p - i;
-    let u = f * f * (3.0 - 2.0 * f);
-    let a = hash2(i);
-    let b = hash2(i + vec2<f32>(1.0, 0.0));
-    let c = hash2(i + vec2<f32>(0.0, 1.0));
-    let d = hash2(i + vec2<f32>(1.0, 1.0));
-    return a + (b - a) * u.x + (c - a) * u.y + (a - b - c + d) * u.x * u.y;
+// grainAt is the walls' grain (the plugin's image 0, repeating past its edges) at uv, an image
+// a unit: in red a noise of four octaves, grainBlots cells of its coarsest across, in green a
+// noise of grainFine cells
+fn grainAt(uv: vec2<f32>) -> vec4<f32> {
+    return textureSampleLevel(image0, wrapped, uv, 0.0);
 }
 
-// fbm is valueNoise at p over four octaves
-fn fbm(p0: vec2<f32>) -> f32 {
-    var p = p0;
-    var sum = 0.0;
-    var amp = 0.5;
-    var all = 0.0;
-    for (var i = 0; i < 4; i++) {
-        sum += amp * valueNoise(p);
-        all += amp;
-        p = p * 2.03 + vec2<f32>(17.0, 31.0);
-        amp *= 0.5;
-    }
-    return sum / all;
-}
+const grainBlots: f32 = 16.0;
+const grainFine: f32 = 64.0;
 
 // a storey's height in metres, the measure the walls' textures are made to
 const storeyMetres = 3.0;
@@ -193,10 +227,12 @@ fn detailOf(size: f32, span: f32) -> f32 {
 // damp darker over its foot
 fn plaster(base: vec3<f32>, q: vec2<f32>, span: f32) -> vec3<f32> {
     let m = q * storeyMetres;
-    var k = 1.0 + 0.07 * (fbm(m * 0.7) - 0.5);
-    k += 0.05 * (valueNoise(m * 14.0) - 0.5) * detailOf(0.07, span);
-    if m.y > 0.0 {
-        k -= 0.1 * exp(-m.y / 0.35) * (0.6 + 0.4 * fbm(vec2<f32>(m.x * 1.5, 3.0)));
+    var k = 1.0 + 0.07 * (grainAt(m * 0.7 / grainBlots).r - 0.5);
+    k += 0.05 * (grainAt(m * 14.0 / grainFine).g - 0.5) * detailOf(0.07, span);
+    // past two metres up the damp is under a hundredth of itself
+    if m.y > 0.0 && m.y < 2.0 {
+        let run = grainAt(vec2<f32>(m.x * 1.5 / grainBlots, 0.37)).r;
+        k -= 0.1 * exp(-m.y / 0.35) * (0.6 + 0.4 * run);
     }
     return base * k;
 }
@@ -210,7 +246,7 @@ fn ashlar(stone: vec3<f32>, q: vec2<f32>, span: f32) -> vec3<f32> {
     let off = hash2(vec2<f32>(row, 7.0)) * 0.9;
     let long = 0.55 + 0.35 * hash2(vec2<f32>(row, 3.0));
     let col = floor((m.x + off) / long);
-    var k = 0.88 + 0.2 * hash2(vec2<f32>(col, row)) + 0.08 * (valueNoise(m * 9.0) - 0.5);
+    var k = 0.88 + 0.2 * hash2(vec2<f32>(col, row)) + 0.08 * (grainAt(m * 9.0 / grainFine).g - 0.5);
     let joint = min(fract((m.x + off) / long) * long, fract(m.y / course) * course);
     let jointed = (1.0 - step(0.025, joint)) * detailOf(0.025, span);
     return mix(stone * k, mix(stone, vec3<f32>(1.0), 0.4), jointed);
@@ -256,4 +292,14 @@ fn framed(along: f32, up: f32, wide: f32, bay: f32, storey: f32, eaves: f32, doo
     }
     return abs(along - mid) < half + frame && fract(y) > U.SolidPane.y - 0.06 &&
         fract(y) < U.SolidPane.z + 0.06;
+}
+
+// givenWay reports whether what lies at depth at the target's pixel px gives way, within the
+// rectangle of the target the uncovered lie in (U.SolidUncoveredIn)
+fn givenWay(px: vec2<f32>, depth: f32) -> bool {
+    if U.SolidUncovering < 0.5 || px.x < U.SolidUncoveredIn.x || px.y < U.SolidUncoveredIn.y ||
+        px.x > U.SolidUncoveredIn.z || px.y > U.SolidUncoveredIn.w {
+        return false;
+    }
+    return givesWayAt(px, depth);
 }

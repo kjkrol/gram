@@ -7,13 +7,16 @@ import (
 
 // Shelter is a roof over part of the world: its floor's height, what of the sky's light gets
 // under it, Sky of the sky's and Bounce of the distant light's thrown round from where it falls
-// in, and its own Lamp, burning as the sky's light goes or ByDay too. The distant light gets in
-// by its Openings alone, MaxOpenings of them at the most.
+// in, and its own Lamp, burning as the sky's light goes or ByDay too: hung at LampAt, LampOver
+// above the floor, or nowhere (LampOver 0), its light even. The distant light gets in by its
+// Openings alone, MaxOpenings of them at the most.
 type Shelter struct {
 	Floor       float32
 	Sky, Bounce float32
 	Lamp        Light
 	ByDay       bool
+	LampAt      [2]float32
+	LampOver    float32
 	Openings    []Opening
 }
 
@@ -39,8 +42,11 @@ type Opening struct {
 const MaxOpenings = 32
 
 // ShelterTexels is how many texels a shelter's row of the frame's Shelters image holds: its
-// floor, its shares, its lamp, by day, how many openings, then six an opening.
-const ShelterTexels = 8 + 6*MaxOpenings
+// floor, its shares, its lamp, by day, how many openings, where its lamp hangs, then six an
+// opening.
+const ShelterTexels = shelterHead + 6*MaxOpenings
+
+const shelterHead = 12
 
 // ShelterRows appends to dst the shelters' rows of the frame's Shelters image, a float32 a texel
 // in its four bytes (light.wgsl's shelterFloat).
@@ -56,13 +62,13 @@ func ShelterRows(dst []byte, shelters []Shelter) []byte {
 			byDay = 1
 		}
 		n := min(len(s.Openings), MaxOpenings)
-		for k, v := range [8]float32{s.Floor, s.Sky, s.Bounce, s.Lamp[0], s.Lamp[1], s.Lamp[2],
-			byDay, float32(n)} {
+		for k, v := range [shelterHead]float32{s.Floor, s.Sky, s.Bounce, s.Lamp[0], s.Lamp[1],
+			s.Lamp[2], byDay, float32(n), s.LampAt[0], s.LampAt[1], s.LampOver} {
 			put(k, v)
 		}
 		for k, o := range s.Openings[:n] {
 			for j, v := range [6]float32{o.A[0], o.A[1], o.B[0], o.B[1], o.Bottom, o.Top} {
-				put(8+6*k+j, v)
+				put(shelterHead+6*k+j, v)
 			}
 		}
 	}

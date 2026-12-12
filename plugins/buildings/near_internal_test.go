@@ -89,12 +89,12 @@ func drawn(t *testing.T, cam camera.Camera, spec Spec, at standing, level func(g
 	})
 	brd := board.NewPlugin(grid.DefaultGrids{}.Square(8, 8, 32), &cell.MultipleOccupancy{}, w)
 	p := NewPlugin(w, brd)
-	parts := map[int][]float32{0: lay(nil, spec, at, level, 0.5, true, h)}
+	parts := map[int][]float32{0: lay(nil, spec, at, level, 0.5, true, h, 0, true)}
 	kept, ranges := render.PackInstances(solidFloats, parts, map[int][]float32{})
 	st := &stock{kept: kept, fine: ranges[0], coarse: ranges[1],
 		spans: map[int][2]float32{0: {0, 60}}, bays: 8}
 	if h != nil {
-		inner := inside(spec, at, *h, 0.5)
+		inner := inside(spec, at, *h, 0.5, 0, false)
 		inner[15] = 1
 		inside, in := render.PackInstances(innerFloats, map[int][]float32{0: inner[:]})
 		st.inside, st.inner = inside, in[0]

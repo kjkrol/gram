@@ -1,12 +1,19 @@
 package main
 
 import (
+	"time"
+
 	"github.com/kjkrol/aabbworld/geom"
+	"github.com/kjkrol/ceremony"
+	"github.com/kjkrol/ceremony/act"
 	"github.com/kjkrol/ceremony/comp"
+	"github.com/kjkrol/ceremony/cond"
+	"github.com/kjkrol/ceremony/effect"
 	"github.com/kjkrol/gram/entity/kind"
 	"github.com/kjkrol/gram/plugins/board"
 	"github.com/kjkrol/gram/plugins/board/cell"
 	"github.com/kjkrol/gram/plugins/board/unit"
+	"github.com/kjkrol/gram/plugins/collision"
 	"github.com/kjkrol/gram/plugins/light"
 	"github.com/kjkrol/gram/plugins/motion/steering"
 	"github.com/kjkrol/gram/plugins/world"
@@ -28,7 +35,61 @@ type heroRow struct {
 // hero walks on WSAD among the buildings and casts the silhouette of its sprite.
 type hero struct{}
 
-var _ board.Figure = hero{}
+var (
+	_ board.Figure   = hero{}
+	_ board.Stateful = hero{}
+	_ board.Ruled    = hero{}
+)
+
+// a press waits for a door as long
+const reachFor = 250 * time.Millisecond
+
+func (hero) Effects(b *board.Plugin) {
+	fx := b.Read(0).World().Write().Effects()
+	fx.Define(ReachingEf, effect.Spec{effect.Lasts(reachFor)})
+	fx.Define(AtShutDoorEf, effect.Spec{})
+	fx.Define(AtOpenDoorEf, effect.Spec{})
+}
+
+// handy, he opens the door he stands at and shuts it, one nothing stands before and at rest
+func (hero) Rules(b *board.Plugin) {
+	roles, fx := b.Read(0).World().Roles(), b.Read(0).World().Write().Effects()
+	open, swinging := fx.Named(OpenEf), fx.Named(SwingingEf)
+	door := cond.Other.If(roles.Named(DoorRole)).
+		And(cond.Other.If(cond.Not(fx.Named(BarredEf))))
+	reaching := cond.Self.If(fx.Named(ReachingEf)).
+		And(cond.Other.If(cond.Not(swinging)))
+	roles.Define(HandyRole,
+		act.Branch[collision.Meeting]{
+			Name: "a shut door at hand",
+			When: door.And(cond.Other.If(cond.Not(open))),
+			Then: act.Self.Hold(fx.Named(AtShutDoorEf)),
+		},
+		act.Branch[collision.Meeting]{
+			Name: "an open door at hand",
+			When: door.And(cond.Other.If(open)),
+			Then: act.Self.Hold(fx.Named(AtOpenDoorEf)),
+		},
+		act.Branch[collision.Meeting]{
+			Name: "open the door at hand",
+			When: door.And(reaching).And(cond.Other.If(cond.Not(open))),
+			Then: act.Steps(
+				act.Self.Take(fx.Named(ReachingEf)),
+				act.Other.Put(swinging),
+				act.Other.Put(open),
+			),
+		},
+		act.Branch[collision.Meeting]{
+			Name: "shut the door at hand",
+			When: door.And(reaching).And(cond.Other.If(open)),
+			Then: act.Steps(
+				act.Self.Take(fx.Named(ReachingEf)),
+				act.Other.Put(swinging),
+				act.Other.Take(open),
+			),
+		},
+	)
+}
 
 func (hero) Define(b *board.Plugin) {
 	shape := board.Shape{Size: scale.Units(heroWide), Height: scale.Units(heroTall)}
@@ -42,7 +103,8 @@ func (hero) Define(b *board.Plugin) {
 	}
 	units.Define(HeroKind, unit.Mover{Domain: cell.Land}, profile,
 		comp.Const(world.Velocity{Dir: geom.NewVec(0, 1)}),
-		comp.Const(light.Shadow{Cast: light.Silhouette}))
+		comp.Const(light.Shadow{Cast: light.Silhouette}),
+		ceremony.Plays(b.Read(0).World().Roles().Named(HandyRole)))
 }
 
 func (hero) Look(a *world.Atlas, w *world.Plugin) {

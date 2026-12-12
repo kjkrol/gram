@@ -536,6 +536,10 @@ func (w *Write) ShowSectors(shown SectorsShown) {
 	w.p.module.sectorsShown = shown
 }
 
+// ShowSockets has the ground before every entity's Socket outlined, green where it is joined
+// and red where barred (Settings.Sockets).
+func (w *Write) ShowSockets(on bool) { w.p.Res.Settings.Sockets = on }
+
 // ShowFar has the loose units drawn at the strategic scale as look says (ShowFar, Settings.Far),
 // AsConfig as the Config does.
 func (w *Write) ShowFar(look FarLook) { w.p.Res.Settings.Far = look }

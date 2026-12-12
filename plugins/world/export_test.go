@@ -16,6 +16,9 @@ func (p *Plugin) Hook(rules ...act.Rule) error {
 // FieldsWalked is how many fields the last step walked for their stretches.
 func (p *Plugin) FieldsWalked() int { return p.module.wholes.walked }
 
+// SocketsAsked is how many times a socket was asked what lies before it, ever.
+func (p *Plugin) SocketsAsked() uint64 { return p.module.sockets.asked }
+
 // SheetTexels is how many texels a world unit the sheets span at L4, held or not.
 func (p *Plugin) SheetTexels() float32 { return p.renderer.sheet.perUnit }
 

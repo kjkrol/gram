@@ -115,7 +115,7 @@ func TestLighting_LaysTheCastsOnceTheSourcesComposedInThePartTheyCameIn(t *testi
 	}
 }
 
-func TestLighting_HandsEveryPartTheLampsNearestTheCamera(t *testing.T) {
+func TestLighting_HandsEveryPartTheLampsReachingWhatTheCameraSees(t *testing.T) {
 	lt := &light.Lights{Sun: west}
 	for i := range 10 {
 		lt.Lamps = append(lt.Lamps, light.Lamp{X: float32(50 + 90*i), Y: 500, Reach: 50})
@@ -128,11 +128,11 @@ func TestLighting_HandsEveryPartTheLampsNearestTheCamera(t *testing.T) {
 	c.Lay(cam, true) // the ground's part, the figures composed apart
 	c.setUniforms()
 	got := c.Uniforms()
-	if got["LampCount"][0] != 8 || got["Lamp0At"][0] != 860 || got["Lamp1At"][0] != 770 ||
-		got["Lamp7At"][0] != 230 || got["LightStrength"][0] != 1 {
-		t.Errorf("the ground is handed %v lamps, the first at %v, the second %v, the last %v, the "+
-			"sun %v strong; want 8 nearest 900: 860, 770 .. 230, and the sun", got["LampCount"],
-			got["Lamp0At"], got["Lamp1At"], got["Lamp7At"], got["LightStrength"])
+	// the camera sees 800..1000 across: the lamps at 770 and 860 reach it
+	if g := got["LampGrid"]; g[2] != 4 || g[3] != 2 || got["LightStrength"][0] != 1 {
+		t.Errorf("the ground's lamps lie in cells %v wide, %v of them, the sun %v strong; want 4 "+
+			"wide, the two reaching what the camera sees, and the sun", g[2], g[3],
+			got["LightStrength"])
 	}
 }
 
@@ -159,6 +159,9 @@ func TestLighting_BakesTheGroundsShadeFirstOfTheOpaquePass(t *testing.T) {
 func TestLighting_LampsLightWhatTheyReachFarFromTheOrigin(t *testing.T) {
 	lamp := light.Lamp{X: 60000.5, Y: 30000.25, Z: 10, Reach: 50, Color: light.Light{1, 1, 1}}
 	lt := &light.Lights{Sun: west, Lamps: []light.Lamp{lamp}}
+	cam := cameratest.NewFromSpace(100000, 100000, 0)
+	cam.SetViewport(200, 200)
+	cam.CenterOn(60000, 30000, 0)
 	for _, d := range []float32{-50.01, -49.99, -10, 0, 49.99, 50.01} {
 		for _, at := range [][2]float32{{lamp.X + d, lamp.Y}, {lamp.X, lamp.Y + d}} {
 			var lit light.Illumination
@@ -166,7 +169,7 @@ func TestLighting_LampsLightWhatTheyReachFarFromTheOrigin(t *testing.T) {
 				lit = f.Lit(at[0], at[1], 10, light.TakesAll)
 			}))
 			c.Light(func() *light.Lights { return lt })
-			c.DrawWorld(nil, topDown())
+			c.DrawWorld(nil, cam)
 			if want, _ := lamp.Light(at[0], at[1], 10); lit.Lamps != want {
 				t.Errorf("at %v the lamps light %v, want the lamp's own %v", at, lit.Lamps, want)
 			}

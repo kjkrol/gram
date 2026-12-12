@@ -6,21 +6,38 @@ import (
 )
 
 // Lamp is a lamp in the world: where it stands and how far it reaches, in Color at full strength.
+// It shines all round, or within a cone round Way (of length 1), Spread the cosine of half the
+// cone's angle; Shelter is the shelter it burns under (Shadowing.Shelter), zero in the open. One
+// AtDusk burns as the sky's light goes, as a lit window does (Shelter.Burns).
 type Lamp struct {
 	X, Y, Z, Reach float32
 	Color          Light
+	Way            [3]float32
+	Spread         float32
+	Shelter        uint16
+	AtDusk         bool
 }
 
-// Light is the lamp's light at (x, y, z), fading by the square of the share of its reach left;
-// false out of its reach.
+// coneSoft is how far past a cone's edge, in the cosine of the angle, its light fades out
+// (light.wgsl's lampCone).
+const coneSoft = 0.15
+
+// Light is the lamp's light at (x, y, z), fading by the square of the share of its reach left
+// and past its cone's edge; false out of its reach.
 func (l Lamp) Light(x, y, z float32) (Light, bool) {
 	dx, dy, dz := x-l.X, y-l.Y, z-l.Z
 	d2 := dx*dx + dy*dy + dz*dz
 	if l.Reach <= 0 || d2 >= l.Reach*l.Reach {
 		return Light{}, false
 	}
-	left := 1 - f32.Sqrt(d2)/l.Reach
+	d := f32.Sqrt(d2)
+	left := 1 - d/l.Reach
 	k := left * left
+	if l.Way != ([3]float32{}) && d > 0 {
+		on := (dx*l.Way[0] + dy*l.Way[1] + dz*l.Way[2]) / d
+		t := min(max((on-l.Spread+coneSoft)/coneSoft, 0), 1)
+		k *= t * t * (3 - 2*t)
+	}
 	return Light{l.Color[0] * k, l.Color[1] * k, l.Color[2] * k}, true
 }
 
