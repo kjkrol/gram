@@ -8,14 +8,17 @@ import (
 )
 
 // Outline is what a thing standing for good takes of the world: the ring round it in the world's
-// units, its layer, what kind of thing it is, by a name its plugin gave, and whose it is, the
+// units, its layer, what kind of thing it is, as its plugin named it, and whose it is, the
 // zero id the map's own. Outlines of two layers never meet; what a layer is its user says.
 type Outline struct {
 	Ring  []geom.Vec
 	Layer uint8
-	Kind  string
+	Kind  Kind
 	Owner uid.UID64
 }
+
+// Kind is a kind of outline a plugin named (Register.Kind, Register.Named), the zero none.
+type Kind uint8
 
 // Lot names an outline laid in a register, the zero Lot none.
 type Lot uint64

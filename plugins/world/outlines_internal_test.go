@@ -27,18 +27,19 @@ func TestOutlines_LieInTheWorldAtTheLevelOfWhatStandsOverTheirBox(t *testing.T) 
 
 	p.Write().Outlines().Kind("house")
 	p.Write().Outlines().Kind("road")
-	house := outline.Outline{Kind: "house", Ring: []geom.Vec{geom.NewVec(100, 100),
+	outlines := p.Write().Outlines()
+	house := outline.Outline{Kind: outlines.Named("house"), Ring: []geom.Vec{geom.NewVec(100, 100),
 		geom.NewVec(140, 100), geom.NewVec(140, 130), geom.NewVec(100, 130)}}
-	road := outline.Outline{Kind: "road", Ring: outline.Band(
+	road := outline.Outline{Kind: outlines.Named("road"), Ring: outline.Band(
 		[]geom.Vec{geom.NewVec(20, 100), geom.NewVec(1000, 100)}, 6)}
 	p.Write().Outlines().Lay(house)
-	street := outline.Outline{Kind: "road", Ring: outline.Band(
+	street := outline.Outline{Kind: outlines.Named("road"), Ring: outline.Band(
 		[]geom.Vec{geom.NewVec(120, 20), geom.NewVec(120, 400)}, 6)}
 
 	for _, read := range []*Read{p.Read(0), p.Read(0).Fork()} {
 		var met []string
 		read.Outlines().Meeting(street, func(l outline.Laid) bool {
-			met = append(met, l.Kind)
+			met = append(met, read.Outlines().Name(l.Kind))
 			return true
 		})
 		if len(met) != 1 || met[0] != "house" {

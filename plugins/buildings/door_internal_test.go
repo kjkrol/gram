@@ -177,7 +177,8 @@ func TestDoor_IsToldOfItsSocketAndHangsShutWhereItIsBarredOrItsLeafSays(t *testi
 			leads(3), leads(7), leads(11))
 	}
 	// along the middles of the cells south of the first house alone, 8 wide: 8 short of its wall
-	street := w.Write().Outlines().Lay(outline.Outline{Kind: streetKind, Ring: outline.Band(
+	outlines := w.Write().Outlines()
+	street := outlines.Lay(outline.Outline{Kind: outlines.Named(streetKind), Ring: outline.Band(
 		[]geom.Vec{geom.NewVec(16, 144), geom.NewVec(200, 144)}, 4)})
 	if got := run(2); len(got) != 1 || got[0] != "joined" {
 		t.Fatalf("a street laid before one house's door, the houses heard %v, want one joined",
@@ -188,7 +189,7 @@ func TestDoor_IsToldOfItsSocketAndHangsShutWhereItIsBarredOrItsLeafSays(t *testi
 		t.Fatalf("the street razed, the houses heard %v, want one parted", got)
 	}
 	// a shed built up to the third house's door
-	shed := w.Write().Outlines().Lay(outline.Outline{Kind: Outline, Ring: []geom.Vec{
+	shed := outlines.Lay(outline.Outline{Kind: p.outlineKind, Ring: []geom.Vec{
 		geom.NewVec(352, 129), geom.NewVec(384, 129), geom.NewVec(384, 150),
 		geom.NewVec(352, 150)}})
 	if got := run(2); len(got) != 1 || got[0] != "barred" {

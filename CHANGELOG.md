@@ -53,6 +53,9 @@
   stood within the house's length: the neighbour's outer wall, or the open, in its place.
 
 **Changed**
+- Breaking: `outline.Outline.Kind` is an `outline.Kind`, a number the register gives the name
+  (`Register.Named`, `Read.Name` the name again), where it was the name itself; `Register.Lay`
+  panics for one it did not give. `Read.ChangedOver` counts the changes under a box.
 - `light`: a lamp burning in the open lights nothing under a shelter and no room of
   `buildings`, where the lamps burning under a shelter alone do: a street lamp shines through
   no wall. `render.Frame.LitUnder` replaces `Illumination.Sheltered`.
@@ -65,6 +68,10 @@
   glass.
 
 **Improved**
+- `world`: a socket is asked what lies before it only as the outlines of the sectors round it
+  change, where every socket was as any outline did, and a kind fitting or barring it is a bit
+  read, not a name looked up: with 4096 doors, a step in which one outline is laid and one
+  lifted took 4.8 ms and takes 0.25 ms (`Benchmark_Outlines_Sockets`).
 - `buildings`: the walls' plaster and stone read their grain from an image where a noise was
   worked out for every pixel; before a house, from a walker's eye, a frame at 1440p took 32 ms
   on an integrated GPU and takes 25 ms.

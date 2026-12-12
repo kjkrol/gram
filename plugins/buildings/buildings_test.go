@@ -253,7 +253,7 @@ func (g *town) lying(x, y float32) int {
 	n := 0
 	outlines := g.b.Read(0).World().Read(0).Outlines()
 	outlines.At(geom.NewVec(x, y), uint8(cell.OnGround), func(l outline.Laid) bool {
-		if l.Kind == buildings.Outline {
+		if outlines.Name(l.Kind) == buildings.Outline {
 			n++
 		}
 		return true

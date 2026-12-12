@@ -50,10 +50,12 @@ type Plugin struct {
 	solids      *solids
 	// the walls' grain, an image made as a draw first asks for it
 	grain *render.Image
-	near  *near
-	read  Read
-	write Write
-	cage  cage
+	// the kind of the outlines its buildings lie by
+	outlineKind outline.Kind
+	near        *near
+	read        Read
+	write       Write
+	cage        cage
 
 	raises       command.Queue[Raise]
 	opened       command.Queue[OpenRooms]
@@ -111,6 +113,7 @@ func NewPlugin(w *world.Plugin, brd *board.Plugin) *Plugin {
 	p.types.p, p.read.p, p.write.p = p, p, p
 	p.cage.stale = true
 	w.Write().Outlines().Kind(Outline)
+	p.outlineKind = w.Write().Outlines().Named(Outline)
 	w.Write().Outlines().SocketKind(Door)
 	w.Write().Outlines().Bars(Door, Outline)
 	p.solids = &solids{p: p}
@@ -188,13 +191,13 @@ func (p *Plugin) outlined() {
 	for _, all := range p.Res.Stood {
 		for _, b := range all {
 			spec := p.types.Named(b.Kind)
-			p.lots = append(p.lots, outlines.Lay(spec.of(b.Row).outline()))
+			p.lots = append(p.lots, outlines.Lay(spec.of(b.Row).outline(p.outlineKind)))
 		}
 	}
 }
 
 func (p *Plugin) outline(b standing) {
-	p.lots = append(p.lots, p.worldPlugin.Write().Outlines().Lay(b.outline()))
+	p.lots = append(p.lots, p.worldPlugin.Write().Outlines().Lay(b.outline(p.outlineKind)))
 }
 
 func (p *Plugin) DefaultBindings() []control.Binding { return nil }

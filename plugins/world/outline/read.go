@@ -39,9 +39,40 @@ func (r *Read) Meeting(o Outline, each func(Laid) bool) {
 	})
 }
 
+// Name is the name a kind of outline was given, empty for none.
+func (r *Read) Name(k Kind) string {
+	if k == 0 || int(k) > len(r.r.kindNames) {
+		return ""
+	}
+	return r.r.kindNames[k-1]
+}
+
 // Changed is how many times the outlines lying in a sector changed: whoever keeps something
 // worked out of them works it out anew as the count moves.
-func (r *Read) Changed(sector int) uint64 { return r.r.changed[sector] }
+func (r *Read) Changed(sector int) uint64 {
+	if sector < 0 || sector >= len(r.r.changed) {
+		return 0
+	}
+	return r.r.changed[sector]
+}
+
+// ChangedOver is a count moving as the outlines lying in any sector a box covers change, or
+// what fits and bars them: whoever keeps something worked out of what lies there works it out
+// anew as it moves.
+func (r *Read) ChangedOver(box geom.AABB) uint64 {
+	n := r.r.said
+	if g := r.r.grid; g == nil {
+		return n + r.r.changed[0]
+	} else if i := g.Of(box.TopLeft.X, box.TopLeft.Y); i >= 0 &&
+		i == g.Of(box.BottomRight.X, box.BottomRight.Y) {
+		return n + r.r.changed[i]
+	}
+	r.parts = r.r.cover(box, r.parts[:0])
+	for _, part := range r.parts {
+		n += r.r.changed[part.Sector]
+	}
+	return n
+}
 
 // ChangedAnywhere is how many times the outlines lying in the world, or what fits them,
 // changed.

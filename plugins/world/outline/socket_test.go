@@ -20,7 +20,7 @@ func door(r *outline.Register, x, y, wx, wy float32) outline.Socket {
 func joined(r *outline.Read, s outline.Socket) []string {
 	var kinds []string
 	r.Joined(s, func(l outline.Laid) bool {
-		kinds = append(kinds, l.Kind)
+		kinds = append(kinds, r.Name(l.Kind))
 		return true
 	})
 	return kinds
@@ -33,8 +33,8 @@ func TestRegister_ASocketIsJoinedToWhatFitsItLyingBeforeItOnItsLayer(t *testing.
 		r.SocketKind("gate")
 		r.Fits("door", "road")
 		read := r.Read()
-		lot := r.Lay(street())
-		r.Lay(outline.Outline{Kind: "house", Ring: box(600, 506, 640, 530)})
+		lot := r.Lay(street(r))
+		r.Lay(outline.Outline{Kind: r.Named("house"), Ring: box(600, 506, 640, 530)})
 		facing := door(r, 300, 493.5, 0, 1)
 		if got := joined(read, facing); len(got) != 1 || got[0] != "road" {
 			t.Errorf("sectors %v: a door onto the road is joined to %v", sectors, got)
@@ -74,7 +74,7 @@ func TestRegister_ASocketIsNotJoinedToItsOwnersOutline(t *testing.T) {
 	r, _ := register(true)
 	r.SocketKind("door")
 	r.Fits("door", "road")
-	own := street()
+	own := street(r)
 	own.Owner = 7
 	r.Lay(own)
 	mine := door(r, 300, 493.5, 0, 1)
@@ -124,12 +124,12 @@ func TestRegister_ASocketIsBarredByWhatBarsItLyingOnItsThreshold(t *testing.T) {
 	r.Fits("door", "road")
 	r.Bars("door", "house")
 	read := r.Read()
-	r.Lay(street())
-	r.Lay(outline.Outline{Kind: "house", Ring: box(600, 506, 640, 530), Owner: 7})
+	r.Lay(street(r))
+	r.Lay(outline.Outline{Kind: r.Named("house"), Ring: box(600, 506, 640, 530), Owner: 7})
 	barred := func(s outline.Socket) []string {
 		var kinds []string
 		read.Barred(s, func(l outline.Laid) bool {
-			kinds = append(kinds, l.Kind)
+			kinds = append(kinds, read.Name(l.Kind))
 			return true
 		})
 		return kinds

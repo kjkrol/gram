@@ -49,6 +49,13 @@ func (s Socket) Threshold(dst []geom.Vec) []geom.Vec {
 	return s.before(dst, s.Width*(1-thresholdGap))
 }
 
+// Box is a box holding the ground a socket is asked about, before it and on its threshold,
+// whichever way it leads.
+func (s Socket) Box() geom.AABB {
+	r := max(s.Reach, s.Width) + s.Width/2
+	return geom.NewAABB(geom.NewVec(s.At.X-r, s.At.Y-r), geom.NewVec(s.At.X+r, s.At.Y+r))
+}
+
 // how far out of its socket's edge a threshold begins, a share of its width: the thing the
 // socket is on does not bar it
 const thresholdGap = 0.05
@@ -73,8 +80,8 @@ func (r *Register) SocketKind(name string) {
 	if len(r.fits) == 255 {
 		panic("outline: more than 255 kinds of sockets")
 	}
-	r.fits = append(r.fits, map[string]struct{}{})
-	r.bars = append(r.bars, map[string]struct{}{})
+	r.fits = append(r.fits, kindSet{})
+	r.bars = append(r.bars, kindSet{})
 	r.socketNames = append(r.socketNames, name)
 	r.sockets[name] = SocketKind(len(r.fits))
 }
@@ -91,22 +98,16 @@ func (r *Register) SocketNamed(name string) SocketKind {
 // Fits has sockets of a kind join outlines of a kind, both named before: whoever knows the two
 // says it, a game or a plugin given the other.
 func (r *Register) Fits(socket, outline string) {
-	k := r.SocketNamed(socket)
-	if _, ok := r.kinds[outline]; !ok {
-		panic(fmt.Sprintf("outline: outlines of the kind %q, which no plugin named", outline))
-	}
-	r.fits[k-1][outline] = struct{}{}
+	r.fits[r.SocketNamed(socket)-1].add(r.Named(outline))
+	r.said++
 	r.version++
 }
 
 // Bars has outlines of a kind bar sockets of a kind, both named before: one lying on a socket's
 // threshold leaves nobody room to pass it.
 func (r *Register) Bars(socket, outline string) {
-	k := r.SocketNamed(socket)
-	if _, ok := r.kinds[outline]; !ok {
-		panic(fmt.Sprintf("outline: outlines of the kind %q, which no plugin named", outline))
-	}
-	r.bars[k-1][outline] = struct{}{}
+	r.bars[r.SocketNamed(socket)-1].add(r.Named(outline))
+	r.said++
 	r.version++
 }
 
@@ -124,10 +125,10 @@ func (r *Read) Joined(s Socket, each func(Laid) bool) {
 	if s.Kind == 0 || int(s.Kind) > len(r.r.fits) {
 		return
 	}
-	fits := r.r.fits[s.Kind-1]
+	fits := &r.r.fits[s.Kind-1]
 	r.ring = s.Before(r.ring[:0])
 	r.Meeting(Outline{Ring: r.ring, Layer: s.Layer}, func(l Laid) bool {
-		if _, ok := fits[l.Kind]; !ok || s.Owner != 0 && l.Owner == s.Owner {
+		if !fits.has(l.Kind) || s.Owner != 0 && l.Owner == s.Owner {
 			return true
 		}
 		return each(l)
@@ -141,13 +142,13 @@ func (r *Read) Barred(s Socket, each func(Laid) bool) {
 	if s.Kind == 0 || int(s.Kind) > len(r.r.bars) {
 		return
 	}
-	bars := r.r.bars[s.Kind-1]
-	if len(bars) == 0 {
+	bars := &r.r.bars[s.Kind-1]
+	if *bars == (kindSet{}) {
 		return
 	}
 	r.ring = s.Threshold(r.ring[:0])
 	r.Meeting(Outline{Ring: r.ring, Layer: s.Layer}, func(l Laid) bool {
-		if _, ok := bars[l.Kind]; !ok || s.Owner != 0 && l.Owner == s.Owner {
+		if !bars.has(l.Kind) || s.Owner != 0 && l.Owner == s.Owner {
 			return true
 		}
 		return each(l)

@@ -208,6 +208,20 @@ of the tree's 16 ms the space's index built for the view's query (aabbworld's `G
 `Grid.add`) is 31%, absent from the base's profile, and the one allocation a tick is its; the
 demo always paid it (its tick fell 285 → 210 µs at the default view, `GRAM_FPS_LOG`).
 
+## Sockets — `Benchmark_Outlines_Sockets`
+
+A step of a world 8192 a side in 64 sectors with 4096 houses standing, each with its outline
+and a door (`world.Socket`), a lane before every other; each step one lane is laid before a
+door and the lane of the step before lifted.
+
+| Sockets | Step |
+|:---|---:|
+| 4,096 | 0.25 ms |
+
+The pass walks every socket for the count of its sectors and asks the 128 of the two sectors
+changed. Before (2026-12-12, base `2f1c0b0c`: every socket asked as any outline changed, a
+kind a name looked up in a map): 4.8 ms.
+
 ## Sight — `Benchmark_Vision_Scan`, `Benchmark_Vision_ScanWithOutlines`
 
 One tick of the vision plugin alone over a 4000×4000 world: every observer, on a 120-unit lattice

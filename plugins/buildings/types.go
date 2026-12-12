@@ -223,14 +223,14 @@ func (Leaf) Knob() {}
 var _ effect.Knob = Leaf{}
 
 // outline is the building's walls' ring on the ground
-func (b standing) outline() outline.Outline {
+func (b standing) outline(kind outline.Kind) outline.Outline {
 	hx, hy := b.size.X/2, b.size.Y/2
 	ring := make([]geom.Vec, 0, 4)
 	for _, c := range [4][2]float32{{-hx, -hy}, {hx, -hy}, {hx, hy}, {-hx, hy}} {
 		ring = append(ring, geom.NewVec(b.mid.X+c[0]*b.dir.X-c[1]*b.dir.Y,
 			b.mid.Y+c[0]*b.dir.Y+c[1]*b.dir.X))
 	}
-	return outline.Outline{Ring: ring, Kind: Outline}
+	return outline.Outline{Ring: ring, Kind: kind}
 }
 
 // blind are the walls of b another building stands against at their middles, which take no
@@ -247,10 +247,10 @@ func (p *Plugin) blind(b standing) uint8 {
 		scaled(b.dir, -b.size.X/2-partyGap),
 	} {
 		read.At(b.mid.Add(out), 0, func(l outline.Laid) bool {
-			if l.Kind == Outline {
+			if l.Kind == p.outlineKind {
 				mask |= 1 << k
 			}
-			return l.Kind != Outline
+			return l.Kind != p.outlineKind
 		})
 	}
 	return mask
