@@ -184,6 +184,16 @@
 // [SwitchBands] switches the levels off, every sector ticked at Standard, to weigh what they spare
 // ([Write.SetBanded]); both are the settings screen's alone.
 //
+// # Features
+//
+// A plugin declares what it ticks and draws by the level as a lod.Feature ([Plugin.Feature]) and
+// the world carries it out through the [Feature] it hands back: [Feature.Pace] the pace of its
+// systems, [Feature.Seen] every sector a camera sees it in with the form it shows there
+// ([Showing]), [Feature.Form] the form at a level. One that yields is shown coarser by the
+// player's word and the frame budget ([Coarsen], [FollowBudget], [Yielding] saved in the
+// Settings, two entries on the settings screen): [Plugin.Detail] is the one lever of them all, a
+// cameras.Lever. The telemetry panel counts the sectors each feature is seen in, a form.
+//
 // # Outlines
 //
 // What stands for good lies in the world by its outline (the package outline): a plugin lays
@@ -197,7 +207,8 @@
 // [Barred] once as an outline of a kind barring its socket's comes to lie on its threshold
 // (outline.Register.Bars) or the ground there lies further off its height than its Step, and
 // [Cleared] as that goes; how it stands is its [Joint]. A game loaded tells none again, and a
-// socket is asked only as the outlines of the sectors round it change.
+// socket is asked only as the outlines of the sectors round it change, or the ground there
+// where it has a Step ([Write.GroundChanged], told by whoever gives the world its ground).
 // [ShowSockets] outlines the ground before each, green where joined, red where barred.
 //
 // # Aggregates

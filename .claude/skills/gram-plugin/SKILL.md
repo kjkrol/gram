@@ -51,6 +51,18 @@ a plugin's root and commands, settings, float32) are CLAUDE.md's; the game's sid
   scaling what is "a tick" by `q.Dt()/d`, and walks `All()` only where it must find a sleeper by
   identity (a `Seek`, a load). An exported system offers `Paced(pace goke.Opt)`. A kind that
   must keep its sector awake carries `sector.Keen{Level}` (a shot in flight).
+- **What fades with distance is a declared feature, what is a fact is counted by change**
+  (2026-12-12). A plugin declares in its constructor `w.Feature(lod.Feature{Name, Goes, Shows,
+  Yields})` and keeps the handle: its systems take `f.Pace()`, its renderer walks
+  `f.Seen(view, func(world.Showing))` and switches on `Showing.Form` (its own numbers, consts
+  beside the renderer), with a level in hand it asks `f.Form(level)`; never `view.Sectors` with
+  a literal level, never a distance of its own. `Yields > 0` gives it the player's setting and
+  the frame budget for free (the world's `Detail` lever, F10). A fact (passage, what lies where,
+  a joint) is exact at every level: keep what was worked out of a place and ask
+  `sector.Counts` (`Outlines().Changes()`, `GroundChanges()`) whether that place changed:
+  `Over(box)` or `Round(sector, reach)` kept as a stamp, or a `sector.Seen` taken after a pass.
+  A system walking `All()` each step is named with its reason in `lod_test.go`'s `unpaced`, or
+  the test fails; the count there is how many such walks it has.
 - **The store is behind a contract, at no cost over typed code** (`bench/behaviour_test.go`): rows
   read a block at a time (`cgoke.Columns`), writes staged in goke's command buffer. `host.Tick`
   carries no command buffer; the binding's systems write through their own. The tag families join

@@ -33,8 +33,17 @@
 // world.Slot.At. A sector at the close scale is the finest seen, so the standard one beside it
 // goes two levels coarser in every system's Paces.
 //
-// What stands on the board goes as a figure; clouds and shadows keep to no level yet, a later
-// stage. An aggregate (world.Aggregate) is its parts finer than [Strategic] and itself alone from
+// # Features
+//
+// What a plugin would hide or fade with distance it declares as a [Feature] in the world
+// (world.Plugin.Feature), which carries it out: Goes, the [Paces] of its systems; Shows, the
+// form it is drawn in at each level ([Forms], laid with [Shown] and [UpTo], [Always] for a mark
+// the player is never to lose), the numbers the plugin's own; Yields, how many levels coarser
+// the player's word and the cameras' frame budget may have it shown. No plugin keeps a threshold
+// or walks the sectors for itself.
+//
+// What stands on the board goes as a figure; the lamps and the live shadows go as the light's
+// features, the clouds keep to no level yet. An aggregate (world.Aggregate) is its parts finer than [Strategic] and itself alone from
 // it, folding once its sector has lain there the ladder's Fold seconds, a field's
 // (world.Field) each sector apart; [Seed] is the number a place of it draws from, the same at
 // every unfold. A unit walks cells finer than [Strategic] and the abstract graph of the regions

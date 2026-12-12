@@ -3,6 +3,23 @@
 ## Unreleased
 
 **Added**
+- **A feature on the ladder** (`lod`, `world`): what a plugin would hide or fade with distance
+  it declares as a `lod.Feature` (`Goes` the pace of its systems, `Shows` the form drawn at
+  each level, laid with `lod.Shown` and `lod.UpTo`, `Yields` the levels it gives the frame
+  budget) and the world carries out through the `world.Feature` that `world.Plugin.Feature`
+  hands back: `Pace`, `Seen` (every sector a camera sees it in, with its form: a
+  `world.Showing`), `Form`. The buildings, the far trees, a map's tunnels, the lamps and the
+  live shadows are declared so; the telemetry panel counts the sectors of each, a form.
+- **One lever of the frame budget over the features that yield** (`world.Plugin.Detail`, a
+  `cameras.Lever`): each shown a level coarser in the order declared, finer again the other
+  way; `world.Coarsen` and `world.FollowBudget` set one by the player's word, two entries a
+  feature on the settings screen, `world.Yielding` saved in `Settings.Features`.
+- **Changes counted by sector** (`sector.Counts`, `sector.Seen`): the outlines' and what fits
+  them (`outline.Read.Changes`), and the ground's heights (`world.Write.GroundChanged`, told
+  by the topography; `world.Read.GroundChanges`). A socket with a `Step` is asked anew as the
+  ground on its threshold changes.
+- `lod_test.go`: every system of the plugins walks its entities at a pace of the ladder or
+  stands, with its reason, in the test's list.
 - **Sockets: where a thing standing for good joins another** (`world`, `world/outline`): an
   `outline.Socket` (a place on a thing's edge, the way out, its width and reach, a kind its
   plugin named with `Register.SocketKind`) is joined to the outlines lying on the ground before
@@ -29,7 +46,7 @@
   whoever walks into it.
 - **Any number of lamps light a picture** (`light`, `render`): every lamp reaching what a
   camera sees, `light.MaxLamps` (1024) at most and `MaxLampsAt` (6) one place, where the eight
-  nearest the camera did; a lamp's shadow is still cast by the nearest alone (`LampShadows`).
+  nearest the camera did.
 - **A lamp shines within a cone** (`light.Source.Way`, `Spread`): a street lamp's light falls
   from under its shade, none of it going up; `Source.Raised` hangs it over its entity's
   middle, `Source.AtDusk` has it burn as the sky's light goes, as a lit window does.
@@ -53,6 +70,14 @@
   stood within the house's length: the neighbour's outer wall, or the open, in its place.
 
 **Changed**
+- Breaking, `light`: a lamp shines where its light falls at L3 or finer through a camera and
+  casts shadows to L2, picked for each of the world's cameras (`render.Lights.Seen`), where a
+  lamp reaching under a quarter of the lamp grid's cell was left out and the
+  `Config.LampShadows` lamps nearest the camera cast: `Config.LampShadows` and
+  `Settings.LampShadows` are switches, the command `LampShadows{On}`. A thing casts its own
+  shape to L2 and a patch beyond (`world.Lighting.Casting`).
+- Breaking, `world`: the bodies' reach is the feature `world.BodiesFeature`, set by `Coarsen`
+  and `FollowBudget` and turned by `Plugin.Detail`, its settings in `Settings.Features`.
 - Breaking: `outline.Outline.Kind` is an `outline.Kind`, a number the register gives the name
   (`Register.Named`, `Read.Name` the name again), where it was the name itself; `Register.Lay`
   panics for one it did not give. `Read.ChangedOver` counts the changes under a box.
@@ -67,7 +92,16 @@
   windows and its door, painted flat, a pixel spanning a window taking the wall's share of
   glass.
 
+**Removed**
+- `light.Plugin.WithShadowPolicy`, `light.ShadowPolicy`, `render.ShadowPolicy`,
+  `render.Lights.LampShadows` and `Policy`.
+- `world.BodiesLever`, `Plugin.Bodies`, the commands `Bodies` and `AdaptBodies`,
+  `Write.SetBodies` and `AdaptBodies`, `Settings.BodiesShort`, `BodiesPulled`, `StillBodies`.
+
 **Improved**
+- `forest`: an outline laid or lifted asks only the trees of the sectors it lies in whether
+  they still stand, and has the far trees planted anew in those sectors alone, where every
+  tree and every sector was.
 - `world`: a socket is asked what lies before it only as the outlines of the sectors round it
   change, where every socket was as any outline did, and a kind fitting or barring it is a bit
   read, not a name looked up: with 4096 doors, a step in which one outline is laid and one
