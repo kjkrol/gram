@@ -178,7 +178,7 @@ Protokół i pułapki pomiaru: `gram-perf`; jak się rysuje: `gram-render`. Licz
   `@early_depth_test(less_equal)` i rysowanie od najbliższych (zliczanie w plasterki głębi,
   jeden przebieg, bez sortowania); nie pomogła tańsza arytmetyka fragmentu (przecięcie w
   przestrzeni części, światło raz na część). Dźwignia zasięgu czeka po próbie, która kosztowała
-  budżet (`BodiesLever`): dźwignie wracają przed rozdzielczością, więc bez czekania adapter co
+  budżet (`world.DetailLever`, wspólna dla funkcji z `Yields`): dźwignie wracają przed rozdzielczością, więc bez czekania adapter co
   pół minuty wypuszczał bryły na 2–3 s, gubił budżet i nigdy nie oddawał rozdzielczości.
   Kolejne dźwignie, niemierzone: mniej kęp w koronie, części z trójkątów zamiast kart.
 

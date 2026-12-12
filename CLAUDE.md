@@ -357,6 +357,17 @@ Decisions the user has made; they are not up for revisiting in passing.
   units.
   Nothing measures a distance or a ring of its own and nothing shifts the level for itself:
   the topography's care rings went that way.
+  **Every matter is a feature on the ladder or a fact counted by change** (the user's word,
+  2026-12-12): what is to be hidden or faded with distance a plugin declares as a `lod.Feature`
+  in the world (`world.Plugin.Feature`: the pace of its systems, the form it shows at each
+  level, how many levels it yields to the frame budget) and has the world carry out
+  (`Feature.Pace`, `Seen`, `Form`; the world's `Detail` the one lever of those that yield, each
+  with its entries on F10), never a loop over the sectors, a threshold or a lever of its own;
+  what is a fact (what lies where, where one may pass, what is joined to what) is exact at
+  every level and worked out anew only as it changes, by the counts of the sectors it lies in
+  (`sector.Counts`: the outlines', the ground's). Routes, the occupancy and the sockets' joints
+  are never faded. A system walking entities at no pace says why in the list the test at the
+  repository's root keeps (`lod_test.go`).
   **Behaviour keeps to the ladder too** (the user's word, 2026-11-04): below `Strategic` a unit
   walks cells with the occupancy; from L4 it walks the same refined route the HPA* hierarchy
   gives, out of the occupancy, the queue and the collision (`sector.Abstract`), never a straight
