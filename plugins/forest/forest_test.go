@@ -879,6 +879,15 @@ func TestOutlines_ATreeStandsUnderNothingLaidOnTheBoardAndGoesAsSomethingIs(t *t
 	}
 	outlines := g.w.Write().Outlines()
 	outlines.Kind("square")
+	// what is laid in another sector asks no tree of this one
+	asked := g.p.TreesAsked()
+	outlines.Lay(outline.Outline{Kind: outlines.Named("square"), Ring: []geom.Vec{
+		geom.NewVec(40, 40), geom.NewVec(60, 40), geom.NewVec(60, 60), geom.NewVec(40, 60)}})
+	g.run(2)
+	if n := g.p.TreesAsked() - asked; n == 0 || n > uint64(in+out)/4 {
+		t.Fatalf("a square laid in a corner, %d of %d oaks were asked, want its sector's alone",
+			n, in+out)
+	}
 	outlines.Lay(outline.Outline{Kind: outlines.Named("square"), Ring: []geom.Vec{lot.TopLeft,
 		geom.NewVec(lot.BottomRight.X, lot.TopLeft.Y), lot.BottomRight,
 		geom.NewVec(lot.TopLeft.X, lot.BottomRight.Y)}})

@@ -55,6 +55,7 @@ type module struct {
 
 	sectors         *sectors
 	outlines        *outline.Register
+	grounds         *sector.Counts
 	sectorsRunnable goke.Runnable
 
 	clock           *clock.Clock
@@ -117,6 +118,7 @@ func newModule(cfg Config) *module {
 	w.moments = moments{clock: clk, tick: w.tick}
 	w.sectors = newSectors(w)
 	w.outlines = outline.NewRegister(w.sectors.grid)
+	w.grounds = sector.NewCounts(w.sectors.grid)
 	w.wholes = newWholes(w)
 	w.sockets = newSockets(w)
 	w.despawner = newDespawnSystem(w)

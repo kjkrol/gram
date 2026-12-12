@@ -65,6 +65,10 @@ func (r *Read) Scale() Scale { return r.p.Res.Config.Scale }
 // it (Write.SetGround); 0 in a world without one.
 func (r *Read) GroundAt(at geom.Vec) float32 { return r.p.module.groundAt(at) }
 
+// GroundChanges are the counts of the changes of the ground's heights by sector, as whoever
+// gives the world its ground tells them (Write.GroundChanged).
+func (r *Read) GroundChanges() *sector.Counts { return r.p.module.grounds }
+
 // Lights are the lights the frame drawn is lit by, the light plugin's; nil without one, or before
 // a frame was published.
 func (r *Read) Lights() *render.Lights {
@@ -474,6 +478,10 @@ func (w *Write) GivesWay() { w.p.renderer.othersGive = true }
 func (w *Write) SetGround(ground func(at geom.Vec) float32) {
 	w.p.module.ground, w.p.module.sectors.ground = ground, ground
 }
+
+// GroundChanged counts a change of the ground's heights within box, told by whoever gives the
+// world its ground: what was worked out of the ground there is worked out anew.
+func (w *Write) GroundChanged(box geom.AABB) { w.p.module.grounds.Touch(box) }
 
 // SetLighting has the world's entities marked by l as they are published, the light plugin's.
 // Before Install.

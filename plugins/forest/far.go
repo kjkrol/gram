@@ -95,7 +95,9 @@ type far struct {
 	parts   [][]farPart
 	nFields int
 	idsMix  uint64
-	cover   []sector.Part
+	// the outlines' changes as the trees laid were last asked about
+	outlines uint64
+	cover    []sector.Part
 
 	// by sector the share and the growth of its trees a scale thins them to, as last worked out
 	thin []farThin
@@ -208,6 +210,8 @@ func (r *far) Publish() {
 			// its feet set again once the meshes of the level it is drawn at are read
 			l = r.newLaid(r.parts[w.sector])
 			l.level, l.again = w.level, r.publish+farFeet
+			l.outlines = r.p.worldPlugin.Read(0).Outlines().Changes().
+				Round(w.sector, r.p.widestCrown()/2)
 			r.laid[w.sector] = l
 			r.kept++
 		}
@@ -340,8 +344,8 @@ func (r *far) refield() {
 			mix += uint64(id) * 0x9E3779B97F4A7C15
 		}
 	}
-	mix += r.p.worldPlugin.Read(0).Outlines().ChangedAnywhere() * 0xD6E8FEB86659FD93
 	if n == r.nFields && mix == r.idsMix {
+		r.replant()
 		return
 	}
 	r.nFields, r.idsMix = n, mix
@@ -375,6 +379,23 @@ func (r *far) refield() {
 	}
 	if len(r.thin) < len(r.parts) {
 		r.thin = append(r.thin, make([]farThin, len(r.parts)-len(r.thin))...)
+	}
+}
+
+// replant lets go of the trees laid of the sectors the outlines changed round, within a crown's
+// reach: they are planted anew as they are wanted
+func (r *far) replant() {
+	changes := r.p.worldPlugin.Read(0).Outlines().Changes()
+	if changes.Any() == r.outlines {
+		return
+	}
+	r.outlines = changes.Any()
+	reach := r.p.widestCrown() / 2
+	for i, l := range r.laid {
+		if l != nil && l.outlines != changes.Round(i, reach) {
+			r.laid[i] = nil
+			r.kept--
+		}
 	}
 }
 

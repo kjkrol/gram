@@ -126,15 +126,31 @@ func (p *Plugin) RunPlan(ctx goke.RunCtx, d time.Duration) { p.module.RunPlan(ct
 // covered reports whether anything lies in the world, by its outline, within a crown's reach
 // of a place: no tree grows there
 func (p *Plugin) covered(at geom.Vec, crown float32) bool {
-	h := crown / 2
-	p.reach.Ring = append(p.reach.Ring[:0], geom.NewVec(at.X-h, at.Y-h),
-		geom.NewVec(at.X+h, at.Y-h), geom.NewVec(at.X+h, at.Y+h), geom.NewVec(at.X-h, at.Y+h))
+	b := crownBox(at, crown)
+	p.reach.Ring = append(p.reach.Ring[:0], b.TopLeft,
+		geom.NewVec(b.BottomRight.X, b.TopLeft.Y), b.BottomRight,
+		geom.NewVec(b.TopLeft.X, b.BottomRight.Y))
 	met := false
 	p.worldPlugin.Read(0).Outlines().Meeting(p.reach, func(outline.Laid) bool {
 		met = true
 		return false
 	})
 	return met
+}
+
+// crownBox is the ground a crown wide round a place is asked about
+func crownBox(at geom.Vec, crown float32) geom.AABB {
+	h := crown / 2
+	return geom.NewAABB(geom.NewVec(at.X-h, at.Y-h), geom.NewVec(at.X+h, at.Y+h))
+}
+
+// widestCrown is the widest crown among the kinds of trees defined
+func (p *Plugin) widestCrown() float32 {
+	var widest float32
+	for _, spec := range p.types.specs {
+		widest = max(widest, spec.Crown)
+	}
+	return widest
 }
 
 // EventHandler is nil: the forest reads no input.
