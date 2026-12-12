@@ -3,6 +3,7 @@ package world
 import (
 	"fmt"
 	"slices"
+	"strconv"
 
 	"github.com/kjkrol/aabbworld/geom"
 	"github.com/kjkrol/ceremony/command"
@@ -85,10 +86,13 @@ type ShowFar struct{ Look FarLook }
 // or not (Settings.Counts). The settings screen alone, in a world cut into sectors.
 type ShowCounts struct{ On bool }
 
-// Bodies has the kinds with a body (Atlas.AddBody) stand whole in relief out to the level
-// Reach, the close scale's L1 to L3, cards of them beyond (Settings.BodiesShort). The settings
-// screen alone, under Graphics.
-type Bodies struct{ Reach lod.Level }
+// Coarsen has a feature that yields to the frame budget shown By levels coarser than it
+// declares at the most, whatever the budget had it (Settings.Features). The settings screen
+// alone, under Graphics.
+type Coarsen struct {
+	Feature string
+	By      uint8
+}
 
 // GiveWay has what gives way (Slot.GivesWay) do so before a camera loose over the world or
 // centred on a unit, the tactical view, or stand whole there (Settings.Covers). The settings
@@ -99,11 +103,14 @@ type GiveWay struct{ On bool }
 // it, or stand whole there (Settings.GivesWayRiding). The settings screen alone, under Game.
 type GiveWayRiding struct{ On bool }
 
-// AdaptBodies has the bodies' reach follow the cameras' frame budget, or not
-// (Settings.StillBodies): the world's Bodies is a cameras.Lever (cameras.Config.Levers), the
-// reach drawn in a level as the rate falls under the budget, out again as it stays over. The
+// FollowBudget has a feature that yields follow the cameras' frame budget, or stay as set
+// (Settings.Features): the world's Detail is a cameras.Lever (cameras.Config.Levers), a feature
+// shown a level coarser as the rate falls under the budget, finer again as it stays over. The
 // settings screen alone, under Graphics.
-type AdaptBodies struct{ On bool }
+type FollowBudget struct {
+	Feature string
+	On      bool
+}
 
 func (Despawn) Command()       {}
 func (Spawn) Command()         {}
@@ -118,10 +125,10 @@ func (Tempo) Command()         {}
 func (SwitchBands) Command()   {}
 func (ShowFar) Command()       {}
 func (ShowCounts) Command()    {}
-func (Bodies) Command()        {}
+func (Coarsen) Command()       {}
 func (GiveWay) Command()       {}
 func (GiveWayRiding) Command() {}
-func (AdaptBodies) Command()   {}
+func (FollowBudget) Command()  {}
 
 var (
 	_ command.Command = Despawn{}
@@ -138,8 +145,8 @@ var (
 	_ command.Command = SwitchBands{}
 	_ command.Command = ShowFar{}
 	_ command.Command = ShowCounts{}
-	_ command.Command = Bodies{}
-	_ command.Command = AdaptBodies{}
+	_ command.Command = Coarsen{}
+	_ command.Command = FollowBudget{}
 	_ command.Command = GiveWay{}
 	_ command.Command = GiveWayRiding{}
 )
@@ -153,12 +160,8 @@ type Settings struct {
 	Unbanded bool
 	Far      FarLook
 	Counts   Shown
-	// BodiesShort is how many levels short of L3 the bodies stand whole to at most, 2 the close
-	// scale alone, and BodiesPulled how many more the frame budget has drawn them in by.
-	BodiesShort  uint8
-	BodiesPulled uint8
-	// StillBodies has the bodies' reach stay as set, not follow the frame budget.
-	StillBodies bool
+	// Features is how each feature that yields to the frame budget is set, by its name.
+	Features map[string]Yielding
 	// Covers has what gives way (Slot.GivesWay) stand whole before a camera loose over the world
 	// or centred on a unit, where it gives way unless this says; GivesWayRiding has it give way
 	// before a camera riding a unit too, behind it or inside it.
@@ -211,22 +214,32 @@ func (p *Plugin) Settings() []control.Setting {
 				Set:     func(on bool) command.Command { return GiveWayRiding{On: on} },
 			})
 	}
-	if p.read.Bodied() {
+	for _, f := range p.features {
+		if !f.yields() {
+			continue
+		}
+		name := f.decl.Name
+		options := []string{"in full"}
+		for by := 1; by <= int(f.decl.Yields); by++ {
+			options = append(options, levelsCoarser(by))
+		}
 		out = append(out,
 			control.Choice{
-				Label:   "Bodies stand whole",
+				Label:   name + " shown",
 				Section: control.Graphics,
-				Options: []string{"close up", "to the standard scale", "as far as cards reach"},
-				Get:     func() int { return 2 - int(min(p.Res.Settings.BodiesShort, 2)) },
-				Set: func(i int) command.Command {
-					return Bodies{Reach: lod.L1 + lod.Level(i)}
+				Options: options,
+				Get: func() int {
+					return int(min(p.Res.Settings.Features[name].Short, f.decl.Yields))
 				},
+				Set: func(i int) command.Command { return Coarsen{Feature: name, By: uint8(i)} },
 			},
 			control.Switch{
-				Label:   "Bodies follow the frame budget",
+				Label:   name + " follow the frame budget",
 				Section: control.Graphics,
-				Get:     func() bool { return !p.Res.Settings.StillBodies },
-				Set:     func(on bool) command.Command { return AdaptBodies{On: on} },
+				Get:     func() bool { return !p.Res.Settings.Features[name].Still },
+				Set: func(on bool) command.Command {
+					return FollowBudget{Feature: name, On: on}
+				},
 			})
 	}
 	if tempos := p.module.clock.Read().Tempos(); len(tempos) > 1 {
@@ -300,4 +313,12 @@ func (p *Plugin) DefaultBindings() []control.Binding {
 			func(control.Context) (Slower, bool) { return Slower{}, true },
 		),
 	}
+}
+
+// levelsCoarser is how the settings screen says by levels coarser
+func levelsCoarser(by int) string {
+	if by == 1 {
+		return "a level coarser"
+	}
+	return strconv.Itoa(by) + " levels coarser"
 }

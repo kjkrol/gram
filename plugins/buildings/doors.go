@@ -76,7 +76,8 @@ type doors struct {
 }
 
 func (s *doors) Init(si *goke.SysInit) {
-	s.hung = si.NewQueryBuilder(&s.leaf, &s.hinge, &s.joint, &s.piece).Build()
+	s.hung = si.NewQueryBuilder(&s.leaf, &s.hinge, &s.joint, &s.piece).
+		With(s.p.shown.Pace()).Build()
 	s.floors = si.NewQueryBuilder(&s.on, &s.floor).Build()
 	s.rooms = si.NewQueryBuilder(&s.roof).With(goke.Include[interiors.Room]()).Build()
 	s.turned, s.houses = map[cell.ID]hinge{}, map[uid.UID64]hinge{}
@@ -87,13 +88,14 @@ func (s *doors) Update(_ *goke.CmdBuf, d time.Duration) {
 	clear(p.swinging)
 	clear(s.turned)
 	clear(s.houses)
-	for s.hung.All(); s.hung.Next(); {
+	for s.hung.Paced(d); s.hung.Next(); {
 		cur := s.hung.Cursor()
 		leaves, hinges := s.leaf.Slice(cur), s.hinge.Slice(cur)
 		joints, pieces := s.joint.Slice(cur), s.piece.Slice(cur)
+		took := float32(s.hung.Dt().Seconds())
 		for i := range hinges {
 			h := &hinges[i]
-			step := float32(d.Seconds()) / h.Swing
+			step := took / h.Swing
 			if leaves[i].Shut || joints[i].Barred {
 				h.Turn = max(h.Turn-step, 0)
 			} else {

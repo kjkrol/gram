@@ -117,7 +117,9 @@ func NewPlugin(w *world.Plugin, brd *board.Plugin) *Plugin {
 	w.Write().Outlines().Kind(Outline)
 	p.outlineKind = w.Write().Outlines().Named(Outline)
 	p.shown = w.Feature(lod.Feature{
-		Name:  "Buildings",
+		Name: "Buildings",
+		// a leaf's turn opens and shuts its room: a fact, kept at every level
+		Goes:  lod.Steady,
 		Shows: lod.Shown(lod.UpTo(lod.L3, wholeForm), lod.UpTo(lod.L5, bodyForm)),
 	})
 	w.Write().Outlines().SocketKind(Door)
