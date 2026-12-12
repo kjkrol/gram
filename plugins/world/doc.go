@@ -195,7 +195,8 @@
 // [Parted] once as it goes; what fits what a game says (outline.Register.Fits). It is told
 // [Barred] once as an outline of a kind barring its socket's comes to lie on its threshold
 // (outline.Register.Bars) or the ground there lies further off its height than its Step, and
-// [Cleared] as that goes; how it stands is its [Joint]. A game loaded tells none again.
+// [Cleared] as that goes; how it stands is its [Joint]. A game loaded tells none again, and a
+// socket is asked only as the outlines of the sectors round it change.
 // [ShowSockets] outlines the ground before each, green where joined, red where barred.
 //
 // # Aggregates

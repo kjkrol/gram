@@ -61,6 +61,12 @@ func (r *Read) Changed(sector int) uint64 {
 // anew as it moves.
 func (r *Read) ChangedOver(box geom.AABB) uint64 {
 	n := r.r.said
+	if g := r.r.grid; g == nil {
+		return n + r.r.changed[0]
+	} else if i := g.Of(box.TopLeft.X, box.TopLeft.Y); i >= 0 &&
+		i == g.Of(box.BottomRight.X, box.BottomRight.Y) {
+		return n + r.r.changed[i]
+	}
 	r.parts = r.r.cover(box, r.parts[:0])
 	for _, part := range r.parts {
 		n += r.r.changed[part.Sector]

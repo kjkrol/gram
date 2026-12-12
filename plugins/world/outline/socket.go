@@ -49,11 +49,11 @@ func (s Socket) Threshold(dst []geom.Vec) []geom.Vec {
 	return s.before(dst, s.Width*(1-thresholdGap))
 }
 
-// Box is the box round the ground a socket is asked about, before it and on its threshold.
+// Box is a box holding the ground a socket is asked about, before it and on its threshold,
+// whichever way it leads.
 func (s Socket) Box() geom.AABB {
-	var buf [8]geom.Vec
-	ring := s.Threshold(s.Before(buf[:0]))
-	return Outline{Ring: ring}.Box()
+	r := max(s.Reach, s.Width) + s.Width/2
+	return geom.NewAABB(geom.NewVec(s.At.X-r, s.At.Y-r), geom.NewVec(s.At.X+r, s.At.Y+r))
 }
 
 // how far out of its socket's edge a threshold begins, a share of its width: the thing the

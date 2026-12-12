@@ -123,8 +123,13 @@ Madeira at 100 m a cell, gram's own examples till v0.22.0.
   socket, as wide as it and its `Reach` long, meeting outlines of the kinds `Fits` named),
   kept nowhere. An entity's socket is a component (`world.Socket`), not a register entry: who
   plugs one does not know its entity's id before the world spawns it. The world's `sockets`
-  pass asks them all as the register's count moves, a new one the step after it appears
-  (`joint`, the world's own mark, saved, so a load tells nothing twice). Walk links out of
+  pass walks them as the register's count moves and asks those alone whose sectors' counts
+  moved (`Joint.Asked` against `Read.ChangedOver` of `Socket.Box`; all of them after a load
+  and as `Fits` or `Bars` is said), a new one the step after it appears (`Joint`, the world's
+  own mark, saved, so a load tells nothing twice). A kind is a number the register gives
+  (`outline.Kind`, `SocketKind`), what fits and bars a bit a kind; names stay at the
+  registration and in the moments' words (the user's word, 2026-12-11: no maps of strings on
+  the asking path). Walk links out of
   joins are not made: a house on a lattice opens its door itself, steps and pavements are the
   road network's own lines; they wait for a house on a mosaic or a bridge built in play, in
   the board. Sockets of things without an entity (a road's end) wait for their first user too.

@@ -203,6 +203,8 @@ func (s *sockets) Update(cb *goke.CmdBuf, d time.Duration) {
 	if !ask {
 		return
 	}
+	// a game loaded counts its outlines anew: every socket asked once
+	every := s.at == 0
 	s.at = version
 	t := s.w.tick(d)
 	for s.all.All(); s.all.Next(); {
@@ -215,7 +217,7 @@ func (s *sockets) Update(cb *goke.CmdBuf, d time.Duration) {
 		for i, id := range cur.IDs {
 			sock := socks[i].Socket
 			asked := read.ChangedOver(sock.Box()) + 1
-			if joints[i].Asked == asked {
+			if joints[i].Asked == asked && !every {
 				s.skip()
 				continue
 			}
