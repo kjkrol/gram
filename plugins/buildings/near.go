@@ -5,6 +5,7 @@ import (
 
 	"github.com/kjkrol/aabbworld/geom"
 	"github.com/kjkrol/gram/camera"
+	"github.com/kjkrol/gram/lod"
 	"github.com/kjkrol/gram/plugins/world"
 	"github.com/kjkrol/gram/render"
 )
@@ -15,9 +16,11 @@ var (
 )
 
 // near draws the buildings of the sectors seen finer than the strategic scale among the
-// figures, whole, their rooms inside: what of them lies over something uncovered gives way to
-// it before the cameras the world's settings say, and a room an uncovered entity stands in is
-// uncovered whole (its floor into the pass Uncovered) before those the buildings' settings say
+// figures, whole, their rooms inside, or plain where their feature says, their doors and windows
+// painted: what of them lies over something uncovered gives way to it before the cameras the
+// world's settings say, and a room an uncovered entity stands in is uncovered whole (its floor
+// into the pass Uncovered) before those the buildings' settings say, its house whole wherever
+// it is seen
 type near struct {
 	s *solids
 
@@ -30,6 +33,8 @@ type near struct {
 	shut    []int
 	gives   bool
 	ranges  []render.InstanceRange
+	fine    []render.InstanceRange
+	plain   []render.InstanceRange
 	insides []render.InstanceRange
 	floors  []render.InstanceRange
 	// the parts and the insides of the houses open, the parts of those shut, and the ranges drawn
@@ -37,6 +42,7 @@ type near struct {
 	open, openIn, whole []render.InstanceRange
 	holes               []render.InstanceRange
 	cutParts, cutIn     []render.InstanceRange
+	cutPlain            []render.InstanceRange
 	// the leaves of the doors of the houses drawn: of those open, of those shut round an
 	// uncovered entity, and of the rest
 	leavesOpen, leavesWhole, leaves []float32
@@ -57,16 +63,22 @@ func (n *near) Compose(f *render.Frame, cam camera.Camera) {
 	}
 	view := s.p.worldPlugin.Read(0).ViewFor(cam)
 	if view == nil || view.Grid() == nil {
+		// a world of no sectors is seen at the standard scale
+		form := s.p.shown.Form(lod.Standard)
 		for k, parts := range st.fine {
-			n.sectors = append(n.sectors, seen{low: st.spans[k][0], top: st.spans[k][1],
-				parts: parts, inner: st.inner[k], sector: k})
+			if form == wholeForm || form == plainForm {
+				n.sectors = append(n.sectors, seen{low: st.spans[k][0], top: st.spans[k][1],
+					parts: parts, inner: st.inner[k], sector: k, form: form})
+			}
 		}
 	} else {
 		s.p.shown.Seen(view, func(at world.Showing) {
 			i := at.Sector
-			if parts := st.fine[i]; at.Form == wholeForm && parts.Count > 0 {
+			near := at.Form == wholeForm || at.Form == plainForm
+			if parts := st.fine[i]; near && parts.Count > 0 {
 				n.sectors = append(n.sectors, seen{box: at.Box, low: st.spans[i][0],
-					top: st.spans[i][1], parts: parts, inner: st.inner[i], sector: i})
+					top: st.spans[i][1], parts: parts, inner: st.inner[i], sector: i,
+					form: at.Form})
 			}
 		})
 	}
@@ -92,13 +104,16 @@ func (n *near) Compose(f *render.Frame, cam camera.Camera) {
 }
 
 // sees reports whether the sector is among those composed
-func (n *near) sees(sector int) bool {
+func (n *near) sees(sector int) bool { return n.formOf(sector) != 0 }
+
+// formOf is the form the sector composed shows its buildings in, 0 where it is not among them
+func (n *near) formOf(sector int) uint8 {
 	for i := range n.sectors {
 		if n.sectors[i].sector == sector {
-			return true
+			return n.sectors[i].form
 		}
 	}
-	return false
+	return 0
 }
 
 // Draw draws the parts and the rooms gathered among the figures in the cutout pass, giving way
@@ -116,6 +131,7 @@ func (n *near) Draw(t render.Target, cam camera.Camera, u render.Uniforms) {
 	n.d.begin(u)
 	s.p.scene(&n.d, cam, &tr, s.hazed)
 	n.d.set("SolidFar", 0)
+	n.d.set("SolidPainted", 0)
 	n.d.opts.Depth, n.d.opts.WriteDepth = t.Depth, true
 	switch t.Pass {
 	case render.Uncovered:
@@ -126,7 +142,9 @@ func (n *near) Draw(t render.Target, cam camera.Camera, u render.Uniforms) {
 		return
 	}
 	st := s.shown
-	n.ranges = shownOf(n.ranges[:0], n.sectors, cam, &tr, w, h, false)
+	n.ranges = shownOf(n.ranges[:0], n.sectors, cam, &tr, w, h, false, 0)
+	n.fine = shownOf(n.fine[:0], n.sectors, cam, &tr, w, h, false, wholeForm)
+	n.plain = shownOf(n.plain[:0], n.sectors, cam, &tr, w, h, false, plainForm)
 	n.open, n.openIn, n.whole = n.open[:0], n.openIn[:0], n.whole[:0]
 	for _, k := range n.bared {
 		if room := &st.rooms[k]; inSpans(n.ranges, room.parts) {
@@ -140,9 +158,10 @@ func (n *near) Draw(t render.Target, cam camera.Camera, u render.Uniforms) {
 		}
 	}
 	n.holes = append(append(n.holes[:0], n.open...), n.whole...)
-	n.cutParts = cut(n.cutParts, n.ranges, n.holes)
+	n.cutParts = cut(n.cutParts, n.fine, n.holes)
+	n.cutPlain = cut(n.cutPlain, n.plain, n.holes)
 	n.hang()
-	if len(n.cutParts) > 0 {
+	if len(n.cutParts) > 0 || len(n.cutPlain) > 0 {
 		if (n.gives || len(n.bared) > 0) && t.Uncovered != nil {
 			x0, y0, x1, y1 := within(t, w, h)
 			n.d.set("SolidUncovering", 1)
@@ -150,9 +169,18 @@ func (n *near) Draw(t render.Target, cam camera.Camera, u render.Uniforms) {
 			n.d.opts.ReadDepth = t.Uncovered
 		}
 		n.d.opts.Kept, n.d.opts.Instances = st.kept, nil
-		n.d.opts.Vertices, n.d.opts.Spans = solidVertices, n.cutParts
-		t.Screen.DrawMesh(nil, solidShader, &n.d.opts)
-		n.drawLeaves(t, n.leaves)
+		if len(n.cutParts) > 0 {
+			n.d.opts.Vertices, n.d.opts.Spans = solidVertices, n.cutParts
+			t.Screen.DrawMesh(nil, solidShader, &n.d.opts)
+			n.drawLeaves(t, n.leaves)
+		}
+		if len(n.cutPlain) > 0 {
+			n.d.set("SolidPainted", 1)
+			n.d.opts.Kept, n.d.opts.Instances = st.kept, nil
+			n.d.opts.Vertices, n.d.opts.Spans = solidVertices, n.cutPlain
+			t.Screen.DrawMesh(nil, solidShader, &n.d.opts)
+			n.d.set("SolidPainted", 0)
+		}
 		n.d.opts.ReadDepth = nil
 		n.d.set("SolidUncovering", 0)
 	}
@@ -163,8 +191,15 @@ func (n *near) Draw(t render.Target, cam camera.Camera, u render.Uniforms) {
 		t.Screen.DrawMesh(nil, solidShader, &n.d.opts)
 		n.drawLeaves(t, n.leavesWhole)
 	}
-	n.insides = shownOf(n.insides[:0], n.sectors, cam, &tr, w, h, true)
+	n.insides = shownOf(n.insides[:0], n.sectors, cam, &tr, w, h, true, wholeForm)
 	n.cutIn = cut(n.cutIn, n.insides, n.openIn)
+	// a house shut round an uncovered entity stands whole wherever it is seen, its room in it
+	for _, k := range n.shut {
+		if room := &st.rooms[k]; n.formOf(room.sector) == plainForm &&
+			inSpans(n.ranges, room.parts) {
+			n.cutIn = append(n.cutIn, render.InstanceRange{First: room.at, Count: 1})
+		}
+	}
 	if len(n.cutIn) > 0 {
 		n.d.opts.Kept, n.d.opts.Instances = st.inside, nil
 		n.d.opts.Vertices, n.d.opts.Spans = innerVertices(st.bays), n.cutIn
@@ -207,7 +242,7 @@ func (n *near) hang() {
 				n.leavesOpen = append(n.leavesOpen, leaf[:]...)
 			case slices.Contains(n.shut, k):
 				n.leavesWhole = append(n.leavesWhole, leaf[:]...)
-			default:
+			case n.sectors[i].form == wholeForm:
 				n.leaves = append(n.leaves, leaf[:]...)
 			}
 		}

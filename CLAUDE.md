@@ -331,8 +331,12 @@ Decisions the user has made; they are not up for revisiting in passing.
   near and only the game's rules say what stands in it; **what a plugin draws as a solid of
   its own, it draws at every level** (the user's word, 2026-11-12: a building is in no sheet,
   which holds sprites seen from above and which a camera with an eye does not see;
-  `buildings` draws its solids whole at the close and standard scales and their bodies alone
-  at the strategic one, the level its sector's in the camera's view); the sheets are **kept
+  `buildings` draws its solids whole at the close scale and at L2, plainly at L3 and their
+  bodies alone at the strategic scale, the level its sector's in the camera's view; **L3 is
+  the first simplification of L2**, the user's word, 2026-12-12: a solid stays the solid it
+  is, what was cut into it or seen through it painted on it, a building's door and windows a
+  texture, and nothing shows its strategic form there, by a table or by the frame budget);
+  the sheets are **kept
   in tiles** between runs where the game says (`world.Config.Sheets`: a folder read as the sheets
   are made, written back sector by sector as they settle where it asks `Keep`; the policy is the
   game's, a static world shipping its tiles read-only, a dynamic one writing them back; a change to

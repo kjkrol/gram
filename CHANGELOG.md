@@ -70,6 +70,10 @@
   stood within the house's length: the neighbour's outer wall, or the open, in its place.
 
 **Changed**
+- `buildings`: at L3 a building is the same solid with the door and the windows of its room
+  painted on it, no room drawn behind them and no leaf, where it was drawn as at L2; a house
+  an uncovered entity stands in stays whole. Painted, there and at the strategic scale, the
+  windows of a room are lit from dusk as its lamp burns, where a share of them were by chance.
 - Breaking, `light`: a lamp shines where its light falls at L3 or finer through a camera and
   casts shadows to L2, picked for each of the world's cameras (`render.Lights.Seen`), where a
   lamp reaching under a quarter of the lamp grid's cell was left out and the

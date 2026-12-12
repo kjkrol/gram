@@ -52,6 +52,31 @@ func TestFeature_IsSeenInTheFormItsDeclarationGivesEachSectorsLevel(t *testing.T
 	r.p.Feature(lod.Feature{Name: "Houses"})
 }
 
+func TestFeature_SetCoarserIsSeenInTheFormOfTheLevelBeyond(t *testing.T) {
+	ladder := lod.Ladder{Scales: [lod.Levels - 1]float32{0, 0, 2, 0.5, 0.25, 0.125}}
+	ladder.Rings[lod.L3] = 600
+	r, v := seeing(t, ladder)
+	trees := r.p.Feature(lod.Feature{
+		Name:   "Trees",
+		Shows:  lod.Shown(lod.UpTo(lod.L3, 1), lod.UpTo(lod.L4, 2)),
+		Yields: 1,
+	})
+	r.p.write.Coarsen("Trees", 1)
+	whole := 0
+	trees.Seen(v, func(s Showing) {
+		if s.Form == 1 {
+			whole++
+		}
+		if s.Level == lod.L3 && s.Form != 2 {
+			t.Errorf("a level coarser, sector %d at L3 is seen in form %d, want L4's", s.Sector,
+				s.Form)
+		}
+	})
+	if whole != 0 {
+		t.Errorf("a level coarser, %d sectors of none finer than L3 are seen whole", whole)
+	}
+}
+
 func TestCast_AShadowIsCastAsTheMostItsLevelLetsSays(t *testing.T) {
 	for _, c := range []struct{ declared, most, want render.Casting }{
 		{render.Silhouette, render.Silhouette, render.Silhouette},
