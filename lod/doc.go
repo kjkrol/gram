@@ -21,6 +21,10 @@
 //	L5 colour            blob, thinned; sheet in half colour             coarser, no water
 //	L6 nothing           nothing                      nothing            nothing
 //
+// A solid a plugin draws of its own (a building) keeps its shape through L3, the first
+// simplification of L2: what was cut into it or seen through it is painted on it there, its
+// strategic form from L4.
+//
 // A figure with a body (world.Body) stands whole in relief out to the level the world's bodies
 // reach, the close scale, L2 or L3, and as a card of its body beyond, down to L3.
 //

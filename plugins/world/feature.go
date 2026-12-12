@@ -194,7 +194,7 @@ func (f *Feature) Seen(v *view.View, each func(Showing)) {
 	ladder := grid.Ladder()
 	for i := range v.Seen() {
 		level := v.LevelOf(i)
-		if form := f.decl.Shows[level]; form != 0 {
+		if form := f.Form(level); form != 0 {
 			each(Showing{Sector: i, Box: grid.Box(i), Level: level, Form: form,
 				Share: ladder.Share(level, v.Scale(i))})
 		}

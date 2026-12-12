@@ -1552,7 +1552,13 @@ Madeira at 100 m a cell, gram's own examples till v0.22.0.
   pieces carry `world.Unseen`, the plugin drawing the room with its building.
 - **Near, the solids are drawn among the figures** (`near.go`, an `Overlying` source, so they
   give way: `world.Write.GivesWay`, asked `Read.GivesWayDrawn(cam)`); far, at the strategic
-  scale, with the ground as before. A house open before the camera (an uncovered entity in its
+  scale, with the ground as before. Three forms by the feature's table: whole to L2, plain at L3
+  (the user's word, 2026-12-12: L3 is the first simplification, still the solid, its door and
+  windows a texture: the same parts drawn with `SolidPainted`, no insides, no leaves, a house
+  round an uncovered entity whole all the same), the body under a lid from L4 (`SolidFar` the
+  lid, `SolidPainted` the painting, apart). A room's lamp rides in a part's floats over its
+  stone flag (`lampStep`), so its painted windows are lit as it burns.
+  A house open before the camera (an uncovered entity in its
   room, the settings saying so) is cut away as The Sims 1 cut a house (the user's word,
   2026-11-20): drawn apart (`cut` takes its parts and its inside out of the sectors' ranges,
   `SolidOpen` on), the walls showing the eye their outer faces a low wall where they stood

@@ -163,6 +163,8 @@ type house struct {
 	doorAt geom.Vec // the middle of the edge it opens across
 	out    geom.Vec // the way out by it
 	floor  float32
+	// how strongly its room's lamp burns, against the plugin's own
+	lamp float32
 }
 
 // opening is the door of h of a building of spec, as the shaders take it: its middle, half its
