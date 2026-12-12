@@ -43,13 +43,13 @@
 // or walks the sectors for itself.
 //
 // What stands on the board goes as a figure; the lamps and the live shadows go as the light's
-// features, the clouds keep to no level yet. An aggregate (world.Aggregate) is its parts finer than [Strategic] and itself alone from
-// it, folding once its sector has lain there the ladder's Fold seconds, a field's
-// (world.Field) each sector apart; [Seed] is the number a place of it draws from, the same at
-// every unfold. A unit walks cells finer than [Strategic] and the abstract graph of the regions
-// from it (navigation). A descent realises the coarse state in fine terms as the fine processes
-// would have run it, an ascent sums the fine into the coarse, both from the same state and seed;
-// what the coarse level does not model the descent does not invent.
+// features, the clouds keep to no level yet. An aggregate (world.Aggregate) is its parts finer than
+// [Strategic] and itself alone from it, folding once its sector has lain there the ladder's Fold
+// seconds, a field's (world.Field) each sector apart; [Seed] is the number a place of it draws
+// from, the same at every unfold. A unit walks cells finer than [Strategic] and the abstract graph
+// of the regions from it (navigation). A descent realises the coarse state in fine terms as the
+// fine processes would have run it, an ascent sums the fine into the coarse, both from the same
+// state and seed; what the coarse level does not model the descent does not invent.
 //
 // A world no camera observes is ticked at the ladder's Unobserved level ([Fallback]), L4 unless
 // set. A camera keeps the ladder's Keep share of a level's entities, the same ones every frame,
