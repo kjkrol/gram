@@ -1,11 +1,12 @@
 // A building's room an instance, seen from inside: its floor and the inner faces of its walls, a
-// wall's thickness in from the building's, the two across it from the eye and, where the eye
-// stands in it or the room is open round it (U.SolidOpen), the two by the eye, and its ceiling
+// wall's thickness in from the building's, those showing the eye no outer face and, where the
+// eye stands in it or the room is open round it (U.SolidOpen), the others, and its ceiling
 // where the eye stands in it; the reveals of its door and of the windows of its storey through
 // the walls' thickness; open, the tops of its walls, those showing the eye their outer faces cut
 // low, and the ends of those standing over the low ones. Its openings left out, lit by the sun
 // where it comes in by a window or the door (sunIn), by as much of the sky as gets in, by the
-// room's own lamp after dusk and by the frame's lamps.
+// room's own lamp after dusk, a plafond in the middle of its ceiling, and by the frame's lamps
+// burning indoors.
 
 struct Inner {
     @builtin(position) clip: vec4<f32>,
@@ -18,13 +19,18 @@ struct Inner {
     @location(5) @interpolate(flat) c: vec4<f32>,
     @location(6) @interpolate(flat) d: vec4<f32>,
     // its colour, and what it is: 0 the floor, 1 a wall's face with openings, 2 one without, 3
-    // a wall's section where it is cut, lit as the outside
+    // a wall's section where it is cut, lit as the outside, 4 the ceiling, its plafond on it
     @location(7) @interpolate(flat) colour: vec4<f32>,
     @location(8) @interpolate(flat) thick: f32,
 }
 
 // how much darker than the walls a room's ceiling is
 const ceilingShade = 0.9;
+// a room's plafond, in storeys: how far under the ceiling its light hangs (plafondOver of
+// rooms.go), its glass's radius and its rim's
+const plafondOver = 0.94;
+const plafondGlass = 0.085;
+const plafondRim = 0.1;
 
 // a room's faces, six vertices each: its floor, its four walls, its ceiling, the tops of its four
 // walls, the ends of its walls at its four corners, the reveals of its door, its threshold and the
@@ -41,7 +47,8 @@ fn vs_main(
     @builtin(vertex_index) vid: u32,
     @location(0) a: vec4<f32>, // its middle, its floor and its ceiling
     @location(1) b: vec4<f32>, // half its outer length and width, the way its length runs
-    @location(2) c: vec4<f32>, // its door: its middle, half its width and its height
+    // its door: its middle, half its width and its height, under zero while it lets no sun in
+    @location(2) c: vec4<f32>,
     @location(3) d: vec4<f32>, // a storey, a bay, the eaves over the floor, its lamp's strength
     @location(4) e: vec4<f32>, // the floor's colour, how thick its walls are
     @location(5) f: vec4<f32>, // its walls' colour outside, its building's seed
@@ -96,12 +103,15 @@ fn vs_main(
         n = vec3<f32>(-w.out, 0.0);
         at = vec3<f32>(u * reach, p.z - a.z, w.wide);
         colour = vec4<f32>(inner, 1.0);
-        stands = first || open || eyeIn(a.xy, half, along, a.z, a.w);
+        // from outside too a wall stands that shows the eye no outer face: seen by a window of
+        // the next wall, it would open onto what stands behind it
+        stands = first || open || eyeIn(a.xy, half, along, a.z, a.w) ||
+            !shows(w, a.xy, a.z, a.w);
     } else if face == ceilingFace {
         p = vec3<f32>(a.xy + along * u * (half.x - thick) +
             side * (v0 * 2.0 - 1.0) * (half.y - thick), a.w);
         n = vec3<f32>(0.0, 0.0, -1.0);
-        colour = vec4<f32>(inner * ceilingShade, 2.0);
+        colour = vec4<f32>(inner * ceilingShade, 4.0);
         stands = !open && eyeIn(a.xy, half, along, a.z, a.w);
     } else if face < endFaces {
         // open, the top of a wall, low where it shows the eye its outer face, up to its door there
@@ -151,7 +161,7 @@ fn vs_main(
         let w = wallOf(j, along, half);
         let mid = dot(q, w.run);
         let cut = open && shows(w, a.xy, a.z, a.w);
-        var top = a.z + c.w;
+        var top = a.z + abs(c.w);
         if cut {
             top = min(top, low);
         }
@@ -168,7 +178,7 @@ fn vs_main(
             n = vec3<f32>(w.run * into, 0.0);
         } else if k == 2u {
             p = vec3<f32>(a.xy + w.run * (mid + u * c.z) +
-                w.out * mix(w.deep - thick, w.deep, v0), a.z + c.w);
+                w.out * mix(w.deep - thick, w.deep, v0), a.z + abs(c.w));
             n = vec3<f32>(0.0, 0.0, -1.0);
             stands = !cut;
         } else if k == 3u {
@@ -192,7 +202,8 @@ fn vs_main(
         let bays = max(u32(U.SolidBays), 1u);
         let k = (i / 4u) % bays;
         let w = wallOf(min(i / (4u * bays), 3u), along, half);
-        let count = max(floor(2.0 * w.wide / max(d.y, 1e-3)), 1.0);
+        let bay = bayOn(d.y, w.out, along);
+        let count = max(floor(2.0 * w.wide / max(bay, 1e-3)), 1.0);
         let step = 2.0 * w.wide / count;
         let mid = -w.wide + (f32(k) + 0.5) * step;
         let wide = U.SolidPane.x * step / 2.0;
@@ -225,7 +236,7 @@ fn vs_main(
         // clear of the door
         let outside = a.xy + w.run * mid + w.out * (w.deep + 0.5);
         let door = doorIn(c, a.xy + w.out * w.deep, 0.0, w.out, w.run, 0.0);
-        stands = d.y > 0.0 && f32(k) < count && d.x <= d.z + 1e-3 &&
+        stands = bay > 0.0 && f32(k) < count && d.x <= d.z + 1e-3 &&
             groundHeightAt(outside) < sill && !(open && shows(w, a.xy, a.z, a.w)) &&
             !byDoor(mid, wide, step, door);
     }
@@ -288,7 +299,8 @@ fn opening(p: vec3<f32>, way: vec3<f32>, a: vec4<f32>, b: vec4<f32>, c: vec4<f32
     if doorOf(out, wall, c, a.z, deep) {
         return true;
     }
-    let pane = paneOf(on, over, wide, d.y, d.x, d.z, doorIn(c, out.xy, on, wall, run, deep));
+    let pane = paneOf(on, over, wide, bayOn(d.y, wall, b.zw), d.x, d.z,
+        doorIn(c, out.xy, on, wall, run, deep));
     return pane.z > 0.5 && pane.y < 0.5 &&
         groundHeightAt(out.xy + wall * (deep + 0.5)) < a.z + U.SolidPane.y * d.x;
 }
@@ -315,8 +327,8 @@ fn fs_main(s: Inner) -> @location(0) vec4<f32> {
         // on its outer face
         let way = -s.normal.xy;
         let door = doorIn(s.c, s.world.xy, s.at.x, way, vec2<f32>(way.y, -way.x), s.thick);
-        let pane = paneOf(s.at.x, s.at.y, s.at.z, s.d.y, s.d.x, s.d.z, door);
-        if doorOf(s.world, way, s.c, s.a.z, s.thick) || (pane.z > 0.5 && pane.y < 0.5 &&
+        let pane = paneOf(s.at.x, s.at.y, s.at.z, bayOn(s.d.y, way, s.b.zw), s.d.x, s.d.z, door);
+        if doorAt(s.world, way, s.c, s.a.z, s.thick) || (pane.z > 0.5 && pane.y < 0.5 &&
             groundHeightAt(s.world.xy + way * (s.thick + 0.5)) <
             s.a.z + U.SolidPane.y * s.d.x) {
             discard;
@@ -325,17 +337,19 @@ fn fs_main(s: Inner) -> @location(0) vec4<f32> {
     let sun = lightWay();
     // its own lamp burns as the sky's light goes, as the windows glow
     let dusk = 1.0 - smoothstep(0.08, 0.2, dot(U.Ambience, vec3<f32>(0.3, 0.59, 0.11)));
-    let lamps = U.SolidLamp * s.d.w * dusk + lampLightAt(s.world);
+    let burns = U.SolidLamp * s.d.w * dusk;
+    let hung = vec3<f32>(s.a.xy, s.a.z + plafondOver * storey);
     var rgb = s.colour.rgb;
-    var light = lamps;
-    if s.colour.w > 2.5 {
+    var light = burns * hungLamp(s.world, s.normal, hung, plafondOver * storey);
+    if s.colour.w > 2.5 && s.colour.w < 3.5 {
         // a wall's section where it is cut: the plaster of its outside in the outside's light
         let off = s.world.xy - s.a.xy;
         let q = vec2<f32>(dot(off, s.b.zw), dot(off, vec2<f32>(-s.b.w, s.b.z))) / storey;
         rgb = plaster(rgb, q + vec2<f32>(0.0, 9.0), span);
-        light += U.Ambience + U.LightColor * U.LightStrength * max(dot(s.normal, sun), 0.0);
+        light += lampLightAt(s.world) + U.Ambience +
+            U.LightColor * U.LightStrength * max(dot(s.normal, sun), 0.0);
     } else {
-        light += U.Ambience * U.SolidIndoor.x;
+        light += lampLightIndoors(s.world) + U.Ambience * U.SolidIndoor.x;
         if sun.z > 0.0 {
             // what falls in thrown round the room, and the sun itself where it comes in
             light += U.LightColor * U.LightStrength * (U.SolidIndoor.y * sun.z +
@@ -349,6 +363,16 @@ fn fs_main(s: Inner) -> @location(0) vec4<f32> {
         }
     }
     rgb *= light;
+    if s.colour.w > 3.5 {
+        let r = distance(s.world.xy, s.a.xy) / storey;
+        if r < plafondGlass {
+            // its glass, milky, glowing as it burns, the brightest in its middle
+            let dome = 1.0 - 0.45 * r * r / (plafondGlass * plafondGlass);
+            rgb = vec3<f32>(0.9, 0.88, 0.82) * light + burns * 1.8 * dome;
+        } else if r < plafondRim {
+            rgb = vec3<f32>(0.42, 0.33, 0.2) * (light + burns * 0.6);
+        }
+    }
     if U.SolidHaze.x > 0.0 {
         rgb = mix(rgb, U.Fog, 1.0 - exp(-hazeDepth(s.world) / U.SolidHaze.x));
     }

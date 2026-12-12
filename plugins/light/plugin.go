@@ -21,8 +21,12 @@ import (
 	"github.com/kjkrol/uid"
 )
 
-// MaxLamps is how many lamps at most light a picture: the nearest its camera.
-const MaxLamps = render.MaxLamps
+// MaxLamps is how many lamps at most light a picture, of those reaching what its camera sees;
+// MaxLampsAt how many of them light one place.
+const (
+	MaxLamps   = render.MaxLamps
+	MaxLampsAt = render.MaxLampsAt
+)
 
 // cells a side the shade of level ground is baked in, without a relief to say
 const flatCells = 256
@@ -75,6 +79,7 @@ type Plugin struct {
 	shining goke.OptComp[Shining]
 	base    goke.OptComp[world.Base]
 	z       goke.OptComp[world.Z]
+	under   goke.OptComp[Sheltered]
 
 	relief     Relief
 	reliefAt   uint64 // one more than the relief's version the lattice holds; 0 none
@@ -216,6 +221,7 @@ func (p *Plugin) refresh() {
 		cur := p.sources.Cursor()
 		sources, shines := p.source.Slice(cur), p.shining.Slice(cur)
 		bases, zs := p.base.Slice(cur), p.z.Slice(cur)
+		under := p.under.Slice(cur)
 		for i, id := range cur.IDs {
 			s := sources[i]
 			if s.Reach <= 0 {
@@ -233,16 +239,30 @@ func (p *Plugin) refresh() {
 				continue
 			}
 			c := bases[i].Pos.Center()
-			var alt float32
+			alt := s.Raised
 			if zs != nil {
-				alt = zs[i].Altitude + zs[i].Height/2
+				alt += zs[i].Altitude + zs[i].Height/2
 			}
 			col := white(s.Color)
-			p.lamps = append(p.lamps, Lamp{X: c.X, Y: c.Y, Z: alt,
-				Reach: s.Reach, Color: render.Light{col[0] * s.Strength, col[1] * s.Strength,
-					col[2] * s.Strength}})
+			lamp := Lamp{
+				X:      c.X,
+				Y:      c.Y,
+				Z:      alt,
+				Reach:  s.Reach,
+				Color:  render.Light{col[0] * s.Strength, col[1] * s.Strength, col[2] * s.Strength},
+				AtDusk: s.AtDusk,
+			}
+			if n := f32.Hypot(f32.Hypot(s.Way[0], s.Way[1]), s.Way[2]); n > 0 {
+				lamp.Way = [3]float32{s.Way[0] / n, s.Way[1] / n, s.Way[2] / n}
+				lamp.Spread = f32.Cos(s.Spread)
+			}
+			if under != nil {
+				lamp.Shelter = p.sheltering.place(under[i].In) + 1
+			}
+			p.lamps = append(p.lamps, lamp)
 		}
 	}
+	p.spill()
 }
 
 // shone is the distant light as its source scales it

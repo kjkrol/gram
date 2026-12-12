@@ -100,6 +100,15 @@ func (f *Frame) Lit(x, y, z float32, take Taking) light.Illumination {
 	return f.lighting.on(x, y, z, taken(take))
 }
 
+// LitUnder is the light on what stands at (x, y, z) under the shelter s names
+// (Shadowing.Shelter): the lamps burning under it alone, the shaders adding what gets in there.
+func (f *Frame) LitUnder(x, y, z float32, s uint16) light.Illumination {
+	if f.lighting == nil {
+		return light.Illumination{Takes: light.TakesLamps, Shelter: s}
+	}
+	return f.lighting.under(x, y, z, s)
+}
+
 // Cast has what stands in box from alt up height cast its live shadow as s says, in the shape of
 // atlas's sprite for a Silhouette, laid on the ground once the frame's sources have composed;
 // nothing without the composer's lights, nor for what is Baked or casts none.

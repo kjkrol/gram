@@ -10,11 +10,13 @@ import (
 	"github.com/kjkrol/goke/v3"
 	"github.com/kjkrol/gram/control"
 	"github.com/kjkrol/gram/entity/kind"
+	"github.com/kjkrol/gram/internal/f32"
 	"github.com/kjkrol/gram/plugin"
 	"github.com/kjkrol/gram/plugins/board"
 	"github.com/kjkrol/gram/plugins/board/cell"
 	"github.com/kjkrol/gram/plugins/board/grid"
 	"github.com/kjkrol/gram/plugins/board/ground"
+	"github.com/kjkrol/gram/plugins/light"
 	"github.com/kjkrol/gram/plugins/underground/site"
 	"github.com/kjkrol/gram/plugins/world"
 	"github.com/kjkrol/gram/ui"
@@ -190,6 +192,20 @@ func (p *Plugin) tunnel(ty Type, t site.Tunnel, g *boardGround) (kind.Entry, []k
 		At:    geom.NewVec(lo.X-half, lo.Y-half),
 		Size:  geom.NewVec(hi.X-lo.X+2*half, hi.Y-lo.Y+2*half),
 		Floor: min(t.Ends[0], t.Ends[1]),
+	}
+	// a mouth where its first and its last cell meet the heads, as wide and as high as it runs
+	for k, ends := range [2][2]cell.ID{{t.Cells[0], t.From}, {t.Cells[len(t.Cells)-1], t.To}} {
+		in, head := gr.CellCenter(ends[0]), gr.CellCenter(ends[1])
+		out := head.Sub(in)
+		l := f32.Hypot(out.X, out.Y)
+		if l <= 0 {
+			continue
+		}
+		mid := geom.NewVec((in.X+head.X)/2, (in.Y+head.Y)/2)
+		across := geom.NewVec(-out.Y/l*ty.spec.Width/2, out.X/l*ty.spec.Width/2)
+		bottom := t.Ends[k] - whole.Floor
+		whole.Mouths[k] = light.Opening{A: mid.Sub(across), B: mid.Add(across), Bottom: bottom,
+			Top: bottom + ty.spec.Clear}.Facing(out)
 	}
 	return ty.whole.Entry(whole), out
 }

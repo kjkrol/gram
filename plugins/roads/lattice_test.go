@@ -147,7 +147,7 @@ func (f *field) lyingAt(at geom.Vec) []string {
 	var kinds []string
 	outlines := f.board.Read(0).World().Read(0).Outlines()
 	outlines.At(at, uint8(cell.OnGround), func(l outline.Laid) bool {
-		kinds = append(kinds, l.Kind)
+		kinds = append(kinds, outlines.Name(l.Kind))
 		return true
 	})
 	return kinds
@@ -157,8 +157,9 @@ func TestLattice_TheRoadsLieByTheirOutlinesAndAPlanTellsWhatItWouldLieOver(t *te
 	f := latticeField(t, grid.DefaultGrids{}.Square(40, 30, 10))
 	outlines := f.board.Read(0).World().Write().Outlines()
 	outlines.Kind("house")
-	outlines.Lay(outline.Outline{Kind: "house", Ring: []geom.Vec{geom.NewVec(190, 80),
-		geom.NewVec(210, 80), geom.NewVec(210, 100), geom.NewVec(190, 100)}})
+	outlines.Lay(outline.Outline{Kind: outlines.Named("house"), Ring: []geom.Vec{
+		geom.NewVec(190, 80), geom.NewVec(210, 80), geom.NewVec(210, 100),
+		geom.NewVec(190, 100)}})
 	f.start()
 	f.ticks(1)
 	if got := f.lyingAt(geom.NewVec(120, 151)); len(got) != 1 || got[0] != roads.Outline {

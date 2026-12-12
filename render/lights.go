@@ -3,7 +3,6 @@ package render
 import (
 	"github.com/kjkrol/gram/camera"
 	"github.com/kjkrol/gram/render/internal/light"
-	"github.com/kjkrol/gram/render/internal/wgsl"
 )
 
 // Illumination is the light a thing is drawn in (light.Illumination).
@@ -21,8 +20,12 @@ type Umbra = light.Umbra
 // Lamp is a lamp in the world (light.Lamp).
 type Lamp = light.Lamp
 
-// MaxLamps is how many lamps at most light a picture: the nearest its camera.
-const MaxLamps = wgsl.Lamps
+// MaxLamps is how many lamps at most light a picture, of those reaching what its camera sees;
+// MaxLampsAt how many of them light one place.
+const (
+	MaxLamps   = light.GridLamps
+	MaxLampsAt = light.GridSlots
+)
 
 // Casting is how a thing casts its shadow on the ground (light.Casting).
 type Casting = light.Casting

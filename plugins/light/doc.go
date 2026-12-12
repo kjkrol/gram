@@ -47,18 +47,24 @@
 //
 // [Distant] is a distant light as the shaders and the CPU take it, render's (render.Distant:
 // Light, Shaded, a [Beam] ready to light many, Frame the uniforms, ShadowOf and SilhouetteOf
-// where a shadow lies, an [Umbra]); [Lamp] a lamp in the world. The lamps nearest a camera,
-// [MaxLamps] at most, light its picture: the entities as render.Frame.Lit says, the ground
-// through the shaders' lampLightAt. [Read.Reporter] is the light's line on the telemetry panel,
+// where a shadow lies, an [Umbra]); [Lamp] a lamp in the world, shining all round or, where its
+// [Source] points a Way, within a cone round it, a street lamp's under its shade, always or
+// AtDusk alone. Every lamp reaching what a camera sees lights its picture, [MaxLamps] at most
+// and [MaxLampsAt] one place: the entities as render.Frame.Lit says, the ground through the
+// shaders' lampLightAt. [Read.Reporter] is the light's line on the telemetry panel,
 // as the frame drawn is lit.
 //
 // # Under a roof
 //
 // A [Shelter] is a roof over part of the world, a knob of the entity standing for it, its floor
-// that entity's world.Z: what of the sky's light gets under it, its lamp and its openings, by
-// which alone the distant light gets in. An entity [Sheltered] under one, as whoever keeps who
-// stands where writes it, is drawn in the light that gets in there, worked out on the GPU pixel
-// by pixel (render.Shelter), taking no shade of the open air and casting no shadow.
+// that entity's world.Z: what of the sky's light gets under it, its lamp, hung where it says or
+// lighting it evenly, and its openings, by which alone the distant light gets in. An entity
+// [Sheltered] under one, as whoever keeps who stands where writes it, is drawn in the light that
+// gets in there, worked out on the GPU pixel by pixel (render.Shelter), taking no shade of the
+// open air and casting no shadow: of the lamps, those burning under the same shelter alone light
+// it, none of the open air through a wall. A shelter's lamp shines out by its openings as the
+// sky's light goes, onto the ground and the walls before each: a window's, an open door's, a
+// tunnel's mouth's; an [Opening] says which way is out ([Opening.Facing]).
 //
 // # Vocabulary
 //

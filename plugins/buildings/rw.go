@@ -17,8 +17,15 @@ func (p *Plugin) Write() *Write { return &p.write }
 // mid: [x, y], size: [length, width], turn: degrees, floors: n, door: [x, y]}`: drawn from then
 // on, an entity where its settlement's sector unfolds; one with a door stands its room too.
 func (w *Write) Spawn(level *board.Level) error {
+	// every outline first: a house's windows are left out of the walls it shares with another
+	if err := board.Each(level, func(name string, row Row, _ string) error {
+		w.p.outline(w.p.types.Named(name).of(row))
+		return nil
+	}); err != nil {
+		return err
+	}
 	return board.Each(level, func(name string, row Row, _ string) error {
-		return w.stand(name, row, level.Heights())
+		return w.stand(name, row, level.Heights(), true)
 	})
 }
 
@@ -30,12 +37,14 @@ func (w *Write) Stand(name string, row Row) {
 	if heights := w.p.board.Read(0).Heights(); heights != nil {
 		ground = heights.At
 	}
-	if err := w.stand(name, row, ground); err != nil {
+	if err := w.stand(name, row, ground, false); err != nil {
 		panic(fmt.Sprintf("buildings: a %s at %v: %v", name, row.Mid, err))
 	}
 }
 
-func (w *Write) stand(name string, row Row, ground func(geom.Vec) float32) error {
+// outlined: its outline lies already
+func (w *Write) stand(name string, row Row, ground func(geom.Vec) float32,
+	outlined bool) error {
 	p := w.p
 	spec := p.types.Named(name)
 	if row.Door != [2]float32{} {
@@ -51,7 +60,9 @@ func (w *Write) stand(name string, row Row, ground func(geom.Vec) float32) error
 	b := spec.of(row)
 	k := p.worldPlugin.Read(0).SectorOf(b.mid.X, b.mid.Y)
 	p.Res.Stood[k] = append(p.Res.Stood[k], Stood{Kind: name, Row: row})
-	p.lots = append(p.lots, p.worldPlugin.Write().Outlines().Lay(b.outline()))
+	if !outlined {
+		p.outline(b)
+	}
 	p.solids.stale, p.cage.stale = true, true
 	return nil
 }
