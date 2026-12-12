@@ -3,7 +3,6 @@ package world
 import (
 	"fmt"
 	"math"
-	"time"
 
 	"github.com/kjkrol/gram/internal/f32"
 	"github.com/kjkrol/gram/lod"
@@ -231,64 +230,6 @@ func (a *Atlas) bodyTable() *render.Image {
 	return a.table
 }
 
-// BodiesLever is the bodies' reach as the cameras' frame budget turns it (cameras.Lever, given
-// in cameras.Config.Levers). A reach let out and drawn in again at once cost the budget: it
-// waits a minute to be let out again, twice as long after each such try, sixteen at the most.
-type BodiesLever struct{ p *Plugin }
-
-// bodiesTries is how the frame budget's tries at letting the bodies' reach out have gone: when
-// it was last let out, whether it has been drawn back in since, and how long after the letting
-// out none is tried again.
-type bodiesTries struct {
-	out  time.Time
-	back bool
-	wait time.Duration
-}
-
-const (
-	// a reach drawn in again within bodiesFailed of its letting out took the frame budget
-	bodiesFailed   = 10 * time.Second
-	bodiesWait     = time.Minute
-	bodiesWaitMost = 16 * time.Minute
-)
-
-// Bodies is the lever of how far the kinds with a body stand whole.
-func (p *Plugin) Bodies() BodiesLever { return BodiesLever{p} }
-
-// Following is whether the bodies' reach follows the frame budget.
-func (l BodiesLever) Following() bool { return !l.p.Res.Settings.StillBodies && l.p.read.Bodied() }
-
-// Coarser draws the bodies' reach in a level, the close scale the nearest, true where it could.
-func (l BodiesLever) Coarser() bool {
-	s := &l.p.Res.Settings
-	if int(s.BodiesShort)+int(s.BodiesPulled) >= 2 {
-		return false
-	}
-	s.BodiesPulled++
-	t := &l.p.bodiesTries
-	if !t.back && !t.out.IsZero() && l.p.now().Sub(t.out) < bodiesFailed {
-		t.wait = min(max(2*t.wait, bodiesWait), bodiesWaitMost)
-	}
-	t.back = true
-	return true
-}
-
-// Finer lets the bodies' reach out a level, as far as the Settings say, true where it could:
-// not while a try that cost the budget is waited out.
-func (l BodiesLever) Finer() bool {
-	s := &l.p.Res.Settings
-	if s.BodiesPulled == 0 {
-		return false
-	}
-	t := &l.p.bodiesTries
-	now := l.p.now()
-	if !t.back && now.Sub(t.out) >= bodiesFailed {
-		t.wait = 0
-	}
-	if now.Before(t.out.Add(t.wait)) {
-		return false
-	}
-	s.BodiesPulled--
-	t.out, t.back = now, false
-	return true
-}
+// BodiesFeature is the name of the feature the kinds with a body stand whole by: declared
+// whole to L3, yielding two levels to the player's word and the frame budget (Detail).
+const BodiesFeature = "Bodies"

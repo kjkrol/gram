@@ -220,10 +220,7 @@ func (r *Read) Bodied() bool {
 
 // BodiesReach is the furthest level the kinds with a body stand whole at in relief, L1 to L3:
 // as the Settings say, drawn in by the frame budget.
-func (r *Read) BodiesReach() lod.Level {
-	s := r.p.Res.Settings
-	return lod.L3 - lod.Level(min(int(s.BodiesShort)+int(s.BodiesPulled), 2))
-}
+func (r *Read) BodiesReach() lod.Level { return lod.L3 - lod.Level(r.p.bodies.Shift()) }
 
 // Banner is a kind's loose units in a sector drawn as one at the strategic scale: the entities
 // IDs, standing for Count units (an aggregate folded for its Strength), drawn over Box round their
@@ -565,17 +562,23 @@ func (w *Write) ShowCounts(on bool) {
 	}
 }
 
-// SetBodies has the bodies stand whole out to the level reach, L1 to L3, whatever the frame
-// budget had drawn them in by (Bodies, Settings.BodiesShort).
-func (w *Write) SetBodies(reach lod.Level) {
-	s := &w.p.Res.Settings
-	s.BodiesShort, s.BodiesPulled = uint8(lod.L3-min(max(reach, lod.L1), lod.L3)), 0
-	w.p.bodiesTries = bodiesTries{}
+// Coarsen has the feature named shown by levels coarser than it declares at the most, as many
+// as it yields, whatever the frame budget had it (Coarsen, Settings.Features); nothing for one
+// that does not yield.
+func (w *Write) Coarsen(feature string, by uint8) {
+	if f := w.p.yielding(feature); f != nil {
+		f.set(func(y *Yielding) { y.Short, y.Pulled = min(by, f.decl.Yields), 0 })
+		f.tries = tries{}
+	}
 }
 
-// AdaptBodies has the bodies' reach follow the cameras' frame budget, or stay as set
-// (AdaptBodies, Settings.StillBodies).
-func (w *Write) AdaptBodies(on bool) { w.p.Res.Settings.StillBodies = !on }
+// FollowBudget has the feature named follow the cameras' frame budget, or stay as set
+// (FollowBudget, Settings.Features).
+func (w *Write) FollowBudget(feature string, on bool) {
+	if f := w.p.yielding(feature); f != nil {
+		f.set(func(y *Yielding) { y.Still = !on })
+	}
+}
 
 // GiveWay has what gives way do so before a camera loose over the world or centred on a unit,
 // or stand whole there (GiveWay, Settings.Covers).

@@ -115,9 +115,10 @@
 // its sprite, from the side, is a photograph too, taken on the GPU as its cards are ([Slot.Above]
 // has the sheets take it from above). A body is turned the way its entity is headed
 // (world.Velocity), else a way of its own by where it stands. How far the bodies stand whole is a
-// setting, the close scale, L2 or L3 ([Bodies], [Read.BodiesReach]), which follows the cameras'
-// frame budget where they are given the world's [Plugin.Bodies] for a lever ([AdaptBodies],
-// [BodiesLever]). An entity is drawn in its kind's look at the level its camera sees it at: its own
+// feature of the world's own ([BodiesFeature], [Read.BodiesReach]): to L3, yielding two levels
+// to the player's word ([Coarsen]) and the cameras' frame budget ([Plugin.Detail],
+// [FollowBudget]). An entity is drawn in its kind's look at the level its camera sees it at: its
+// own
 // at L2 (lod.Standard) and the close levels, plainly at L3 (no edges, flat where it would stand), a
 // blob of its own look at L4 (render.Blob), its blob's colour in the ground at L5, or as [Slot.At]
 // and [Slot.Nothing] declare from a level on, a close one to Standard at most. At L4 the renderer
@@ -288,7 +289,7 @@
 // Commands: [Spawn] (a player's or an entity's own); [SpawnPart] (an aggregate's own, aimed at the
 // stretch of an Unfold); [SpawnWhole] (a handle and its pieces in one step, as [Spawn]); [Despawn],
 // [Keen], [Calm] (an entity's own); [Pause], [Faster], [Slower], [Tempo], [SwitchSectors],
-// [SwitchBands], [ShowFar], [ShowCounts], [Bodies], [AdaptBodies], [GiveWay], [GiveWayRiding]
+// [SwitchBands], [ShowFar], [ShowCounts], [Coarsen], [FollowBudget], [GiveWay], [GiveWayRiding]
 // (a player's). Settings ([Settings], saved with the game, in [Resources]): the sectors drawn,
 // their levels on, how the loose units are drawn far off and whether they are counted, how far
 // the bodies stand whole and whether that follows the frame budget, before which cameras what

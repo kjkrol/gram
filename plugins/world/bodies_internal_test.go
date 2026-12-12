@@ -589,7 +589,7 @@ func TestBodies_TheirReachIsSetAndDrawnInByTheFrameBudgetAndLetOutAgain(t *testi
 	a := p.NewAtlas()
 	a.AddBody(p.Kinds().NewSprite(), 8, ball(10, [2]float32{}))
 	a.Close()
-	lever := p.Bodies()
+	lever := p.Detail()
 	if got := p.read.BodiesReach(); got != lod.L3 || !lever.Following() {
 		t.Fatalf("the bodies start reaching L%d, following %v; want L3 and following", got,
 			lever.Following())
@@ -611,7 +611,7 @@ func TestBodies_TheirReachIsSetAndDrawnInByTheFrameBudgetAndLetOutAgain(t *testi
 		t.Error("the bodies were let out past the furthest cards")
 	}
 	// set to the standard scale, the budget draws them in from there and lets them out to it
-	p.write.SetBodies(lod.L2)
+	p.write.Coarsen(BodiesFeature, 1)
 	if !lever.Coarser() || lever.Coarser() || p.read.BodiesReach() != lod.L1 {
 		t.Errorf("set to L2 and drawn in, the bodies reach L%d, want L1 and no nearer",
 			p.read.BodiesReach())
@@ -620,7 +620,7 @@ func TestBodies_TheirReachIsSetAndDrawnInByTheFrameBudgetAndLetOutAgain(t *testi
 		t.Errorf("let out again, the bodies reach L%d, want the L2 they were set to",
 			p.read.BodiesReach())
 	}
-	p.write.AdaptBodies(false)
+	p.write.FollowBudget(BodiesFeature, false)
 	if lever.Following() {
 		t.Error("the bodies follow the frame budget after they were told to stay")
 	}
@@ -637,7 +637,7 @@ func TestBodies_AReachLetOutAndDrawnInAtOnceWaitsEverLongerToBeLetOutAgain(t *te
 	clock := time.Unix(1000, 0)
 	p.now = func() time.Time { return clock }
 	after := func(d time.Duration) { clock = clock.Add(d) }
-	lever := p.Bodies()
+	lever := p.Detail()
 	lever.Coarser()
 	lever.Coarser()
 	// each try costs the budget: drawn in again three seconds on
@@ -689,7 +689,7 @@ func TestBodies_AReachLetOutAndDrawnInAtOnceWaitsEverLongerToBeLetOutAgain(t *te
 	}
 	after(time.Second)
 	lever.Coarser()
-	p.write.SetBodies(lod.L3)
+	p.write.Coarsen(BodiesFeature, 0)
 	lever.Coarser()
 	if !lever.Finer() {
 		t.Error("set anew, the bodies wait to be let out")
@@ -710,36 +710,37 @@ func TestBodies_TheirReachIsASettingUnderGraphicsWithNoKeyAndItsCommandsSetIt(t 
 		}
 		return labels
 	}
-	if _, ok := settings()["Bodies stand whole"]; ok {
+	if _, ok := settings()["Bodies shown"]; ok {
 		t.Fatal("a world with no body has the bodies' setting")
 	}
 	a := r.p.NewAtlas()
 	a.AddBody(r.p.Kinds().NewSprite(), 8, ball(10, [2]float32{}))
 	a.Close()
 	labels := settings()
-	reach, ok := labels["Bodies stand whole"].(control.Choice)
-	if !ok || reach.Section != control.Graphics || len(reach.Options) != 3 || reach.Get() != 2 ||
-		reach.Set(0) != (Bodies{Reach: lod.L1}) || reach.Set(2) != (Bodies{Reach: lod.L3}) {
+	reach, ok := labels["Bodies shown"].(control.Choice)
+	if !ok || reach.Section != control.Graphics || len(reach.Options) != 3 || reach.Get() != 0 ||
+		reach.Set(0) != (Coarsen{Feature: BodiesFeature}) ||
+		reach.Set(2) != (Coarsen{Feature: BodiesFeature, By: 2}) {
 		t.Errorf("the bodies' reach is the setting %+v, want a choice of three in Graphics, "+
-			"the furthest, setting Bodies from L1 to L3", reach)
+			"in full, setting Coarsen by none to two levels", reach)
 	}
 	follows, ok := labels["Bodies follow the frame budget"].(control.Switch)
 	if !ok || follows.Section != control.Graphics || !follows.Get() ||
-		follows.Set(false) != (AdaptBodies{On: false}) {
+		follows.Set(false) != (FollowBudget{Feature: BodiesFeature}) {
 		t.Errorf("the bodies' following is the setting %+v, want a switch in Graphics, on, "+
-			"setting AdaptBodies", follows)
+			"setting FollowBudget", follows)
 	}
 	for _, k := range r.p.DefaultBindings() {
-		if k.Type() == reflect.TypeFor[Bodies]() || k.Type() == reflect.TypeFor[AdaptBodies]() {
+		if k.Type() == reflect.TypeFor[Coarsen]() || k.Type() == reflect.TypeFor[FollowBudget]() {
 			t.Errorf("%v is bound to %v, want the settings screen alone", k.Type(), k.Trigger)
 		}
 	}
-	r.p.module.commands.Put(command.Nobody, Bodies{Reach: lod.L2})
-	r.p.module.commands.Put(command.Nobody, AdaptBodies{On: false})
+	r.p.module.commands.Put(command.Nobody, Coarsen{Feature: BodiesFeature, By: 1})
+	r.p.module.commands.Put(command.Nobody, FollowBudget{Feature: BodiesFeature})
 	r.run()
-	if got := r.p.read.BodiesReach(); got != lod.L2 || r.p.Bodies().Following() ||
-		labels["Bodies stand whole"].(control.Choice).Get() != 1 {
+	if got := r.p.read.BodiesReach(); got != lod.L2 || r.p.Detail().Following() ||
+		labels["Bodies shown"].(control.Choice).Get() != 1 {
 		t.Errorf("after the commands the bodies reach L%d, following %v; want L2, set and still",
-			got, r.p.Bodies().Following())
+			got, r.p.Detail().Following())
 	}
 }

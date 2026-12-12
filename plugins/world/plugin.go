@@ -59,11 +59,12 @@ type Plugin struct {
 	read     Read
 	reads    parallel.Reads[*Read]
 	write    Write
-	// the frame budget's tries at letting the bodies' reach out (BodiesLever), by the clock now
-	bodiesTries bodiesTries
-	now         func() time.Time
-	// what the plugins declared ticked and drawn by the level, in the order declared
+	// the clock the frame budget's tries at showing a feature finer go by (DetailLever)
+	now func() time.Time
+	// what the plugins declared ticked and drawn by the level, in the order declared, and the
+	// world's own: how far the kinds with a body stand whole
 	features []*Feature
+	bodies   *Feature
 }
 
 var _ plugin.Plugin = (*Plugin)(nil)
@@ -108,6 +109,12 @@ func NewPlugin(cfg Config) *Plugin {
 	p.sectors = newSectorsView(p)
 	p.renderer.clock = m.clock.Read().Shown
 	p.renderer.space = cfg.Space
+	p.bodies = p.Feature(lod.Feature{
+		Name:   BodiesFeature,
+		Shows:  lod.Shown(lod.UpTo(lod.L3, 1)),
+		Yields: 2,
+	})
+	p.bodies.live = p.read.Bodied
 	p.renderer.bodiesReach = p.read.BodiesReach
 	p.renderer.givesWay = p.read.givesWay
 	if m.sectors.grid != nil {
@@ -269,6 +276,9 @@ func (p *Plugin) Serializable() plugin.Serializable { return p.kept }
 // Restore takes the Settings loaded and draws as they say.
 func (p *Plugin) Restore() {
 	p.kept.Restore()
+	for _, f := range p.features {
+		f.shifted()
+	}
 	p.write.ShowSectors(p.Res.Settings.Sectors)
 	p.write.SetBanded(!p.Res.Settings.Unbanded)
 	p.module.sockets.again = true

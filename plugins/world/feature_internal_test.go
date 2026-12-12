@@ -2,6 +2,7 @@ package world
 
 import (
 	"testing"
+	"time"
 
 	"github.com/kjkrol/gram/lod"
 	"github.com/kjkrol/gram/render"
@@ -65,5 +66,52 @@ func TestCast_AShadowIsCastAsTheMostItsLevelLetsSays(t *testing.T) {
 			t.Errorf("declared %v where the most is %v casts %v, want %v", c.declared, c.most,
 				got, c.want)
 		}
+	}
+}
+
+func TestDetail_TheBudgetShowsYieldingFeaturesCoarserInTheOrderDeclaredAndFinerBack(t *testing.T) {
+	p := NewPlugin(Config{
+		Space:    SpaceCfg{Width: 1024, Height: 1000},
+		Entities: EntitiesCfg{MaxCount: 100, MinSize: 1, MaxSize: 100},
+	})
+	lever := p.Detail()
+	if lever.Following() || lever.Coarser() {
+		t.Fatal("a world with no body and no feature yielding follows the frame budget")
+	}
+	walls := p.Feature(lod.Feature{
+		Name:   "Walls",
+		Shows:  lod.Shown(lod.UpTo(lod.L3, 1), lod.UpTo(lod.L5, 2)),
+		Yields: 1,
+	})
+	roofs := p.Feature(lod.Feature{Name: "Roofs", Shows: lod.Shown(lod.UpTo(lod.L2, 1)), Yields: 2})
+	p.Feature(lod.Feature{Name: "Marks", Shows: lod.Always})
+	clock := time.Unix(1000, 0)
+	p.now = func() time.Time { return clock }
+	if !lever.Following() || !lever.Coarser() || walls.Shift() != 1 || roofs.Shift() != 0 ||
+		walls.Form(lod.L3) != 2 || walls.Form(lod.L5) != 2 || walls.Form(lod.Omitted) != 0 {
+		t.Fatalf("coarser once, the walls are shown %d coarser and the roofs %d, the walls at "+
+			"L3 in the form %d; want the first declared alone a level coarser, its far form "+
+			"held to L5", walls.Shift(), roofs.Shift(), walls.Form(lod.L3))
+	}
+	if !lever.Coarser() || !lever.Coarser() || lever.Coarser() || roofs.Shift() != 2 ||
+		roofs.Form(lod.L0) != 1 || roofs.Form(lod.L1) != 0 {
+		t.Fatalf("coarser to the end, the roofs are shown %d coarser, at L1 in the form %d; "+
+			"want the two levels they yield and no further", roofs.Shift(), roofs.Form(lod.L1))
+	}
+	if !lever.Finer() || !lever.Finer() || roofs.Shift() != 0 || walls.Shift() != 1 ||
+		!lever.Finer() || walls.Shift() != 0 || lever.Finer() {
+		t.Fatalf("finer again, the roofs are shown %d coarser and the walls %d; want the last "+
+			"drawn in let out first, then nothing more", roofs.Shift(), walls.Shift())
+	}
+	p.write.FollowBudget("Walls", false)
+	p.write.Coarsen("Roofs", 1)
+	if !lever.Coarser() || lever.Coarser() || walls.Shift() != 0 || roofs.Shift() != 2 {
+		t.Errorf("the walls still and the roofs set a level coarser, the budget has the walls "+
+			"%d coarser and the roofs %d; want the roofs alone, one more", walls.Shift(),
+			roofs.Shift())
+	}
+	p.write.Coarsen("Marks", 1)
+	if p.Res.Settings.Features["Marks"] != (Yielding{}) {
+		t.Error("a feature that does not yield was set coarser")
 	}
 }

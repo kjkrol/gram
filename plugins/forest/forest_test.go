@@ -700,7 +700,7 @@ func TestTypes_ATreeWithPartsStandsAsItsBodyInReliefAndAsItsSpriteFromAbove(t *t
 			look.sprites[pines], look.whole[pines] != nil)
 	}
 	// the bodies drawn in to the close scale, an oak at the standard one is a card of its body
-	g.w.Write().SetBodies(lod.L1)
+	g.w.Write().Coarsen(world.BodiesFeature, 2)
 	if look := seen(relief); look.cards[oaks] != b || look.whole[oaks] != nil {
 		t.Errorf("with the bodies whole close up alone the oak stood as a card %v and whole "+
 			"%v, want the card of its body", look.cards[oaks] != nil, look.whole[oaks] != nil)
