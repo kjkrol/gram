@@ -86,7 +86,7 @@ func main() {
 func (a *arena) makePlugins(w *world.Plugin) {
 	a.world = w
 	a.motion = motion.NewPlugin(a.world)
-	a.light = light.NewPlugin(a.world, light.Config{LampShadows: 1})
+	a.light = light.NewPlugin(a.world, light.Config{LampShadows: true})
 	grid := grid.DefaultGrids{}.Square(GridWidth, GridHeight, CellSize)
 	a.collision = collision.NewPlugin(a.world, a.motion)
 	a.board = board.NewPlugin(grid, &cell.SingleOccupancy{}, a.world).

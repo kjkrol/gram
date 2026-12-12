@@ -331,6 +331,13 @@ func (s *renderer) Compose(f *render.Frame, cam camera.Camera) {
 	// a camera with an eye sees no sheet: what a sheet stands in for is a point of its blob to it
 	eyed := hasEye(cam)
 	rider, inside := ridden(cam)
+	// the most a figure casts of a live shadow at each level, the lighting's to say
+	var casts [lod.Levels]render.Casting
+	if s.lighting != nil {
+		for l := range casts {
+			casts[l] = s.lighting.Casting(lod.Level(l))
+		}
+	}
 	lowest, low, any, drew := render.Nearest, float32(0), false, false
 	for k := range figs.all {
 		e := &figs.all[k]
@@ -382,7 +389,7 @@ func (s *renderer) Compose(f *render.Frame, cam camera.Camera) {
 		}
 		pointing := drawnAsPoint(wa, layers[0].SpriteID, level)
 		if id, ok := levels.at(layers[0].SpriteID, level); ok && !pointing && !wide {
-			f.Cast(box.AABB, z.Altitude, z.Height, e.shadow, s.atlas, id)
+			f.Cast(box.AABB, z.Altitude, z.Height, cast(e.shadow, casts[level]), s.atlas, id)
 		}
 		if inside && e.id == rider {
 			continue
@@ -790,4 +797,17 @@ func (s *renderer) material(f *render.Frame, cam camera.Camera, e *figure, box p
 	for _, q := range s.quads {
 		f.Material(at, render.Corners{{q.X0, q.Y0}, {q.X1, q.Y0}, {q.X0, q.Y1}, {q.X1, q.Y1}}, &o)
 	}
+}
+
+// cast is how a thing marked s casts its live shadow where the most cast is most: its own shape
+// a patch where a patch is, nothing where nothing is; a baked shadow is the ground's
+func cast(s render.Shadowing, most render.Casting) render.Shadowing {
+	switch {
+	case s.Cast == render.Baked || s.Cast == render.NoShadow || most == render.Silhouette:
+	case most == render.Patch:
+		s.Cast = render.Patch
+	default:
+		s.Cast = render.NoShadow
+	}
+	return s
 }

@@ -67,9 +67,9 @@ type Opening = light.Opening
 // MaxOpenings is how many of a shelter's openings let the distant light in.
 const MaxOpenings = light.MaxOpenings
 
-// ShadowPolicy is how a thing casts its live shadow at a distance from the eye
-// (light.ShadowPolicy).
-type ShadowPolicy = light.ShadowPolicy
+// LampsSeen are the lamps shining before a camera and those of them casting shadows
+// (light.LampsSeen).
+type LampsSeen = light.LampsSeen
 
 // WhiteLight is a thing drawn as it is, taking every shade: a world without a light plugin.
 var WhiteLight = Illumination{Light: Light{1, 1, 1}, Takes: TakesAll}

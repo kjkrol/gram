@@ -11,6 +11,7 @@ import (
 	"github.com/kjkrol/ceremony/command"
 	"github.com/kjkrol/ceremony/comp"
 	"github.com/kjkrol/goke/v3"
+	"github.com/kjkrol/gram/camera"
 	"github.com/kjkrol/gram/control"
 	"github.com/kjkrol/gram/entity/kind"
 	"github.com/kjkrol/gram/internal/f32"
@@ -33,8 +34,9 @@ const flatCells = 256
 
 // Config is how the light begins.
 type Config struct {
-	// LampShadows is how many lamps nearest the middle of a picture cast shadows; 0 none.
-	LampShadows int
+	// LampShadows has the lamps cast shadows where they are seen close (the "Lamps" feature),
+	// a setting from then on.
+	LampShadows bool
 }
 
 // Relief is the ground's heights as the light lays its shadows on them, the topography's
@@ -46,10 +48,18 @@ type Relief interface {
 	Version() uint64
 }
 
-// ShadowPolicy is how an entity casts its live shadow at distance world units from the eye (0
-// through a camera without one), its Shadow declaring declared: Patch, Silhouette or NoShadow
-// (render.ShadowPolicy).
-type ShadowPolicy = render.ShadowPolicy
+// The forms a lamp is shown in by the level its light falls at, and a live shadow by its
+// caster's: a lamp shining and casting shadows, or shining alone; a shadow its caster's own
+// shape, or a patch.
+const (
+	castingForm = 1 + iota
+	shiningForm
+)
+
+const (
+	shapedForm = 1 + iota
+	patchForm
+)
 
 // Plugin is the light over a world: a Distant light some entity shines with (the sun), and the
 // lamps, the Sources that reach; what lights the entities and the ground, and what shade each
@@ -71,8 +81,10 @@ type Plugin struct {
 	shadow    goke.OptComp[Shadow]
 	sheltered goke.OptComp[Sheltered]
 
-	policy ShadowPolicy
-	kept   *plugin.Kept[Settings]
+	// the lamps and the live shadows as the ladder shows them
+	lampsShown   *world.Feature
+	shadowsShown *world.Feature
+	kept         *plugin.Kept[Settings]
 
 	sources *goke.Query
 	source  goke.Comp[Source]
@@ -134,6 +146,14 @@ func NewPlugin(w *world.Plugin, cfg Config) *Plugin {
 	p.read.p, p.write.p = p, p
 	p.groundAt, p.drawnFn = p.ground, p.drawn
 	p.Res.Settings.LampShadows = cfg.LampShadows
+	p.lampsShown = w.Feature(lod.Feature{
+		Name:  "Lamps",
+		Shows: lod.Shown(lod.UpTo(lod.L2, castingForm), lod.UpTo(lod.L3, shiningForm)),
+	})
+	p.shadowsShown = w.Feature(lod.Feature{
+		Name:  "Shadows",
+		Shows: lod.Shown(lod.UpTo(lod.L2, shapedForm), lod.UpTo(lod.L5, patchForm)),
+	})
 	p.kept = plugin.Keep(&p.Res.Settings)
 	p.Self = world.NewSelf(w, p, comp.Const(Source{Strength: 1, Ambient: 1}),
 		comp.Const(Shining{}))
@@ -159,13 +179,6 @@ func (p *Plugin) WithDistant(d Distant) *Plugin {
 // OverRelief has the shadows fall on the relief r, the topography's, in place of level ground.
 func (p *Plugin) OverRelief(r Relief) *Plugin {
 	p.relief, p.reliefAt = r, 0
-	return p
-}
-
-// WithShadowPolicy has the entities cast their live shadows as policy says; nil, as each
-// declares. A Baked shadow is the ground's, asked of no policy.
-func (p *Plugin) WithShadowPolicy(policy ShadowPolicy) *Plugin {
-	p.policy = policy
 	return p
 }
 
@@ -201,7 +214,7 @@ func (p *Plugin) RunPlan(ctx goke.RunCtx, d time.Duration) {
 		func(i command.Issued[CoarseShadows]) { p.write.SetCoarseShadows(i.Command.On) },
 	)
 	p.lampSwitches.Drain(func(i command.Issued[LampShadows]) {
-		p.write.SetLampShadows(i.Command.Count)
+		p.write.SetLampShadows(i.Command.On)
 	})
 	p.adapts.Drain(func(i command.Issued[AdaptShadows]) { p.write.AdaptShadows(i.Command.On) })
 }
@@ -280,7 +293,8 @@ func shone(sun Distant, s Source) Distant {
 func (p *Plugin) Publish() {
 	b := p.lights.Back()
 	b.Sun, b.Lamps = p.distant, append(b.Lamps[:0], p.lamps...)
-	b.LampShadows, b.Coarse, b.Policy = p.Res.Settings.LampShadows, p.Res.Settings.Coarse, p.policy
+	b.Coarse = p.Res.Settings.Coarse
+	p.pick(b)
 	standing := p.standing(b)
 	b.Ground, b.GroundAt = render.Lattice{}, nil
 	if lat, ok := p.lattice(standing); ok {
@@ -290,6 +304,32 @@ func (p *Plugin) Publish() {
 		b.GroundAt = p.groundAt
 	}
 	p.shelter(b)
+}
+
+// pick has b hold, for each of the world's cameras, the lamps shining before it and those of
+// them casting shadows: a lamp is shown as the finest level its light falls at says
+func (p *Plugin) pick(b *render.Lights) {
+	views, viewers := p.w.Read(0).Views(), p.w.Read(0).Viewers()
+	b.Seen = slices.Grow(b.Seen[:0], len(views))[:len(views)]
+	for k, v := range views {
+		s := &b.Seen[k]
+		s.Camera, s.Shine, s.Cast = camera.OriginOf(viewers[k]), s.Shine[:0], s.Cast[:0]
+		for i, lamp := range b.Lamps {
+			level := min(v.Level(lamp.X, lamp.Y),
+				v.Level(lamp.X-lamp.Reach, lamp.Y-lamp.Reach),
+				v.Level(lamp.X+lamp.Reach, lamp.Y-lamp.Reach),
+				v.Level(lamp.X-lamp.Reach, lamp.Y+lamp.Reach),
+				v.Level(lamp.X+lamp.Reach, lamp.Y+lamp.Reach))
+			form := p.lampsShown.Form(level)
+			if form == 0 {
+				continue
+			}
+			s.Shine = append(s.Shine, uint32(i))
+			if form == castingForm && p.Res.Settings.LampShadows {
+				s.Cast = append(s.Cast, uint32(i))
+			}
+		}
+	}
 }
 
 // Swap has the light published last drawn.

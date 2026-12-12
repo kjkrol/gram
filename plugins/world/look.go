@@ -5,6 +5,7 @@ import (
 	"github.com/kjkrol/aabbworld/plane"
 	"github.com/kjkrol/goke/v3"
 	"github.com/kjkrol/gram/camera"
+	"github.com/kjkrol/gram/lod"
 	ilook "github.com/kjkrol/gram/plugins/world/internal/look"
 	"github.com/kjkrol/gram/render"
 )
@@ -70,6 +71,9 @@ type BodyLook interface {
 type Lighting interface {
 	Join(qb *goke.QueryBuilder)
 	Mark(cur *goke.Cursor, i int) render.Shadowing
+	// Casting is the most a thing drawn at level casts of a live shadow: its own shape
+	// (render.Silhouette), a patch, or none.
+	Casting(level lod.Level) render.Casting
 }
 
 // FoggyLook is a Look turning what it lays next into the fog by amount, 0 clear to 1 all fog: how

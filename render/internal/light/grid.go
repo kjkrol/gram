@@ -54,8 +54,7 @@ func (g *Grid) Lay(lamps []Lamp, box [4]float32) bool {
 	clear(g.cells[:])
 	side := cell * GridCells
 	for _, l := range lamps {
-		// one reaching under a quarter of a cell lights less than a pixel from so far
-		if l.Reach < cell/4 || l.Reach <= 0 || l.X+l.Reach < x0 || l.Y+l.Reach < y0 || l.X-l.Reach > x0+side ||
+		if l.Reach <= 0 || l.X+l.Reach < x0 || l.Y+l.Reach < y0 || l.X-l.Reach > x0+side ||
 			l.Y-l.Reach > y0+side || len(g.Lamps) == GridLamps {
 			continue
 		}

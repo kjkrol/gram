@@ -2,7 +2,6 @@ package compose
 
 import (
 	"image"
-	"math"
 	"slices"
 
 	"github.com/kjkrol/aabbworld/geom"
@@ -24,14 +23,11 @@ type lighting struct {
 	index  int32 // the composer's Direct it draws as
 	now    *light.Lights
 	beam   light.Beam
-	near   []light.Lamp   // the lamps casting shadows: the nearest the camera
+	near   []light.Lamp   // the lamps casting shadows before the camera
 	lamps  []*lightsImage // the lamps and shelters laid of late, the last used first
 	grid   *light.Grid    // the frame's
-	burn   []light.Lamp   // the lamps as they burn in the frame's light: those AtDusk by the sky
-	at     [2]float32     // the camera's viewpoint
-	eye    [3]float32
-	eyed   bool
-	right  [2]float32 // the camera's way across, whose side a silhouette is seen from
+	burn   []light.Lamp   // the camera's lamps as they burn in the frame's light
+	right  [2]float32     // the camera's way across, whose side a silhouette is seen from
 
 	up light.Illumination // the distant light's on a surface facing up
 
@@ -69,7 +65,7 @@ func (l *lighting) begin(f *Frame, cam camera.Camera, p part) {
 		sky := l.beam.Shaded(0, 0, 1, 0)
 		l.up.Direct = 1 - (sky[0]+sky[1]+sky[2])/sum
 	}
-	l.burning()
+	l.burning(cam)
 	l.look(cam)
 	l.lamp(f, cam)
 	if p != overPart {
@@ -77,15 +73,9 @@ func (l *lighting) begin(f *Frame, cam camera.Camera, p part) {
 	}
 }
 
-// look takes the camera's eye, its way across and the lamps nearest it, wgsl.Lamps at most
+// look takes the camera's way across
 func (l *lighting) look(cam camera.Camera) {
-	l.eyed, l.right = false, [2]float32{1, 0}
-	if e, ok := cam.(camera.Eyed); ok {
-		var x, y, z float32
-		if x, y, z, l.eyed = e.Eye(); l.eyed {
-			l.eye = [3]float32{x, y, z}
-		}
-	}
+	l.right = [2]float32{1, 0}
 	if r, ok := cam.(camera.Rays); ok {
 		if field, ok := r.Rays(); ok {
 			right := field.DX
@@ -95,19 +85,13 @@ func (l *lighting) look(cam camera.Camera) {
 			l.right = [2]float32{right[0], right[1]}
 		}
 	}
-	x, y, ok := camera.Viewpoint(cam)
-	if !ok {
-		b := cam.Bounds()
-		x, y = (b.TopLeft.X+b.BottomRight.X)/2, (b.TopLeft.Y+b.BottomRight.Y)/2
-	}
-	l.at = [2]float32{x, y}
-	l.nearest()
 }
 
-// burning takes the lamps as they burn in the frame's light: one AtDusk as dim as the sky's
-// light leaves it, none of it by day
-func (l *lighting) burning() {
-	l.burn = l.burn[:0]
+// burning takes the lamps picked for cam as they burn in the frame's light, every lamp where
+// none were, and of them those casting shadows: one AtDusk as dim as the sky's light leaves it,
+// none of it by day
+func (l *lighting) burning(cam camera.Camera) {
+	l.burn, l.near = l.burn[:0], l.near[:0]
 	sun := l.now.Sun
 	sky := sun.AmbientColor
 	if sky == (light.Light{}) {
@@ -115,46 +99,44 @@ func (l *lighting) burning() {
 	}
 	dusk := light.Shelter{}.Burns(light.Light{sun.Ambient * sky[0], sun.Ambient * sky[1],
 		sun.Ambient * sky[2]})
-	for _, lamp := range l.now.Lamps {
+	var seen *light.LampsSeen
+	cam = camera.OriginOf(cam)
+	for i := range l.now.Seen {
+		if l.now.Seen[i].Camera == cam {
+			seen = &l.now.Seen[i]
+		}
+	}
+	burn := func(lamp light.Lamp) (light.Lamp, bool) {
 		if lamp.AtDusk {
 			if dusk <= 0 {
-				continue
+				return lamp, false
 			}
 			lamp.Color = light.Light{lamp.Color[0] * dusk, lamp.Color[1] * dusk,
 				lamp.Color[2] * dusk}
 		}
-		l.burn = append(l.burn, lamp)
+		return lamp, true
 	}
-}
-
-// nearest keeps in near the lamps nearest the camera that cast shadows, as many as the lights
-// say
-func (l *lighting) nearest() {
-	l.near = l.near[:0]
-	n := min(l.now.LampShadows, len(l.burn))
-	if n <= 0 {
+	if seen == nil {
+		for _, lamp := range l.now.Lamps {
+			if lamp, ok := burn(lamp); ok {
+				l.burn = append(l.burn, lamp)
+			}
+		}
 		return
 	}
-	far := func(lamp light.Lamp) float32 {
-		dx, dy := lamp.X-l.at[0], lamp.Y-l.at[1]
-		return dx*dx + dy*dy
-	}
-	for _, lamp := range l.burn {
-		if lamp.Reach <= 0 {
+	casts := seen.Cast
+	for _, i := range seen.Shine {
+		for len(casts) > 0 && casts[0] < i {
+			casts = casts[1:]
+		}
+		lamp, ok := burn(l.now.Lamps[i])
+		if !ok {
 			continue
 		}
-		k := len(l.near)
-		if k < n {
+		l.burn = append(l.burn, lamp)
+		if len(casts) > 0 && casts[0] == i && lamp.Reach > 0 {
 			l.near = append(l.near, lamp)
-		} else if far(lamp) < far(l.near[k-1]) {
-			k--
-		} else {
-			continue
 		}
-		for ; k > 0 && far(lamp) < far(l.near[k-1]); k-- {
-			l.near[k] = l.near[k-1]
-		}
-		l.near[k] = lamp
 	}
 }
 
@@ -320,17 +302,13 @@ func (l *lighting) under(x, y, z float32, s uint16) light.Illumination {
 	return lit
 }
 
-// cast gathers the live shadow of c through the policy: the distant light's, and on level ground
-// the casting lamps' too
+// cast gathers the live shadow of c: the distant light's, and on level ground the casting
+// lamps' too
 func (l *lighting) cast(c *caster) {
-	casting := c.cast
-	if l.now.Policy != nil {
-		casting = l.now.Policy(c.cast, l.distance(c))
-	}
-	if casting == light.Baked || casting == light.NoShadow {
+	if c.cast == light.Baked || c.cast == light.NoShadow {
 		return
 	}
-	shape := casting == light.Silhouette
+	shape := c.cast == light.Silhouette
 	sun, groundAt := l.now.Sun, l.now.GroundAt
 	if u, ok := sun.ShadowOf(c.box, c.alt, c.height, groundAt); ok {
 		if shape {
@@ -341,7 +319,11 @@ func (l *lighting) cast(c *caster) {
 	if groundAt != nil {
 		return
 	}
+	cx, cy := (c.box.TopLeft.X+c.box.BottomRight.X)/2, (c.box.TopLeft.Y+c.box.BottomRight.Y)/2
 	for _, lamp := range l.near {
+		if dx, dy := cx-lamp.X, cy-lamp.Y; dx*dx+dy*dy >= lamp.Reach*lamp.Reach {
+			continue
+		}
 		if u, ok := lamp.ShadowOf(c.box, c.alt, c.height, shape); ok {
 			l.gather(u, c, shape)
 		}
@@ -363,17 +345,6 @@ func (l *lighting) gather(u light.Umbra, c *caster, shape bool) {
 	}
 	l.casts = append(l.casts, u.X, u.Y, u.UX, u.UY, u.Along, u.Wide, u.Fade, u.Veil,
 		u0, v0, u1, v1)
-}
-
-// how far from the eye c's box's middle stands, 0 through a camera without one
-func (l *lighting) distance(c *caster) float32 {
-	if !l.eyed {
-		return 0
-	}
-	dx := (c.box.TopLeft.X+c.box.BottomRight.X)/2 - l.eye[0]
-	dy := (c.box.TopLeft.Y+c.box.BottomRight.Y)/2 - l.eye[1]
-	dz := c.alt - l.eye[2]
-	return float32(math.Sqrt(float64(dx*dx + dy*dy + dz*dz)))
 }
 
 // taken is the shade t takes: all for a zero one, none for Shines
