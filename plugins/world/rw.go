@@ -99,6 +99,9 @@ func (r *Read) ViewFor(cam camera.Camera) *view.View {
 // publishes for a frame culls by them.
 func (r *Read) Views() []*view.View { return r.p.module.views }
 
+// Viewers are the cameras the Views were made for, one a View, in their order.
+func (r *Read) Viewers() []camera.Camera { return r.p.module.viewers }
+
 // InView reports whether some camera's View holds id, as the last tick left them; with no
 // camera, everything is.
 func (r *Read) InView(id uid.UID64) bool {
@@ -461,6 +464,7 @@ func (w *Write) NewView(cam camera.Camera) *view.View {
 		v = view.NewSeen(cam, seenSectors{p.module.sectors})
 	}
 	p.module.views = append(p.module.views, v)
+	p.module.viewers = append(p.module.viewers, cam)
 	p.views[cam] = v
 	return v
 }

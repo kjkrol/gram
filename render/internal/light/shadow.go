@@ -24,7 +24,3 @@ type Shadowing struct {
 	// it stands in the open.
 	Shelter uint16
 }
-
-// ShadowPolicy is how a thing casts its live shadow at distance world units from the eye (0
-// through a camera without one), declared as it says: Patch, Silhouette or NoShadow.
-type ShadowPolicy func(declared Casting, distance float32) Casting

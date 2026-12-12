@@ -18,6 +18,7 @@ import (
 	"github.com/kjkrol/ceremony/plan"
 	"github.com/kjkrol/ceremony/tag"
 	"github.com/kjkrol/goke/v3"
+	"github.com/kjkrol/gram/camera"
 	"github.com/kjkrol/gram/clock"
 	"github.com/kjkrol/gram/entity/kind"
 	ikinds "github.com/kjkrol/gram/plugins/world/internal/kinds"
@@ -50,7 +51,9 @@ type module struct {
 
 	indexer *indexer
 
-	views        []*view.View
+	views []*view.View
+	// the camera each of views was made for
+	viewers      []camera.Camera
 	viewRunnable goke.Runnable
 
 	sectors         *sectors

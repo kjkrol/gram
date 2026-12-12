@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/kjkrol/gram/lod"
+	"github.com/kjkrol/gram/render"
 )
 
 func TestFeature_IsSeenInTheFormItsDeclarationGivesEachSectorsLevel(t *testing.T) {
@@ -48,4 +49,21 @@ func TestFeature_IsSeenInTheFormItsDeclarationGivesEachSectorsLevel(t *testing.T
 		}
 	}()
 	r.p.Feature(lod.Feature{Name: "Houses"})
+}
+
+func TestCast_AShadowIsCastAsTheMostItsLevelLetsSays(t *testing.T) {
+	for _, c := range []struct{ declared, most, want render.Casting }{
+		{render.Silhouette, render.Silhouette, render.Silhouette},
+		{render.Silhouette, render.Patch, render.Patch},
+		{render.Silhouette, render.NoShadow, render.NoShadow},
+		{render.Patch, render.Silhouette, render.Patch},
+		{render.Patch, render.NoShadow, render.NoShadow},
+		{render.Baked, render.NoShadow, render.Baked},
+		{render.NoShadow, render.Silhouette, render.NoShadow},
+	} {
+		if got := cast(render.Shadowing{Cast: c.declared}, c.most).Cast; got != c.want {
+			t.Errorf("declared %v where the most is %v casts %v, want %v", c.declared, c.most,
+				got, c.want)
+		}
+	}
 }

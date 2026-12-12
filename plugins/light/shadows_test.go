@@ -47,10 +47,10 @@ func castKind(w *world.Plugin, name string, cast light.Casting, src ...light.Sou
 	return kind.Named[spot](w.Kinds(), name)
 }
 
-func TestPlugin_PublishesHowTheLampsAndThePolicyCastAndTheReliefUnderThem(t *testing.T) {
+func TestPlugin_PublishesTheLampsAndTheReliefUnderThem(t *testing.T) {
 	w, p, tick := litWorld(
 		t,
-		light.Config{LampShadows: 1},
+		light.Config{LampShadows: true},
 		func(w *world.Plugin, pl *light.Plugin) {
 			torch := castKind(w, "torch", light.NoShadow, light.Source{Strength: 1, Reach: 40})
 			w.Write().Seed(torch.Entry(spot{490, 500}),
@@ -62,16 +62,13 @@ func TestPlugin_PublishesHowTheLampsAndThePolicyCastAndTheReliefUnderThem(t *tes
 	tick()
 	lit := lightsOf(w, p)
 	if lit.Sun.Strength != 1 || len(lit.Lamps) != 1 || lit.Lamps[0].Z != 10 ||
-		lit.LampShadows != 1 || lit.Policy != nil || lit.GroundAt != nil {
-		t.Fatalf("published the sun %v strong, the lamps %v, %d casting, a policy %v, a relief "+
-			"%v; want the sun, the torch 10 up casting, as declared, on level ground",
-			lit.Sun.Strength, lit.Lamps, lit.LampShadows, lit.Policy != nil, lit.GroundAt != nil)
+		lit.GroundAt != nil {
+		t.Fatalf("published the sun %v strong, the lamps %v, a relief %v; want the sun, the "+
+			"torch 10 up, on level ground", lit.Sun.Strength, lit.Lamps, lit.GroundAt != nil)
 	}
-	p.WithShadowPolicy(func(light.Casting, float32) light.Casting { return light.NoShadow })
 	p.OverRelief(level{})
-	if lit := lightsOf(w, p); lit.Policy == nil || lit.GroundAt == nil {
-		t.Errorf("a policy %v, a relief %v published; want both", lit.Policy != nil,
-			lit.GroundAt != nil)
+	if lit := lightsOf(w, p); lit.GroundAt == nil {
+		t.Error("no relief published under the shadows")
 	}
 }
 

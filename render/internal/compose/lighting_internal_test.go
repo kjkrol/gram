@@ -24,11 +24,16 @@ func casters() items {
 	})
 }
 
-// the casts a frame from above lit by lt lays, and whether each has a sprite's shape
+// the casts a frame from above lit by lt lays, its lamps picked for the frame's camera, and
+// whether each has a sprite's shape
 func castsOf(lt *light.Lights, sources ...Source) ([]light.Umbra, []bool) {
 	c := NewComposer(sources...)
 	c.Light(func() *light.Lights { return lt })
-	c.DrawWorld(nil, topDown())
+	cam := topDown()
+	for i := range lt.Seen {
+		lt.Seen[i].Camera = cam
+	}
+	c.DrawWorld(nil, cam)
 	var casts []light.Umbra
 	var shaped []bool
 	for k := 0; k+castFloats <= len(c.lit.casts); k += castFloats {
@@ -40,7 +45,7 @@ func castsOf(lt *light.Lights, sources ...Source) ([]light.Umbra, []bool) {
 	return casts, shaped
 }
 
-func TestLighting_CastsWhatTheSourcesSayAsThePolicyTheLampsAndTheReliefSay(t *testing.T) {
+func TestLighting_CastsWhatTheSourcesSayAsTheLampsPickedAndTheReliefSay(t *testing.T) {
 	white := light.Distant{Dir: [3]float32{0, 0, 1}, Ambient: 1}
 	if casts, _ := castsOf(&light.Lights{Sun: white}, casters()); len(casts) != 0 {
 		t.Errorf("without a sun %d shadows are cast, want none", len(casts))
@@ -51,30 +56,24 @@ func TestLighting_CastsWhatTheSourcesSayAsThePolicyTheLampsAndTheReliefSay(t *te
 		t.Fatalf("the sun casts %v, shaped %v; want the walker's patch and the hero's shape, "+
 			"east of them", casts, shaped)
 	}
-	lt.Policy = func(declared light.Casting, _ float32) light.Casting {
-		if declared == light.Silhouette {
-			return light.Patch
-		}
-		return light.NoShadow
-	}
-	if casts, shaped := castsOf(lt, casters()); len(casts) != 1 || shaped[0] {
-		t.Errorf("under the policy %v are cast, shaped %v; want the hero's patch alone", casts,
-			shaped)
-	}
-	lt.Policy = nil
 	// a torch west of the walker, 10 up, reaching the hero too: their shadows fall east of it
 	lt.Lamps = []light.Lamp{{X: 490, Y: 500, Z: 10, Reach: 40, Color: light.Light{1, 1, 1}}}
-	lt.LampShadows = 1
+	casts, _ = castsOf(lt, casters())
+	if len(casts) != 2 {
+		t.Fatalf("a torch picked for no camera casts %d shadows with the sun's two", len(casts)-2)
+	}
+	lt.Seen = []light.LampsSeen{{Shine: []uint32{0}, Cast: []uint32{0}}}
 	casts, _ = castsOf(lt, casters())
 	if len(casts) != 4 || casts[1].UX != 1 || casts[1].Along <= casts[0].Along {
 		t.Fatalf("with a torch %v are cast, want the sun's two and the torch's two, the walker's "+
 			"east and longer than the sun's", casts)
 	}
-	lt.LampShadows = 0
+	lt.Seen[0].Cast = nil
 	if casts, _ := castsOf(lt, casters()); len(casts) != 2 {
-		t.Errorf("the lamps' shadows off, %d are cast, want the sun's two", len(casts))
+		t.Errorf("the lamp shining alone, %d are cast, want the sun's two", len(casts))
 	}
-	lt.LampShadows, lt.GroundAt = 1, func(x, y float32) float32 { return 0 }
+	lt.Seen[0].Cast = []uint32{0}
+	lt.GroundAt = func(x, y float32) float32 { return 0 }
 	if casts, _ := castsOf(lt, casters()); len(casts) != 2 {
 		t.Errorf("on a relief %d are cast, want the sun's two: the lamps cast on level ground "+
 			"alone", len(casts))
