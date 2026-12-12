@@ -67,7 +67,11 @@ func (w *Write) Patch(tier, col, row int, t *mapfile.Ground) error {
 	if w.p.tiles == nil {
 		return nil
 	}
-	return w.p.tiles.Patch(tier, col, row, t)
+	if err := w.p.tiles.Patch(tier, col, row, t); err != nil {
+		return err
+	}
+	w.p.worldPlugin.Write().GroundChanged(w.p.tiles.TileBox(tier, col, row))
+	return nil
 }
 
 // Grade puts the cell c's corners at corners, in CellOutline's order, the ground round them
