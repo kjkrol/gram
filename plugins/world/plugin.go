@@ -62,6 +62,8 @@ type Plugin struct {
 	// the frame budget's tries at letting the bodies' reach out (BodiesLever), by the clock now
 	bodiesTries bodiesTries
 	now         func() time.Time
+	// what the plugins declared ticked and drawn by the level, in the order declared
+	features []*Feature
 }
 
 var _ plugin.Plugin = (*Plugin)(nil)

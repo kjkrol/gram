@@ -7,7 +7,6 @@ import (
 	"math"
 	"slices"
 
-	"github.com/kjkrol/aabbworld/geom"
 	"github.com/kjkrol/ceremony/cond"
 	"github.com/kjkrol/ceremony/tag"
 	"github.com/kjkrol/goke/v3"
@@ -394,14 +393,15 @@ func (r *far) want(v *view.View, dst []farWant) []farWant {
 	if least == 0 {
 		least = 0.25
 	}
-	v.Sectors(func(i int, _ geom.AABB, level lod.Level) {
+	r.p.shown.Seen(v, func(at world.Showing) {
+		i, level := at.Sector, at.Level
 		if i >= len(r.parts) || len(r.parts[i]) == 0 {
 			return
 		}
 		parts := r.parts[i]
 		w := farWant{sector: i, share: 1, grow: 1, scale: v.Scale(i), level: level}
 		switch {
-		case level < lod.Strategic:
+		case at.Form == standingForm:
 			// the entities' but where the parts are not unfolded yet
 			for k, pt := range parts {
 				if !read.Unfolded(pt.whole, i) {
@@ -411,7 +411,7 @@ func (r *far) want(v *view.View, dst []farWant) []farWant {
 			if w.parts == 0 || len(parts) > 64 {
 				return
 			}
-		case level == lod.L5 && from > 0 && w.scale < from:
+		case at.Form == thinnedForm && from > 0 && w.scale < from:
 			// worked out anew only as the scale it is seen at moves: every sector, every publish
 			t := &r.thin[i]
 			if t.scale != w.scale || t.from != from {
@@ -626,3 +626,11 @@ func seeing(cam camera.Camera) bool {
 	_, rays := cam.(camera.Rays)
 	return rays
 }
+
+// the forms a sector's trees are drawn in by its level: standing as entities, the far trees
+// drawn where a part is not unfolded yet; the far trees, every one; the far trees thinned
+const (
+	standingForm = 1 + iota
+	farForm
+	thinnedForm
+)

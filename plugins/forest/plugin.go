@@ -2,13 +2,15 @@ package forest
 
 import (
 	"fmt"
-	"github.com/kjkrol/aabbworld/geom"
 	"time"
+
+	"github.com/kjkrol/aabbworld/geom"
 
 	"github.com/kjkrol/ceremony/act"
 	"github.com/kjkrol/ceremony/cond"
 	"github.com/kjkrol/goke/v3"
 	"github.com/kjkrol/gram/control"
+	"github.com/kjkrol/gram/lod"
 	"github.com/kjkrol/gram/plugin"
 	"github.com/kjkrol/gram/plugins/atmosphere/air"
 	"github.com/kjkrol/gram/plugins/board"
@@ -32,7 +34,9 @@ type Plugin struct {
 	stands      Stands
 	far         Far
 	farTrees    *far
-	module      *module
+	// its trees as the level shows them
+	shown  *world.Feature
+	module *module
 	// the square round a tree's place asked of the board's outlines
 	reach  outline.Outline
 	sky    Sky
@@ -76,6 +80,11 @@ func NewPluginWith(w *world.Plugin, brd *board.Plugin, cfg Config) *Plugin {
 			cfg.Far.From, cfg.Far.Least))
 	}
 	p := &Plugin{worldPlugin: w, board: brd, far: cfg.Far}
+	p.shown = w.Feature(lod.Feature{
+		Name: "Trees",
+		Shows: lod.Shown(lod.UpTo(lod.L3, standingForm), lod.UpTo(lod.L4, farForm),
+			lod.UpTo(lod.L5, thinnedForm)),
+	})
 	p.types.p, p.stands.p = p, p
 	p.Self = world.NewSelf(w, p)
 	p.farTrees = newFar(p)

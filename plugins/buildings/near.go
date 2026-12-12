@@ -5,7 +5,7 @@ import (
 
 	"github.com/kjkrol/aabbworld/geom"
 	"github.com/kjkrol/gram/camera"
-	"github.com/kjkrol/gram/lod"
+	"github.com/kjkrol/gram/plugins/world"
 	"github.com/kjkrol/gram/render"
 )
 
@@ -62,9 +62,10 @@ func (n *near) Compose(f *render.Frame, cam camera.Camera) {
 				parts: parts, inner: st.inner[k], sector: k})
 		}
 	} else {
-		view.Sectors(func(i int, box geom.AABB, level lod.Level) {
-			if parts := st.fine[i]; level < lod.Strategic && parts.Count > 0 {
-				n.sectors = append(n.sectors, seen{box: box, low: st.spans[i][0],
+		s.p.shown.Seen(view, func(at world.Showing) {
+			i := at.Sector
+			if parts := st.fine[i]; at.Form == wholeForm && parts.Count > 0 {
+				n.sectors = append(n.sectors, seen{box: at.Box, low: st.spans[i][0],
 					top: st.spans[i][1], parts: parts, inner: st.inner[i], sector: i})
 			}
 		})
