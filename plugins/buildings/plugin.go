@@ -2,16 +2,16 @@ package buildings
 
 import (
 	"fmt"
-
-	"github.com/kjkrol/aabbworld/geom"
 	"time"
 
+	"github.com/kjkrol/aabbworld/geom"
 	"github.com/kjkrol/ceremony/act"
 	"github.com/kjkrol/ceremony/command"
 	"github.com/kjkrol/ceremony/cond"
 	"github.com/kjkrol/goke/v3"
 	"github.com/kjkrol/gram/control"
 	"github.com/kjkrol/gram/entity/kind"
+	"github.com/kjkrol/gram/lod"
 	"github.com/kjkrol/gram/plugin"
 	"github.com/kjkrol/gram/plugins/atmosphere/air"
 	"github.com/kjkrol/gram/plugins/board"
@@ -52,10 +52,12 @@ type Plugin struct {
 	grain *render.Image
 	// the kind of the outlines its buildings lie by
 	outlineKind outline.Kind
-	near        *near
-	read        Read
-	write       Write
-	cage        cage
+	// its buildings as the level shows them
+	shown *world.Feature
+	near  *near
+	read  Read
+	write Write
+	cage  cage
 
 	raises       command.Queue[Raise]
 	opened       command.Queue[OpenRooms]
@@ -114,6 +116,10 @@ func NewPlugin(w *world.Plugin, brd *board.Plugin) *Plugin {
 	p.cage.stale = true
 	w.Write().Outlines().Kind(Outline)
 	p.outlineKind = w.Write().Outlines().Named(Outline)
+	p.shown = w.Feature(lod.Feature{
+		Name:  "Buildings",
+		Shows: lod.Shown(lod.UpTo(lod.L3, wholeForm), lod.UpTo(lod.L5, bodyForm)),
+	})
 	w.Write().Outlines().SocketKind(Door)
 	w.Write().Outlines().Bars(Door, Outline)
 	p.solids = &solids{p: p}

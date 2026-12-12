@@ -67,6 +67,12 @@ func (v *View) Sectors(each func(i int, box geom.AABB, level lod.Level)) {
 // lod.Omitted where the View does not see it.
 func (v *View) Unshifted(i int) lod.Level { return v.unshifted[i] }
 
+// Seen is how many sectors the View holds the level of: the grid's, none in a world of none.
+func (v *View) Seen() int { return len(v.levels) }
+
+// LevelOf is the level of the sector i, Omitted where the View does not see it.
+func (v *View) LevelOf(i int) lod.Level { return v.levels[i] }
+
 // Scale is how many shown pixels a world unit spans at the sector i through the camera, the
 // number its level was found from before the frame budget's shift; 0 where the View does not
 // see it.

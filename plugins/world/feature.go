@@ -55,13 +55,15 @@ func (f *Feature) Seen(v *view.View, each func(Showing)) {
 	if v == nil || v.Grid() == nil {
 		return
 	}
-	ladder := v.Grid().Ladder()
-	v.Sectors(func(i int, box geom.AABB, level lod.Level) {
+	grid := v.Grid()
+	ladder := grid.Ladder()
+	for i := range v.Seen() {
+		level := v.LevelOf(i)
 		if form := f.decl.Shows[level]; form != 0 {
-			each(Showing{Sector: i, Box: box, Level: level, Form: form,
+			each(Showing{Sector: i, Box: grid.Box(i), Level: level, Form: form,
 				Share: ladder.Share(level, v.Scale(i))})
 		}
-	})
+	}
 }
 
 // report tells how many sectors v shows each feature drawn in, a number a form

@@ -8,9 +8,9 @@ import (
 	"github.com/kjkrol/aabbworld/geom"
 	"github.com/kjkrol/gram/camera"
 	"github.com/kjkrol/gram/internal/f32"
-	"github.com/kjkrol/gram/lod"
 	"github.com/kjkrol/gram/plugin"
 	"github.com/kjkrol/gram/plugins/board/cell"
+	"github.com/kjkrol/gram/plugins/world"
 	"github.com/kjkrol/gram/render"
 	"github.com/kjkrol/uid"
 )
@@ -533,9 +533,10 @@ func (r *solids) Compose(f *render.Frame, cam camera.Camera) {
 	if view == nil || view.Grid() == nil {
 		return
 	}
-	view.Sectors(func(i int, box geom.AABB, level lod.Level) {
-		if parts := st.coarse[i]; level >= lod.Strategic && parts.Count > 0 {
-			r.sectors = append(r.sectors, seen{box: box, low: st.spans[i][0],
+	r.p.shown.Seen(view, func(at world.Showing) {
+		i := at.Sector
+		if parts := st.coarse[i]; at.Form == bodyForm && parts.Count > 0 {
+			r.sectors = append(r.sectors, seen{box: at.Box, low: st.spans[i][0],
 				top: st.spans[i][1], parts: parts, far: true})
 		}
 	})
@@ -659,3 +660,10 @@ func (d *drawer) set(name string, v ...float32) {
 	copy(u, v)
 	d.opts.Uniforms[name] = d.boxed[name]
 }
+
+// the forms a building is drawn in by its sector's level: whole, among the figures, and its
+// body alone, with the ground
+const (
+	wholeForm = 1 + iota
+	bodyForm
+)
