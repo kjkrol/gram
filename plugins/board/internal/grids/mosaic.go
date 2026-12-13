@@ -83,9 +83,10 @@ type tiling struct {
 	storeyAt []uint32
 	storeys  []mapfile.Storey
 	storey   storeyed
-	// the walled cells a walk goes round, and by square of the index those whose boxes meet it,
-	// a square's from wallAt[i] to wallAt[i+1] in wallIn
-	walled []wall
+	// the walled cells a walk goes round, by cell whether it is one, and by square of the index
+	// those whose boxes meet it, a square's from wallAt[i] to wallAt[i+1] in wallIn
+	walls  []wall
+	walled []bool
 	wallAt []uint32
 	wallIn []uint32
 }

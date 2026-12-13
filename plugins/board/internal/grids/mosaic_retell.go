@@ -271,6 +271,11 @@ func (m *Mosaic) Overlaid() bool {
 	return m.t.Load().Overlaid()
 }
 
+// Walled reports whether c is walled round, a building's.
+func (m *Mosaic) Walled(c cell.ID) bool {
+	return m.t.Load().Walled(c)
+}
+
 // Kerb is how much higher c's i-th neighbour stands than c at the stretch the two share,
 // metres, as the level tells it.
 func (m *Mosaic) Kerb(c cell.ID, i int) float32 {

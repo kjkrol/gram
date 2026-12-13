@@ -93,6 +93,9 @@ type Mapped interface {
 	// Overlaid reports whether the roads' cells lie over the ground's own, a level's roads laid
 	// as bands of their own.
 	Overlaid() bool
+	// Walled reports whether c is walled round, a building's: entered across the stretches it
+	// shares with its neighbours alone, and walked round by whoever crosses a cell under it.
+	Walled(c cell.ID) bool
 	// Kerb is how much higher c's i-th neighbour stands than c at the stretch the two share,
 	// metres, as the level tells it.
 	Kerb(c cell.ID, i int) float32

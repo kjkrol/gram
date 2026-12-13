@@ -3,6 +3,7 @@ package grids
 import (
 	"github.com/kjkrol/aabbworld/geom"
 	"github.com/kjkrol/gram/internal/f32"
+	"github.com/kjkrol/gram/plugins/board/cell"
 	"github.com/kjkrol/gram/plugins/board/mapfile"
 )
 
@@ -29,21 +30,24 @@ type wall struct {
 // wallsOf lists the walled cells, convex each, by the squares of the index their boxes grown by
 // wallClear meet
 func (m *tiling) wallsOf(all []*mapfile.Cell) {
+	m.walled = make([]bool, len(all))
 	for _, c := range all {
 		if !c.Walled || len(c.Rings) == 0 {
 			continue
 		}
 		if w, ok := wallOf(c.Rings[0]); ok {
-			m.walled = append(m.walled, w)
+			m.walls = append(m.walls, w)
+			m.walled[c.ID] = true
 		}
 	}
-	if len(m.walled) == 0 {
+	if len(m.walls) == 0 {
+		m.walled = nil
 		return
 	}
 	m.wallAt = make([]uint32, m.cols*m.rows+1)
 	each := func(put func(i, w int)) {
-		for w := range m.walled {
-			x0, y0, x1, y1 := m.squaresOf(m.walled[w].box)
+		for w := range m.walls {
+			x0, y0, x1, y1 := m.squaresOf(m.walls[w].box)
 			for y := y0; y <= y1; y++ {
 				for x := x0; x <= x1; x++ {
 					put(y*m.cols+x, w)
@@ -151,7 +155,7 @@ func (m *tiling) wallsBy(p, q geom.Vec, fn func(w uint32)) {
 		for x := x0; x <= x1; x++ {
 			i := y*m.cols + x
 			for _, w := range m.wallIn[m.wallAt[i]:m.wallAt[i+1]] {
-				b := m.walled[w].box
+				b := m.walls[w].box
 				if b.TopLeft.X <= hi.X && b.BottomRight.X >= lo.X && b.TopLeft.Y <= hi.Y &&
 					b.BottomRight.Y >= lo.Y {
 					fn(w)
@@ -165,12 +169,12 @@ func (m *tiling) wallsBy(p, q geom.Vec, fn func(w uint32)) {
 // round each in its way by its corners, the shorter way, and where q lies on one's outline, at
 // its door, by the place wallClear before it, so the door is come to squarely
 func (m *tiling) round(p, q geom.Vec, dst []geom.Vec) []geom.Vec {
-	if len(m.walled) == 0 {
+	if len(m.walls) == 0 {
 		return dst
 	}
 	before, at := q, false
 	m.wallsBy(q, q, func(i uint32) {
-		w := &m.walled[i]
+		w := &m.walls[i]
 		d, e := w.deep(q)
 		if in, _ := w.deep(p); at || f32.Abs(d) > wallSlack || in > wallSlack {
 			return
@@ -198,7 +202,7 @@ func (m *tiling) skirt(p, q geom.Vec, dst []geom.Vec) []geom.Vec {
 		for k := range legs {
 			a, b := path[k], path[k+1]
 			m.wallsBy(a, b, func(w uint32) {
-				if n < wallsMost && !contains(set[:n], w) && m.walled[w].bars(a, b) {
+				if n < wallsMost && !contains(set[:n], w) && m.walls[w].bars(a, b) {
 					set[n] = w
 					n++
 					grew = true
@@ -237,10 +241,10 @@ func (m *tiling) shortest(p, q geom.Vec, set []uint32, path *[2 + wallsMost*4]ge
 	at[0], at[1] = p, q
 	n := 2
 	for _, s := range set {
-		for _, r := range m.walled[s].round {
+		for _, r := range m.walls[s].round {
 			within := false
 			for _, o := range set {
-				d, _ := m.walled[o].deep(r)
+				d, _ := m.walls[o].deep(r)
 				within = within || d > wallSlack
 			}
 			if !within && n < len(at) {
@@ -274,7 +278,7 @@ func (m *tiling) shortest(p, q geom.Vec, set []uint32, path *[2 + wallsMost*4]ge
 			}
 			barred := false
 			for _, s := range set {
-				barred = barred || m.walled[s].bars(at[best], at[i])
+				barred = barred || m.walls[s].bars(at[best], at[i])
 			}
 			if !barred {
 				far[i], from[i] = d, int8(best)
@@ -296,7 +300,7 @@ func (m *tiling) shortest(p, q geom.Vec, set []uint32, path *[2 + wallsMost*4]ge
 
 // span is how long the way from p to q is, round the walled cells in it
 func (m *tiling) span(p, q geom.Vec) float32 {
-	if len(m.walled) == 0 {
+	if len(m.walls) == 0 {
 		return apart(p, q)
 	}
 	var buf [3 + wallsMost*4]geom.Vec
@@ -307,3 +311,5 @@ func (m *tiling) span(p, q geom.Vec) float32 {
 	}
 	return long + apart(p, q)
 }
+
+func (m *tiling) Walled(c cell.ID) bool { return int(c) < len(m.walled) && m.walled[c] }
