@@ -792,3 +792,41 @@ func TestACrossingOnRoadsLaidAsBandsIsACellOfItsKindBetweenItsRoadsAndItsPavemen
 	}
 	t.Fatal("no bed with a crossing on it")
 }
+
+func TestAFloorLiesUnderWhatStandsOnTheGroundUnderItsLowestBand(t *testing.T) {
+	at := func(x, y float32) geom.Vec { return geom.NewVec(x, y) }
+	on := &site.On{
+		Beds: []site.Bed{{
+			Bands: []site.Band{{Kind: site.Pavement, Lift: 0.12}, {Kind: site.Lane}},
+			Sections: []site.Section{
+				{At: []geom.Vec{at(0, 0), at(2, 0), at(8, 0)}, Height: 10},
+				{At: []geom.Vec{at(0, 20), at(2, 20), at(8, 20)}, Height: 12},
+			},
+		}},
+		Plazas: []site.Plaza{{
+			Outline: []geom.Vec{at(20, 0), at(30, 0), at(30, 10)},
+			Middle:  [][3]geom.Vec{{at(20, 0), at(30, 0), at(30, 10)}},
+			Highs:   [][3]float32{{5, 5, 6}},
+		}},
+	}
+	box := geom.NewAABB(at(-10, -10), at(40, 40))
+	floor := floored(on, box)
+	if len(floor) != 3*9 {
+		t.Fatalf("the floor has %d triangles, want two under the bed and the square's one",
+			len(floor)/9)
+	}
+	for v := range len(floor) / 3 {
+		x, y, z := floor[3*v], floor[3*v+1], floor[3*v+2]
+		want := 10 + y/10 - onUnder
+		if x >= 20 {
+			want = 5 + y/10 - onUnder
+		}
+		if (x != 0 && x != 8 && x < 20) || f32.Abs(z-want) > 1e-4 {
+			t.Errorf("a corner of the floor at %g, %g stands %g high, want %g at a side", x, y,
+				z, want)
+		}
+	}
+	if far := floored(on, geom.NewAABB(at(100, 100), at(200, 200))); len(far) != 0 {
+		t.Errorf("a box nothing stands in is floored with %d triangles", len(far)/9)
+	}
+}
