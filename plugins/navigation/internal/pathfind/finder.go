@@ -265,13 +265,20 @@ func (p *Finder) estimate(a, b cell.ID) float64 {
 
 // entryOf is where a placed search came into from's cell, reached from prev: the start's place
 // at its start, where the walk across prev's cell leaves it into from's where prev was crossed
-// too, else from's middle; kept for the steps on from from's
+// too, the head of prev's storey where it came off one, else from's middle; kept for the steps
+// on from from's
 func (p *Finder) entryOf(from, prev node, rf *read) geom.Vec {
 	rf.entry = p.grid.CellCenter(from.c)
 	if from == prev {
 		rf.entry = p.placing.start
-	} else if rp := p.at(prev.c); prev.level == ground && rp.has&hasEntry != 0 &&
-		!p.storeyed(rp) {
+	} else if prev.level != ground {
+		// off a storey at its head
+		if i, ok := grid.Way(p.grid, prev.c, from.c); ok {
+			if head, _, ok := p.mapped.StoreyHead(prev.c, prev.level, i, ground); ok {
+				rf.entry = head
+			}
+		}
+	} else if rp := p.at(prev.c); rp.has&hasEntry != 0 && !p.storeyed(rp) {
 		for i := range p.grid.Degree(prev.c) {
 			if n, ok := p.grid.Toward(prev.c, i); ok && n == from.c {
 				rf.entry = p.mapped.Leaves(prev.c, rp.entry, i)
@@ -748,7 +755,7 @@ func (p *Finder) leveledFrom(from, prev node,
 	rf := p.at(from.c)
 	// on a map's own cells a placed search prices a cell of the ground with no storey as it is
 	// crossed from where it was come into; every other step from middle to middle, a crossed
-	// cell to its middle before it
+	// cell to its middle before it, or to the head of the storey the step climbs
 	crossed := p.placing.on && from.level == ground && !p.storeyed(rf)
 	var at geom.Vec
 	if crossed {
@@ -781,12 +788,22 @@ func (p *Finder) leveledFrom(from, prev node,
 			}
 			cost, ok := p.step(from, rf, rn, level, c, cut)
 			switch {
-			case !ok || !crossed:
+			case !ok:
+			case p.placing.on && from.level != ground && level == ground && !p.storeyed(rn):
+				cost = p.alighted(from, rf, i, cost)
+			case !crossed:
 			case level == ground && !p.storeyed(rn):
 				cost, ok = p.crossing(from.c, ground, at, i, n, geom.Vec{})
 			default:
+				// by the storey's head where the step climbs one there, else by the middle
+				place := p.grid.CellCenter(from.c)
+				if head, run, led := p.mapped.StoreyHead(from.c, ground, i, level); led {
+					if l, _, _, _ := p.mapped.StoreyLeg(from.c, ground, i, level); l > run {
+						place, cost = head, cost*float64((l-run)/l)
+					}
+				}
 				var to float64
-				to, ok = p.crossing(from.c, ground, at, -1, n, p.grid.CellCenter(from.c))
+				to, ok = p.crossing(from.c, ground, at, -1, n, place)
 				cost += to
 			}
 			if ok {
@@ -795,6 +812,27 @@ func (p *Finder) leveledFrom(from, prev node,
 		}
 	}
 	return buf
+}
+
+// alighted is what the step off from's storey onto the ground of its i-th neighbour, a cell a
+// placed search crosses from where it is come into, costs, cost its price from middle to
+// middle: the storey's way alone as far as its head, the ground from there the crossing's
+func (p *Finder) alighted(from node, rf *read, i int, cost float64) float64 {
+	_, run, led := p.mapped.StoreyHead(from.c, from.level, i, ground)
+	l, _, _, ok := p.mapped.StoreyLeg(from.c, from.level, i, ground)
+	if !led || !ok || l <= run {
+		return cost
+	}
+	k := p.stepAt(rf, from.level)
+	if !p.sloped || k.graded {
+		return float64(l-run) * k.rate
+	}
+	share := p.pacing.Flat(from.c, p.kindOn(rf, from.level, false), cell.Level(from.level),
+		p.domain)
+	if share <= 0 {
+		return cost
+	}
+	return float64(l-run) / share
 }
 
 // storeyed reports whether r's cell has a storey making a level of it beside its ground
