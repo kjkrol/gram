@@ -3,15 +3,18 @@ package site
 import (
 	"math"
 
+	"github.com/kjkrol/gram/internal/f32"
 	roads "github.com/kjkrol/gram/plugins/roads/site"
 )
 
 // A crossing on a bed, metres: how far over its carriageway what stands past a kerb is lowered
-// to along it, and how far along the bed either side of it that comes down from its own
-// height.
+// to along it, how far along the bed either side of it that comes down from its own height,
+// and how wide a stripe of it is and from one stripe's edge to the next's.
 const (
-	zebraKerb = 0.02
-	zebraRamp = 1.0
+	zebraKerb   = 0.02
+	zebraRamp   = 1.0
+	stripeWide  = 0.5
+	stripeEvery = 1.0
 )
 
 // Zebra is a pedestrian crossing on a bed: the network's crossing it is, and the first and the
@@ -120,4 +123,41 @@ func (b *Bed) Walked(i, j int) bool {
 		}
 	}
 	return true
+}
+
+// Carriageway is the bed's first lane and its last, counted across; -1 where it has none.
+func (b *Bed) Carriageway() (first, last int) {
+	first, last = -1, -1
+	for j, band := range b.Bands {
+		if band.Kind == Lane {
+			if first < 0 {
+				first = j
+			}
+			last = j
+		}
+	}
+	return first, last
+}
+
+// Stripes are a zebra's stripes: how far across the carriageway from its first lane's edge
+// each begins and ends, as many as it holds where the zebra begins, amid it.
+func (b *Bed) Stripes(z Zebra) [][2]float32 {
+	c0, c1 := b.Carriageway()
+	if c0 < 0 {
+		return nil
+	}
+	at := b.Sections[z.From].At
+	d := at[c1+1].Sub(at[c0])
+	w := f32.Hypot(d.X, d.Y)
+	if w < stripeWide {
+		return nil
+	}
+	count := int((w-stripeWide)/stripeEvery) + 1
+	in := (w - float32(count-1)*stripeEvery - stripeWide) / 2
+	out := make([][2]float32, count)
+	for k := range out {
+		lo := in + float32(k)*stripeEvery
+		out[k] = [2]float32{lo, lo + stripeWide}
+	}
+	return out
 }

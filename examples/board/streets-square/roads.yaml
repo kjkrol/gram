@@ -1,10 +1,16 @@
-# The level's roads, metres: what lies across each kind, then each road's line. Lines sharing a
-# point meet there.
+# The level's roads, metres: what lies across each kind, then each road's line, then the
+# outlines of its squares and car parks. Lines sharing a point meet there.
 corner: 6
 sections:
   residential: {lanes: 2, lane: 3, walk: 2, kerb: 0.15}
   tertiary: {lanes: 2, lane: 3.25, verge: 1}
   track: {lanes: 1, lane: 3}
+  # a pavement of its own, a street to walk and the squares, the car parks, and a crossing, so
+  # wide along its road
+  footway: {lane: 2}
+  pedestrian: {lanes: 1, lane: 5}
+  parking: {}
+  crossing: {lanes: 1, lane: 4}
 roads:
   # the street from the west to the roundabout, crossing the avenue
   - highway: residential
@@ -25,7 +31,24 @@ roads:
     path: [[380, 188], [380, 260], [380, 300]]
   # a road bending from the avenue to the roundabout's northern road
   - highway: tertiary
-    path: [[160, 60], [220, 48], [290, 66], [345, 104], [380, 120]]
+    path: [[160, 60], [220, 48], [255, 57], [290, 66], [345, 104], [380, 120]]
   # a track from the avenue round the wood to the roundabout's southern road
   - highway: track
     path: [[160, 250], [230, 272], [300, 256], [380, 260]]
+  # a street to walk from the square north to the bending road
+  - highway: pedestrian
+    path: [[255, 125], [255, 57]]
+  # a footway from the avenue's pavement across the green to the square
+  - highway: footway
+    tags: {footway: sidewalk}
+    path: [[165, 95], [205, 108], [240, 125]]
+  # a crossing over the street between the square and the car park
+  - highway: footway
+    tags: {footway: crossing}
+    path: [[236, 163], [236, 177]]
+squares:
+  # beside the street's northern pavement
+  - [[230, 125], [290, 125], [290, 165], [230, 165]]
+parks:
+  # beside its southern one
+  - [[180, 175], [228, 175], [228, 205], [180, 205]]

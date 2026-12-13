@@ -44,8 +44,8 @@ type Config struct {
 	Kinds   []string
 	// Table, over a board of squares or hexes, has roads laid as lines of their own, a network
 	// drawn as bands over the tiles: what lies across each kind of road, by its name. Roads are
-	// the level's own, lines in metres tagged highway; Cells the board's kind of cell each kind
-	// of road is walked as.
+	// the level's own, lines in metres tagged highway and the areas of its squares and car
+	// parks; Cells the board's kind of cell each section is walked as.
 	Table site.Table
 	Roads []mapfile.Feature
 	Cells map[string]string
@@ -196,6 +196,7 @@ func (p *Plugin) latticed() (*network, *lattice) {
 	if t.Size == (geom.Vec{}) {
 		t.Size = size
 	}
+	t.Banded = true
 	for name := range t.Sections {
 		if _, ok := p.cfg.Cells[name]; !ok {
 			panic(fmt.Sprintf("roads: no kind of cell named for the road %q (Config.Cells)", name))

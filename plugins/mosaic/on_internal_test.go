@@ -779,7 +779,7 @@ func TestACrossingOnRoadsLaidAsBandsIsACellOfItsKindBetweenItsRoadsAndItsPavemen
 			if min(p[0], q[0]) < min(from, to)-0.01 || max(p[0], q[0]) > max(from, to)+0.01 {
 				return
 			}
-			if wide := f32.Abs(s[1] - p[1]); f32.Abs(wide-stripeWide) > 0.01 {
+			if wide := f32.Abs(s[1] - p[1]); f32.Abs(wide-0.5) > 0.01 {
 				t.Fatalf("a line %g m wide between the crossing's lines", wide)
 			}
 			stripes++

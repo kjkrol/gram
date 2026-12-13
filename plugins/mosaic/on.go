@@ -64,17 +64,14 @@ type onMesh struct {
 
 // A road's lines, metres: how wide one is and how far over its carriageway it lies, how long
 // a dash is and from one dash's start to the next's, how far in from the carriageway's edge
-// an edge line runs, the narrowest carriageway that has edge lines, and how wide a crossing's
-// stripe is and from one stripe's edge to the next's.
+// an edge line runs, and the narrowest carriageway that has edge lines.
 const (
-	paintWide   float32 = 0.15
-	paintOver   float32 = 0.02
-	paintDash           = 3.0
-	paintEvery          = 9.0
-	paintIn     float32 = 0.3
-	paintEdged  float32 = 5.5
-	stripeWide  float32 = 0.5
-	stripeEvery float32 = 1.0
+	paintWide  float32 = 0.15
+	paintOver  float32 = 0.02
+	paintDash          = 3.0
+	paintEvery         = 9.0
+	paintIn    float32 = 0.3
+	paintEdged float32 = 5.5
 )
 
 // paintLines paints the lines on a bed's lanes, each piece of one handed to band: one unbroken
@@ -82,15 +79,7 @@ const (
 // unbroken inside either edge of a carriageway wide enough; a track has none. A crossing has
 // its stripes across the carriageway in their place.
 func paintLines(b *site.Bed, band func(k Kind, a, b, c, d corner3)) {
-	c0, c1 := -1, -1
-	for j, band := range b.Bands {
-		if band.Kind == site.Lane {
-			if c0 < 0 {
-				c0 = j
-			}
-			c1 = j
-		}
-	}
+	c0, c1 := b.Carriageway()
 	if c0 < 0 || len(b.Sections) < 2 {
 		return
 	}
@@ -154,24 +143,15 @@ func paintLines(b *site.Bed, band func(k Kind, a, b, c, d corner3)) {
 		line(c1+1, -paintIn, false)
 	}
 	for _, z := range b.Zebras {
-		// as many stripes as the carriageway holds where the crossing begins, amid it
-		d := b.Sections[z.From].At[c1+1].Sub(b.Sections[z.From].At[c0])
-		w := f32.Hypot(d.X, d.Y)
-		count := int((w-stripeWide)/stripeEvery) + 1
-		if w < stripeWide {
-			continue
-		}
-		in := (w - float32(count-1)*stripeEvery - stripeWide) / 2
+		stripes := b.Stripes(z)
 		for i := z.From + 1; i <= z.To; i++ {
 			a, c := &b.Sections[i-1], &b.Sections[i]
 			ha, hc := a.Height+paintOver, c.Height+paintOver
-			for k := range count {
-				lo := in + float32(k)*stripeEvery
-				hi := lo + stripeWide
-				band(Crossing, cornerAt(a.At[c0].Add(mul(across[i-1], lo)), ha),
-					cornerAt(c.At[c0].Add(mul(across[i], lo)), hc),
-					cornerAt(c.At[c0].Add(mul(across[i], hi)), hc),
-					cornerAt(a.At[c0].Add(mul(across[i-1], hi)), ha))
+			for _, s := range stripes {
+				band(Crossing, cornerAt(a.At[c0].Add(mul(across[i-1], s[0])), ha),
+					cornerAt(c.At[c0].Add(mul(across[i], s[0])), hc),
+					cornerAt(c.At[c0].Add(mul(across[i], s[1])), hc),
+					cornerAt(a.At[c0].Add(mul(across[i-1], s[1])), ha))
 			}
 		}
 	}
