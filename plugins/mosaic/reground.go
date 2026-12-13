@@ -160,6 +160,26 @@ func (r *Regrounding) Cells(m Map, n *roads.Network) ([]mapfile.Cell, error) {
 	return out, nil
 }
 
+// Storeys are the storeys of cells, a level's laid anew over m's roads ([Regrounding.Cells]),
+// as KeepStoreys would write them: each connected piece of the roads off the ground within a
+// cell. m is as Retold tells it, n its roads.
+func (r *Regrounding) Storeys(m Map, n *roads.Network, cells []mapfile.Cell) (
+	[]mapfile.Storey, error) {
+	m = m.filled().held(n)
+	rank := r.b.Ranks
+	if rank == nil {
+		rank = LineRank
+	}
+	all := make([]*mapfile.Cell, len(cells))
+	for i := range cells {
+		all[i] = &cells[i]
+	}
+	st := storeying{m: m, n: n, cells: all, rank: rank,
+		told:     &Storeyed{Told: map[string]int{}, Worst: map[string][]Worst{}},
+		measured: map[string][]float32{}}
+	return mapfile.StoreysAsKept(st.lay())
+}
+
 // groundCells are the ground's own cells a level's tiles keep, by their numbers, which come
 // before the roads': each with its neighbours of the ground's own alone
 func groundCells(l *mapfile.File) ([]mapfile.Cell, error) {

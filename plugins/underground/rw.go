@@ -74,27 +74,29 @@ func (p *Plugin) storeys(t Type) error {
 	if pieces == nil {
 		return errors.New("underground: storeys of a board of no map's own cells")
 	}
-	pieces = slices.DeleteFunc(pieces, func(s board.StoreyPiece) bool { return !s.Under })
-	slices.SortStableFunc(pieces, func(a, b board.StoreyPiece) int {
-		return int(a.Complex) - int(b.Complex)
-	})
-	for k := 0; k < len(pieces); {
-		n := k + 1
-		for n < len(pieces) && pieces[n].Complex == pieces[k].Complex {
-			n++
-		}
-		lo, hi, floor := pieces[k].Box.TopLeft, pieces[k].Box.BottomRight, f32.Inf(1)
-		parts := make([]kind.Entry, 0, n-k)
-		for _, s := range pieces[k:n] {
-			lo = geom.NewVec(min(lo.X, s.Box.TopLeft.X), min(lo.Y, s.Box.TopLeft.Y))
-			hi = geom.NewVec(max(hi.X, s.Box.BottomRight.X), max(hi.Y, s.Box.BottomRight.Y))
-			floor = min(floor, s.Top)
-			parts = append(parts, t.bore.Entry(boreRow{At: s.Cell, Links: s.Links,
-				Height: s.Height, Storey: s.Storey, Width: s.Width}))
-		}
-		whole := wholeRow{At: lo, Size: hi.Sub(lo), Floor: floor}
-		p.worldPlugin.Write().SeedWhole(t.whole.Entry(whole), parts...)
-		k = n
+	p.Res.Storeys = t.name
+	for _, complex := range board.Complexes(tubed(pieces)) {
+		whole, parts := complexOf(t, complex)
+		p.worldPlugin.Write().SeedWhole(whole, parts...)
 	}
 	return nil
+}
+
+// tubed are the pieces of the storeys that are tubes: their ways run more under the ground
+func tubed(pieces []board.StoreyPiece) []board.StoreyPiece {
+	return slices.DeleteFunc(pieces, func(s board.StoreyPiece) bool { return !s.Under })
+}
+
+// complexOf is a complex of a map's tubes as a whole of t and its pieces
+func complexOf(t Type, complex []board.StoreyPiece) (kind.Entry, []kind.Entry) {
+	lo, hi, floor := complex[0].Box.TopLeft, complex[0].Box.BottomRight, f32.Inf(1)
+	parts := make([]kind.Entry, 0, len(complex))
+	for _, s := range complex {
+		lo = geom.NewVec(min(lo.X, s.Box.TopLeft.X), min(lo.Y, s.Box.TopLeft.Y))
+		hi = geom.NewVec(max(hi.X, s.Box.BottomRight.X), max(hi.Y, s.Box.BottomRight.Y))
+		floor = min(floor, s.Top)
+		parts = append(parts, t.bore.Entry(boreRow{At: s.Cell, Links: s.Links,
+			Height: s.Height, Storey: s.Storey, Width: s.Width}))
+	}
+	return t.whole.Entry(wholeRow{At: lo, Size: hi.Sub(lo), Floor: floor}), parts
 }

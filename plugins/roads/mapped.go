@@ -50,7 +50,7 @@ type mapped struct {
 	adopting   bool
 	// lays the cells of the level's roads anew on the board, and how many of the edits the
 	// cells it holds are of, laid one edit after another so a load lays them as the game did
-	retell func([]mapfile.Cell) error
+	retell func([]mapfile.Cell, []mapfile.Storey) error
 	celled int
 }
 
@@ -82,7 +82,13 @@ type regrounded struct {
 	err        error
 	projection *projection
 	from       int
-	cells      [][]mapfile.Cell
+	cells      []*celled
+}
+
+// celled is a level's cells laid anew over its roads, with the storeys of those off the ground
+type celled struct {
+	cells   []mapfile.Cell
+	storeys []mapfile.Storey
 }
 
 // newMapped is the roads of a level whose roads lie as bands of their own, nil those of any
@@ -314,25 +320,29 @@ func (d *mapped) regrounded(out chan<- regrounded, bake uint64, features []mapfi
 	out <- r
 }
 
-// cellsOf are the level's cells over m's roads, as m is told, or why not; nil where they are not
-func (d *mapped) cellsOf(m mosaic.Map, err error) []mapfile.Cell {
-	var cells []mapfile.Cell
+// cellsOf are the level's cells over m's roads and their storeys, as m is told, or why not; nil
+// where they are not
+func (d *mapped) cellsOf(m mosaic.Map, err error) *celled {
+	var c celled
 	if err == nil {
-		cells, err = d.baking.Cells(m, m.Roads)
+		c.cells, err = d.baking.Cells(m, m.Roads)
+	}
+	if err == nil {
+		c.storeys, err = d.baking.Storeys(m, m.Roads, c.cells)
 	}
 	if err != nil {
 		log.Printf("roads: the cells of the roads not laid anew: %v", err)
 		return nil
 	}
-	return cells
+	return &c
 }
 
-// tell has the board lay the level's cells anew as cells gives them
-func (d *mapped) tell(cells []mapfile.Cell) {
+// tell has the board lay the level's cells and storeys anew as c gives them
+func (d *mapped) tell(c *celled) {
 	if d.retell == nil {
 		return
 	}
-	if err := d.retell(cells); err != nil {
+	if err := d.retell(c.cells, c.storeys); err != nil {
 		log.Printf("roads: the cells of the roads not laid anew on the board: %v", err)
 	}
 }
