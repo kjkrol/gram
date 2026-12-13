@@ -52,38 +52,41 @@ func (p *Plugin) storeys(t Type) error {
 	if pieces == nil {
 		return errors.New("bridges: storeys of a board of no map's own cells")
 	}
-	pieces = slices.DeleteFunc(pieces, func(s board.StoreyPiece) bool { return s.Under })
-	slices.SortStableFunc(pieces, func(a, b board.StoreyPiece) int {
-		return int(a.Complex) - int(b.Complex)
-	})
-	for k := 0; k < len(pieces); {
-		n := k + 1
-		for n < len(pieces) && pieces[n].Complex == pieces[k].Complex {
-			n++
-		}
-		box := pieces[k].Box
-		var deck float32
-		parts := make([]kind.Entry, 0, n-k)
-		for _, s := range pieces[k:n] {
-			lo := geom.NewVec(min(box.TopLeft.X, s.Box.TopLeft.X),
-				min(box.TopLeft.Y, s.Box.TopLeft.Y))
-			hi := geom.NewVec(max(box.BottomRight.X, s.Box.BottomRight.X),
-				max(box.BottomRight.Y, s.Box.BottomRight.Y))
-			box = geom.NewAABB(lo, hi)
-			deck = max(deck, s.Top)
-			parts = append(parts, t.deck.Entry(deckRow{At: s.Cell, Links: s.Links,
-				Height: s.Height, Dir: s.Dir, Storey: s.Storey, Width: s.Width}))
-		}
-		mid := (box.TopLeft.Y + box.BottomRight.Y) / 2
-		whole := wholeRow{
-			From:   geom.NewVec(box.TopLeft.X, mid),
-			To:     geom.NewVec(box.BottomRight.X, mid),
-			Dir:    geom.NewVec(1, 0),
-			Deck:   deck,
-			Across: box.BottomRight.Y - box.TopLeft.Y,
-		}
-		p.worldPlugin.Write().SeedWhole(t.whole.Entry(whole), parts...)
-		k = n
+	p.Res.Storeys = t.name
+	for _, complex := range board.Complexes(decked(pieces)) {
+		whole, parts := complexOf(t, complex)
+		p.worldPlugin.Write().SeedWhole(whole, parts...)
 	}
 	return nil
+}
+
+// decked are the pieces of the storeys that are decks: their ways run more over the ground
+func decked(pieces []board.StoreyPiece) []board.StoreyPiece {
+	return slices.DeleteFunc(pieces, func(s board.StoreyPiece) bool { return s.Under })
+}
+
+// complexOf is a complex of a map's decks as a whole of t and its pieces
+func complexOf(t Type, complex []board.StoreyPiece) (kind.Entry, []kind.Entry) {
+	box := complex[0].Box
+	var deck float32
+	parts := make([]kind.Entry, 0, len(complex))
+	for _, s := range complex {
+		lo := geom.NewVec(min(box.TopLeft.X, s.Box.TopLeft.X),
+			min(box.TopLeft.Y, s.Box.TopLeft.Y))
+		hi := geom.NewVec(max(box.BottomRight.X, s.Box.BottomRight.X),
+			max(box.BottomRight.Y, s.Box.BottomRight.Y))
+		box = geom.NewAABB(lo, hi)
+		deck = max(deck, s.Top)
+		parts = append(parts, t.deck.Entry(deckRow{At: s.Cell, Links: s.Links,
+			Height: s.Height, Dir: s.Dir, Storey: s.Storey, Width: s.Width}))
+	}
+	mid := (box.TopLeft.Y + box.BottomRight.Y) / 2
+	whole := wholeRow{
+		From:   geom.NewVec(box.TopLeft.X, mid),
+		To:     geom.NewVec(box.BottomRight.X, mid),
+		Dir:    geom.NewVec(1, 0),
+		Deck:   deck,
+		Across: box.BottomRight.Y - box.TopLeft.Y,
+	}
+	return t.whole.Entry(whole), parts
 }

@@ -35,6 +35,8 @@ type Config struct {
 type Resources struct {
 	Orders   []Order
 	Settings Settings
+	// Storeys is the kind of tunnel a map's storeys are laid as, none where a level lays none.
+	Storeys string
 }
 
 // Settings is what the plugin lets the players adjust, saved with the game: whether the courses

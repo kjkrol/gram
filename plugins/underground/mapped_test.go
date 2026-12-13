@@ -2,6 +2,7 @@ package underground_test
 
 import (
 	"math"
+	"slices"
 	"testing"
 	"time"
 
@@ -11,9 +12,11 @@ import (
 	"github.com/kjkrol/gram/plugins/board/grid"
 	"github.com/kjkrol/gram/plugins/board/mapfile"
 	"github.com/kjkrol/gram/plugins/cameras/cameratest"
+	"github.com/kjkrol/gram/plugins/mosaic"
 	"github.com/kjkrol/gram/plugins/underground"
 	"github.com/kjkrol/gram/render"
 	"github.com/kjkrol/gram/render/gputest"
+	"github.com/kjkrol/uid"
 )
 
 // tubeWays are the ways under the ground of g's storeys, their stations' places at their
@@ -342,5 +345,83 @@ func TestCage_KeepsAShallowTubesRoomUnderTheGroundDrawnOverIt(t *testing.T) {
 	}
 	if !found {
 		t.Fatal("no place in the tube where the ground lies low over it")
+	}
+}
+
+// TestStoreys_ATubeLaidAnewGetsAWholeAndOneToldNoMoreGoes lays the board's storeys anew with a
+// second tube beside the level's: it gets a whole of its own, the level's stays the entity it
+// was, and once the storeys are the level's again the second's whole is gone.
+func TestStoreys_ATubeLaidAnewGetsAWholeAndOneToldNoMoreGoes(t *testing.T) {
+	g := deckedLaid(t, nil, true, 17, 20, 1200)
+	d := newMapped(t, g, geom.NewVec(100, 100))
+	m, err := mosaic.Of(g.File())
+	if err != nil {
+		t.Fatal(err)
+	}
+	features, err := m.Features()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var tube mapfile.Feature
+	for _, f := range features {
+		if f.Tags["tunnel"] != "" {
+			tube = f
+		}
+	}
+	if len(tube.Path) < 2 {
+		t.Fatal("the level has no tunnel")
+	}
+	beside := mapfile.Feature{Tags: tube.Tags, Shape: mapfile.Line}
+	for _, p := range tube.Path {
+		beside.Path = append(beside.Path, geom.NewVec(p.X+90, p.Y))
+	}
+	r := mosaic.NewRegrounding(mosaic.Baking{})
+	lay := func(features []mapfile.Feature) {
+		t.Helper()
+		told, err := m.Retold(features)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cells, err := r.Cells(told, told.Roads)
+		if err != nil {
+			t.Fatal(err)
+		}
+		storeys, err := r.Storeys(told, told.Roads, cells)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := d.board.Write().Retell(cells, storeys); err != nil {
+			t.Fatal(err)
+		}
+		for range 4 {
+			d.ecs.Tick(time.Second / 60)
+		}
+	}
+	wholes := func() []uid.UID64 {
+		var ids []uid.UID64
+		for d.wholes.All(); d.wholes.Next(); {
+			ids = append(ids, d.wholes.Cursor().IDs...)
+		}
+		slices.Sort(ids)
+		return ids
+	}
+	before := wholes()
+	if len(before) == 0 {
+		t.Fatal("the level's tube has no whole")
+	}
+	lay(append(slices.Clone(features), beside))
+	with := wholes()
+	if len(with) != len(before)+1 {
+		t.Fatalf("%d wholes with a tube laid beside the level's, %d before", len(with),
+			len(before))
+	}
+	for _, id := range before {
+		if !slices.Contains(with, id) {
+			t.Errorf("the whole %v of the level's tube went as another was laid", id)
+		}
+	}
+	lay(features)
+	if again := wholes(); !slices.Equal(again, before) {
+		t.Errorf("the wholes over the level's own storeys again are %v, want %v", again, before)
 	}
 }

@@ -32,8 +32,11 @@ type Config struct {
 }
 
 // Resources is the state of bridges, saved with the game whole: the bridges ordered and not yet
-// built.
-type Resources struct{ Orders []Order }
+// built, and the kind of bridge a map's storeys are laid as, none where a level lays none.
+type Resources struct {
+	Orders  []Order
+	Storeys string
+}
 
 // Order is a bridge its player confirmed (Build), built at the next step of the simulation: the
 // name of its kind of bridge (Types.Named) and its plan.
