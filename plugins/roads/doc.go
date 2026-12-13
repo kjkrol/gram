@@ -47,6 +47,13 @@
 // (site.AsSquare, the pedestrian section's ground) and a car park corner by corner, every
 // click the next, OK closing the outline, no smaller than 36 m²; a crossing by one click on a
 // road, lying across it there and asked about at once.
+// Shift+B takes the road in hand as a bridge ([BridgeTool]) and Shift+T as a tunnel
+// ([TunnelTool]), [Held] saying the level it is laid on: a kind of road alone, laid out as a road
+// is, running from the ground to the ground and straight in height between its ends. A bridge is
+// refused where the ground stands more than a metre over its deck (a tunnel's way), where its
+// deck stands nowhere 2 m over the ground (a road's) or where both its ends lie on one cell; a
+// tunnel shorter than 12 m or nowhere 6 m under the ground; either where it ends on or crosses a
+// road off the ground, or passes a road on the ground nearer than 4 m over it or 6 m under it.
 // Once its ends are marked [Plugin.Bending] says what it takes, and its OK, or Enter, is [Done]:
 // [Plugin.Window] asks with its length, the earth its bed moves and its price, and [Build] has it
 // built at the next step. The road is kept in hand while the tool is ([Held]), the cursor over a
@@ -63,7 +70,11 @@
 // the roads of each road built and razed in turn, never for a road in hand (mosaic's
 // Regrounding.Cells, the board's Write.Retell), a load laying them as the game did: whoever is
 // sent across the board from then on finds its way along the roads built, and none along those
-// razed.
+// razed. A bridge and a tunnel built are baked as the level's own are (the deck and its piers,
+// the cutting, the portals, the tube) and their storeys laid on the board with the cells: the
+// bridges' and the underground's plugins stand them as wholes of the kinds the level lays its
+// storeys as, walked as soon as they stand and, after a load, from the first step. One is razed
+// once nobody stands on it.
 //
 // # Over a board of squares or hexes, as lines of their own
 //
@@ -99,5 +110,5 @@
 // player's with
 // the road tool in hand: [Aim], [Mark], [Piece], [Kind], [Done], [Held], [Build], [Cancel]; with
 // the raze tool: [Raze], Build, Cancel; a rule's answer to Estimated: [Refuse]; the settings
-// screen's: [Levelling]. Tools: [Tool], [RazeTool].
+// screen's: [Levelling]. Tools: [Tool], [BridgeTool], [TunnelTool], [RazeTool].
 package roads

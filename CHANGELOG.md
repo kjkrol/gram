@@ -81,14 +81,40 @@
 - `examples/board/streets`: a footway across the green, steps up a slope, a street to walk
   with a square, a car park and crossings; `board/streets-square` and `-hex`: a footway, a
   street to walk, a square, a car park and a zebra. The tool lays and razes each in all three.
+- **Bridges and tunnels built in play over a level of bands** (`roads`): Shift+B takes the
+  road in hand as a bridge (`roads.BridgeTool`) and Shift+T as a tunnel (`roads.TunnelTool`),
+  `Held.Level` the level it is laid on; each runs from the ground to the ground, straight in
+  height between its ends, and is refused with its reason where it is a road's or the other's
+  way, ends on or crosses a road off the ground or leaves a road it passes no room. Built, it
+  is baked as the level's own are and walked as soon as it stands, after a load from the first
+  step; it is razed once nobody stands on it. `site.Standing` is the bridge tag of one that
+  stands whatever it crosses.
+- **A map's storeys laid anew in play** (`mosaic`, `board`, `bridges`, `underground`):
+  `mosaic.Regrounding.Storeys` lays the storeys of the roads off the ground over cells laid
+  anew, `board.Write.Retell` takes them with the cells, and the bridges' and the tunnels'
+  wholes follow (`board.Complexes`, `board.Relaid`, `StoreyKey`): one whose pieces stayed
+  stands as it stood. `mapfile.StoreysAsKept` are storeys as a level's tiles keep them.
+- `grid.Mapped.StoreyHead`: the head a leg between a cell's ground and a storey meets the
+  ground at, and how far it runs on the ground.
+- `examples/board/streets`: Shift+B lays a bridge and Shift+T a tunnel, priced by the metre.
 
 **Fixed**
+- `mosaic`: a road off the ground ending on the ground where no road meets it (a bridge from
+  grass to grass) led nowhere; its end leads onto the ground now, and a way between two
+  neighbouring cells meets the ground at both its heads.
+- `navigation`: over a level whose roads' cells lie over the ground's, a route from a place
+  was priced onto a storey and off it by the middle of the head's cell, so a walker beside a
+  bridge in a big cell went round it; it is priced by the head.
 - `mosaic`: over a level whose roads lie as bands the sky showed in pinholes where two of a
   road's surfaces met a hair apart; a floor lies under them now, a quarter of a metre down.
 - `buildings`: seen from outside by a window, a room showed no wall beside it where the eye
   stood within the house's length: the neighbour's outer wall, or the open, in its place.
 
 **Changed**
+- Breaking, `board`: `Write.Retell` and `grid.Mapped.Retell` take the storeys beside the
+  cells; `bridges.Resources` and `underground.Resources` keep the kind a level lays its
+  storeys as (`Storeys`). Over a board of a map's own cells the bridges' and the
+  underground's own tools are not bound: the roads' lay them.
 - `mosaic/site.Rules` is 16: footway lines sharing a point where one of them bends meet
   there, the bend kept sharp, and a footway's end is told the footway it meets. A level whose
   tiles keep a board laid by the rules before is refused and baked anew.
