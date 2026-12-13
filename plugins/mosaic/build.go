@@ -88,8 +88,11 @@ type step struct {
 // the rules run where a level carries no board of its own, which the tests of a level that
 // does hold to running none
 var (
-	networkOf = func(l *mapfile.File, features []mapfile.Feature) (*roads.Network, error) {
-		return roads.NewNetwork(features, roads.TableOf(l))
+	networkOf = func(l *mapfile.File, features []mapfile.Feature, banded bool) (*roads.Network,
+		error) {
+		t := roads.TableOf(l)
+		t.Banded = banded
+		return roads.NewNetwork(features, t)
 	}
 	layOf = site.Lay
 )

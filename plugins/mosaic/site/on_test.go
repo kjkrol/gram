@@ -369,6 +369,22 @@ func TestAFootwaysEndStandsAsHighAsTheEdgeItMeetsAtEachPlaceItsWayAloneThere(t *
 	if first.At[0] != first.At[1] || first.At[2] != first.At[3] {
 		t.Fatalf("the footway's end is wider than its way: %v", first.At)
 	}
+	// as far as its way alone lies it climbs across as the edge does, no step down its side
+	alone := 0
+	for i := 1; i < len(b.Sections) && b.Sections[i].At[0] == b.Sections[i].At[1]; i++ {
+		sec := &b.Sections[i]
+		for j, at := range sec.At {
+			want := climbing(at) + 0.12
+			if got := sec.Height + sec.Tilt(j); math.Abs(float64(got-want)) > 0.02 {
+				t.Fatalf("place %d of the footway's way alone, at %v, stands %g high, the "+
+					"pavement's edge %g", j, at, got, want)
+			}
+		}
+		alone++
+	}
+	if alone == 0 {
+		t.Fatal("no section of the footway's way alone past its end")
+	}
 	last := &b.Sections[len(b.Sections)-1]
 	if last.Tilts != nil || last.At[0] == last.At[1] {
 		t.Fatalf("the footway's loose end tilts %v over places %v", last.Tilts, last.At)

@@ -40,6 +40,8 @@ type Bed struct {
 	// Faced says whether its first section and its last stand at a tube's mouth, the ground
 	// over the tube standing up past them: a cutting's banks end on a face there.
 	Faced [2]bool
+	// Zebras are the pedestrian crossings on it, in the order it runs.
+	Zebras []Zebra
 }
 
 // Section is a bed's cross-section: where its bands' edges stand from its right to its left,
@@ -449,7 +451,8 @@ func bedOf(n *roads.Network, si int, g func(xy) float32, off *Off) (Bed, bool) {
 			along = append(along, l.at[k-1]+seg*float64(q)/float64(parts))
 		}
 	}
-	along = marked(append(along, l.total), cutMarks(off, si, float64(s.Set[0])))
+	along = marked(append(along, l.total),
+		append(cutMarks(off, si, float64(s.Set[0])), zebraMarks(n, si)...))
 	ground := make([]float64, len(along))
 	for i, a := range along {
 		ground[i] = float64(g(l.point(a)))
@@ -477,6 +480,7 @@ func bedOf(n *roads.Network, si int, g func(xy) float32, off *Off) (Bed, bool) {
 		}
 		b.Sections = append(b.Sections, sec)
 	}
+	b.zebras(n, si, along)
 	for e, first := range [2]bool{true, false} {
 		line, ok := armLineOf(n, roads.End{Stretch: si, First: first})
 		if !ok {

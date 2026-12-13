@@ -96,8 +96,10 @@ func newMapped(l *mapfile.File, b mosaic.Baking) (*mapped, error) {
 	if err != nil {
 		return nil, err
 	}
+	table := site.TableOf(l)
+	table.Banded = true
 	d := &mapped{
-		network: newNetwork(site.TableOf(l), own, geom.NewVec(l.Width, l.Height), m.Ground),
+		network: newNetwork(table, own, geom.NewVec(l.Width, l.Height), m.Ground),
 		m:       m,
 		baking:  mosaic.NewRegrounding(b),
 		level:   l,

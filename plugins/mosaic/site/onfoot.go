@@ -365,13 +365,13 @@ func footBed(n *roads.Network, fi int, g func(xy) float32, r *rims) (Bed, bool) 
 		side := dir.left()
 		sec := Section{Height: float32(heights[i]),
 			Out: [2]geom.Vec{side.mul(-1).vec(), side.vec()}}
-		alone := false
+		alone, by := false, 0
 		for e, from := range [2]float64{0, l.total} {
 			if met[e] && math.Abs(a-from) <= flat[e]+1e-6 {
 				// its way alone, level with what it meets
 				sec.Height += float32(lift)
 				sec.Lifts = make([]float32, len(bands))
-				alone = true
+				alone, by = true, e
 				break
 			}
 		}
@@ -380,6 +380,15 @@ func footBed(n *roads.Network, fi int, g func(xy) float32, r *rims) (Bed, bool) 
 				edge = edges[min(max(j, w), w+1)]
 			}
 			q := at.add(side.mul(edge))
+			if alone && i != 0 && i != last {
+				// past the edge it meets it lies as that edge does, climbing along it: on
+				// what stands past the edge, with no step down its side
+				z := high[by]
+				if _, h, ok := r.near(q, 2*footMeets+footOnto); ok {
+					z = h
+				}
+				sec.Tilts = append(sec.Tilts, float32(z+footOver)-sec.Height)
+			}
 			if e := i / max(last, 1); (i == 0 || i == last) && met[e] {
 				// on the edge it meets, and as high as the edge stands there
 				q = ontoRim(q, dir.mul(1-2*float64(e)), on[e], half)

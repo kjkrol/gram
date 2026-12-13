@@ -395,9 +395,23 @@ func (r *roading) bed(b *site.Bed) {
 			cuts = append(cuts, i)
 		}
 	}
+	// and at a crossing's two lines: its carriageway between them a cell of its own kind
+	for _, z := range b.Zebras {
+		cuts = append(cuts, z.From, z.To)
+	}
+	slices.Sort(cuts)
+	cuts = slices.Compact(cuts)
 	rows := make([][]*roadCell, len(strips))
 	for g := range strips {
 		rows[g] = r.cut(&strips[g], cuts)
+		if strips[g].kind == site.Pavement {
+			continue
+		}
+		for q, c := range rows[g] {
+			if _, ok := b.Zebra(cuts[q+1]); ok && c != nil {
+				c.b.cell.Kind = uint8(site.Crossing)
+			}
+		}
 	}
 	for g, row := range rows {
 		var last *roadCell
