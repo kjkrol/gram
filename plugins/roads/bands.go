@@ -142,8 +142,9 @@ func (b *bands) colourOf(k msite.Kind) color.RGBA {
 	return b.look.Verge
 }
 
-// words are the triangles of the roads as they lie: each bed's bands, each junction's middle
-// and its islands, then the lines painted between the lanes
+// words are the triangles of the roads as they lie: each square and car park, each bed's
+// bands, each junction's middle and its islands, then the lines painted between the lanes, a
+// crossing's stripes and the lines between a car park's bays
 func (b *bands) words(dst []uint32) []uint32 {
 	if b.on == nil {
 		return dst
@@ -158,14 +159,25 @@ func (b *bands) words(dst []uint32) []uint32 {
 		tri(c, p, q, r)
 		tri(c, p, r, s)
 	}
+	for i := range b.on.Plazas {
+		p := &b.on.Plazas[i]
+		for _, t := range p.Middle {
+			tri(b.colourOf(p.Kind), t[0], t[1], t[2])
+		}
+	}
 	for i := range b.on.Beds {
 		bed := &b.on.Beds[i]
 		for k := 1; k < len(bed.Sections); k++ {
 			a, c := bed.Sections[k-1].At, bed.Sections[k].At
 			for j, band := range bed.Bands {
-				if j+1 < len(a) && j+1 < len(c) {
-					quad(b.colourOf(band.Kind), a[j], c[j], c[j+1], a[j+1])
+				if j+1 >= len(a) || j+1 >= len(c) {
+					continue
 				}
+				kind := band.Kind
+				if bed.Walked(k, j) {
+					kind = msite.Pavement
+				}
+				quad(b.colourOf(kind), a[j], c[j], c[j+1], a[j+1])
 			}
 		}
 	}
@@ -181,10 +193,49 @@ func (b *bands) words(dst []uint32) []uint32 {
 	for i := range b.on.Beds {
 		if bed := &b.on.Beds[i]; bed.Stretch >= 0 {
 			b.paint(bed, quad)
+			b.stripes(bed, quad)
+		}
+	}
+	for i := range b.on.Plazas {
+		for _, bay := range b.on.Plazas[i].Bays {
+			if side, ok := aside(bay[0], bay[1], paintWide/2); ok {
+				quad(b.look.Paint, bay[0].Sub(side), bay[1].Sub(side), bay[1].Add(side),
+					bay[0].Add(side))
+			}
 		}
 	}
 	return dst
 }
+
+// stripes lays a bed's crossings' stripes across its carriageway
+func (b *bands) stripes(bed *msite.Bed, quad func(c color.RGBA, p, q, r, s geom.Vec)) {
+	c0, c1 := bed.Carriageway()
+	across := func(at []geom.Vec) geom.Vec {
+		return scaled(at[c1+1].Sub(at[c0]), 1/max(dist(at[c0], at[c1+1]), 0.01))
+	}
+	for _, z := range bed.Zebras {
+		stripes := bed.Stripes(z)
+		for k := z.From + 1; k <= z.To; k++ {
+			a, c := bed.Sections[k-1].At, bed.Sections[k].At
+			ua, uc := across(a), across(c)
+			for _, s := range stripes {
+				quad(b.look.Paint, a[c0].Add(scaled(ua, s[0])), c[c0].Add(scaled(uc, s[0])),
+					c[c0].Add(scaled(uc, s[1])), a[c0].Add(scaled(ua, s[1])))
+			}
+		}
+	}
+}
+
+// aside is the way left of the line from p to q, so long; false where the two are one place
+func aside(p, q geom.Vec, long float32) (geom.Vec, bool) {
+	l := dist(p, q)
+	if l == 0 {
+		return geom.Vec{}, false
+	}
+	return geom.NewVec(-(q.Y-p.Y)/l*long, (q.X-p.X)/l*long), true
+}
+
+func scaled(a geom.Vec, k float32) geom.Vec { return geom.NewVec(a.X*k, a.Y*k) }
 
 // paint lays the lines between a bed's lanes: one whole down the middle of an even count of
 // them, dashes between the others
@@ -214,6 +265,10 @@ func (b *bands) paint(bed *msite.Bed, quad func(c color.RGBA, p, q, r, s geom.Ve
 			p, q := a[j], c[j]
 			l := dist(p, q)
 			if l == 0 {
+				continue
+			}
+			if _, on := bed.Zebra(k); on {
+				along += l
 				continue
 			}
 			side := geom.NewVec(-(q.Y-p.Y)/l*paintWide/2, (q.X-p.X)/l*paintWide/2)

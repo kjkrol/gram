@@ -67,7 +67,8 @@ func main() {
 		Title: "gram board streets hex",
 		Description: "A flat board of hexes seen from above, its roads a network of lines " +
 			"of their own drawn as bands over the tiles: a street with pavements, a road " +
-			"with verges and a track, a crossing, a roundabout and bends. The cells a road " +
+			"with verges and a track, a crossing, a roundabout and bends; a footway, a " +
+			"street to walk, a square, a car park and a zebra beside them. The cells a road " +
 			"runs through are walked at a road's pace. A click selects a walker, a right " +
 			"click sends the selected. Shift+R takes a road in hand: 1 to 3 or the window " +
 			"choose its kind, a click marks its start and another its end, a road met " +
@@ -125,13 +126,17 @@ func (a *arena) makePlugins(w *world.Plugin) {
 }
 
 // highways are the kinds of road the road tool lays, keys 1 to 3 in turn; roadCells the kind
-// of cell each is walked as
+// of cell each section of the roads' file is walked as
 var (
 	highways  = []string{StreetHighway, RoadHighway, TrackHighway}
 	roadCells = map[string]string{
-		StreetHighway: LaneCell,
-		RoadHighway:   LaneCell,
-		TrackHighway:  TrackCell,
+		StreetHighway:     LaneCell,
+		RoadHighway:       LaneCell,
+		TrackHighway:      TrackCell,
+		FootwaySection:    PavedCell,
+		PedestrianSection: PavedCell,
+		ParkingSection:    LaneCell,
+		CrossingSection:   PavedCell,
 	}
 )
 

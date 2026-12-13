@@ -26,11 +26,12 @@ var (
 	woodDimColor  = color.RGBA{R: 34, G: 84, B: 42, A: 255}
 	laneColor     = color.RGBA{R: 78, G: 80, B: 84, A: 255}
 	trackColor    = color.RGBA{R: 150, G: 126, B: 92, A: 255}
+	pavedColor    = color.RGBA{R: 176, G: 170, B: 158, A: 255}
 	gridColor     = color.RGBA{R: 20, G: 30, B: 20, A: 70}
 
 	roadsLook = roads.Look{
 		Lane:     laneColor,
-		Pavement: color.RGBA{R: 176, G: 170, B: 158, A: 255},
+		Pavement: pavedColor,
 		Verge:    color.RGBA{R: 120, G: 150, B: 84, A: 255},
 		Green:    color.RGBA{R: 108, G: 156, B: 74, A: 255},
 		Track:    trackColor,
