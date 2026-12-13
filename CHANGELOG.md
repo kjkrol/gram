@@ -89,6 +89,9 @@
   stood within the house's length: the neighbour's outer wall, or the open, in its place.
 
 **Changed**
+- `mosaic/site.Rules` is 16: footway lines sharing a point where one of them bends meet
+  there, the bend kept sharp, and a footway's end is told the footway it meets. A level whose
+  tiles keep a board laid by the rules before is refused and baked anew.
 - `buildings`: at L3 a building is the same solid with the door and the windows of its room
   painted on it, no room drawn behind them and no leaf, where it was drawn as at L2; a house
   an uncovered entity stands in stays whole. Painted, there and at the strategic scale, the
