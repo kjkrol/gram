@@ -8,7 +8,9 @@
 // world's, y down, each of a [Kind] by its tags, the parts of the manifest that are a reader's
 // own ([File.Part]) and its roads as [Road]s from [Meeting] to meeting ([File.Network]), with
 // the tags the board's rules read of them ([Keys]), how deep its sea lies, told to the
-// picture alone ([Sea]), and the land within its coastlines ([Land]).
+// picture alone ([Sea]), and the land within its coastlines ([Land]). [Footprints] are the
+// buildings among its features: the rectangle of each area tagged building, its storeys and
+// its door, a point tagged entrance on its outline.
 //
 // # Tiles
 //
