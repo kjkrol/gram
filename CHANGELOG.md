@@ -64,8 +64,27 @@
   with Space and shut again, a label saying so; a cottage whose door a shed stands before
   stays shut.
 - `examples/board/buildings`: street lamps on the verges light the road from dusk.
+- **What is walked lies as bands too** (`mosaic`, `mosaic/site`): over a level whose roads lie
+  as bands of their own, a footway, a flight of steps (`site.Bed.Footway`, `Bed.Treads`), a
+  square and a car park with its bays lined (`site.Plaza`) and a pedestrian crossing
+  (`site.Zebra`, the kerbs either side of it dropped) are laid into the ground as the roads
+  are, an end standing on the edge it meets at its height, and are cells of their kinds lying
+  over the ground's, walked from a pavement over a crossing onto a footway, up steps and
+  across a square.
+- **The same over a board of squares or hexes** (`roads`): the footways, squares, car parks
+  and crossings of `Config.Roads` are drawn as bands over the tiles and walked through the
+  cells under them at their kind's pace.
+- **The road tool lays what is walked** (`roads`, `roads/site`): a footway and a flight of
+  steps as a road is laid, a square (`site.AsSquare`) and a car park corner by corner, a
+  crossing by one click on a road; the raze tool razes each. `site.Edit.Outlined` and
+  `Walked` say which an edit is; an `Estimate` of an outline tells its `Area`.
+- `examples/board/streets`: a footway across the green, steps up a slope, a street to walk
+  with a square, a car park and crossings; `board/streets-square` and `-hex`: a footway, a
+  street to walk, a square, a car park and a zebra. The tool lays and razes each in all three.
 
 **Fixed**
+- `mosaic`: over a level whose roads lie as bands the sky showed in pinholes where two of a
+  road's surfaces met a hair apart; a floor lies under them now, a quarter of a metre down.
 - `buildings`: seen from outside by a window, a room showed no wall beside it where the eye
   stood within the house's length: the neighbour's outer wall, or the open, in its place.
 

@@ -94,7 +94,9 @@ func main() {
 			"valley under the bridge, an asphalt road with a narrow shoulder over the hill and " +
 			"one with none. Two roundabouts, roads meeting slantwise, one leaving another at a " +
 			"sharp fork, a road climbing the hill in hairpins and a street lowered to pass " +
-			"under a road's bridge. The ground's own cells lie whole under the roads (F10 " +
+			"under a road's bridge. A footway crosses the green, steps climb a slope, a " +
+			"street to walk opens onto a square, a car park lies by the street and " +
+			"crossings lead over it. The ground's own cells lie whole under the roads (F10 " +
 			"shows the board's grid). A click selects a walker, a right click sends the " +
 			"selected, over the bridge and through the tunnel too; C follows one and V rides " +
 			"him, WSAD walking him then. Shift+R takes a road in hand: 1 to 0 or the window " +
