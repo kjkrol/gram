@@ -835,6 +835,59 @@ func (m *onMesh) ground(h *site.Hub) {
 	}
 }
 
+// plaza adds a square's or a car park's ground and the bank round it out to the ground, and
+// takes the ground under them
+func (m *onMesh) plaza(p *site.Plaza, under func(geom.Vec) (float32, bool)) {
+	kind := shownAs(p.Kind)
+	for i, tr := range p.Middle {
+		hs := p.Highs[i]
+		m.flat(kind, cornerAt(tr[0], hs[0]), cornerAt(tr[1], hs[1]), cornerAt(tr[2], hs[2]))
+		m.take(tr[0], tr[1], tr[2])
+	}
+	if m.lined {
+		for _, line := range p.Bays {
+			d := line[1].Sub(line[0])
+			l := f32.Hypot(d.X, d.Y)
+			if l == 0 {
+				continue
+			}
+			side := mul(geom.NewVec(-d.Y, d.X), paintWide/2/l)
+			at := site.BayPieces(line)
+			for q := 1; q < len(at); q++ {
+				a, c := at[q-1], at[q]
+				ha, hc := p.Height(a)+paintOver, p.Height(c)+paintOver
+				m.band(Crossing, cornerAt(a.Sub(side), ha), cornerAt(c.Sub(side), hc),
+					cornerAt(c.Add(side), hc), cornerAt(a.Add(side), ha))
+			}
+		}
+	}
+	// the way out at a corner: between its two edges' ways out, the plaza on their left
+	n := len(p.Outline)
+	out := func(a, b geom.Vec) geom.Vec {
+		d := b.Sub(a)
+		l := f32.Hypot(d.X, d.Y)
+		if l == 0 {
+			return geom.Vec{}
+		}
+		return geom.NewVec(d.Y/l, -d.X/l)
+	}
+	ends := make([]bankEnd, n)
+	for i, at := range p.Outline {
+		way := out(p.Outline[(i+n-1)%n], at).Add(out(at, p.Outline[(i+1)%n]))
+		l := f32.Hypot(way.X, way.Y)
+		if l < 0.1 {
+			way, l = out(at, p.Outline[(i+1)%n]), 1
+		}
+		way = mul(way, 1/l)
+		rim := cornerAt(at, p.Heights[i])
+		foot, cut := footOf(under, at, way, rim[2])
+		ends[i] = bankEnd{rim, way, foot, cut}
+	}
+	for i := range ends {
+		m.bank(under, ends[i], ends[(i+1)%n])
+	}
+}
+
 // reaching reports whether any of some places lies in a box
 func reaching(box geom.AABB, at ...geom.Vec) bool {
 	for _, p := range at {
@@ -893,6 +946,11 @@ func (k *baking) onGround(s lib.Mesh, kinds []Kind, core geom.AABB,
 	for i := range on.Hubs {
 		if h := &on.Hubs[i]; reaching(box, h.Outline...) {
 			laid(0, func() { add.ground(h) })
+		}
+	}
+	for i := range on.Plazas {
+		if p := &on.Plazas[i]; reaching(box, p.Outline...) {
+			laid(1, func() { add.plaza(p, held) })
 		}
 	}
 	add.yield(by)

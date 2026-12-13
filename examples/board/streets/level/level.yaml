@@ -59,6 +59,12 @@ roads:
     lane: 2.4
     kerb: 0.12
     verge: 0.4
+  # a street to walk and the squares, and the car parks on the ground
+  pedestrian:
+    lanes: 1
+    lane: 5
+    verge: 0.5
+  parking: {}
 mosaic:
   # the roads of the ground laid as bands of their own over the ground
   roads: bands

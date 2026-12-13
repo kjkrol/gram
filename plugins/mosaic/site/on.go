@@ -15,6 +15,8 @@ import (
 type On struct {
 	Beds []Bed
 	Hubs []Hub
+	// Plazas are the squares and the car parks on the ground.
+	Plazas []Plaza
 }
 
 // Bed is a strip of road as it is drawn: its bands across, from its right edge to its left,
@@ -83,13 +85,20 @@ func OnGround(n *roads.Network, ground func(geom.Vec) float32, off *Off) *On {
 	g := graded(ground)
 	ends := map[roads.End]float32{}
 	for si := range n.Stretches {
-		b, ok := bedOf(n, si, g, off)
-		if !ok {
-			continue
+		if b, ok := bedOf(n, si, g, off); ok {
+			o.Beds = append(o.Beds, b)
 		}
-		ends[roads.End{Stretch: si, First: true}] = b.Sections[0].Height
-		ends[roads.End{Stretch: si}] = b.Sections[len(b.Sections)-1].Height
-		o.Beds = append(o.Beds, b)
+	}
+	r := &rims{by: map[[2]int32][]rim{}}
+	for i := range o.Beds {
+		r.road(&o.Beds[i])
+	}
+	o.plazas(n, g, r)
+	o.seated()
+	for i := range o.Beds {
+		b := &o.Beds[i]
+		ends[roads.End{Stretch: b.Stretch, First: true}] = b.Sections[0].Height
+		ends[roads.End{Stretch: b.Stretch}] = b.Sections[len(b.Sections)-1].Height
 	}
 	for ji := range n.Junctions {
 		j := &n.Junctions[ji]
@@ -124,7 +133,14 @@ func OnGround(n *roads.Network, ground func(geom.Vec) float32, off *Off) *On {
 		}
 		o.Hubs = append(o.Hubs, h)
 	}
-	o.footways(n, g)
+	r = &rims{by: map[[2]int32][]rim{}}
+	for i := range o.Beds {
+		r.road(&o.Beds[i])
+	}
+	for i := range o.Plazas {
+		r.plaza(&o.Plazas[i])
+	}
+	o.footways(n, g, r)
 	return o
 }
 

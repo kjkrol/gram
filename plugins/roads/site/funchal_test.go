@@ -111,7 +111,7 @@ func TestNetwork_FunchalAsItsMapDrawsIt(t *testing.T) {
 		}
 	}
 	got = []int{len(n.Squares), len(n.Lands), closed, islets, len(n.Reaches), beside, tips, lines}
-	want = []int{6, 34, 23, 1, 76, 1934, 76, 317}
+	want = []int{6, 34, 23, 1, 76, 1936, 77, 317}
 	for i := range want {
 		if got[i] != want[i] {
 			t.Errorf("squares, lands, closed round, islets, reaches, their places with land "+

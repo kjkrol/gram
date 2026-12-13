@@ -2730,6 +2730,127 @@
      ]
     ]
    }
+  },
+  {
+   "type": "Feature",
+   "id": "walk-3",
+   "properties": {
+    "highway": "pedestrian"
+   },
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      300,
+      175
+     ],
+     [
+      340,
+      175
+     ],
+     [
+      380,
+      183
+     ],
+     [
+      420,
+      183
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "id": "walk-4",
+   "properties": {
+    "highway": "footway",
+    "footway": "sidewalk"
+   },
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      280,
+      200
+     ],
+     [
+      300,
+      262
+     ],
+     [
+      330,
+      340
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "id": "area-0",
+   "properties": {
+    "highway": "pedestrian"
+   },
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       258.2,
+       150.0
+      ],
+      [
+       300.0,
+       150.0
+      ],
+      [
+       300.0,
+       200.0
+      ],
+      [
+       258.2,
+       200.0
+      ],
+      [
+       258.2,
+       150.0
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "id": "area-1",
+   "properties": {
+    "amenity": "parking"
+   },
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       200.0,
+       155.0
+      ],
+      [
+       241.8,
+       155.0
+      ],
+      [
+       241.8,
+       195.0
+      ],
+      [
+       200.0,
+       195.0
+      ],
+      [
+       200.0,
+       155.0
+      ]
+     ]
+    ]
+   }
   }
  ]
 }

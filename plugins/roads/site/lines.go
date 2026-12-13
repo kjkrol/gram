@@ -230,7 +230,10 @@ func dist(p, a, b xy) float64 {
 }
 
 // smoothed is a path with its corners rounded at a radius, as far as its stretches let them be
-func smoothed(p []xy, radius float64) []xy {
+func smoothed(p []xy, radius float64) []xy { return smoothedBut(p, radius, nil) }
+
+// smoothedBut is a path smoothed but at the corners sharp tells: those other lines meet it at
+func smoothedBut(p []xy, radius float64, sharp func(xy) bool) []xy {
 	if len(p) < 3 {
 		return p
 	}
@@ -244,7 +247,7 @@ func smoothed(p []xy, radius float64) []xy {
 		}
 		u, v = u.mul(1/lu), v.mul(1/lv)
 		turn := math.Pi - math.Acos(math.Max(-1, math.Min(1, u.dot(v))))
-		if turn < smoothLeast {
+		if turn < smoothLeast || sharp != nil && sharp(b) {
 			out = append(out, b)
 			continue
 		}
