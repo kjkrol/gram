@@ -672,6 +672,12 @@ func TestMapped_ABridgeAndATunnelBuiltAreStoreysOfTheBoardAndRazedLeaveTheLevels
 	loaded, again := mappedField(t, dir)
 	loaded.start()
 	loaded.load(f)
+	// before a step: who stood on a storey as the game was saved stands on it still
+	for _, at := range []geom.Vec{over, under} {
+		if loaded.storeysAt(at) == 0 {
+			t.Errorf("the game loaded keeps no storey at %v before its first step", at)
+		}
+	}
 	loaded.baked(again, 0)
 	loaded.storeyed(over, true)
 	loaded.storeyed(under, true)
