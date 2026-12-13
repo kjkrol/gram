@@ -12,7 +12,7 @@ features: features.geojson
 corner: 6
 # how a road of each kind lies across: a street with pavements, an avenue with a strip of green
 # between each kerb and its pavement, two lanes each way, a gravel road, an asphalt road with a
-# narrow shoulder and one with none
+# narrow shoulder and one with none; and the ways to walk
 roads:
   street:
     lanes: 2
@@ -50,6 +50,15 @@ roads:
   plain:
     lanes: 2
     lane: 3
+  # a pavement the map draws as a line of its own, and a flight of steps
+  footway:
+    lane: 2
+    kerb: 0.12
+    verge: 0.5
+  steps:
+    lane: 2.4
+    kerb: 0.12
+    verge: 0.4
 mosaic:
   # the roads of the ground laid as bands of their own over the ground
   roads: bands

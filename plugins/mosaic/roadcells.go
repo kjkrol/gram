@@ -119,6 +119,15 @@ func (k *baking) roadCells(ground []*baked, next uint32) []*baked {
 	return out
 }
 
+// footway is the stretch a footway's cells are told as: the network's footways numbered after
+// its stretches, so a cell of one is a road's as theirs are
+func (r *roading) footway(i int) int32 {
+	if r.k.n == nil {
+		return int32(i)
+	}
+	return int32(len(r.k.n.Stretches) + i)
+}
+
 // roadSquares are the squares a box reaches
 func roadSquares(b geom.AABB) [][2]int32 {
 	sq := func(v float32) int32 { return int32(math.Floor(float64(v) / roadSquare)) }
@@ -297,14 +306,17 @@ func (r *roading) bed(b *site.Bed) {
 	over := func(kind site.Kind, j0, j1, w0, w1 int) roadStrip {
 		st := roadStrip{kind: kind, stretch: int32(b.Stretch), junction: int32(b.Junction),
 			band: int32(w0)}
-		if b.Junction >= 0 {
+		switch {
+		case b.Junction >= 0:
 			st.stretch, st.band = -1, -1
+		case b.Footway >= 0:
+			st.stretch = r.footway(b.Footway)
 		}
 		for i := range b.Sections {
 			sec := &b.Sections[i]
 			st.lo, st.hi = append(st.lo, sec.At[j0]), append(st.hi, sec.At[j1+1])
-			st.zlo = append(st.zlo, sec.Height+lift(sec, j0))
-			st.zhi = append(st.zhi, sec.Height+lift(sec, j1))
+			st.zlo = append(st.zlo, sec.Height+sec.Tilt(j0)+lift(sec, j0))
+			st.zhi = append(st.zhi, sec.Height+sec.Tilt(j1+1)+lift(sec, j1))
 			st.way = append(st.way, mul(sec.At[w0].Add(sec.At[w1+1]), 0.5))
 		}
 		return st
@@ -805,6 +817,11 @@ func (r *roading) meet() {
 			continue
 		}
 		p := m.Add(mul(on, roadBeside/l))
+		// a footway's end stands on the edge of what it meets, no end of that
+		if o := r.at(p, e.c); o != nil {
+			r.link(e.c.b, o.b, e.run)
+			continue
+		}
 		if g := r.under(p); g != nil {
 			r.beside = append(r.beside, grounded{e.c.b, g, e.run})
 		}

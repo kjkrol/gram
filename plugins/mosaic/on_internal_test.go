@@ -665,3 +665,43 @@ func TestARoadsCellMeetsTheGroundWhereItsBankIsLowAlone(t *testing.T) {
 			links, banked)
 	}
 }
+
+func TestABankGivesWayUnderAnothersSurfaceAndAVergeUnderAFootwaysAlone(t *testing.T) {
+	area := func(m *onMesh, k Kind) (sum float32) {
+		for t := range m.kinds {
+			if p := m.pos[9*t : 9*t+9]; m.kinds[t] == k {
+				sum += f32.Abs((p[3]-p[0])*(p[7]-p[1])-(p[6]-p[0])*(p[4]-p[1])) / 2
+			}
+		}
+		return sum
+	}
+	// a road's bank and verge over the square from 0 to 4, another's surface over its east half
+	lay := func(rank int) *onMesh {
+		m := &onMesh{}
+		for _, k := range [2]Kind{Roadside, Verge} {
+			m.band(k, corner3{0, 0, 1}, corner3{4, 0, 1}, corner3{4, 4, 1}, corner3{0, 4, 1})
+		}
+		m.take(geom.NewVec(2, -1), geom.NewVec(5, -1), geom.NewVec(5, 5), geom.NewVec(2, 5))
+		m.yield([]laidBy{{tris: [2]int{0, 4}}, {tris: [2]int{4, 4}, taken: [2]int{0, 1},
+			rank: rank}})
+		return m
+	}
+	road := lay(0)
+	if got := area(road, Roadside); f32.Abs(got-8) > 0.01 {
+		t.Fatalf("%g m² of a bank of 16 left under a road's surface over half of it", got)
+	}
+	if got := area(road, Verge); f32.Abs(got-16) > 0.01 {
+		t.Fatalf("%g m² of a verge of 16 left under another road's surface", got)
+	}
+	if got := area(lay(1), Verge); f32.Abs(got-8) > 0.01 {
+		t.Fatalf("%g m² of a verge of 16 left under a footway's surface over half of it", got)
+	}
+	// what is left narrower than a sliver's width is left out
+	m := &onMesh{}
+	m.band(Roadside, corner3{0, 0, 1}, corner3{4, 0, 1}, corner3{4, 4, 1}, corner3{0, 4, 1})
+	m.take(geom.NewVec(0.01, -1), geom.NewVec(5, -1), geom.NewVec(5, 5), geom.NewVec(0.01, 5))
+	m.yield([]laidBy{{tris: [2]int{0, 2}}, {tris: [2]int{2, 2}, taken: [2]int{0, 1}}})
+	if got := area(m, Roadside); got != 0 {
+		t.Fatalf("%g m² of a bank left as a sliver a centimetre wide", got)
+	}
+}

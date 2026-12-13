@@ -751,7 +751,7 @@ func (m *offMesh) bands(d *site.Deck, edged bool) {
 	}
 	if m.bridged && m.lined {
 		// a bridge's lanes and a tube's are lined as its road's on the ground are
-		bed := site.Bed{Bands: d.Bands, Junction: -1}
+		bed := site.Bed{Bands: d.Bands, Junction: -1, Footway: -1}
 		for i, s := range ss {
 			bed.Sections = append(bed.Sections, site.Section{At: places[i],
 				Height: d.Height(s, 0)})
