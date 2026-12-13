@@ -27,6 +27,13 @@ func bakedBands(t *testing.T, bare bool) (Map, string) {
 // bakedBandsOf is bakedBands of a level 592 m a side in a folder
 func bakedBandsOf(t *testing.T, level string, bare bool) (Map, string) {
 	t.Helper()
+	return bakedBandsWith(t, level, bare, nil)
+}
+
+// bakedBandsWith is bakedBandsOf with the level's files as edit makes them, where it is given
+func bakedBandsWith(t *testing.T, level string, bare bool,
+	edit func(name string, data []byte) []byte) (Map, string) {
+	t.Helper()
 	src := t.TempDir()
 	for _, name := range []string{"level.yaml", "heights.png", "features.geojson"} {
 		data, err := os.ReadFile(filepath.Join(level, name))
@@ -38,6 +45,9 @@ func bakedBandsOf(t *testing.T, level string, bare bool) (Map, string) {
 			data = append(data, "\nmosaic:\n  roads: bands\n"...)
 		case name == "features.geojson" && bare:
 			data = []byte(`{"type": "FeatureCollection", "features": []}`)
+		}
+		if edit != nil {
+			data = edit(name, data)
 		}
 		if err := os.WriteFile(filepath.Join(src, name), data, 0o644); err != nil {
 			t.Fatal(err)
@@ -704,4 +714,81 @@ func TestABankGivesWayUnderAnothersSurfaceAndAVergeUnderAFootwaysAlone(t *testin
 	if got := area(m, Roadside); got != 0 {
 		t.Fatalf("%g m² of a bank left as a sliver a centimetre wide", got)
 	}
+}
+
+// TestACrossingOnRoadsLaidAsBandsIsACellOfItsKindBetweenItsRoadsAndItsPavements holds a
+// crossing a map draws across a road laid as bands: the carriageway between its lines a cell
+// of the crossing's kind, the road's own cells its neighbours along and its pavements' either
+// side, and its stripes painted across in the lane lines' place.
+func TestACrossingOnRoadsLaidAsBandsIsACellOfItsKindBetweenItsRoadsAndItsPavements(
+	t *testing.T) {
+	worked, dir := bakedBandsWith(t, "testdata/decks", false,
+		func(name string, data []byte) []byte {
+			switch name {
+			case "level.yaml":
+				return bytes.Replace(data, []byte("  residential:"),
+					[]byte("  crossing: {lane: 4}\n  residential:"), 1)
+			case "features.geojson":
+				return bytes.Replace(data, []byte(`"features": [`), []byte(`"features": [
+{"type":"Feature","id":"way/90","properties":{"highway":"footway","footway":"crossing"},`+
+					`"geometry":{"type":"LineString","coordinates":[[100,286],[100,306]]}},`), 1)
+			}
+			return data
+		})
+	if n := len(worked.Roads.Crossings); n != 1 {
+		t.Fatalf("%d crossings of one drawn across a road: %+v", n, worked.Roads.Crossed)
+	}
+	cells := cellsKept(t, dir)
+	var found []int
+	for i := range cells {
+		if cells[i].Kind == uint8(site.Crossing) {
+			found = append(found, i)
+		}
+	}
+	if len(found) != 1 {
+		t.Fatalf("%d cells of a crossing's kind", len(found))
+	}
+	c := &cells[found[0]]
+	if d := c.Middle.Sub(geom.NewVec(100, 296)); f32.Hypot(d.X, d.Y) > 1 ||
+		c.Box.BottomRight.X-c.Box.TopLeft.X > 4.5 || c.Box.BottomRight.Y-c.Box.TopLeft.Y < 5.5 {
+		t.Fatalf("the crossing's cell lies about %v in %v", c.Middle, c.Box)
+	}
+	lanes, pavements := 0, 0
+	for _, nb := range c.Neighbours {
+		switch o := &cells[nb.ID]; {
+		case o.Kind == uint8(site.Lane) && o.Stretch == c.Stretch:
+			lanes++
+		case o.Kind == uint8(site.Pavement) && o.Stretch == c.Stretch:
+			pavements++
+		}
+	}
+	if lanes != 2 || pavements != 2 {
+		t.Fatalf("the crossing's cell has %d of its road's cells and %d of its pavements' "+
+			"its neighbours", lanes, pavements)
+	}
+	on := site.OnGround(worked.Roads, func(geom.Vec) float32 { return 0 }, nil)
+	for i := range on.Beds {
+		b := &on.Beds[i]
+		if len(b.Zebras) == 0 {
+			continue
+		}
+		z := b.Zebras[0]
+		stripes := 0
+		paintLines(b, func(_ Kind, p, q, _, s corner3) {
+			from, to := b.Sections[z.From].At[0].X, b.Sections[z.To].At[0].X
+			if min(p[0], q[0]) < min(from, to)-0.01 || max(p[0], q[0]) > max(from, to)+0.01 {
+				return
+			}
+			if wide := f32.Abs(s[1] - p[1]); f32.Abs(wide-stripeWide) > 0.01 {
+				t.Fatalf("a line %g m wide between the crossing's lines", wide)
+			}
+			stripes++
+		})
+		if pieces := z.To - z.From; stripes != 6*pieces {
+			t.Fatalf("%d stripes across a carriageway of 6 m, in %d pieces along", stripes,
+				pieces)
+		}
+		return
+	}
+	t.Fatal("no bed with a crossing on it")
 }

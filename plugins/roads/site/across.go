@@ -19,6 +19,9 @@ type Table struct {
 	Size geom.Vec
 	// KeepLeft has traffic keep to the left of the road as the map is read.
 	KeepLeft bool
+	// Banded says the roads lie as bands, a carriageway one strip of cells whatever its lanes:
+	// a crossing costs a board its own cell and the carriageway's cut, never too dear.
+	Banded bool
 }
 
 // TableOf is a level's own table.

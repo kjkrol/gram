@@ -2786,6 +2786,27 @@
   },
   {
    "type": "Feature",
+   "id": "walk-5",
+   "properties": {
+    "highway": "footway",
+    "footway": "crossing"
+   },
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      313.08,
+      296
+     ],
+     [
+      320.77,
+      316
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
    "id": "area-0",
    "properties": {
     "highway": "pedestrian"

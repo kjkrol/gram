@@ -121,7 +121,7 @@ func TestABoardReadFromTheTilesIsTheBoardWorkedOut(t *testing.T) {
 		t.Fatal(err)
 	}
 	network, lay := networkOf, layOf
-	networkOf = func(*mapfile.File, []mapfile.Feature) (*roads.Network, error) {
+	networkOf = func(*mapfile.File, []mapfile.Feature, bool) (*roads.Network, error) {
 		panic("the roads' network worked out of a level whose tiles carry its board")
 	}
 	layOf = func(*roads.Network, site.Config) *site.Board {

@@ -133,7 +133,7 @@ func KeepStoreys(m Map, n *roads.Network, dir, name string, b Baking) (Storeyed,
 		bare, _ := m.unheld()
 		_, features = m.roadsOf(l, features, bare)
 		// the network the board was laid by, whose stretches and junctions its cells are of
-		if n, err = networkOf(l, features); err != nil {
+		if n, err = networkOf(l, features, m.bands); err != nil {
 			return told, err
 		}
 	}

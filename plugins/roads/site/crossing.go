@@ -326,7 +326,7 @@ func (n *Network) walkCrossings(features []mapfile.Feature, t Table) {
 			n.Crossed.Idle[1]++
 		case c.Sides[0] == ToNothing || c.Sides[1] == ToNothing:
 			n.Crossed.Idle[0]++
-		case n.cost(ci, g) > crossMost:
+		case n.cost(ci, g, t.Banded) > crossMost:
 			n.Crossed.Dear++
 		default:
 			kept = append(kept, c)
@@ -342,11 +342,19 @@ func (n *Network) walkCrossings(features []mapfile.Feature, t Table) {
 
 // cost is how many cells a crossing costs a board: its own, one more of every lane it cuts in
 // two where it stands clear of its stretch's ends, and one of the strip each link or refuge it
-// lays goes through, the first of two crossings facing each other across a refuge laying it
-func (n *Network) cost(ci int, g *groundOf) int {
+// lays goes through, the first of two crossings facing each other across a refuge laying it;
+// where the roads lie as bands, its own and the carriageway's it cuts in two
+func (n *Network) cost(ci int, g *groundOf, banded bool) int {
 	c := n.Crossings[ci]
 	cost := 1
-	if c.From > 0 && float64(c.To) < g.lines[c.Stretch].total {
+	clear := c.From > 0 && float64(c.To) < g.lines[c.Stretch].total
+	if banded {
+		if clear {
+			cost++
+		}
+		return cost
+	}
+	if clear {
 		cost += n.Stretches[c.Stretch].Across.Lanes()
 	}
 	for k, side := range c.Sides {

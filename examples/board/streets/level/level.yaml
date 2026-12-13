@@ -65,6 +65,10 @@ roads:
     lane: 5
     verge: 0.5
   parking: {}
+  # a crossing, so wide along its road
+  crossing:
+    lanes: 1
+    lane: 4
 mosaic:
   # the roads of the ground laid as bands of their own over the ground
   roads: bands
