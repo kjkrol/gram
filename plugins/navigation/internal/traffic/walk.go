@@ -6,6 +6,7 @@ import (
 	"github.com/kjkrol/gram/plugins/board/cell"
 	"github.com/kjkrol/gram/plugins/board/grid"
 	"github.com/kjkrol/gram/plugins/navigation/internal/order"
+	"slices"
 )
 
 // walkTo appends to dst the places a walk from from, in c, passes on its way to to, in next, as
@@ -56,6 +57,18 @@ func (s *System) walkedOn(c cell.ID, on cell.Level) cell.Level {
 		return cell.OnGround
 	}
 	return on
+}
+
+// doored reports whether a and b are two cells of a map with a wall between them, either
+// walled: a walk from one to the other is by a door
+func (s *System) doored(a, b cell.ID) bool {
+	return s.mapped != nil && a != b && (s.mapped.Walled(a) || s.mapped.Walled(b))
+}
+
+// walledOff reports whether a wall of a map's walled cell lies between a unit at have in at and
+// its goal's place end in target
+func (s *System) walledOff(at cell.ID, have geom.Vec, target cell.ID, end geom.Vec) bool {
+	return s.mapped != nil && (s.doored(at, target) || s.mapped.Barred(have, end))
 }
 
 // planeFrom is where the last leg of the walk from c's middle, off it by off, to want in next
@@ -112,6 +125,7 @@ func (s *System) walkInto(have geom.Vec, at cell.ID, p *order.Path, target cell.
 	}
 	// the walk is rejoined short of where it goes onto another level than the unit's
 	level, upto, leaves := on, 0, false
+	door := -1 // the sill of the first door the walk crosses: rejoined no further
 	for k, steps := int(p.Index), 0; steps <= maxAhead; steps++ {
 		next, onto := target, on
 		if k < int(p.Length) {
@@ -143,6 +157,12 @@ func (s *System) walkInto(have geom.Vec, at cell.ID, p *order.Path, target cell.
 				s.route = append(s.route, s.grid.CellCenter(next))
 			}
 		}
+		if i, ok := grid.Way(s.grid, c, next); door < 0 && ok && s.doored(c, next) {
+			sill := s.mapped.Leaves(c, from, i)
+			if j := slices.Index(s.route[n:], sill); j >= 0 {
+				door = n + j
+			}
+		}
 		if first < 0 {
 			first = len(s.route) - 1
 		} else {
@@ -159,7 +179,11 @@ func (s *System) walkInto(have geom.Vec, at cell.ID, p *order.Path, target cell.
 	if !leaves {
 		upto = len(s.route)
 	}
-	route, passed := rejoin(have, s.route, max(reach, 1), max(upto, first))
+	upto = max(upto, first)
+	if door >= 0 {
+		upto = min(upto, door)
+	}
+	route, passed := rejoin(have, s.route, max(reach, 1), upto)
 	return route, max(first-passed, 0)
 }
 
@@ -296,17 +320,24 @@ func (s *System) heading(straight, way geom.Vec) geom.Vec {
 	return geom.NewVec(way.X*l, way.Y*l)
 }
 
-// beside reports whether a unit standing in c, off its route, walks back onto it: on a map's
-// own cells, where a walk the grid tells or a turn on it may cross a third cell, whenever c
-// lies beside either end of the step it is on; a lattice's board follows it, its route
-// planned anew
-func (s *System) beside(c, from, to cell.ID) bool {
+// beside reports whether a unit standing at have in c, off its route, walks back onto it: on a
+// map's own cells, where a walk the grid tells or a turn on it may cross a third cell, whenever
+// c lies beside either end of the step it is on, or over the cell the step crosses, a road's
+// over the ground's; a lattice's board follows it, its route planned anew
+func (s *System) beside(c cell.ID, have geom.Vec, from, to cell.ID) bool {
 	if s.lattice != nil {
 		return false
 	}
 	_, by := grid.Way(s.grid, c, from)
 	_, ahead := grid.Way(s.grid, c, to)
-	return by || ahead
+	if by || ahead || s.mapped == nil || !s.mapped.Overlaid() || s.mapped.Walled(from) {
+		return by || ahead
+	}
+	over := false
+	s.grid.CellsUnder(geom.NewAABB(have, have), func(under cell.ID) {
+		over = over || under == from
+	})
+	return over
 }
 
 // steering is how far along its walk a unit is aimed at the reach its turn gives: at least a

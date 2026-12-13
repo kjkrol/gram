@@ -103,7 +103,8 @@ func TestAWalledCellKeepsItsNumberAndIsWalkedRoundAsTheRoadsAreLaidAnew(t *testi
 	}
 	from, to := v(10, 46), v(190, 49)
 	walk := m.Through(0, from, 0, to, nil)
-	if x, in := through(from, walk, [2]geom.AABB{boxes[0], boxes[0]}, 0); in || len(walk) != 2 {
+	// by the house's two corners its way, and straight on where the shed stood
+	if x, in := through(from, walk, [2]geom.AABB{boxes[0], boxes[0]}, 0); in || len(walk) != 3 {
 		t.Errorf("the walk %v runs through the house at %v (%v), or round the shed gone", walk,
 			x, in)
 	}
@@ -187,8 +188,8 @@ func TestAMosaicsWalkComesToAWalledCellsDoorSquarelyFromBehindItToo(t *testing.T
 			continue
 		}
 		past, sill, before := walk[len(walk)-2], walk[len(walk)-3], walk[len(walk)-4]
-		if sill != v(50, 50) || past != v(50, 49.5) || f32.Abs(before.X-sill.X) > 0.01 ||
-			f32.Abs(before.Y-50.5) > 0.01 {
+		if sill != v(50, 50) || past != v(50, 49) || f32.Abs(before.X-sill.X) > 0.01 ||
+			f32.Abs(before.Y-51) > 0.01 {
 			t.Errorf("from %v the walk %v crosses the sill at %v from %v", from, walk, sill,
 				before)
 		}

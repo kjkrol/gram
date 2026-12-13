@@ -8,9 +8,10 @@ import (
 )
 
 const (
-	// wallClear is how far off a walled cell's walls a walk round it keeps, world units: half a
-	// walker's width and a little more
-	wallClear = 0.5
+	// wallClear is how far off a walled cell's walls a walk round it keeps, world units: half the
+	// diagonal of a walker a metre wide, whose box does not turn with a wall, and what its turn
+	// round a corner cuts
+	wallClear = 1
 	// wallSlack is how deep within a walled cell's outline a way may run and not be through it
 	wallSlack = 0.05
 	// wallsMost is how many walled cells one leg is led round at the most, a row of houses wall
@@ -124,9 +125,51 @@ func (w *wall) deep(p geom.Vec) (float32, int) {
 	return least, at
 }
 
-// bars reports whether the way from p to q runs through the wall: within it deeper than
-// wallSlack somewhere, and neither end within it, where one comes in by its door
+// bars reports whether the way from p to q runs through the wall, or nearer it than wallClear
+// and than either of its ends stands: a way from a place by a wall may leave by it
 func (w *wall) bars(p, q geom.Vec) bool {
+	if w.cuts(p, q) {
+		return true
+	}
+	// an end within comes in by its door
+	if in, _ := w.deep(p); in > 0 {
+		return false
+	}
+	if in, _ := w.deep(q); in > 0 {
+		return false
+	}
+	least := min(wallClear, w.off(p), w.off(q)) - wallSlack
+	for _, c := range w.corners {
+		if offWay(c, p, q) < least {
+			return true
+		}
+	}
+	return false
+}
+
+// off is how far off the wall p lies, outside it
+func (w *wall) off(p geom.Vec) float32 {
+	near := f32.Inf(1)
+	n := len(w.corners)
+	for i, a := range w.corners {
+		near = min(near, offWay(p, a, w.corners[(i+1)%n]))
+	}
+	return near
+}
+
+// offWay is how far off the way from a to b the place c lies
+func offWay(c, a, b geom.Vec) float32 {
+	ab := b.Sub(a)
+	t := float32(0)
+	if l := ab.X*ab.X + ab.Y*ab.Y; l > 0 {
+		t = min(max(((c.X-a.X)*ab.X+(c.Y-a.Y)*ab.Y)/l, 0), 1)
+	}
+	return apart(c, geom.NewVec(a.X+ab.X*t, a.Y+ab.Y*t))
+}
+
+// cuts reports whether the way from p to q runs through the wall: within it deeper than
+// wallSlack somewhere, and neither end within it, where one comes in by its door
+func (w *wall) cuts(p, q geom.Vec) bool {
 	t0, t1 := float32(0), float32(1)
 	n := len(w.corners)
 	for i, a := range w.corners {
@@ -313,6 +356,15 @@ func (m *tiling) span(p, q geom.Vec) float32 {
 }
 
 func (m *tiling) Walled(c cell.ID) bool { return int(c) < len(m.walled) && m.walled[c] }
+
+func (m *tiling) Barred(p, q geom.Vec) bool {
+	if len(m.walls) == 0 {
+		return false
+	}
+	barred := false
+	m.wallsBy(p, q, func(w uint32) { barred = barred || m.walls[w].bars(p, q) })
+	return barred
+}
 
 // door is how the stretch c shares with its i-th neighbour is crossed where either is walled,
 // by a door: squarely across its middle, from the place wallClear before it to the one as far

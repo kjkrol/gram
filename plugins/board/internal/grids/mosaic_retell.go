@@ -276,6 +276,12 @@ func (m *Mosaic) Walled(c cell.ID) bool {
 	return m.t.Load().Walled(c)
 }
 
+// Barred reports whether a walled cell stands in the straight way from p to q, neither
+// within it.
+func (m *Mosaic) Barred(p, q geom.Vec) bool {
+	return m.t.Load().Barred(p, q)
+}
+
 // Kerb is how much higher c's i-th neighbour stands than c at the stretch the two share,
 // metres, as the level tells it.
 func (m *Mosaic) Kerb(c cell.ID, i int) float32 {
