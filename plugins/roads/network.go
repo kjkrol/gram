@@ -219,7 +219,7 @@ func (d *network) estimate(line []geom.Vec, highway string, level int) (site.Est
 	}
 	half := a.Half() + max(a.Beyond(-1), a.Beyond(1))
 	if level != 0 {
-		return e, nil
+		return e, d.spans(&e)
 	}
 	along, grounds, beds := msite.Profile(line, d.ground)
 	for i := 1; i < len(along); i++ {
@@ -236,6 +236,95 @@ func (d *network) estimate(line []geom.Vec, highway string, level int) (site.Est
 		return e, fmt.Errorf("would be dug %.0f m into the ground: a tunnel's way", e.Drop)
 	}
 	return e, d.fits(line, half)
+}
+
+// The rules of a road laid off the ground, metres: how far the ground may stand over a
+// bridge's deck, how high the deck stands over it somewhere and over a road it crosses at the
+// least, how much of the ground stands over a tunnel's floor somewhere and under a road it
+// crosses at the least, the least a tunnel runs, and how far apart along it its line is read.
+const (
+	deckInto  = 1
+	deckOver  = 2
+	deckClear = 4
+	tubeCover = 6
+	tubeLeast = 12
+	spanStep  = 2
+)
+
+// spans tells how far a road laid off the ground stands off it, its deck or its floor straight
+// in height between its ends on the ground, Lift the most over it and Drop the most under it;
+// and why it may not lie: an end of it on a road off the ground or its line across one's, a
+// bridge the ground stands over or one standing over nothing, a tunnel the ground covers
+// nowhere, either too near the road of the ground it crosses
+func (d *network) spans(e *site.Estimate) error {
+	line, last := e.Line, len(e.Line)-1
+	for _, r := range d.roads {
+		if onGround(r.Tags) {
+			continue
+		}
+		what := "bridge"
+		if levelOf(r.Tags) < 0 {
+			what = "tunnel"
+		}
+		for k := 0; k+1 < len(r.Path); k++ {
+			for _, end := range [2]geom.Vec{line[0], line[last]} {
+				if dist(end, closest(end, r.Path[k], r.Path[k+1])) < site.OnLine {
+					return fmt.Errorf("ends on a %s", what)
+				}
+			}
+			for j := 0; j < last; j++ {
+				if _, ok := crossAt(line[j], line[j+1], r.Path[k], r.Path[k+1]); ok {
+					return fmt.Errorf("crosses a %s", what)
+				}
+			}
+		}
+	}
+	if e.Level < 0 && e.Length < tubeLeast {
+		return fmt.Errorf("is shorter than %d m", tubeLeast)
+	}
+	from, to := d.ground(line[0]), d.ground(line[last])
+	// how high its deck or its floor stands over the ground a way along it
+	over := func(s float32) float32 {
+		return from + (to-from)*s/e.Length - d.ground(pointAlong(line, s))
+	}
+	for s := float32(0); s <= e.Length; s += spanStep {
+		up := over(s)
+		e.Lift, e.Drop = max(e.Lift, up), max(e.Drop, -up)
+	}
+	switch {
+	case e.Level > 0 && e.Drop > deckInto:
+		return fmt.Errorf("would run %.0f m into the ground: a tunnel's way", e.Drop)
+	case e.Level > 0 && e.Lift < deckOver:
+		return fmt.Errorf("would stand %.0f m over the ground at the most, a bridge %d m: "+
+			"a road's way", e.Lift, deckOver)
+	case e.Level < 0 && e.Drop < tubeCover:
+		return fmt.Errorf("would lie %.0f m under the ground at the most, a tunnel %d m: "+
+			"a road's way", e.Drop, tubeCover)
+	}
+	var along float32
+	for j := 0; j < last; j++ {
+		for _, r := range d.roads {
+			if !onGround(r.Tags) {
+				continue
+			}
+			for k := 0; k+1 < len(r.Path); k++ {
+				at, ok := crossAt(line[j], line[j+1], r.Path[k], r.Path[k+1])
+				if !ok || min(dist(at, line[0]), dist(at, line[last])) < site.OnLine {
+					continue
+				}
+				switch up := over(along + dist(line[j], at)); {
+				case e.Level > 0 && up < deckClear:
+					return fmt.Errorf("would stand %.0f m over the %s it crosses, a bridge "+
+						"%d m at the least", up, r.Highway, deckClear)
+				case e.Level < 0 && -up < tubeCover:
+					return fmt.Errorf("would lie %.0f m under the %s it crosses, a tunnel "+
+						"%d m at the least", -up, r.Highway, tubeCover)
+				}
+			}
+		}
+		along += dist(line[j], line[j+1])
+	}
+	return nil
 }
 
 // fits says why a road of the ground laid along a line, drawn half either side of it, may not
