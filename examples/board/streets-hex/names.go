@@ -11,11 +11,7 @@ const (
 	StreetHighway = "residential"
 	RoadHighway   = "tertiary"
 	TrackHighway  = "track"
-
-	FootwaySection    = "footway"
-	PedestrianSection = "pedestrian"
-	ParkingSection    = "parking"
-	CrossingSection   = "crossing"
+	WalkHighway   = "pedestrian"
 
 	WalkerKind = "walker"
 

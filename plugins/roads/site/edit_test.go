@@ -119,3 +119,54 @@ func TestARingRazedInOnePlaceRunsOnThroughItsFirstPoint(t *testing.T) {
 		t.Errorf("the ring razed in one place is %v, want one road %v", got, want)
 	}
 }
+
+// TestWhatIsWalkedIsLaidAsAFeatureOfItsOwnAndRazedWhole lays a footway off the middle of the
+// level's own, a crossing, a square, a car park and a flight of steps, and razes each: a
+// feature of its kind each, the footway met given the point they share, and the level's own
+// again to the point once all are razed.
+func TestWhatIsWalkedIsLaidAsAFeatureOfItsOwnAndRazedWhole(t *testing.T) {
+	own := []mapfile.Feature{
+		line("street", nil, 0, 100, 300, 100),
+		line("walk", map[string]string{"highway": "footway", "footway": "sidewalk"}, 150, 105,
+			150, 200),
+	}
+	edits := []site.Edit{
+		{Line: path(150, 150, 220, 150), Highway: site.AsFootway},
+		{Line: path(60, 90, 60, 110), Highway: site.AsCrossing},
+		{Line: path(200, 105, 260, 105, 260, 140, 200, 140), Highway: site.AsSquare},
+		{Line: path(20, 105, 50, 105, 50, 140, 20, 140), Highway: site.AsParking},
+		{Line: path(100, 105, 100, 160), Highway: site.AsSteps},
+	}
+	fs := site.Edited(own, edits)
+	if len(fs) != len(own)+len(edits) {
+		t.Fatalf("%d features of %d of the level's own and %d laid", len(fs), len(own),
+			len(edits))
+	}
+	if got, want := fs[1].Path, path(150, 105, 150, 150, 150, 200); !reflect.DeepEqual(got,
+		want) {
+		t.Errorf("the footway another ends on runs %v, want %v", got, want)
+	}
+	if got := fs[0].Path; !reflect.DeepEqual(got, own[0].Path) {
+		t.Errorf("the street a crossing lies across runs %v, want its own", got)
+	}
+	kinds := []mapfile.Kind{mapfile.Pavement, mapfile.Crossing, mapfile.Square,
+		mapfile.Parking, mapfile.Steps}
+	for i, want := range kinds {
+		f := fs[len(own)+i]
+		area := want == mapfile.Square || want == mapfile.Parking
+		if f.Kind() != want || (f.Shape == mapfile.Area) != area {
+			t.Errorf("the feature laid %d is tagged %v, an area %v", i, f.Tags,
+				f.Shape == mapfile.Area)
+		}
+	}
+	for i, e := range edits[:len(edits):len(edits)] {
+		edits = append(edits, site.Edit{Line: e.Line, Highway: e.Highway, Raze: true})
+		if left := site.Edited(own, edits); len(left) != len(fs)-i-1 {
+			t.Errorf("%d features once the %s laid is razed, want %d", len(left), e.Highway,
+				len(fs)-i-1)
+		}
+	}
+	if got := site.Edited(own, edits); !reflect.DeepEqual(got, own) {
+		t.Errorf("once all laid is razed the features are %v, want the level's own", got)
+	}
+}

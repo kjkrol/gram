@@ -12,12 +12,33 @@ import (
 // Edit is a change a game makes to the roads of a level, to its features (board/mapfile) as it
 // builds and razes them: a road of a highway laid along Line on Level, 0 the ground's, over it
 // a bridge's and under it a tunnel's; or, where Raze, what of the level's roads runs along
-// Line's points razed.
+// Line's points razed. A Highway of a section walked lays that: a footway, a flight of steps,
+// a crossing along Line across a road, or, Line its outline, a square or a car park.
 type Edit struct {
 	Line    []geom.Vec
 	Highway string
 	Level   int
 	Raze    bool
+}
+
+// The highways of an Edit that lays what is walked: AsSquare a square, an area of the
+// pedestrian section's, the others by their sections' names.
+const (
+	AsSquare   = "square"
+	AsFootway  = footway
+	AsSteps    = steps
+	AsCrossing = crossing
+	AsParking  = parking
+)
+
+// Outlined reports whether the edit's Line is an outline: a square's or a car park's.
+func (e Edit) Outlined() bool { return e.Highway == AsSquare || e.Highway == AsParking }
+
+// Walked reports whether the edit lays or razes what is walked, no road: a footway, a flight
+// of steps, a crossing, a square or a car park.
+func (e Edit) Walked() bool {
+	return e.Outlined() || e.Highway == AsFootway || e.Highway == AsSteps ||
+		e.Highway == AsCrossing
 }
 
 // OnLine is how near a road's line a point lies on it, metres: as the level's points meet.
@@ -37,8 +58,12 @@ func Edited(own []mapfile.Feature, edits []Edit) []mapfile.Feature {
 	}
 	for _, e := range edits {
 		switch {
+		case e.Raze && e.Walked():
+			fs = lifted(fs, e.Line)
 		case e.Raze:
 			fs = razed(fs, e.Line)
+		case e.Walked() && len(e.Line) >= 2:
+			fs = walked(fs, e)
 		case len(e.Line) >= 2:
 			fs = laid(fs, e)
 		}
@@ -46,8 +71,18 @@ func Edited(own []mapfile.Feature, edits []Edit) []mapfile.Feature {
 	return takenBack(fs, own)
 }
 
-// Tags are the tags of the feature a road laid by e is.
+// Tags are the tags of the feature what e lays is.
 func (e Edit) Tags() map[string]string {
+	switch e.Highway {
+	case AsSquare:
+		return map[string]string{"highway": pedestrian}
+	case AsParking:
+		return map[string]string{"amenity": "parking"}
+	case AsFootway:
+		return map[string]string{"highway": footway, "footway": "sidewalk"}
+	case AsCrossing:
+		return map[string]string{"highway": footway, "footway": "crossing"}
+	}
 	t := map[string]string{"highway": e.Highway}
 	switch {
 	case e.Level > 0:
@@ -72,6 +107,42 @@ func roadLine(f *mapfile.Feature) bool {
 		(k == mapfile.Roadway || k == mapfile.Pedestrian)
 }
 
+// walkLine reports whether a feature is a footway's line or a flight of steps', which edits
+// join where one ends on another
+func walkLine(f *mapfile.Feature) bool {
+	k := f.Kind()
+	return f.Shape == mapfile.Line && len(f.Path) >= 2 &&
+		(k == mapfile.Pavement || k == mapfile.Steps)
+}
+
+// walked are features with what an edit lays of what is walked: a footway or a flight of
+// steps, every other whose line an end of it lies on given that point; a crossing; a square or
+// a car park
+func walked(fs []edited, e Edit) []edited {
+	f := mapfile.Feature{Tags: e.Tags(), Shape: mapfile.Line, Path: slices.Clone(e.Line)}
+	switch {
+	case e.Outlined():
+		f.Shape = mapfile.Area
+	case e.Highway != AsCrossing:
+		for _, at := range [2]geom.Vec{f.Path[0], f.Path[len(f.Path)-1]} {
+			given(fs, at, walkLine)
+		}
+	}
+	return append(fs, edited{Feature: f, own: -1})
+}
+
+// lifted are features without what is walked along a line: the footway, the steps, the
+// crossing, the square or the car park whose points are the line's
+func lifted(fs []edited, line []geom.Vec) []edited {
+	out := fs[:0:0]
+	for _, f := range fs {
+		if roadLine(&f.Feature) || !slices.EqualFunc(f.Path, line, near) {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
 // grounded reports whether a road's line lies on the ground: neither a bridge nor a tunnel
 func grounded(tags map[string]string) bool {
 	return !tagged(tags, "bridge") && !tagged(tags, "tunnel")
@@ -81,7 +152,7 @@ func laid(fs []edited, e Edit) []edited {
 	path := slices.Clone(e.Line)
 	for k, at := range path {
 		if k == 0 || k == len(path)-1 || e.Level == 0 {
-			given(fs, at)
+			given(fs, at, groundRoad)
 		}
 	}
 	if e.Level == 0 {
@@ -91,12 +162,15 @@ func laid(fs []edited, e Edit) []edited {
 		Path: path}, own: -1})
 }
 
-// given has every road of the ground whose line runs through at, between two of its points,
-// take it among them
-func given(fs []edited, at geom.Vec) {
+// groundRoad reports whether a feature is the line of a road of the ground
+func groundRoad(f *mapfile.Feature) bool { return roadLine(f) && grounded(f.Tags) }
+
+// given has every line of a kind that runs through at, between two of its points, take it
+// among them
+func given(fs []edited, at geom.Vec, kind func(*mapfile.Feature) bool) {
 	for i := range fs {
 		f := &fs[i]
-		if !roadLine(&f.Feature) || !grounded(f.Tags) {
+		if !kind(&f.Feature) {
 			continue
 		}
 		for k := 0; k+1 < len(f.Path); k++ {
@@ -247,27 +321,36 @@ func runsOf(path []geom.Vec, gone map[[2]point]bool) [][]geom.Vec {
 	return runs
 }
 
-// takenBack are the features with every point given to one of the level's own roads that no
-// other road shares any more taken back
+// takenBack are the features with every point given to one of the level's own roads, or of
+// its footways and steps, that no other of them shares any more taken back
 func takenBack(fs []edited, own []mapfile.Feature) []mapfile.Feature {
-	uses := map[point]int{}
+	uses := [2]map[point]int{{}, {}}
+	class := func(f *mapfile.Feature) int {
+		switch {
+		case roadLine(f):
+			return 0
+		case walkLine(f):
+			return 1
+		}
+		return -1
+	}
 	for i := range fs {
-		if roadLine(&fs[i].Feature) {
+		if c := class(&fs[i].Feature); c >= 0 {
 			for _, v := range fs[i].Path {
-				uses[pointAt(v)]++
+				uses[c][pointAt(v)]++
 			}
 		}
 	}
 	out := make([]mapfile.Feature, len(fs))
 	for i, f := range fs {
-		if f.own >= 0 && roadLine(&f.Feature) && len(f.Path) > 2 {
+		if c := class(&f.Feature); f.own >= 0 && c >= 0 && len(f.Path) > 2 {
 			was := map[point]bool{}
 			for _, v := range own[f.own].Path {
 				was[pointAt(v)] = true
 			}
 			kept := f.Path[:1]
 			for k := 1; k < len(f.Path)-1; k++ {
-				if p := pointAt(f.Path[k]); was[p] || uses[p] > 1 {
+				if p := pointAt(f.Path[k]); was[p] || uses[c][p] > 1 {
 					kept = append(kept, f.Path[k])
 				}
 			}

@@ -138,7 +138,7 @@ func (d *mapped) edited(edits []site.Edit) {
 		d.adopting = true
 	case d.edits < 0 || d.edits > len(edits):
 		for _, e := range edits {
-			d.reach(touched(e.Line, d.ownRoads, d.roads)...)
+			d.reach(touched(shown(e.Line, e.Highway), d.ownRoads, d.roads)...)
 		}
 		side, _ := d.level.Tiled()
 		for at := range d.told {
@@ -147,7 +147,7 @@ func (d *mapped) edited(edits []site.Edit) {
 		}
 	default:
 		for _, e := range edits[d.edits:] {
-			d.reach(touched(e.Line, before, d.roads)...)
+			d.reach(touched(shown(e.Line, e.Highway), before, d.roads)...)
 		}
 	}
 	d.edits, d.ready = len(edits), nil
@@ -290,7 +290,7 @@ func (d *mapped) regrounded(out chan<- regrounded, bake uint64, features []mapfi
 	areas []geom.AABB, before []mapfile.Road, p *projection, edits []site.Edit, from int) {
 	if p != nil {
 		after, _ := (&mapfile.File{Features: features}).Network()
-		areas = touched(p.edit.Line, before, after)
+		areas = touched(shown(p.edit.Line, p.edit.Highway), before, after)
 	}
 	told, toldErr := d.m.Retold(features)
 	err := toldErr
