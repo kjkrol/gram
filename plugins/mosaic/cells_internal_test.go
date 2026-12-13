@@ -236,3 +236,89 @@ func TestTheStoreysLaidAnewAreTheLevelsOverItsOwnRoadsAndABridgeAddedIsStoreysMo
 		}
 	}
 }
+
+func TestABuildingIsAWalledCellOnLevelGroundMetAcrossItsDoorAlone(t *testing.T) {
+	_, dir := bakedBands(t, false)
+	m, err := Load(os.DirFS(dir), "level.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	features, err := m.Features()
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := geom.NewVec
+	door := v(106, 286)
+	built, err := m.Retold(append(slices.Clone(features),
+		mapfile.Feature{ID: "house", Tags: map[string]string{"building": "house"},
+			Shape: mapfile.Area, Path: []geom.Vec{v(100, 278), v(112, 278), v(112, 286),
+				v(100, 286)}},
+		mapfile.Feature{ID: "door", Tags: map[string]string{"entrance": "yes"},
+			Shape: mapfile.Point, Path: []geom.Vec{door}},
+		mapfile.Feature{ID: "shed", Tags: map[string]string{"building": "shed"},
+			Shape: mapfile.Area, Path: []geom.Vec{v(140, 270), v(146, 270), v(146, 276),
+				v(140, 276)}}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cells, err := NewRegrounding(Baking{}).Cells(built, built.Roads)
+	if err != nil {
+		t.Fatal(err)
+	}
+	byID := map[uint32]*mapfile.Cell{}
+	var house, shed *mapfile.Cell
+	for i := range cells {
+		c := &cells[i]
+		byID[c.ID] = c
+		switch {
+		case c.Kind != uint8(site.Building):
+			if c.Walled {
+				t.Errorf("the cell %d of the kind %d is walled", c.ID, c.Kind)
+			}
+		case c.Box.TopLeft.X < 120:
+			house = c
+		default:
+			shed = c
+		}
+	}
+	if house == nil || shed == nil {
+		t.Fatalf("the house's cell %v, the shed's %v", house, shed)
+	}
+	ground, _ := built.unheld()
+	floor := ground(door)
+	for _, c := range house.Rings[0] {
+		if f32.Abs(c.Height-(floor-site.PadUnder)) > 0.011 {
+			t.Errorf("the house's corner at %v lies %.2f high, its floor %.2f", c.At, c.Height,
+				floor)
+		}
+	}
+	if !house.Walled || len(house.Neighbours) != 1 {
+		t.Fatalf("the house's cell is walled %v with the neighbours %+v", house.Walled,
+			house.Neighbours)
+	}
+	nb := house.Neighbours[0]
+	mid := mul(nb.Portal[0].Add(nb.Portal[1]), 0.5)
+	if dist64(mid, door) > 0.02 || f32.Abs(nb.Width-1.2) > 0.02 || f32.Abs(nb.Kerb) > 0.5 {
+		t.Errorf("the house meets %d across %v, %.2f m wide, a kerb of %.2f; its door at %v",
+			nb.ID, nb.Portal, nb.Width, nb.Kerb, door)
+	}
+	if !shed.Walled || len(shed.Neighbours) != 0 {
+		t.Errorf("the shed, of no door, is walled %v with the neighbours %+v", shed.Walled,
+			shed.Neighbours)
+	}
+	// the level's own cells are the ground's: its roads' alone are told
+	for _, c := range cells {
+		for _, n := range c.Neighbours {
+			if (n.ID == house.ID || n.ID == shed.ID) && c.ID != nb.ID {
+				t.Errorf("the cell %d of the kind %d meets a building's cell", c.ID, c.Kind)
+			}
+		}
+	}
+	if before := byID[nb.ID]; before != nil {
+		if !slices.ContainsFunc(before.Neighbours, func(n mapfile.Neighbour) bool {
+			return n.ID == house.ID
+		}) {
+			t.Errorf("the cell %d before the door does not meet the house back", nb.ID)
+		}
+	}
+}

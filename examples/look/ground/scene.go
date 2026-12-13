@@ -39,6 +39,7 @@ var cellColors = map[string]color.RGBA{
 	CrossingCell:   {R: 206, G: 206, B: 200, A: 255},
 	StepsCell:      {R: 150, G: 140, B: 128, A: 255},
 	CarParkCell:    {R: 112, G: 112, B: 116, A: 255},
+	BuildingCell:   {R: 150, G: 132, B: 110, A: 255},
 }
 
 func (m *mainScene) screen() *ui.Element {

@@ -42,6 +42,9 @@ type Map struct {
 	// and whether they were told with the roads, not to be found in the level's own features
 	opens  []opening
 	opened bool
+	// the buildings its features tell, the ground laid level under each where its roads lie as
+	// bands
+	buildings []mapfile.Footprint
 }
 
 // Banded reports whether the map lays its roads of the ground as bands of their own over the

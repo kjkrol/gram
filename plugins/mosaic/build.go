@@ -51,7 +51,7 @@ func shownAs(k site.Kind) Kind {
 		return Verge
 	case site.Separator, site.Islet:
 		return Separator
-	case site.Bank:
+	case site.Bank, site.Building:
 		return Roadside
 	case site.Footway:
 		return Footway

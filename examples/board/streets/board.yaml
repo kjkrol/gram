@@ -20,8 +20,9 @@ geography:
     14: crossing
     15: steps
     16: car park
-    17: ground
-    18: sea
+    17: building
+    18: ground
+    19: sea
   surfaces:
     0: ground
     1: lane

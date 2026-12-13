@@ -208,6 +208,7 @@ func (m Map) Retold(features []mapfile.Feature) (Map, error) {
 		return m, fmt.Errorf("mosaic: %w", err)
 	}
 	m.Roads, m.opens, m.opened = n, opens, true
+	m.buildings = mapfile.Footprints(features)
 	return m, nil
 }
 

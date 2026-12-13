@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"github.com/kjkrol/aabbworld/geom"
+	"github.com/kjkrol/gram/plugins/board/mapfile"
 	roads "github.com/kjkrol/gram/plugins/roads/site"
 )
 
@@ -15,8 +16,10 @@ import (
 type On struct {
 	Beds []Bed
 	Hubs []Hub
-	// Plazas are the squares and the car parks on the ground.
-	Plazas []Plaza
+	// Plazas are the squares and the car parks on the ground, and the ground under each of
+	// Buildings, the buildings standing on it.
+	Plazas    []Plaza
+	Buildings []mapfile.Footprint
 }
 
 // Bed is a strip of road as it is drawn: its bands across, from its right edge to its left,

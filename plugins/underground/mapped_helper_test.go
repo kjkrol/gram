@@ -148,7 +148,7 @@ func ridged(t testing.TB, raw []byte, first, last int, rise uint16) []byte {
 var (
 	mappedCells = []string{"lane", "pavement", "verge", "middle", "sector", "island", "bank",
 		"separator", "islet", "square", "pedestrian", "footway", "green", "track", "crossing",
-		"steps", "car park", "ground", "sea"}
+		"steps", "car park", "building", "ground", "sea"}
 	mappedSurfaces = map[uint8]string{0: "ground", 1: "lane", 2: "pavement", 3: "verge",
 		4: "bank", 5: "middle", 6: "square", 7: "separator", 8: "footway", 9: "green",
 		10: "track", 11: "crossing", 12: "steps", 13: "car park", 14: "sea", 17: "mouth"}

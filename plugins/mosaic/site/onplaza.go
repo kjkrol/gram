@@ -31,14 +31,15 @@ const (
 	bayPiece = 1.25
 )
 
-// Plaza is a square or a car park on the ground as it is drawn: its outline, the area on its
-// left, how high it stands at each corner of it, and its ground cut into triangles.
+// Plaza is a square, a car park or the ground under a building as it is drawn: its outline, the
+// area on its left, how high it stands at each corner of it, and its ground cut into triangles.
 type Plaza struct {
-	// Square is the square of the network it is, Park the car park; -1, the other.
-	Square, Park int
-	Kind         Kind
-	Outline      []geom.Vec
-	Heights      []float32
+	// Square is the square of the network it is, Park the car park, Building the building of
+	// On.Buildings it lies under; -1, what it is not.
+	Square, Park, Building int
+	Kind                   Kind
+	Outline                []geom.Vec
+	Heights                []float32
 	// Middle is its ground in triangles, Highs how high each stands at its corners.
 	Middle [][3]geom.Vec
 	Highs  [][3]float32
@@ -51,13 +52,13 @@ type Plaza struct {
 func (o *On) plazas(n *roads.Network, g func(xy) float32, r *rims) {
 	for q := range n.Squares {
 		if p, ok := plazaOf(n.Squares[q].Outline, Square, g, r); ok {
-			p.Square, p.Park = q, -1
+			p.Square, p.Park, p.Building = q, -1, -1
 			o.Plazas = append(o.Plazas, p)
 		}
 	}
 	for q := range n.Parks {
 		if p, ok := plazaOf(n.Parks[q].Outline, CarPark, g, r); ok {
-			p.Square, p.Park = -1, q
+			p.Square, p.Park, p.Building = -1, q, -1
 			p.Bays = baysOf(n.Parks[q].Outline)
 			o.Plazas = append(o.Plazas, p)
 		}

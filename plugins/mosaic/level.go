@@ -84,6 +84,7 @@ func loaded(l *mapfile.File, name string) (Map, error) {
 	if err != nil {
 		return Map{}, err
 	}
+	m.buildings = mapfile.Footprints(features)
 	m.opens, features = m.roadsOf(l, features, m.Ground)
 	if m.Roads, err = networkOf(l, features, m.bands); err != nil {
 		return Map{}, fmt.Errorf("mosaic: %w", err)
