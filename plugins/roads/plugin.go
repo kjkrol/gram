@@ -337,7 +337,7 @@ func (p *Plugin) Serializable() plugin.Serializable { return p.kept }
 func (p *Plugin) Restore() {
 	p.kept.Restore()
 	if p.bed != nil {
-		p.bed.restored()
+		p.bed.restored(p.Res.Edits)
 		p.net.outlined = -1
 	}
 }

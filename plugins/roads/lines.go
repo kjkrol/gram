@@ -147,6 +147,15 @@ func nounOn(highway string, level int) string {
 	return "tunnel"
 }
 
+// onOneCell reports whether both ends of a line lie on one cell of the board: a deck there
+// has no cell beside its own to be stepped onto from
+func (p *Plugin) onOneCell(line []geom.Vec) bool {
+	brd := p.board.Read(0).Board()
+	from, ok := brd.CellAt(line[0])
+	to, also := brd.CellAt(line[len(line)-1])
+	return ok && also && from == to
+}
+
 // stoodOn reports whether anyone stands on a storey of a road off the ground, half wide either
 // side of its line
 func (p *Plugin) stoodOn(line []geom.Vec, half float32) bool {
@@ -396,9 +405,13 @@ func (p *Plugin) replanLine(h *hand) {
 				c.tightest, highway, least)
 		} else {
 			e, err = p.net.estimate(c.line, highway, h.level)
-			if h.level == 0 {
+			switch {
+			case h.level == 0:
 				e.Over = p.net.over(p.worldPlugin.Read(0).Outlines(), c.line,
 					p.net.wide(highway, nil))
+			case err == nil && h.level > 0 && p.onOneCell(c.line):
+				err = fmt.Errorf("would stand on one cell of the ground from end to end: " +
+					"too short to be walked onto")
 			}
 		}
 	}

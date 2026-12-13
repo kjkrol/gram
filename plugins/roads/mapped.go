@@ -119,11 +119,26 @@ func newMapped(l *mapfile.File, b mosaic.Baking) (*mapped, error) {
 
 // restored has what the edits a game loaded reach baked anew, and every tile told anew before,
 // any bake running and any projection let go, and the level's cells laid anew over the roads of
-// each edit in turn
-func (d *mapped) restored() {
+// each edit in turn: at once where an edit runs off the ground, so that who stood on its
+// storeys stands on them from the first step
+func (d *mapped) restored(edits []site.Edit) {
+	if d.bake != nil {
+		<-d.bake
+		d.bake, d.committing, d.running = nil, false, nil
+	}
 	d.edits, d.celled = -1, 0
 	d.bakes++
 	d.wanted, d.ready, d.adopting = nil, nil, false
+	if !slices.ContainsFunc(edits, func(e site.Edit) bool { return e.Level != 0 }) {
+		return
+	}
+	for k := 1; k <= len(edits); k++ {
+		m, err := d.m.Retold(site.Edited(d.own, edits[:k]))
+		if c := d.cellsOf(m, err); c != nil {
+			d.tell(c)
+		}
+	}
+	d.celled = len(edits)
 }
 
 // edited has the features and their roads follow the edits, and what the edits not told yet

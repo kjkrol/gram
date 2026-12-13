@@ -107,6 +107,9 @@ func main() {
 			"OK or Enter asks whether to build the road laid out, and Build lays it at once, " +
 			"its ground baked while it was in hand, the walkers sent finding their ways along " +
 			"it from then on, those under way too. " +
+			"Shift+B lays a bridge and Shift+T a tunnel the same way, each from the ground " +
+			"to the ground: a bridge over a valley, a tunnel where the hill covers it, walked " +
+			"as soon as they stand. " +
 			"Shift+X razes what is clicked. The " +
 			"cursor at an edge scrolls the camera, in a corner turns it, a right drag with " +
 			"nobody selected moves the map, = and - draw it in and out; ~ shows the sectors' " +
@@ -207,12 +210,19 @@ var highways = []string{StreetHighway, AvenueHighway, DualHighway, TrackHighway,
 	PlainHighway, WalkHighway, roadsite.AsFootway, roadsite.AsSteps, roadsite.AsSquare,
 	roadsite.AsParking, roadsite.AsCrossing}
 
-// tariff prices a road: its metres by how wide its kind runs, a square and a car park by the
-// ground they cover, and the earth its bed moves; what is razed for a fifth of that
+// tariff prices a road: its metres by how wide its kind runs, five times that on a bridge and
+// eight in a tunnel, a square and a car park by the ground they cover, and the earth its bed
+// moves; what is razed for a fifth of that
 func tariff(e roadsite.Estimate) float32 {
 	perMetre := map[string]float32{StreetHighway: 12, AvenueHighway: 16, DualHighway: 20,
 		TrackHighway: 3, RoadHighway: 8, PlainHighway: 6, WalkHighway: 6,
 		roadsite.AsFootway: 2, roadsite.AsSteps: 4, roadsite.AsCrossing: 5}[e.Highway]
+	switch {
+	case e.Level > 0:
+		perMetre *= 5
+	case e.Level < 0:
+		perMetre *= 8
+	}
 	price := e.Length*perMetre + e.Area/2 + (e.Cut+e.Fill)/10
 	if e.Razes {
 		return price / 5
@@ -220,7 +230,8 @@ func tariff(e roadsite.Estimate) float32 {
 	return price
 }
 
-// bindKeys binds the game's own keys: 1 to 9 and 0 choosing what the road tool lays
+// bindKeys binds the game's own keys: 1 to 9 and 0 choosing what the road tool lays, the first
+// six what a bridge and a tunnel carry too
 func (a *arena) bindKeys() error {
 	keys := []control.Key{control.Key1, control.Key2, control.Key3, control.Key4, control.Key5,
 		control.Key6, control.Key7, control.Key8, control.Key9, control.Key0}
@@ -228,9 +239,19 @@ func (a *arena) bindKeys() error {
 	for i, name := range highways[:len(keys)] {
 		bindings = append(bindings, control.Give(control.KeyPress{Key: keys[i]},
 			"Lay a "+name, roads.Kind{Name: name}).With(roads.Tool))
+		if i >= carried {
+			continue
+		}
+		for _, tool := range []control.Tool{roads.BridgeTool, roads.TunnelTool} {
+			bindings = append(bindings, control.Give(control.KeyPress{Key: keys[i]},
+				"Lay a "+name, roads.Kind{Name: name}).With(tool))
+		}
 	}
 	return a.player.Bind(bindings...)
 }
+
+// carried is how many of the highways, from the first, a bridge and a tunnel carry: the roads
+const carried = 6
 
 func (a *arena) spawn() error {
 	a.fresh = true
