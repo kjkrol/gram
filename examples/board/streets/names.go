@@ -21,6 +21,7 @@ const (
 	TrackHighway  = "track"
 	RoadHighway   = "road"
 	PlainHighway  = "plain"
+	WalkHighway   = "pedestrian"
 )
 
 // the kinds of the level's cells: the board's (mosaic/site's), then the ground's own and the

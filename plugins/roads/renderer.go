@@ -93,7 +93,7 @@ func (r *renderer) Publish() {
 			if e.Razes {
 				fill = razedFill
 			}
-			r.lineBand(b, e.Line, r.halfOf(e.Highway, e.Level), fill)
+			r.lineBand(b, shown(e.Line, e.Highway), r.halfOf(e.Highway, e.Level), fill)
 			continue
 		}
 		r.moves = r.p.movesOf(o.Estimate, r.moves)
@@ -107,7 +107,7 @@ func (r *renderer) lineHand(b *handed, h *hand) {
 	if h.razing {
 		if len(h.razed.Path) >= 2 {
 			half := r.halfOf(h.razed.Highway, levelOf(h.razed.Tags))
-			r.lineBand(b, h.razed.Path, half, razedFill)
+			r.lineBand(b, shown(h.razed.Path, h.razed.Highway), half, razedFill)
 		}
 		return
 	}

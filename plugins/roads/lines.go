@@ -40,16 +40,19 @@ func (p *Plugin) carryOutLines() {
 const aimLapse = 3
 
 // highways are the highways a road in hand may lay: the Config's Kinds of the level's table, or
-// all of the table's by name
+// all of the table's by name, a square among them where it has a pedestrian section
 func (p *Plugin) highways() []string {
 	var out []string
 	for _, name := range p.cfg.Kinds {
-		if _, ok := p.net.table.Sections[name]; ok {
+		if _, ok := p.net.table.Sections[sectionOf(name)]; ok {
 			out = append(out, name)
 		}
 	}
 	if len(out) == 0 {
 		out = slices.Sorted(maps.Keys(p.net.table.Sections))
+		if _, ok := p.net.table.Sections[pedestrian]; ok {
+			out = append(out, site.AsSquare)
+		}
 	}
 	return out
 }
@@ -72,28 +75,72 @@ func (p *Plugin) choose(h *hand, name string) {
 	if !slices.Contains(p.highways(), name) || h.asked || p.highwayOf(h) == name {
 		return
 	}
+	if classOf(p.highwayOf(h)) != classOf(name) {
+		h.line, h.aimed = h.line[:0], false
+	}
 	h.highway = name
 	p.replanLine(h)
+}
+
+// classOf is how what a highway lays is marked: a road by its ends and the points it bends
+// through, a footway and steps alike among what is walked, an outline by its corners, a
+// crossing by one point
+func classOf(highway string) int {
+	switch {
+	case outlined(highway):
+		return 2
+	case highway == site.AsCrossing:
+		return 3
+	case walked(highway):
+		return 1
+	}
+	return 0
+}
+
+// snap is where a point marked of what a highway lays lies among the roads and what is walked
+func (p *Plugin) snap(highway string, at geom.Vec) geom.Vec {
+	switch {
+	case highway == pedestrian:
+		return p.net.snappedStreet(at)
+	case walked(highway):
+		return p.net.snappedWalk(at)
+	}
+	pt, _ := p.net.snapped(at)
+	return pt
+}
+
+// nounOf is what a highway lays, in a word
+func nounOf(highway string) string {
+	switch highway {
+	case site.AsSquare, site.AsFootway, site.AsCrossing:
+		return highway
+	case site.AsSteps:
+		return "flight of steps"
+	case site.AsParking:
+		return "car park"
+	}
+	return "road"
 }
 
 // laying reports whether a hand lays a road and is not asked about it
 func laying(h *hand) bool { return !h.razing && !h.asked }
 
 // aimLine aims a hand's road at a point: its end till the end is marked, then a point its curve
-// would run through, none over a point marked
+// would run through, none over a point marked; an outline's next corner
 func (p *Plugin) aimLine(h *hand, at geom.Vec) {
 	if h.razing {
 		h.razing, h.razed = false, mapfile.Road{}
 		p.replanLine(h)
 	}
-	if h.asked || len(h.line) == 0 {
+	highway := p.highwayOf(h)
+	if h.asked || len(h.line) == 0 || highway == site.AsCrossing {
 		return
 	}
 	h.aimTick = p.tick
 	to := at
 	switch {
-	case len(h.line) == 1:
-		to, _ = p.net.snapped(at)
+	case len(h.line) == 1 || outlined(highway) && markedAt(h.line, at) < 0:
+		to = p.snap(highway, at)
 	case markedAt(h.line, at) >= 0:
 		if h.aimed {
 			h.aimed = false
@@ -110,15 +157,33 @@ func (p *Plugin) aimLine(h *hand, at geom.Vec) {
 
 // markLine marks a point of a hand's road: its start, its end, then every next one a point its
 // curve runs through, put among them where the road runs nearest it; a point marked again is
-// taken back, the end once no point of the curve is left, the start before the end is marked
+// taken back, the end once no point of the curve is left, the start before the end is marked.
+// An outline's point is its next corner, a crossing's where it lies across its road, asked
+// about at once.
 func (p *Plugin) markLine(h *hand, at geom.Vec) {
 	if h.asked {
 		return
 	}
 	h.razing = false
+	highway := p.highwayOf(h)
 	switch n := len(h.line); {
+	case highway == site.AsCrossing:
+		line, ok := p.net.crossingAt(at)
+		h.line, h.aimed = line, false
+		p.replanLine(h)
+		h.asked = h.planned
+		if !ok {
+			h.fail(fmt.Errorf("the crossing lies on no road of the ground"))
+		}
+		return
+	case outlined(highway):
+		if k := markedAt(h.line, at); k >= 0 {
+			h.line = slices.Delete(h.line, k, k+1)
+		} else {
+			h.line = append(h.line, p.snap(highway, at))
+		}
 	case n < 2:
-		pt, _ := p.net.snapped(at)
+		pt := p.snap(highway, at)
 		if n == 1 && dist(pt, h.line[0]) < snapEnd {
 			h.line = h.line[:0]
 		} else {
@@ -152,12 +217,12 @@ func (p *Plugin) done(h *hand) {
 }
 
 // marks are the points a hand's road runs through: those marked, and the point aimed at, its
-// end till the end is marked, then one more its curve runs through
-func (h *hand) marks() []geom.Vec {
+// end till the end is marked, then one more its curve runs through; an outline's next corner
+func (h *hand) marks(outline bool) []geom.Vec {
 	switch {
 	case !h.aimed:
 		return h.line
-	case len(h.line) < 2:
+	case len(h.line) < 2 || outline:
 		return append(slices.Clone(h.line), h.aimAt)
 	}
 	return slices.Insert(slices.Clone(h.line), throughAt(h.line, h.aimAt), h.aimAt)
@@ -196,7 +261,7 @@ func (p *Plugin) razeAt(h *hand, cmd Raze) {
 	if h.asked {
 		return
 	}
-	r, ok := p.net.roadAt(cmd.At)
+	r, ok := p.net.lyingAt(cmd.At)
 	if h.razing && ok == (len(h.razed.Path) > 0) && slices.Equal(r.Path, h.razed.Path) &&
 		!cmd.Pick {
 		return
@@ -214,6 +279,7 @@ func (p *Plugin) replanLine(h *hand) {
 	h.fail(nil)
 	var e site.Estimate
 	var err error
+	highway := p.highwayOf(h)
 	switch {
 	case h.razing:
 		if len(h.razed.Path) < 2 {
@@ -221,15 +287,46 @@ func (p *Plugin) replanLine(h *hand) {
 			return
 		}
 		e = site.Estimate{Line: h.razed.Path, Highway: h.razed.Highway,
-			Level: levelOf(h.razed.Tags), Razes: true, Length: lengthOf(h.razed.Path)}
-	default:
-		c := curveOf(h.marks())
+			Level: levelOf(h.razed.Tags), Razes: true,
+			Length: lengthOf(shown(h.razed.Path, h.razed.Highway))}
+		if outlined(e.Highway) {
+			e.Area = areaOf(e.Line)
+		}
+	case outlined(highway):
+		ring := h.marks(true)
+		h.drawn = shown(ring, highway)
+		if len(ring) < 3 {
+			h.asked = false
+			return
+		}
+		if e, err = p.net.estimateArea(ring, highway); err == nil {
+			e.Over = p.net.overRing(p.worldPlugin.Read(0).Outlines(), ring)
+		}
+	case highway == site.AsCrossing:
+		h.drawn = h.line
+		if len(h.line) < 2 {
+			h.asked = false
+			return
+		}
+		e, err = p.net.estimateCrossing(h.line)
+	case walked(highway):
+		c := curveOf(h.marks(false))
 		h.drawn = c.line
 		if len(c.line) < 2 {
 			h.asked = false
 			return
 		}
-		highway := p.highwayOf(h)
+		if e, err = p.net.estimateWalk(c.line, highway); err == nil {
+			e.Over = p.net.over(p.worldPlugin.Read(0).Outlines(), c.line,
+				p.net.wide(highway, nil))
+		}
+	default:
+		c := curveOf(h.marks(false))
+		h.drawn = c.line
+		if len(c.line) < 2 {
+			h.asked = false
+			return
+		}
 		if least := p.net.least(highway, h.level); c.tightest < least {
 			err = fmt.Errorf("bends %.0f m round, where a %s bends %.0f m round at the least",
 				c.tightest, highway, least)
@@ -242,7 +339,7 @@ func (p *Plugin) replanLine(h *hand) {
 		}
 	}
 	if err != nil {
-		h.fail(fmt.Errorf("the road %w", err))
+		h.fail(fmt.Errorf("the %s %w", nounOf(highway), err))
 		h.asked = false
 		return
 	}
@@ -328,11 +425,18 @@ func (p *Plugin) layLine(o Order, step time.Duration) {
 func (p *Plugin) lineWords(h *hand) string {
 	e := h.plan
 	var b strings.Builder
+	name, size := e.Highway, fmt.Sprintf("%.0f m", e.Length)
+	if walked(e.Highway) {
+		name = nounOf(e.Highway)
+	}
+	if outlined(e.Highway) {
+		size = fmt.Sprintf("%.0f m²", e.Area)
+	}
 	switch {
 	case e.Razes:
-		fmt.Fprintf(&b, "The %s of %.0f m is razed", e.Highway, e.Length)
+		fmt.Fprintf(&b, "The %s of %s is razed", name, size)
 	default:
-		fmt.Fprintf(&b, "A %s of %.0f m", e.Highway, e.Length)
+		fmt.Fprintf(&b, "A %s of %s", name, size)
 		if e.Cut > 0 || e.Fill > 0 {
 			fmt.Fprintf(&b, ", digging %.0f and raising %.0f m³ of earth", e.Cut, e.Fill)
 		}
