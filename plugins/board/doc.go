@@ -163,6 +163,10 @@
 // the roads off the ground are laid anew with them; a plugin standing them as wholes keeps those
 // whose pieces stayed, lets the others go and stands what is new ([Complexes], [Relaid]).
 //
+// A walled cell of such a grid (grid.Mapped.Walled, a building's) is walled along its outline
+// but where it meets a neighbour, its door, as high as the room standing on it; its ground is
+// shut, so a place picked on its roof is its room's ([BoardRead.LevelFor]).
+//
 // A highway's line tagged bridge, tunnel or ford (any value but no) runs from the cell before
 // what it crosses to the cell after, three cells at least: no road is laid between its ends,
 // the roads lead onto it there as a path's {onto} does, and it is a row of the level's

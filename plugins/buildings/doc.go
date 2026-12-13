@@ -17,7 +17,10 @@
 //
 // A line of a level's file `{kind: house, mid: [x, y], size: [length, width], turn: degrees,
 // floors: n, door: [x, y]}` is a building ([Row]); [Write.Spawn] takes every one in the Spawn
-// section and [Write.Stand] stands one from the game's code.
+// section and [Write.Stand] stands one from the game's code. Over a board of a map's own cells a
+// line `{kind: house, footprints: house}` stands every building the level's map tags
+// building=house as one of the kind, by the outline, the storeys and the entrance the map gives
+// it (mapfile.Footprints).
 //
 // # A door and a room
 //
@@ -33,6 +36,11 @@
 // dusk; [Plugin.WithRooms] takes the keeper of
 // the rooms, so a room an uncovered entity stands in opens before the cameras the [Settings] say
 // and its lamp burns as its shelter says.
+//
+// Over a board of a map's own cells a building with a door stands on the walled cell the map
+// maker laid under its outline (grid.Mapped.Walled), turned as it lies, its room on that one
+// cell: its floor level, mapfile.FloorOver over the cell's ground, entered across the stretch
+// the cell shares with the one before its door. One whose cell meets none stands without a door.
 //
 // # Door
 //
