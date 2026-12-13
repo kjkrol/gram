@@ -37,6 +37,7 @@ var grounds = []ground{
 	{name: CrossingCell, kind: cell.Kind{Pace: 1, Allows: dry}},
 	{name: StepsCell, kind: cell.Kind{Pace: 0.5, Allows: dry}},
 	{name: CarParkCell, kind: cell.Kind{Pace: 1, Allows: dry}},
+	{name: BuildingCell, kind: cell.Kind{Pace: 1, Allows: dry}},
 	{name: GroundCell, kind: cell.Kind{Pace: 0.4, Allows: dry}},
 	{name: SeaCell, kind: cell.Kind{Pace: 1, Allows: wet}},
 }

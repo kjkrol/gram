@@ -141,7 +141,7 @@ var mappedKinds = []struct {
 	{"lane", 1}, {"pavement", 1}, {"verge", 0.6}, {"middle", 1}, {"sector", 1}, {"island", 0.6},
 	{"bank", 0.5}, {"separator", 0.6}, {"islet", 0.6}, {"square", 1}, {"pedestrian", 1},
 	{"footway", 1}, {"green", 0.6}, {"track", 0.8}, {"crossing", 1}, {"steps", 0.5},
-	{"car park", 1}, {"ground", 0.4}, {"sea", 1},
+	{"car park", 1}, {"building", 1}, {"ground", 0.4}, {"sea", 1},
 }
 
 // layMapped defines mappedKinds over brd and lays its map's cells as them

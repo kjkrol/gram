@@ -45,6 +45,8 @@ type roadCell struct {
 	free  [2]bool
 	rim   [][2]geom.Vec
 	hub   int32
+	// walled, a building's: no cell meets it but by its door
+	walled bool
 }
 
 // an end of a cell another cell may meet: the cell and the end across it
@@ -106,8 +108,13 @@ func (k *baking) roadCells(ground []*baked, next uint32) []*baked {
 	for i := range on.Hubs {
 		r.hub(&on.Hubs[i])
 	}
+	var built []*roadCell
 	for i := range on.Plazas {
-		r.plaza(&on.Plazas[i], i)
+		if p := &on.Plazas[i]; p.Building >= 0 {
+			built = append(built, r.building(p))
+		} else {
+			r.plaza(p, i)
+		}
 	}
 	for i := range on.Beds {
 		r.bed(&on.Beds[i])
@@ -115,6 +122,9 @@ func (k *baking) roadCells(ground []*baked, next uint32) []*baked {
 	r.meet()
 	r.past()
 	r.grounds()
+	for i, c := range built {
+		r.door(c, &on.Buildings[i])
+	}
 	out := make([]*baked, len(r.cells))
 	for i, c := range r.cells {
 		out[i] = c.b
@@ -158,10 +168,10 @@ func (r *roading) under(p geom.Vec) *baked {
 	return nil
 }
 
-// at is the road's cell a place lies in, but one
+// at is the road's cell a place lies in, but one and but a building's
 func (r *roading) at(p geom.Vec, but *roadCell) *roadCell {
 	for _, c := range r.index[squareAt(p)] {
-		if c != but && inRings(c.rings, p) {
+		if c != but && !c.walled && inRings(c.rings, p) {
 			return c
 		}
 	}
@@ -573,6 +583,32 @@ func (r *roading) plaza(p *site.Plaza, q int) {
 	}
 	r.pieced(&groundOf{junction: int32(junction), kind: p.Kind, middle: p.Middle, seeds: seeds,
 		height: p.Height})
+}
+
+// building is the one cell of the ground under a building: walled, a neighbour of none yet
+func (r *roading) building(p *site.Plaza) *roadCell {
+	c := r.add(mapfile.Cell{Kind: uint8(site.Building), Stretch: -1, Strip: -1, Junction: -1,
+		Piece: int32(p.Building), Walled: true, Anchor: p.Outline[0]},
+		[][]geom.Vec{slices.Clone(p.Outline)}, [][]float32{slices.Clone(p.Heights)}, nil, -1)
+	if c != nil {
+		c.walled = true
+	}
+	return c
+}
+
+// door makes a building's cell and the cell before its door neighbours across its sill: a
+// road's, a footway's or a square's lying there, else the ground's own
+func (r *roading) door(c *roadCell, b *mapfile.Footprint) {
+	sill, out, ok := b.Sill()
+	if c == nil || !ok {
+		return
+	}
+	before := b.Door.Add(mul(out, roadBeside))
+	if o := r.at(before, c); o != nil {
+		r.link(c.b, o.b, sill[:])
+	} else if g := r.under(before); g != nil {
+		r.link(c.b, g, sill[:])
+	}
 }
 
 // pieced cuts a ground into cells: its triangles by the nearest of its arms' ends and its

@@ -68,6 +68,7 @@ func (m Map) held(n *roads.Network) Map {
 	off := offOf(n, roads)
 	if m.bands {
 		m.on = site.OnGround(n, roads, off)
+		m.on.Stand(m.buildings, roads)
 	}
 	if off == nil {
 		return m

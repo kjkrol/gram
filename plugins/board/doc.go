@@ -57,7 +57,8 @@
 // [BoardRead.Housed]) ([BoardRead.KindAt], [BoardRead.KindFor],
 // [BoardRead.CellFor], [BoardRead.LevelFor]); one with a Width and Links is a
 // band ([BoardRead.DecksOver], [BoardRead.DecksAt], [BoardRead.Reaches]), its railings never
-// stepped across ([BoardRead.Fenced]); a step along it takes a body no wider than its [BoardRead.Lane].
+// stepped across ([BoardRead.Fenced]); a step along it takes a body no wider than its
+// [BoardRead.Lane].
 // [BoardRead.Limits] is what a cell limits a body by beyond its kind, a floor's load and a wall's
 // gap ([BoardRead.Limited]). A unit's box past a cell takes a footprint of cells a side
 // (unit.Footprint), up to [DefaultFootprint] unless [Plugin.WithFootprint] sets another
@@ -144,7 +145,7 @@
 // the map's alone, in a world of a unit a metre:
 //
 //	geography:
-//	  board: {0: lane, 1: pavement, 17: ground, 18: sea}
+//	  board: {0: lane, 1: pavement, 18: ground, 19: sea}
 //	  surfaces: {0: ground, 1: lane, 2: pavement}
 //
 // Such a level's rows name a cell by a place in it, [x, y] in metres, as a lattice's name one by
