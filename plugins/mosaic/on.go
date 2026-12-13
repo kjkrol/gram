@@ -51,13 +51,15 @@ const laidFar plane.Origin = 1 << 59
 
 // BandsRules is the version of the rules a level's roads laid as bands are baked by: a level
 // baked by another is baked anew.
-const BandsRules = 8
+const BandsRules = 9
 
 // onMesh is the triangles of the roads on the ground and the ground they take: each convex
 // piece of the plane the ground's own is cut out of
 type onMesh struct {
 	offMesh
 	taken []taken
+	// banking counts the banks being laid: what is taken meanwhile lies under a bank
+	banking int
 }
 
 // A road's lines, metres: how wide one is and how far over its carriageway it lies, how long
@@ -155,6 +157,8 @@ func paintLines(b *site.Bed, band func(k Kind, a, b, c, d corner3)) {
 type taken struct {
 	ring  []geom.Vec
 	order []int
+	// bank says the piece lies under a bank, not under a surface one drives or walks
+	bank bool
 }
 
 // flat adds a triangle of a surface, none where two of its corners are one
@@ -243,7 +247,7 @@ func (m *onMesh) take(ring ...geom.Vec) {
 	for k := range order {
 		order[k] = k
 	}
-	m.taken = append(m.taken, taken{ring, order})
+	m.taken = append(m.taken, taken{ring, order, m.banking > 0})
 }
 
 // convex reports whether a ring turning left turns left at every corner
@@ -347,7 +351,8 @@ func (m *onMesh) bed(b *site.Bed, under func(geom.Vec) (float32, bool)) {
 		return liftOf(i, (last-1)*e)
 	}
 	top := func(i, j int, lift float32) corner3 {
-		return cornerAt(b.Sections[i].At[j], b.Sections[i].Height+lift)
+		sec := &b.Sections[i]
+		return cornerAt(sec.At[j], sec.Height+sec.Tilt(j)+lift)
 	}
 	// the banks' outer corners and where the ground is cut away up to, a section's right and
 	// left
@@ -358,25 +363,37 @@ func (m *onMesh) bed(b *site.Bed, under func(geom.Vec) (float32, bool)) {
 		for e, j := range [2]int{0, last} {
 			feet[i][e], cuts[i][e] = top(i, j, edge(i, e)), sec.At[j]
 			if b.Banked[e] {
-				feet[i][e], cuts[i][e] = footOf(under, sec.At[j], sec.Out[e], sec.Height+edge(i, e))
+				feet[i][e], cuts[i][e] = footOf(under, sec.At[j], sec.Out[e],
+					sec.Height+sec.Tilt(j)+edge(i, e))
 			}
 		}
+	}
+	// a flight's steps stand in its way's place where a step is seen, its ramp from farther off
+	steps := -1
+	if m.lined {
+		steps = slices.IndexFunc(bands, func(band site.Band) bool {
+			return band.Kind == site.Steps
+		})
 	}
 	for i := 1; i < n; i++ {
 		a, c := &b.Sections[i-1], &b.Sections[i]
 		for j, band := range bands {
+			if j == steps {
+				continue
+			}
 			kind := shownAs(band.Kind)
 			la, lc := liftOf(i-1, j), liftOf(i, j)
 			m.band(kind, top(i-1, j, la), top(i, j, lc), top(i, j+1, lc), top(i-1, j+1, la))
-			if j+1 == last {
+			if j+1 == last || j+1 == steps {
 				continue
 			}
 			// a kerb between two bands is of the pavement's stone, whatever stands behind it
 			na, nc := liftOf(i-1, j+1), liftOf(i, j+1)
 			if na != la || nc != lc {
+				ha, hc := a.Height+a.Tilt(j+1), c.Height+c.Tilt(j+1)
 				m.face(Pavement, a.At[j+1], c.At[j+1],
-					[2]float32{a.Height + min(la, na), c.Height + min(lc, nc)},
-					[2]float32{a.Height + max(la, na), c.Height + max(lc, nc)}, na+nc > la+lc)
+					[2]float32{ha + min(la, na), hc + min(lc, nc)},
+					[2]float32{ha + max(la, na), hc + max(lc, nc)}, na+nc > la+lc)
 			}
 		}
 		for e, j := range [2]int{0, last} {
@@ -386,9 +403,9 @@ func (m *onMesh) bed(b *site.Bed, under func(geom.Vec) (float32, bool)) {
 					bankEnd{top(i, j, edge(i, e)), c.Out[e], feet[i][e], cuts[i][e]})
 			} else if b.Kerbs[e] > 0 && last > 0 {
 				// the edge stands over what it is joined to by its own lift there
-				ha, hc := a.Height+edge(i-1, e), c.Height+edge(i, e)
-				m.face(Pavement, a.At[j], c.At[j], [2]float32{a.Height, c.Height},
-					[2]float32{ha, hc}, e == 0)
+				la, lc := a.Height+a.Tilt(j), c.Height+c.Tilt(j)
+				m.face(Pavement, a.At[j], c.At[j], [2]float32{la, lc},
+					[2]float32{la + edge(i-1, e), lc + edge(i, e)}, e == 0)
 			}
 		}
 		if straight(a.At) && straight(c.At) {
@@ -398,6 +415,9 @@ func (m *onMesh) bed(b *site.Bed, under func(geom.Vec) (float32, bool)) {
 		for j := range bands {
 			m.take(a.At[j], c.At[j], c.At[j+1], a.At[j+1])
 		}
+	}
+	if steps >= 0 {
+		m.treads(b, steps)
 	}
 	if m.lined && b.Junction < 0 {
 		paintLines(b, m.band)
@@ -444,12 +464,47 @@ func (m *onMesh) bed(b *site.Bed, under func(geom.Vec) (float32, bool)) {
 			m.bank(under, ends[j-1], ends[j])
 		}
 		// the corners between the end's bank and the sides'
+		m.banking++
 		for side, j := range [2]int{0, last} {
 			if !b.Banked[side] {
 				continue
 			}
 			m.flat(Roadside, ends[j].rim, feet[i][side], ends[j].foot)
 			m.take(sec.At[j], cuts[i][side], ends[j].cut)
+		}
+		m.banking--
+	}
+}
+
+// treads adds a flight's steps in the place of its band w: each tread and riser, and the faces
+// between a tread's edges and the bed's ramp beside it
+func (m *onMesh) treads(b *site.Bed, w int) {
+	ts, ramp := b.Treads()
+	lift := func(i, j int) float32 {
+		if ls := ts[i].Lifts; j < len(ls) {
+			return ls[j]
+		}
+		return b.Bands[j].Lift
+	}
+	for i := 1; i < len(ts); i++ {
+		a, c := &ts[i-1], &ts[i]
+		top := func(s *site.Section, i, j int) corner3 {
+			return cornerAt(s.At[j], s.Height+s.Tilt(j)+lift(i, w))
+		}
+		m.band(Steps, top(a, i-1, w), top(c, i, w), top(c, i, w+1), top(a, i-1, w+1))
+		if a.At[w] == c.At[w] {
+			continue
+		}
+		// beside a tread stands the band next to the way, the way's own ramp where none is
+		for e, beside := range [2]int{w - 1, w + 1} {
+			if beside < 0 || beside >= len(b.Bands) {
+				beside = w
+			}
+			ha, hc := top(a, i-1, w+e)[2], top(c, i, w+e)[2]
+			ra := ramp[i-1] + a.Tilt(w+e) + lift(i-1, beside)
+			rc := ramp[i] + c.Tilt(w+e) + lift(i, beside)
+			m.face(Pavement, a.At[w+e], c.At[w+e], [2]float32{min(ha, ra), min(hc, rc)},
+				[2]float32{max(ha, ra), max(hc, rc)}, (ra+rc > ha+hc) == (e == 1))
 		}
 	}
 }
@@ -500,6 +555,8 @@ type bankEnd struct {
 // too wherever the ground does not lie as the line between their feet does, and takes the
 // ground under it
 func (m *onMesh) bank(under func(geom.Vec) (float32, bool), a, c bankEnd) {
+	m.banking++
+	defer func() { m.banking-- }()
 	ends := []bankEnd{a}
 	var amid func(a, c bankEnd, depth int)
 	amid = func(a, c bankEnd, depth int) {
@@ -811,21 +868,34 @@ func (k *baking) onGround(s lib.Mesh, kinds []Kind, core geom.AABB,
 	}
 	under := surfaceOver(s, grown(box, bankMost))
 	held := heldUnder(under, decks)
+	var by []laidBy
+	laid := func(rank int, lay func()) {
+		l := laidBy{tris: [2]int{len(add.kinds)}, taken: [2]int{len(add.taken)}, rank: rank}
+		lay()
+		l.tris[1], l.taken[1] = len(add.kinds), len(add.taken)
+		by = append(by, l)
+	}
 	for i := range on.Beds {
 		b := &on.Beds[i]
 		in := false
 		for q := range b.Sections {
 			in = in || reaching(box, b.Sections[q].At...)
 		}
-		if in {
-			add.bed(b, held)
+		if !in {
+			continue
 		}
+		rank := 0
+		if b.Footway >= 0 {
+			rank = 1
+		}
+		laid(rank, func() { add.bed(b, held) })
 	}
 	for i := range on.Hubs {
 		if h := &on.Hubs[i]; reaching(box, h.Outline...) {
-			add.ground(h)
+			laid(0, func() { add.ground(h) })
 		}
 	}
+	add.yield(by)
 	// a deck told plainly stands clear of the ground on its own: its abutments where it is
 	// drawn whole alone, on the ground as the roads under it leave it
 	if len(decks) > 0 && lv[0] < lod.L4 {
@@ -862,6 +932,140 @@ func (k *baking) onGround(s lib.Mesh, kinds []Kind, core geom.AABB,
 		kinds = append(slices.Clip(kinds[:tris]), add.kinds...)
 	}
 	return s, kinds
+}
+
+// laidBy is what one bed or one junction's ground added to the roads' mesh: its triangles and
+// the pieces of the plane it took, from and to, and its rank, a footway's over a road's
+type laidBy struct {
+	tris, taken [2]int
+	rank        int
+}
+
+// yield cuts away what of the roads' own gives way to another's surface lying over it: a bank
+// under any other's, a verge and a strip of green under one of a higher rank, so a footway
+// leaves a road's pavement over its verge and through its bank
+func (m *onMesh) yield(by []laidBy) {
+	square := func(x, y float32) [2]int32 {
+		return [2]int32{int32(math.Floor(float64(x / onSide))),
+			int32(math.Floor(float64(y / onSide)))}
+	}
+	type surface struct {
+		taken, owner int32
+		lo, hi       geom.Vec
+	}
+	var surfaces []surface
+	at := map[[2]int32][]int32{}
+	ranked := false
+	for o, l := range by {
+		ranked = ranked || l.rank != by[0].rank
+		for k := l.taken[0]; k < l.taken[1]; k++ {
+			if m.taken[k].bank {
+				continue
+			}
+			ring := m.taken[k].ring
+			lo, hi := ring[0], ring[0]
+			for _, p := range ring {
+				lo = geom.NewVec(min(lo.X, p.X), min(lo.Y, p.Y))
+				hi = geom.NewVec(max(hi.X, p.X), max(hi.Y, p.Y))
+			}
+			a, b := square(lo.X, lo.Y), square(hi.X, hi.Y)
+			for x := a[0]; x <= b[0]; x++ {
+				for y := a[1]; y <= b[1]; y++ {
+					at[[2]int32{x, y}] = append(at[[2]int32{x, y}], int32(len(surfaces)))
+				}
+			}
+			surfaces = append(surfaces, surface{int32(k), int32(o), lo, hi})
+		}
+	}
+	out := offMesh{bridged: m.bridged, lined: m.lined}
+	keep := func(t int) {
+		out.pos = append(out.pos, m.pos[9*t:9*t+9]...)
+		out.up = append(out.up, m.up[9*t:9*t+9]...)
+		out.kinds, out.under = append(out.kinds, m.kinds[t]), append(out.under, m.under[t])
+	}
+	var seen []int32
+	cut, done := false, 0
+	for o, l := range by {
+		for t := done; t < l.tris[0]; t++ {
+			keep(t)
+		}
+		done = l.tris[1]
+		for t := l.tris[0]; t < l.tris[1]; t++ {
+			kind := m.kinds[t]
+			banked := kind == Roadside
+			if !banked && !(ranked && (kind == Verge || kind == Green)) ||
+				stepFace(m.pos[9*t:9*t+9]) {
+				keep(t)
+				continue
+			}
+			var tri [3]clearVertex
+			for v := range 3 {
+				copy(tri[v][:3], m.pos[9*t+3*v:9*t+3*v+3])
+				copy(tri[v][3:6], m.up[9*t+3*v:9*t+3*v+3])
+			}
+			lo := geom.NewVec(min(tri[0][0], tri[1][0], tri[2][0]),
+				min(tri[0][1], tri[1][1], tri[2][1]))
+			hi := geom.NewVec(max(tri[0][0], tri[1][0], tri[2][0]),
+				max(tri[0][1], tri[1][1], tri[2][1]))
+			seen = seen[:0]
+			a, b := square(lo.X, lo.Y), square(hi.X, hi.Y)
+			for x := a[0]; x <= b[0]; x++ {
+				for y := a[1]; y <= b[1]; y++ {
+					for _, i := range at[[2]int32{x, y}] {
+						s := &surfaces[i]
+						over := int(s.owner) != o && (banked || by[s.owner].rank > l.rank)
+						if over && s.hi.X >= lo.X && s.lo.X <= hi.X && s.hi.Y >= lo.Y &&
+							s.lo.Y <= hi.Y && !slices.Contains(seen, i) {
+							seen = append(seen, i)
+						}
+					}
+				}
+			}
+			if len(seen) == 0 {
+				keep(t)
+				continue
+			}
+			slices.Sort(seen)
+			pieces := [][]clearVertex{tri[:]}
+			for _, i := range seen {
+				pieces = without(pieces, m.taken[surfaces[i].taken])
+			}
+			cut = true
+			for _, piece := range pieces {
+				if thin(piece) {
+					continue
+				}
+				for q := 2; q < len(piece); q++ {
+					for _, v := range [3]clearVertex{piece[0], piece[q-1], piece[q]} {
+						out.pos = append(out.pos, v[0], v[1], v[2])
+						out.up = append(out.up, v[3], v[4], v[5])
+					}
+					out.kinds, out.under = append(out.kinds, kind), append(out.under, m.under[t])
+				}
+			}
+		}
+	}
+	if !cut {
+		return
+	}
+	for t := done; t < len(m.kinds); t++ {
+		keep(t)
+	}
+	m.pos, m.up, m.kinds, m.under = out.pos, out.up, out.kinds, out.under
+}
+
+// yieldThin is how wide, metres, what is left of a bank or a verge cut is at the least: a
+// narrower sliver's corners would weld one to the next and draw its neighbours' after them
+const yieldThin float32 = 0.02
+
+// thin reports whether a piece left of a cut is a sliver: narrower than yieldThin all along
+func thin(piece []clearVertex) bool {
+	var long float32
+	for i, v := range piece {
+		w := piece[(i+1)%len(piece)]
+		long = max(long, f32.Hypot(w[0]-v[0], w[1]-v[1]))
+	}
+	return spread(piece) < yieldThin*long
 }
 
 // the least of the ground's plane a piece left of a cut covers to count, square metres; and the
@@ -932,8 +1136,8 @@ func cutAway(s lib.Mesh, kinds []Kind, taken []taken) (lib.Mesh, []Kind) {
 					for y := a[1]; y <= b[1]; y++ {
 						for _, i := range by[[2]int32{x, y}] {
 							r := boxes[i]
-							if r.hi.X >= lo.X && r.lo.X <= hi.X && r.hi.Y >= lo.Y && r.lo.Y <= hi.Y &&
-								!slices.Contains(seen, i) {
+							if r.hi.X >= lo.X && r.lo.X <= hi.X && r.hi.Y >= lo.Y &&
+								r.lo.Y <= hi.Y && !slices.Contains(seen, i) {
 								seen = append(seen, i)
 							}
 						}
