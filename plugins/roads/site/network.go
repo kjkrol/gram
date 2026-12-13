@@ -342,9 +342,13 @@ func tagged(tags map[string]string, key string) bool {
 	return v != "" && v != "no"
 }
 
+// Standing is the bridge tag of a bridge that stands whatever it crosses: one a game builds.
+const Standing = "standing"
+
 // levels says which level every piece runs on. Bridges that share a point are one run, over a
 // road on a level of its own where one of them crosses the line of a road outside the run that
-// is no tunnel, at a place they share no point; a run that crosses none lies with the ground.
+// is no tunnel, at a place they share no point, or is told Standing; a run that crosses none
+// lies with the ground.
 // Tunnels sharing a point are one run too, under the ground, but a building's passage and a run
 // shorter than passageMost crossing no road of the ground. A layer tag lifts or sinks a run
 // further.
@@ -442,6 +446,7 @@ func levels(ps []piece) {
 			over = over || crossed(pi, func(o int) bool {
 				return !in[o] && !tagged(ps[o].road.Tags, "tunnel")
 			})
+			over = over || ps[pi].road.Tags["bridge"] == Standing
 			lift = max(lift, layer(ps[pi]))
 		}
 		if over {

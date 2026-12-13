@@ -57,7 +57,7 @@ func TestARoadLaidJoinsTheRoadsItsEndsLieOnAndCrossesOnTheGround(t *testing.T) {
 	if got := bridged[0].Path; !reflect.DeepEqual(got, own[0].Path) {
 		t.Errorf("the road under a bridge laid runs %v, want its own", got)
 	}
-	if tags := bridged[1].Tags; tags["bridge"] != "yes" || tags["layer"] != "1" {
+	if tags := bridged[1].Tags; tags["bridge"] != site.Standing || tags["layer"] != "1" {
 		t.Errorf("the bridge laid is tagged %v", tags)
 	}
 }

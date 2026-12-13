@@ -1,6 +1,7 @@
 package mosaic
 
 import (
+	"cmp"
 	"fmt"
 	"os"
 	"reflect"
@@ -8,7 +9,10 @@ import (
 	"testing"
 
 	"github.com/kjkrol/aabbworld/geom"
+	"github.com/kjkrol/gram/internal/f32"
 	"github.com/kjkrol/gram/plugins/board/mapfile"
+	"github.com/kjkrol/gram/plugins/mosaic/site"
+	roads "github.com/kjkrol/gram/plugins/roads/site"
 )
 
 // TestTheCellsLaidAnewAreTheLevelsOverItsOwnRoadsAndLieAlongARoadAdded lays the cells of
@@ -123,5 +127,101 @@ func TestTheCellsLaidAnewAreTheLevelsOverItsOwnRoadsAndLieAlongARoadAdded(t *tes
 	}
 	if len(untold) != 0 {
 		t.Errorf("neighbours not told back: %v", untold)
+	}
+}
+
+// storeysKept are the storeys a level's tiles keep, by cell, then level
+func storeysKept(t *testing.T, l *mapfile.File) []mapfile.Storey {
+	t.Helper()
+	side, _ := l.Tiled()
+	over := side * (1 << mapfile.Overview)
+	var out []mapfile.Storey
+	for row := range int(f32.Ceil(l.Height / over)) {
+		for col := range int(f32.Ceil(l.Width / over)) {
+			ss, err := l.StoreysOf(col, row, site.Rules)
+			if err != nil {
+				t.Fatal(err)
+			}
+			out = append(out, ss...)
+		}
+	}
+	byCell(out)
+	return out
+}
+
+func byCell(ss []mapfile.Storey) {
+	slices.SortStableFunc(ss, func(a, b mapfile.Storey) int {
+		return cmp.Or(cmp.Compare(a.Cell, b.Cell), cmp.Compare(a.Level, b.Level))
+	})
+}
+
+func TestTheStoreysLaidAnewAreTheLevelsOverItsOwnRoadsAndABridgeAddedIsStoreysMore(
+	t *testing.T) {
+	_, dir := bakedBands(t, false)
+	m, err := Load(os.DirFS(dir), "level.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	features, err := m.Features()
+	if err != nil {
+		t.Fatal(err)
+	}
+	own, err := m.Retold(features)
+	if err != nil {
+		t.Fatal(err)
+	}
+	kept := storeysKept(t, m.level)
+	if len(kept) == 0 {
+		t.Fatal("the level keeps no storeys")
+	}
+	r := NewRegrounding(Baking{})
+	cells, err := r.Cells(own, own.Roads)
+	if err != nil {
+		t.Fatal(err)
+	}
+	laid, err := r.Storeys(own, own.Roads, cells)
+	if err != nil {
+		t.Fatal(err)
+	}
+	byCell(laid)
+	if len(laid) != len(kept) {
+		t.Fatalf("%d storeys laid anew over the level's own roads, the level keeps %d",
+			len(laid), len(kept))
+	}
+	for i := range laid {
+		if !reflect.DeepEqual(laid[i], kept[i]) {
+			t.Errorf("the storey of the cell %d at the level %d differs from the level's",
+				kept[i].Cell, kept[i].Level)
+		}
+	}
+	line := []geom.Vec{geom.NewVec(40, 100), geom.NewVec(150, 170)}
+	more, err := m.Retold(append(slices.Clone(features), mapfile.Feature{
+		Tags:  map[string]string{"highway": "residential", "bridge": roads.Standing},
+		Shape: mapfile.Line,
+		Path:  line,
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	added, err := r.Cells(more, more.Roads)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bridged, err := r.Storeys(more, more.Roads, added)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(bridged) <= len(kept) {
+		t.Fatalf("%d storeys with a bridge added, %d without", len(bridged), len(kept))
+	}
+	along := lengthAlong(line)
+	for s := 4.0; s < along-4; s += 4 {
+		p := placeAlong(line, s)
+		if !slices.ContainsFunc(bridged, func(st mapfile.Storey) bool {
+			_, off, on := st.At(p)
+			return on && off < 1
+		}) {
+			t.Errorf("no storey holds the bridge's line at %v", p)
+		}
 	}
 }
