@@ -21,6 +21,7 @@ import (
 	"github.com/kjkrol/ceremony/comp"
 	"github.com/kjkrol/goke/v3"
 	"github.com/kjkrol/gram/entity/kind"
+	"github.com/kjkrol/gram/plugin"
 	"github.com/kjkrol/gram/plugins/board"
 	"github.com/kjkrol/gram/plugins/board/cell"
 	"github.com/kjkrol/gram/plugins/board/grid"
@@ -145,7 +146,10 @@ var mappedKinds = []struct {
 }
 
 // layMapped defines mappedKinds over brd and lays its map's cells as them
-func layMapped(t testing.TB, brd *board.Plugin) {
+func layMapped(t testing.TB, brd *board.Plugin) { layMappedWith(t, brd, "") }
+
+// layMappedWith is layMapped of a level with more lines, and that level
+func layMappedWith(t testing.TB, brd *board.Plugin, more string) *board.Level {
 	t.Helper()
 	level := "geography:\n  board: {"
 	for k, mk := range mappedKinds {
@@ -156,10 +160,12 @@ func layMapped(t testing.TB, brd *board.Plugin) {
 		brd.Read(0).CellKinds().Define(mk.name, cell.Kind{Pace: mk.pace, Allows: allows})
 		level += fmt.Sprintf("%d: %s, ", k, mk.name)
 	}
-	if _, err := brd.Lay(fstest.MapFS{"board.yaml": {Data: []byte(level + "}\n")}},
-		"board.yaml"); err != nil {
+	laid, err := brd.Lay(fstest.MapFS{"board.yaml": {Data: []byte(level + "}\n" + more)}},
+		"board.yaml")
+	if err != nil {
 		t.Fatal(err)
 	}
+	return laid
 }
 
 // the island's walker, 0.6 m wide, steered as a walker of the island at the speed it walks
@@ -217,21 +223,45 @@ func newMappedWorldWith(t testing.TB, g grid.Mapped, starts []geom.Vec,
 func newMappedWorldAs(t testing.TB, g grid.Mapped, starts []geom.Vec,
 	owner func(i int) command.Issuer, walk steering.Steering, h Hierarchy) *mappedWorld {
 	t.Helper()
+	return newMappedWorldMade(t, g, starts, owner, walk, h, nil)
+}
+
+// stander is what stands on a mapped world's board beside its walkers: the plugin of it, the
+// lines of the level that tell it, what defines its kinds and what stands it of the level laid
+type stander struct {
+	plugin interface {
+		Install(plugin.Installer) error
+		RunPlan(goke.RunCtx, time.Duration)
+	}
+	lines  string
+	define func()
+	stand  func(*board.Level) error
+}
+
+// newMappedWorldMade is newMappedWorldAs with what stood makes of its world standing on it
+func newMappedWorldMade(t testing.TB, g grid.Mapped, starts []geom.Vec,
+	owner func(i int) command.Issuer, walk steering.Steering, h Hierarchy,
+	stood func(w *world.Plugin, c *collision.Plugin, brd *board.Plugin) []stander) *mappedWorld {
+	t.Helper()
 	mw := &mappedWorld{grid: g}
 	width, height := g.(interface{ Size() (float32, float32) }).Size()
-	w := world.NewPlugin(world.Config{
+	cfg := world.Config{
 		Space:    world.SpaceCfg{Width: uint32(width), Height: uint32(height)},
 		Entities: world.EntitiesCfg{MaxCount: len(starts), MinSize: 0, MaxSize: 1},
 		Heights:  true,
 		Scale:    world.Scale{Metres: 1},
-	})
+	}
+	if stood != nil {
+		cfg.Entities.MaxCount, cfg.Entities.MaxSize = len(starts)+64, 32
+	}
+	w := world.NewPlugin(cfg)
 	m := motion.NewPlugin(w)
 	c := collision.NewPlugin(w, m)
 	brd := board.NewPlugin(g, &cell.MultipleOccupancy{}, w).
 		WithMotion(m, cell.DefaultHiking).WithCollision(c)
-	layMapped(t, brd)
-	if err := brd.Populate(); err != nil {
-		t.Fatal(err)
+	var stands []stander
+	if stood != nil {
+		stands = stood(w, c, brd)
 	}
 	sel := selection.NewPlugin(w)
 	drv := driving.NewPlugin(w, m, sel).WithGround(brd)
@@ -241,16 +271,41 @@ func newMappedWorldAs(t testing.TB, g grid.Mapped, starts []geom.Vec,
 	if err := w.Carry(mw.nav); err != nil {
 		t.Fatal(err)
 	}
+	lines := ""
+	for _, s := range stands {
+		lines += s.lines
+		if s.define != nil {
+			s.define()
+		}
+	}
+	level := layMappedWith(t, brd, lines)
+	for _, s := range stands {
+		if s.stand == nil {
+			continue
+		}
+		if err := s.stand(level); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := brd.Populate(); err != nil {
+		t.Fatal(err)
+	}
 	ctx := &stubInstallCtx{ecs: goke.New()}
-	for _, install := range []func() error{
+	installs := []func() error{
 		func() error { return w.Install(ctx) }, func() error { return m.Install(ctx) },
 		func() error { return c.Install(ctx) }, func() error { return brd.Install(ctx) },
-		func() error { return mw.nav.Install(ctx) }, func() error { return drv.Install(ctx) },
-	} {
+	}
+	for _, s := range stands {
+		installs = append(installs, func() error { return s.plugin.Install(ctx) })
+	}
+	installs = append(installs,
+		func() error { return mw.nav.Install(ctx) }, func() error { return drv.Install(ctx) })
+	for _, install := range installs {
 		if err := install(); err != nil {
 			t.Fatal(err)
 		}
 	}
+
 	kinds := make([]kind.ID, len(starts))
 	for i, at := range starts {
 		s := kind.Spec{
@@ -290,6 +345,9 @@ func newMappedWorldAs(t testing.TB, g grid.Mapped, starts []geom.Vec,
 		m.RunPlan(rc, d)
 		c.RunPlan(rc, d)
 		brd.RunPlan(rc, d)
+		for _, s := range stands {
+			s.plugin.RunPlan(rc, d)
+		}
 		mw.nav.RunPlan(rc, d)
 		drv.RunPlan(rc, d)
 		rc.Sync()

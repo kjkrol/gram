@@ -18,6 +18,10 @@ const (
 	squareWithin float32 = 0.03
 )
 
+// FloorOver is how far over the ground of its walled cell a building's floor lies, metres: the
+// ground under it is laid level that far under the ground before its door.
+const FloorOver = 0.1
+
 // Footprint is a building of a map standing on the ground: a rectangle turned as it lies, with
 // what its tags tell of it and its door.
 type Footprint struct {

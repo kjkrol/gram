@@ -121,10 +121,11 @@ func (k *baking) roadCells(ground []*baked, next uint32) []*baked {
 	}
 	r.meet()
 	r.past()
-	r.grounds()
+	// the doors before the roads' sides: one of the ground's cells full meets fewer of these
 	for i, c := range built {
 		r.door(c, &on.Buildings[i])
 	}
+	r.grounds()
 	out := make([]*baked, len(r.cells))
 	for i, c := range r.cells {
 		out[i] = c.b

@@ -254,7 +254,8 @@ func (r *Read) LevelHeld(p geom.Vec, feet, reach float32, ground func(cell.ID) f
 }
 
 // mappedLevel is the level whoever stands at p in c is on over a map's own cells: of the floors
-// taking its feet, those within a step of the highest, the one whose way it stands nearest
+// taking its feet, those within a step of the highest, the one whose way it stands nearest; in
+// a walled cell none of whose floors takes them, its room
 func (r *Read) mappedLevel(c cell.ID, p geom.Vec, feet, reach float32,
 	ground func(cell.ID) float32) (cell.ID, cell.Level, bool) {
 	var found [cell.Levels * 4]Deck
@@ -278,6 +279,16 @@ func (r *Read) mappedLevel(c cell.ID, p geom.Vec, feet, reach float32,
 		if tops[k] >= top-reach && off < near {
 			best, near, on = d.Cell, off, levelOf(d.Built.Floor)
 		}
+	}
+	if n == 0 && r.t.mapped.Walled(c) {
+		// a walled cell's ground is shut: picked by its roof, its room is meant
+		r.DecksOver(c, p, func(d Deck) bool {
+			if f := d.Built.Floor; !d.Told && f.Standing && f.Room() {
+				on = levelOf(f)
+				return false
+			}
+			return true
+		})
 	}
 	return best, on, true
 }

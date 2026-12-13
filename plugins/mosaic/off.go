@@ -7,6 +7,7 @@ import (
 	"github.com/kjkrol/aabbworld/geom"
 	"github.com/kjkrol/gram/internal/f32"
 	"github.com/kjkrol/gram/lod"
+	"github.com/kjkrol/gram/plugins/board/mapfile"
 	"github.com/kjkrol/gram/plugins/mosaic/site"
 	roads "github.com/kjkrol/gram/plugins/roads/site"
 	usite "github.com/kjkrol/gram/plugins/underground/site"
@@ -68,7 +69,7 @@ func (m Map) held(n *roads.Network) Map {
 	off := offOf(n, roads)
 	if m.bands {
 		m.on = site.OnGround(n, roads, off)
-		m.on.Stand(m.buildings, roads)
+		m.on.Stand(m.standing(), roads)
 	}
 	if off == nil {
 		return m
@@ -77,6 +78,22 @@ func (m Map) held(n *roads.Network) Map {
 	m.Ground = func(at geom.Vec) float32 { return off.Held(at, ground(at)) }
 	m.Far = func(at geom.Vec) float32 { return off.Held(at, far(at)) }
 	return m
+}
+
+// standing are the map's buildings: those told with its roads, else the level's own
+func (m Map) standing() []mapfile.Footprint {
+	if m.built || m.level == nil {
+		return m.buildings
+	}
+	tier := 0
+	if m.level.Tier(mapfile.Overview) {
+		tier = mapfile.Overview
+	}
+	features, err := roadFeatures(m.level, tier)
+	if err != nil {
+		return nil
+	}
+	return mapfile.Footprints(features)
 }
 
 // Off is what of the map's roads lies off the ground's level and holds its heights, nil where

@@ -9,6 +9,9 @@ const (
 	WalkerKind = "walker"
 	BridgeKind = "bridge"
 	TunnelKind = "tunnel"
+	HouseKind  = "house"
+	BarnKind   = "barn"
+	ShedKind   = "shed"
 )
 
 const PlayerSide = "player"

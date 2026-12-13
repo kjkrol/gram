@@ -272,10 +272,12 @@ func (p *Finder) entryOf(from, prev node, rf *read) geom.Vec {
 	if from == prev {
 		rf.entry = p.placing.start
 	} else if prev.level != ground {
-		// off a storey at its head
+		// off a storey at its head, out of a room by its door
 		if i, ok := grid.Way(p.grid, prev.c, from.c); ok {
 			if head, _, ok := p.mapped.StoreyHead(prev.c, prev.level, i, ground); ok {
 				rf.entry = head
+			} else if p.mapped.Walled(prev.c) {
+				rf.entry = p.sill(prev.c, i)
 			}
 		}
 	} else if rp := p.at(prev.c); rp.has&hasEntry != 0 && !p.storeyed(rp) {
@@ -795,12 +797,16 @@ func (p *Finder) leveledFrom(from, prev node,
 			case level == ground && !p.storeyed(rn):
 				cost, ok = p.crossing(from.c, ground, at, i, n, geom.Vec{})
 			default:
-				// by the storey's head where the step climbs one there, else by the middle
+				// by the storey's head where the step climbs one there, by a room's door, else
+				// by the middle
 				place := p.grid.CellCenter(from.c)
 				if head, run, led := p.mapped.StoreyHead(from.c, ground, i, level); led {
 					if l, _, _, _ := p.mapped.StoreyLeg(from.c, ground, i, level); l > run {
 						place, cost = head, cost*float64((l-run)/l)
 					}
+				} else if p.mapped.Walled(n) {
+					place = p.mapped.Leaves(from.c, at, i)
+					cost *= p.indoors(n, p.grid.Back(from.c, i), from.c)
 				}
 				var to float64
 				to, ok = p.crossing(from.c, ground, at, -1, n, place)
@@ -818,6 +824,9 @@ func (p *Finder) leveledFrom(from, prev node,
 // placed search crosses from where it is come into, costs, cost its price from middle to
 // middle: the storey's way alone as far as its head, the ground from there the crossing's
 func (p *Finder) alighted(from node, rf *read, i int, cost float64) float64 {
+	if n, ok := p.grid.Toward(from.c, i); ok && p.mapped.Walled(from.c) {
+		return cost * p.indoors(from.c, i, n)
+	}
 	_, run, led := p.mapped.StoreyHead(from.c, from.level, i, ground)
 	l, _, _, ok := p.mapped.StoreyLeg(from.c, from.level, i, ground)
 	if !led || !ok || l <= run {
@@ -833,6 +842,23 @@ func (p *Finder) alighted(from node, rf *read, i int, cost float64) float64 {
 		return cost
 	}
 	return float64(l-run) / share
+}
+
+// sill is the middle of the stretch c shares with its i-th neighbour, a walled cell's door
+func (p *Finder) sill(c cell.ID, i int) geom.Vec {
+	a, b := p.mapped.Portal(c, i)
+	return geom.NewVec((a.X+b.X)/2, (a.Y+b.Y)/2)
+}
+
+// indoors is the share of the walk between the middles of the walled cell c and its i-th
+// neighbour n that lies in c, from its middle to its door
+func (p *Finder) indoors(c cell.ID, i int, n cell.ID) float64 {
+	run := p.grid.NeighborCost(c, n)
+	if i < 0 || run <= 0 {
+		return 1
+	}
+	d := p.grid.CellCenter(c).Sub(p.sill(c, i))
+	return min(float64(f32.Hypot(d.X, d.Y))/run, 1)
 }
 
 // storeyed reports whether r's cell has a storey making a level of it beside its ground
@@ -1288,6 +1314,9 @@ func (p *Finder) storeyStep(from node, rf, rn *read, level uint8, body Body) (fl
 	if !ok {
 		return 0, false
 	}
+	if p.mapped.Walled(from.c) || p.mapped.Walled(rn.c) {
+		return p.doorStep(from, rf, rn, level, body)
+	}
 	length, _, width, ok := p.mapped.StoreyLeg(from.c, from.level, i, level)
 	if !ok || !p.occupancy.CanEnter(rn.c, cell.Level(level), p.entity, p.domain) ||
 		!p.roomy(rn, level, &body) ||
@@ -1307,6 +1336,36 @@ func (p *Finder) storeyStep(from node, rf, rn *read, level uint8, body Body) (fl
 		return 0, false
 	}
 	return float64(length) / share, true
+}
+
+// doorStep is step between a room standing on a map's walled cell and the ground before its
+// door: only where the room reaches out there, by a door the body fits, priced by the walk
+// from middle to middle and paced as any step
+func (p *Finder) doorStep(from node, rf, rn *read, level uint8, body Body) (float64, bool) {
+	room, out, on := rn.c, from.c, level
+	if from.level != ground {
+		room, out, on = from.c, rn.c, from.level
+	}
+	if (from.level != ground) == (level != ground) || p.built == nil ||
+		!p.built.ReachesOn(room, out, cell.Level(on)) ||
+		!p.occupancy.CanEnter(rn.c, cell.Level(level), p.entity, p.domain) ||
+		!p.fits(from.c, rn.c, level, body) ||
+		p.limited && !p.within(from, rf, rn, level, body) {
+		return 0, false
+	}
+	k := p.stepAt(rn, level)
+	if !k.admits {
+		return 0, false
+	}
+	length := p.grid.NeighborCost(from.c, rn.c)
+	if !p.sloped || k.graded {
+		return length * k.rate, true
+	}
+	share := p.pacing.Pace(from.c, rn.c, p.kindOn(rn, level, false), cell.Level(level), p.domain)
+	if share <= 0 {
+		return 0, false
+	}
+	return length / share, true
 }
 
 // held is the level of r's cell the entity searched for holds it on as the board keeps it,
