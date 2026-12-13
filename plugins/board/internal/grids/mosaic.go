@@ -83,6 +83,11 @@ type tiling struct {
 	storeyAt []uint32
 	storeys  []mapfile.Storey
 	storey   storeyed
+	// the walled cells a walk goes round, and by square of the index those whose boxes meet it,
+	// a square's from wallAt[i] to wallAt[i+1] in wallIn
+	walled []wall
+	wallAt []uint32
+	wallIn []uint32
 }
 
 // band is the edges of the rings of a square's cells, the cells as the index lists them, that
@@ -298,13 +303,14 @@ func newMosaic(all []*mapfile.Cell, width, height float32) (*tiling, error) {
 	m.index()
 	m.centre()
 	m.overlay(all)
+	m.wallsOf(all)
 	return m, nil
 }
 
 // overlay marks the roads' cells lying over the ground's own: a level's whose first road's cell
 // has its middle within a cell of no road
 func (m *tiling) overlay(all []*mapfile.Cell) {
-	road := func(c *mapfile.Cell) bool { return c.Stretch >= 0 || c.Junction >= 0 }
+	road := roadCell
 	first := slices.IndexFunc(all, road)
 	if first < 0 {
 		return

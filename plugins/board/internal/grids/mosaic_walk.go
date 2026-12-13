@@ -16,7 +16,7 @@ func (m *tiling) PassageWidth(c cell.ID, i int) float32 { return m.Width(c, i) }
 
 func (m *tiling) Through(c cell.ID, from geom.Vec, i int, to geom.Vec,
 	dst []geom.Vec) []geom.Vec {
-	w := walk{dst: dst, from: len(dst), last: from}
+	w := walk{m: m, dst: dst, from: len(dst), last: from}
 	at, ok := m.nearAt(c, i)
 	if !ok {
 		if line := m.line(c); len(line) >= 2 {
@@ -47,7 +47,7 @@ func (m *tiling) Through(c cell.ID, from geom.Vec, i int, to geom.Vec,
 }
 
 func (m *tiling) Into(c cell.ID, from geom.Vec, i int, dst []geom.Vec) []geom.Vec {
-	w := walk{dst: dst, from: len(dst), last: from}
+	w := walk{m: m, dst: dst, from: len(dst), last: from}
 	at, ok := m.nearAt(c, i)
 	if !ok {
 		return dst
@@ -445,8 +445,10 @@ func lengthOf(from geom.Vec, places []geom.Vec) float64 {
 	return length
 }
 
-// walk appends the places of a walk to dst past from, none twice in a row
+// walk appends the places of a walk over m to dst past from, none twice in a row, each leg led
+// round the walled cells in its way
 type walk struct {
+	m    *tiling
 	dst  []geom.Vec
 	from int
 	last geom.Vec
@@ -454,7 +456,7 @@ type walk struct {
 
 func (w *walk) put(p geom.Vec) {
 	if p != w.last {
-		w.dst = append(w.dst, p)
+		w.dst = append(w.m.round(w.last, p, w.dst), p)
 		w.last = p
 	}
 }
@@ -466,7 +468,7 @@ func (w *walk) end(to geom.Vec) []geom.Vec {
 	case len(w.dst) > w.from && apart(w.last, to) <= f32.Eps(max(to.X, to.Y)):
 		w.dst[len(w.dst)-1] = to
 	case w.last != to || len(w.dst) == w.from:
-		w.dst = append(w.dst, to)
+		w.dst = append(w.m.round(w.last, to, w.dst), to)
 	}
 	return w.dst
 }
@@ -815,14 +817,14 @@ func (m *tiling) Across(c cell.ID, at geom.Vec, out int, to geom.Vec) float32 {
 	if out >= 0 {
 		a, b := m.Portal(c, out)
 		if q := nearestOnPiece(at, a, b); m.clear(c, at, q) {
-			return f32.Hypot(q.X-at.X, q.Y-at.Y)
+			return m.span(at, q)
 		}
 		to = nearestOnPiece(m.middles[c], a, b)
 	} else if m.clear(c, at, to) {
-		return f32.Hypot(to.X-at.X, to.Y-at.Y)
+		return m.span(at, to)
 	}
 	mid := m.middles[c]
-	return f32.Hypot(mid.X-at.X, mid.Y-at.Y) + f32.Hypot(to.X-mid.X, to.Y-mid.Y)
+	return m.span(at, mid) + m.span(mid, to)
 }
 
 func (m *tiling) Leaves(c cell.ID, at geom.Vec, out int) geom.Vec {

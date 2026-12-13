@@ -58,8 +58,8 @@ func mosaicOf(all []*mapfile.Cell, width, height float32) (*Mosaic, error) {
 	return m, nil
 }
 
-// roadCell reports whether c is a road's
-func roadCell(c *mapfile.Cell) bool { return c.Stretch >= 0 || c.Junction >= 0 }
+// roadCell reports whether c is a road's or a building's: what lies over the ground's own
+func roadCell(c *mapfile.Cell) bool { return c.Stretch >= 0 || c.Junction >= 0 || c.Walled }
 
 // emptyCell is the number s kept free: no cell lies there
 func emptyCell(s int) *mapfile.Cell {
