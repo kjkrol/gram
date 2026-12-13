@@ -29,9 +29,10 @@ type Cancel struct{}
 // whose roads lie as bands of their own once its start and its end are marked.
 type Done struct{}
 
-// Held keeps the road in its player's hand, given every tick the player holds the Tool: what it
-// marked stays while the cursor is over a window.
-type Held struct{}
+// Held keeps the road in its player's hand, given every tick the player holds a tool: what it
+// marked stays while the cursor is over a window. Level is the level the tool lays on, the
+// ground's 0, a bridge's over it and a tunnel's under it.
+type Held struct{ Level int }
 
 // Refuse is a rule's answer to Estimated: the road planned may not be built, Why shown to its
 // player.
@@ -90,45 +91,26 @@ func (p *Plugin) Queues() []command.CommandQueue {
 
 // DefaultBindings are Shift+R taking the road in hand and, while it is held, the cursor aiming
 // it, a left click marking a point of its route, a left drag with Shift laying a piece toward a
-// neighbour, and a right click or Esc putting it down; over a level whose roads lie as bands of
-// their own, Enter asking whether to build the road laid out, and Shift+X taking the RazeTool
-// and, while it is held, the cursor pointing it at a road, a left click picking the road to
-// raze, and a right click or Esc putting it down.
+// neighbour, and a right click or Esc putting it down; over a network of lines, Enter asking
+// whether to build the road laid out, and Shift+X taking the RazeTool and, while it is held,
+// the cursor pointing it at a road, a left click picking the road to raze, and a right click
+// or Esc putting it down; over a level whose roads lie as bands of their own, Shift+B taking
+// the BridgeTool and Shift+T the TunnelTool, each laid out as a road is.
 func (p *Plugin) DefaultBindings() []control.Binding {
-	aim := func(c control.Context) (Aim, bool) { return Aim{At: c.World(c.Cursor)}, true }
-	mark := func(c control.Context) (Mark, bool) { return Mark{At: c.World(c.Cursor)}, true }
-	piece := func(c control.Context) (Piece, bool) {
-		return Piece{At: c.World(c.Start), Toward: c.World(c.Cursor)}, true
-	}
-	left, right := control.MouseButtonLeft, control.MouseButtonRight
 	shift := control.Mods{Shift: true}
-	bindings := []control.Binding{
+	bindings := append([]control.Binding{
 		control.Give(control.KeyPress{Key: control.KeyR, Mods: shift}, "Build a road",
 			control.Take{Tool: Tool}),
-		control.Build(control.CursorOver{}, "Lay the road out", aim).With(Tool),
-		control.Build(control.ButtonHeld{Button: left}, "Lay the road out", aim).With(Tool),
-		control.Build(control.ButtonHeld{Button: right}, "Lay the road out", aim).With(Tool),
-		control.Build(control.Drag{Button: left}, "A point of the road here", mark).With(Tool),
-		control.Build(control.Drag{Button: left, Mods: shift}, "A piece of road toward here",
-			piece).With(Tool),
-		control.Give(control.Drag{Button: right}, "Put the road down", control.Drop{}).
-			With(Tool),
-		control.Give(control.Drag{Button: right, Mods: shift}, "Put the road down",
-			control.Drop{}).With(Tool),
-		control.Give(control.KeyPress{Key: control.KeyEscape}, "Put the road down",
-			control.Drop{}).With(Tool),
-		control.Give(control.ToolHeld{}, "Keep the road in hand", Held{}).With(Tool),
-	}
+	}, p.laying(Tool, 0, "road")...)
 	if p.net == nil {
 		return bindings
 	}
+	left, right := control.MouseButtonLeft, control.MouseButtonRight
 	point := func(c control.Context) (Raze, bool) { return Raze{At: c.World(c.Cursor)}, true }
 	pick := func(c control.Context) (Raze, bool) {
 		return Raze{At: c.World(c.Cursor), Pick: true}, true
 	}
-	return append(bindings,
-		control.Give(control.KeyPress{Key: control.KeyEnter}, "Ask to build the road laid out",
-			Done{}).With(Tool),
+	bindings = append(bindings,
 		control.Give(control.KeyPress{Key: control.KeyX, Mods: shift}, "Raze a road",
 			control.Take{Tool: RazeTool}),
 		control.Build(control.CursorOver{}, "Point at the road to raze", point).With(RazeTool),
@@ -138,4 +120,52 @@ func (p *Plugin) DefaultBindings() []control.Binding {
 		control.Give(control.KeyPress{Key: control.KeyEscape}, "Put the raze tool down",
 			control.Drop{}).With(RazeTool),
 	)
+	if p.mapped == nil {
+		return bindings
+	}
+	bindings = append(bindings,
+		control.Give(control.KeyPress{Key: control.KeyB, Mods: shift}, "Build a bridge",
+			control.Take{Tool: BridgeTool}),
+		control.Give(control.KeyPress{Key: control.KeyT, Mods: shift}, "Dig a tunnel",
+			control.Take{Tool: TunnelTool}))
+	bindings = append(bindings, p.laying(BridgeTool, 1, "bridge")...)
+	return append(bindings, p.laying(TunnelTool, -1, "tunnel")...)
+}
+
+// laying are the bindings of a tool laying what a word names on a level while it is held: the
+// cursor aiming it, a left click marking a point, a left drag with Shift laying a piece toward
+// a neighbour on the ground, a right click or Esc putting it down and, over a level whose roads
+// lie as bands, Enter asking whether to build it
+func (p *Plugin) laying(tool control.Tool, level int, what string) []control.Binding {
+	aim := func(c control.Context) (Aim, bool) { return Aim{At: c.World(c.Cursor)}, true }
+	mark := func(c control.Context) (Mark, bool) { return Mark{At: c.World(c.Cursor)}, true }
+	piece := func(c control.Context) (Piece, bool) {
+		return Piece{At: c.World(c.Start), Toward: c.World(c.Cursor)}, true
+	}
+	left, right := control.MouseButtonLeft, control.MouseButtonRight
+	shift := control.Mods{Shift: true}
+	out, down := "Lay the "+what+" out", "Put the "+what+" down"
+	bindings := []control.Binding{
+		control.Build(control.CursorOver{}, out, aim).With(tool),
+		control.Build(control.ButtonHeld{Button: left}, out, aim).With(tool),
+		control.Build(control.ButtonHeld{Button: right}, out, aim).With(tool),
+		control.Build(control.Drag{Button: left}, "A point of the "+what+" here", mark).
+			With(tool),
+		control.Give(control.Drag{Button: right}, down, control.Drop{}).With(tool),
+		control.Give(control.Drag{Button: right, Mods: shift}, down, control.Drop{}).
+			With(tool),
+		control.Give(control.KeyPress{Key: control.KeyEscape}, down, control.Drop{}).
+			With(tool),
+		control.Give(control.ToolHeld{}, "Keep the "+what+" in hand", Held{Level: level}).
+			With(tool),
+	}
+	if level == 0 {
+		bindings = append(bindings, control.Build(control.Drag{Button: left, Mods: shift},
+			"A piece of road toward here", piece).With(tool))
+	}
+	if p.net != nil {
+		bindings = append(bindings, control.Give(control.KeyPress{Key: control.KeyEnter},
+			"Ask to build the "+what+" laid out", Done{}).With(tool))
+	}
+	return bindings
 }

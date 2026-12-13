@@ -93,7 +93,8 @@ func (r *renderer) Publish() {
 			if e.Razes {
 				fill = razedFill
 			}
-			r.lineBand(b, shown(e.Line, e.Highway), r.halfOf(e.Highway, e.Level), fill)
+			r.lineBand(b, shown(e.Line, e.Highway), r.halfOf(e.Highway, e.Level), fill,
+				e.Level > 0)
 			continue
 		}
 		r.moves = r.p.movesOf(o.Estimate, r.moves)
@@ -107,7 +108,8 @@ func (r *renderer) lineHand(b *handed, h *hand) {
 	if h.razing {
 		if len(h.razed.Path) >= 2 {
 			half := r.halfOf(h.razed.Highway, levelOf(h.razed.Tags))
-			r.lineBand(b, shown(h.razed.Path, h.razed.Highway), half, razedFill)
+			r.lineBand(b, shown(h.razed.Path, h.razed.Highway), half, razedFill,
+				levelOf(h.razed.Tags) > 0)
 		}
 		return
 	}
@@ -116,7 +118,7 @@ func (r *renderer) lineHand(b *handed, h *hand) {
 		fill, line = refusedFill, refusedLine
 	}
 	if len(h.drawn) >= 2 {
-		r.lineBand(b, h.drawn, r.halfOf(r.p.highwayOf(h), h.level), fill)
+		r.lineBand(b, h.drawn, r.halfOf(r.p.highwayOf(h), h.level), fill, h.level > 0)
 	}
 	for _, p := range h.line {
 		r.point(b, p, line)
@@ -131,8 +133,10 @@ func (r *renderer) halfOf(highway string, level int) float32 {
 	return r.p.net.wide(highway, site.Edit{Highway: highway, Level: level}.Tags())
 }
 
-// lineBand lays a band half either side of a line in pieces over the ground as it is drawn
-func (r *renderer) lineBand(b *handed, line []geom.Vec, half float32, fill color.RGBA) {
+// lineBand lays a band half either side of a line in pieces over the ground as it is drawn,
+// or, a deck's, straight in height from the ground at its one end to the ground at its other
+func (r *renderer) lineBand(b *handed, line []geom.Vec, half float32, fill color.RGBA,
+	deck bool) {
 	heights := r.p.board.Read(0).Heights()
 	at := func(v geom.Vec) float32 {
 		if heights == nil {
@@ -140,12 +144,16 @@ func (r *renderer) lineBand(b *handed, line []geom.Vec, half float32, fill color
 		}
 		return heights.At(v)
 	}
+	total, head, foot := lengthOf(line), at(line[0]), at(line[len(line)-1])
+	var along float32
 	for k := 1; k < len(line); k++ {
 		from, to := line[k-1], line[k]
 		length := dist(from, to)
 		if length == 0 {
 			continue
 		}
+		before := along
+		along += length
 		n := geom.NewVec(-(to.Y-from.Y)/length*half, (to.X-from.X)/length*half)
 		pieces := max(1, int(f32.Ceil(length/linePiece)))
 		for q := range pieces {
@@ -161,6 +169,10 @@ func (r *renderer) lineBand(b *handed, line []geom.Vec, half float32, fill color
 			q := quad{at: corners, middle: geom.NewVec((a.X+c.X)/2, (a.Y+c.Y)/2), fill: fill}
 			for i, v := range corners {
 				q.z[i] = at(v)
+				if deck && total > 0 {
+					s := before + length*[4]float32{t0, t1, t0, t1}[i]
+					q.z[i] = max(q.z[i], head+(foot-head)*s/total)
+				}
 				q.top = max(q.top, q.z[i])
 			}
 			b.bands = append(b.bands, q)

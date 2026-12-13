@@ -79,8 +79,13 @@ func (p *Plugin) carryOut(d time.Duration) {
 	// a Refuse is the answer of the rules judging a hand, given while they judge it
 	p.refusals.Drain(func(command.Issued[Refuse]) {})
 	p.helds.Drain(func(i command.Issued[Held]) {
-		if h := p.handFor(i.Issuer); h != nil {
+		h := p.handFor(i.Issuer)
+		if h == nil && p.net != nil {
+			h = p.handOf(i.Issuer)
+		}
+		if h != nil {
 			h.seen = p.tick
+			p.onLevel(h, i.Command.Level)
 		}
 	})
 	p.levels.Drain(func(i command.Issued[Levelling]) {
@@ -459,7 +464,8 @@ func (p *Plugin) askText(h *hand) (string, bool) {
 }
 
 func (p *Plugin) razeText(h *hand) (string, bool) {
-	return "Raze the " + nounOf(h.razed.Highway) + "?", h.asked && h.razing
+	return "Raze the " + nounOn(h.razed.Highway, levelOf(h.razed.Tags)) + "?",
+		h.asked && h.razing
 }
 
 // nounIn is what a hand lays, in a word
@@ -467,7 +473,7 @@ func (p *Plugin) nounIn(h *hand) string {
 	if p.net == nil {
 		return "road"
 	}
-	return nounOf(p.highwayOf(h))
+	return nounOn(p.highwayOf(h), h.level)
 }
 
 func razedText(h *hand) (string, bool) { return h.says, h.asked && h.razing && h.planned }

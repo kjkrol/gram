@@ -3,6 +3,8 @@ package roads_test
 import (
 	"bytes"
 	"fmt"
+	"image"
+	"image/png"
 	"math"
 	"os"
 	"path/filepath"
@@ -42,6 +44,13 @@ func bandsLevel(t *testing.T) string {
 // bandsLevelWith is bandsLevel with more sections in its table of roads, each a line
 func bandsLevelWith(t *testing.T, sections string) string {
 	t.Helper()
+	return bandsLevelOver(t, sections, nil)
+}
+
+// bandsLevelOver is bandsLevelWith, its heights, pixels of 16 m in hundredths of a metre,
+// shaped first where shape is given
+func bandsLevelOver(t *testing.T, sections string, shape func(*image.Gray16)) string {
+	t.Helper()
 	src := t.TempDir()
 	for _, name := range []string{"level.yaml", "heights.png", "features.geojson"} {
 		data, err := os.ReadFile(filepath.Join("../mosaic/testdata/decks", name))
@@ -52,6 +61,18 @@ func bandsLevelWith(t *testing.T, sections string) string {
 			data = bytes.Replace(data, []byte("  residential:"),
 				[]byte(sections+"  residential:"), 1)
 			data = append(data, "\nmosaic:\n  roads: bands\n"...)
+		}
+		if name == "heights.png" && shape != nil {
+			img, err := png.Decode(bytes.NewReader(data))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var out bytes.Buffer
+			shape(img.(*image.Gray16))
+			if err := png.Encode(&out, img); err != nil {
+				t.Fatal(err)
+			}
+			data = out.Bytes()
 		}
 		if err := os.WriteFile(filepath.Join(src, name), data, 0o644); err != nil {
 			t.Fatal(err)
@@ -124,7 +145,8 @@ func mappedField(t *testing.T, dir string) (*field, *recorder) {
 	})
 	f.m = motion.NewPlugin(f.w)
 	f.col = collision.NewPlugin(f.w, f.m)
-	f.board = board.NewPlugin(g, &cell.MultipleOccupancy{}, f.w)
+	f.held = &cell.MultipleOccupancy{}
+	f.board = board.NewPlugin(g, f.held, f.w)
 	// the roads' kinds of cell a road, the ground's and the sea's the ground
 	kinds := f.board.Read(0).CellKinds()
 	kinds.Define("road", cell.Kind{Pace: 1, Allows: cell.Land})
@@ -549,4 +571,179 @@ func TestMapped_ASquareAndACrossingBuiltAreBakedIntoTheGroundAndRazedLeaveTheLev
 		}
 	}
 	f.celled(geom.NewVec(105, 270), "ground")
+}
+
+// valleyAndRidge sinks a valley 10 m deep from x 80 to 144 and raises a ridge 12 m high from
+// x 448 to 512, both from y 64 to 224, their sides half as far off the plane
+func valleyAndRidge(g *image.Gray16) {
+	for row := 4; row <= 14; row++ {
+		for col, by := range map[int]int{5: -500, 6: -1000, 7: -1000, 8: -1000, 9: -500,
+			28: 600, 29: 1200, 30: 1200, 31: 1200, 32: 600} {
+			px := g.Gray16At(col, row)
+			px.Y = uint16(int(px.Y) + by)
+			g.SetGray16(col, row, px)
+		}
+	}
+}
+
+// storeysAt is how many storeys the board's cells keep at a place
+func (f *field) storeysAt(at geom.Vec) int {
+	f.t.Helper()
+	m, ok := f.board.Read(0).Board().Mapped()
+	if !ok {
+		f.t.Fatal("the board is of no map's own cells")
+	}
+	n := 0
+	m.StoreysOn(at, func(cell.ID, uint8, float32, float32) bool {
+		n++
+		return true
+	})
+	return n
+}
+
+// storeyed ticks f till the board's cells keep storeys at a place or, where none is wanted,
+// keep none
+func (f *field) storeyed(at geom.Vec, want bool) {
+	f.t.Helper()
+	deadline := time.Now().Add(time.Minute)
+	for (f.storeysAt(at) > 0) != want {
+		if time.Now().After(deadline) {
+			f.t.Fatalf("the cells at %v keep %d storeys still", at, f.storeysAt(at))
+		}
+		f.ticks(1)
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+// TestMapped_ABridgeAndATunnelBuiltAreStoreysOfTheBoardAndRazedLeaveTheLevelsOwn lays a bridge
+// over a valley and a tunnel through a ridge with their tools: each is planned on its level
+// with how far it stands off the ground, built it is storeys of the cells under and over it, a
+// game loaded keeps them, and razed the board keeps none there and every tile is the level's.
+func TestMapped_ABridgeAndATunnelBuiltAreStoreysOfTheBoardAndRazedLeaveTheLevelsOwn(
+	t *testing.T) {
+	dir := bandsLevelOver(t, "", valleyAndRidge)
+	f, rec := mappedField(t, dir)
+	f.start()
+	over, under := geom.NewVec(112, 144), geom.NewVec(480, 144)
+	for _, at := range []geom.Vec{over, under} {
+		if n := f.storeysAt(at); n != 0 {
+			t.Fatalf("the level keeps %d storeys at %v, want none", n, at)
+		}
+	}
+
+	f.give(roads.Held{Level: 1})
+	f.give(roads.Mark{At: geom.NewVec(66, 144)})
+	f.give(roads.Mark{At: geom.NewVec(160, 144)})
+	e, _, ok := f.roads.Read(0).Estimate(1)
+	if !ok || e.Level != 1 || e.Lift < 9 || e.Lift > 11 || e.Drop > 0.5 {
+		_, _, reason := f.roads.Says()
+		t.Fatalf("the bridge planned %+v (%q), want one a level up 10 m over the valley", e,
+			reason)
+	}
+	f.give(roads.Done{})
+	if ask, _, reason := f.roads.Says(); ask != "Build the bridge?" {
+		t.Fatalf("the window asks %q, the reason %q", ask, reason)
+	}
+	f.give(roads.Build{})
+	f.ticks(2)
+	f.baked(rec, 0)
+	f.storeyed(over, true)
+
+	calls := rec.calls
+	f.give(roads.Held{Level: -1})
+	f.give(roads.Mark{At: geom.NewVec(436, 144)})
+	f.give(roads.Mark{At: geom.NewVec(526, 144)})
+	e, _, ok = f.roads.Read(0).Estimate(1)
+	if !ok || e.Level != -1 || e.Drop < 11 || e.Drop > 13 {
+		_, _, reason := f.roads.Says()
+		t.Fatalf("the tunnel planned %+v (%q), want one a level down 12 m under the ridge", e,
+			reason)
+	}
+	f.give(roads.Done{})
+	if ask, _, reason := f.roads.Says(); ask != "Build the tunnel?" {
+		t.Fatalf("the window asks %q, the reason %q", ask, reason)
+	}
+	f.give(roads.Build{})
+	f.ticks(2)
+	f.baked(rec, calls)
+	f.storeyed(under, true)
+	f.storeyed(over, true)
+
+	loaded, again := mappedField(t, dir)
+	loaded.start()
+	loaded.load(f)
+	loaded.baked(again, 0)
+	loaded.storeyed(over, true)
+	loaded.storeyed(under, true)
+
+	m, _ := f.board.Read(0).Board().Mapped()
+	var deck cell.ID
+	var level cell.Level
+	m.StoreysOn(over, func(c cell.ID, l uint8, _, _ float32) bool {
+		deck, level = c, cell.Level(l)
+		return false
+	})
+	f.held.Enter(deck, level, 77, cell.Land)
+	f.give(roads.Raze{At: over, Pick: true})
+	_, _, reason := f.roads.Says()
+	if _, _, ok := f.roads.Read(0).Estimate(1); ok || !strings.Contains(reason, "nobody") {
+		t.Fatalf("the bridge somebody stands on is razed, the reason %q", reason)
+	}
+	f.held.Leave(deck, 77)
+
+	for _, at := range []geom.Vec{over, under} {
+		calls = rec.calls
+		f.give(roads.Raze{At: at, Pick: true})
+		if e, _, ok := f.roads.Read(0).Estimate(1); !ok || !e.Razes || e.Level == 0 {
+			_, _, reason := f.roads.Says()
+			t.Fatalf("the plan razing at %v %+v (%q), want the road off the ground", at, e,
+				reason)
+		}
+		f.give(roads.Build{})
+		f.ticks(2)
+		f.baked(rec, calls)
+		f.storeyed(at, false)
+	}
+	for at, g := range rec.tiles {
+		if g != nil {
+			t.Errorf("the tile %v told anew once both are razed, want the level's own", at)
+		}
+	}
+}
+
+// TestMapped_ARoadOffTheGroundIsRefusedWhereItIsNoBridgesOrTunnelsWay lays bridges and tunnels
+// where none may lie, each refused for its reason.
+func TestMapped_ARoadOffTheGroundIsRefusedWhereItIsNoBridgesOrTunnelsWay(t *testing.T) {
+	f, _ := mappedField(t, bandsLevelOver(t, "", valleyAndRidge))
+	f.start()
+	for _, c := range []struct {
+		name     string
+		level    int
+		from, to geom.Vec
+		why      string
+	}{
+		{"a bridge over the plane", 1, geom.NewVec(300, 100), geom.NewVec(380, 100),
+			"a road's way"},
+		{"a bridge through the ridge", 1, geom.NewVec(436, 144), geom.NewVec(526, 144),
+			"a tunnel's way"},
+		{"a tunnel under the plane", -1, geom.NewVec(300, 100), geom.NewVec(380, 100),
+			"a road's way"},
+		{"a tunnel under the valley", -1, geom.NewVec(66, 144), geom.NewVec(160, 144),
+			"a road's way"},
+		{"a bridge across the level's bridge", 1, geom.NewVec(150, 300),
+			geom.NewVec(250, 300), "crosses a bridge"},
+		{"a tunnel across the level's tunnel", -1, geom.NewVec(380, 300),
+			geom.NewVec(460, 300), "crosses a tunnel"},
+	} {
+		f.give(roads.Held{Level: c.level})
+		f.give(roads.Mark{At: c.from})
+		f.give(roads.Mark{At: c.to})
+		_, _, reason := f.roads.Says()
+		if _, _, ok := f.roads.Read(0).Estimate(1); ok || !strings.Contains(reason, c.why) {
+			t.Errorf("%s is planned, the reason %q, want it refused as %q", c.name, reason,
+				c.why)
+		}
+		f.give(roads.Cancel{})
+		f.give(roads.Held{})
+	}
 }

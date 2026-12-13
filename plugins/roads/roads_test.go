@@ -147,6 +147,8 @@ type field struct {
 	shaper *shaper
 	ecs    *goke.ECS
 	drawn  []render.Source
+	// who holds the cells of a field over a level of a map's own cells
+	held *cell.MultipleOccupancy
 }
 
 func newField(t *testing.T, cfg roads.Config) *field {

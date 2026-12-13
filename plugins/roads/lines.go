@@ -10,8 +10,10 @@ import (
 
 	"github.com/kjkrol/aabbworld/geom"
 	"github.com/kjkrol/ceremony/command"
+	"github.com/kjkrol/gram/plugins/board/cell"
 	"github.com/kjkrol/gram/plugins/board/mapfile"
 	"github.com/kjkrol/gram/plugins/roads/site"
+	"github.com/kjkrol/uid"
 )
 
 // carryOutLines carries out the commands of the hands over a level whose roads lie as bands of
@@ -82,6 +84,18 @@ func (p *Plugin) choose(h *hand, name string) {
 	p.replanLine(h)
 }
 
+// onLevel has a hand lay on a level, the tool it is held with's: what it had marked on another
+// is let go
+func (p *Plugin) onLevel(h *hand, level int) {
+	if p.net == nil || h.level == level || h.asked {
+		return
+	}
+	h.level, h.line, h.aimed = level, h.line[:0], false
+	if !h.razing {
+		p.replanLine(h)
+	}
+}
+
 // classOf is how what a highway lays is marked: a road by its ends and the points it bends
 // through, a footway and steps alike among what is walked, an outline by its corners, a
 // crossing by one point
@@ -121,6 +135,51 @@ func nounOf(highway string) string {
 	}
 	return "road"
 }
+
+// nounOn is what a highway lays on a level, in a word
+func nounOn(highway string, level int) string {
+	switch {
+	case classOf(highway) != 0 || level == 0:
+		return nounOf(highway)
+	case level > 0:
+		return "bridge"
+	}
+	return "tunnel"
+}
+
+// stoodOn reports whether anyone stands on a storey of a road off the ground, half wide either
+// side of its line
+func (p *Plugin) stoodOn(line []geom.Vec, half float32) bool {
+	m, ok := p.board.Read(0).Board().Mapped()
+	if !ok {
+		return false
+	}
+	stood := false
+	on := func(c cell.ID, level uint8, _, _ float32) bool {
+		p.board.Read(0).Occupancy().Holders(c,
+			func(_ uid.UID64, _ cell.Domain, at cell.Level) {
+				stood = stood || at == cell.Level(level)
+			})
+		return !stood
+	}
+	for k := 0; k+1 < len(line) && !stood; k++ {
+		length := dist(line[k], line[k+1])
+		if length == 0 {
+			continue
+		}
+		wx, wy := (line[k+1].X-line[k].X)/length, (line[k+1].Y-line[k].Y)/length
+		for s := float32(0); s <= length && !stood; s += stoodStep {
+			for off := -half; off <= half && !stood; off += stoodStep {
+				m.StoreysOn(geom.NewVec(line[k].X+wx*s-wy*off, line[k].Y+wy*s+wx*off), on)
+			}
+		}
+	}
+	return stood
+}
+
+// stoodStep is how far apart along and across a road off the ground those standing on it are
+// looked for, metres
+const stoodStep = 2
 
 // laying reports whether a hand lays a road and is not asked about it
 func laying(h *hand) bool { return !h.razing && !h.asked }
@@ -292,6 +351,11 @@ func (p *Plugin) replanLine(h *hand) {
 		if outlined(e.Highway) {
 			e.Area = areaOf(e.Line)
 		}
+		if e.Level != 0 && p.stoodOn(e.Line, p.net.wide(e.Highway, h.razed.Tags)) {
+			highway, err = e.Highway, fmt.Errorf("is razed once nobody stands on it")
+		}
+	case h.level != 0 && classOf(highway) != 0:
+		err = fmt.Errorf("lies on the ground alone")
 	case outlined(highway):
 		ring := h.marks(true)
 		h.drawn = shown(ring, highway)
@@ -339,7 +403,11 @@ func (p *Plugin) replanLine(h *hand) {
 		}
 	}
 	if err != nil {
-		h.fail(fmt.Errorf("the %s %w", nounOf(highway), err))
+		level := h.level
+		if h.razing {
+			level = levelOf(h.razed.Tags)
+		}
+		h.fail(fmt.Errorf("the %s %w", nounOn(highway, level), err))
 		h.asked = false
 		return
 	}
@@ -432,11 +500,20 @@ func (p *Plugin) lineWords(h *hand) string {
 	if outlined(e.Highway) {
 		size = fmt.Sprintf("%.0f m²", e.Area)
 	}
+	if e.Level != 0 {
+		name = nounOn(e.Highway, e.Level) + " of a " + e.Highway
+	}
 	switch {
 	case e.Razes:
 		fmt.Fprintf(&b, "The %s of %s is razed", name, size)
 	default:
 		fmt.Fprintf(&b, "A %s of %s", name, size)
+		switch {
+		case e.Level > 0:
+			fmt.Fprintf(&b, ", its deck %.0f m over the ground at the most", e.Lift)
+		case e.Level < 0:
+			fmt.Fprintf(&b, ", %.0f m under the ground at the most", e.Drop)
+		}
 		if e.Cut > 0 || e.Fill > 0 {
 			fmt.Fprintf(&b, ", digging %.0f and raising %.0f m³ of earth", e.Cut, e.Fill)
 		}
