@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"reflect"
 	"slices"
 	"sync/atomic"
 
@@ -66,10 +67,11 @@ func emptyCell(s int) *mapfile.Cell {
 }
 
 // Retell lays the cells of the map's roads anew as cells gives them, the level's as a bake over
-// other roads would keep them: a road's cell lying as one the grid holds keeps its number, the
-// others take numbers lying free. It reports the cells changed, the grid refusing where its
-// roads' cells lie over none of the ground's or too few numbers lie free.
-func (m *Mosaic) Retell(cells []mapfile.Cell) ([]cell.ID, error) {
+// other roads would keep them, with the storeys of them all: a road's cell lying as one the
+// grid holds keeps its number, the others take numbers lying free. It reports the cells
+// changed, the grid refusing where its roads' cells lie over none of the ground's or too few
+// numbers lie free.
+func (m *Mosaic) Retell(cells []mapfile.Cell, storeys []mapfile.Storey) ([]cell.ID, error) {
 	t := m.t.Load()
 	g, n := m.grounds, len(t.kinds)
 	switch {
@@ -153,19 +155,38 @@ func (m *Mosaic) Retell(cells []mapfile.Cell) ([]cell.ID, error) {
 		}
 	}
 	fresh.level = t.level
-	if t.storeyAt != nil {
-		fresh.storeyAt, fresh.storeys = t.storeyAt, t.storeys
-		fresh.laid()
+	if t.storeyAt != nil || len(storeys) > 0 {
+		fresh.storeys = slices.Clone(storeys)
+		for k := range fresh.storeys {
+			s := &fresh.storeys[k]
+			if int(s.Cell) >= len(cells) {
+				return nil, fmt.Errorf("board: a storey laid anew of the cell %d, none of "+
+					"the %d", s.Cell, len(cells))
+			}
+			s.Cell = slot[s.Cell]
+		}
+		if err := fresh.storeyed(); err != nil {
+			return nil, err
+		}
 	}
 	var changed []cell.ID
 	for s := range n {
-		if !t.sameAs(fresh, s) {
+		if !t.sameAs(fresh, s) || !sameStoreys(t.Storeys(cell.ID(s)), fresh.Storeys(cell.ID(s))) {
 			changed = append(changed, cell.ID(s))
 		}
 	}
 	m.t.Store(fresh)
 	m.retold.Add(1)
 	return changed, nil
+}
+
+// sameStoreys reports whether two cells' storeys are alike but for the numbers of the
+// complexes they are pieces of, which are told anew with every laying
+func sameStoreys(a, b []mapfile.Storey) bool {
+	return slices.EqualFunc(a, b, func(x, y mapfile.Storey) bool {
+		x.Complex, x.Cell, y.Complex, y.Cell = 0, 0, 0, 0
+		return reflect.DeepEqual(x, y)
+	})
 }
 
 // Retold counts the times the roads' cells were laid anew.
