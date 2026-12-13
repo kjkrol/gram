@@ -70,6 +70,10 @@ type Mapped interface {
 	// where a storey's node leads one: its walk's length from middle to middle, its rise over
 	// that and how wide its narrowest way is.
 	StoreyLeg(c cell.ID, level uint8, i int, onto uint8) (length, rise, width float32, ok bool)
+	// StoreyHead is the head the StoreyLeg between c's ground and a storey of a neighbour's, or
+	// between c's storey and a neighbour's ground, meets the ground at, and how much of the leg
+	// is walked on the ground to it; false for no such leg.
+	StoreyHead(c cell.ID, level uint8, i int, onto uint8) (at geom.Vec, run float32, ok bool)
 	// StoreyInto appends to dst the places a walk from from, on c's level, passes on its way
 	// into c's i-th neighbour on onto, the last where it is in; none where no node leads there.
 	StoreyInto(c cell.ID, level uint8, from geom.Vec, i int, onto uint8,

@@ -134,7 +134,7 @@ type bed interface {
 	edited(edits []site.Edit)
 	want(e *site.Edit)
 	step()
-	restored()
+	restored(edits []site.Edit)
 }
 
 // wide is how far either side of its line a road is drawn, its verges and what it keeps beside

@@ -224,4 +224,15 @@ func TestTheStoreysLaidAnewAreTheLevelsOverItsOwnRoadsAndABridgeAddedIsStoreysMo
 			t.Errorf("no storey holds the bridge's line at %v", p)
 		}
 	}
+	// its ends stand on the ground with no road beyond them: each leads onto a cell's ground
+	for _, end := range line {
+		if !slices.ContainsFunc(bridged, func(st mapfile.Storey) bool {
+			return slices.ContainsFunc(st.Nodes, func(n mapfile.StoreyNode) bool {
+				return n.Kind == mapfile.NodeCrossing && n.Level == 0 && n.Neighbour >= 0 &&
+					dist64(n.At, end) < 0.5
+			})
+		}) {
+			t.Errorf("the bridge's end at %v leads onto no cell's ground", end)
+		}
+	}
 }

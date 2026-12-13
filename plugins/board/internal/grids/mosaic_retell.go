@@ -525,6 +525,13 @@ func (m *Mosaic) StoreysIn(box geom.AABB, visit func(c cell.ID, level uint8) boo
 	m.t.Load().StoreysIn(box, visit)
 }
 
+// StoreyHead is the head the StoreyLeg between c's ground and a storey meets the ground at and
+// how much of the leg is walked on the ground to it.
+func (m *Mosaic) StoreyHead(c cell.ID, level uint8, i int, onto uint8) (geom.Vec, float32,
+	bool) {
+	return m.t.Load().StoreyHead(c, level, i, onto)
+}
+
 // StoreyLeg is the step from c on level, 0 its ground, into its i-th neighbour on onto, where
 // the map leads one: how long its walk is from the middle of one storey, or of a ground's
 // cell, to the other's, how much it rises over that and how wide its narrowest way is.
