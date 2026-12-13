@@ -982,11 +982,16 @@ func (k *baking) onGround(s lib.Mesh, kinds []Kind, core geom.AABB,
 	}
 	s, kinds = cutAway(s, kinds, add.taken)
 	tris := s.Triangles()
+	// under what stands on the ground lies a floor of its own, of no surface's corners
+	floor := floored(on, box)
 	if len(s.Colors) == len(s.Positions) {
-		s.Colors = append(slices.Clip(s.Colors), make([]float32, len(add.pos))...)
+		s.Colors = append(slices.Clip(s.Colors), make([]float32, len(add.pos)+len(floor))...)
 	}
-	s.Positions = append(slices.Clip(s.Positions), add.pos...)
+	s.Positions = append(append(slices.Clip(s.Positions), add.pos...), floor...)
 	s.Normals = append(slices.Clip(s.Normals), add.up...)
+	for range len(floor) / 3 {
+		s.Normals = append(s.Normals, 0, 0, 1)
+	}
 	s.Tags = slices.Clip(s.Tags)
 	for _, kind := range add.kinds {
 		tag := uint64(laidOn) | uint64(kind)
@@ -995,10 +1000,83 @@ func (k *baking) onGround(s lib.Mesh, kinds []Kind, core geom.AABB,
 		}
 		s.Tags = append(s.Tags, tag)
 	}
+	for range len(floor) / 9 {
+		s.Tags = append(s.Tags, uint64(laidOff)|uint64(Roadside))
+	}
 	if kinds != nil {
 		kinds = append(slices.Clip(kinds[:tris]), add.kinds...)
+		kinds = append(kinds, slices.Repeat([]Kind{Roadside}, len(floor)/9)...)
 	}
 	return s, kinds
+}
+
+// onUnder is how far under what stands on the ground its floor lies, metres
+const onUnder float32 = 0.25
+
+// floored are the triangles of the floors under what of the roads stands on the ground within
+// a box, three corners each: under a bed from side to side, under a junction's ground and a
+// square's, each onUnder under the lowest of what stands over it there. Where two surfaces
+// meet a hair apart the floor shows between them, not the sky.
+func floored(on *site.On, box geom.AABB) []float32 {
+	var out []float32
+	tri := func(a, b, c corner3) {
+		if a != b && b != c && a != c {
+			out = append(out, a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2])
+		}
+	}
+	for i := range on.Beds {
+		b := &on.Beds[i]
+		last := len(b.Bands)
+		// a section's two sides under the lowest of its bands
+		side := func(q int) (corner3, corner3) {
+			sec := &b.Sections[q]
+			low := float32(math.Inf(1))
+			for j := 0; j <= last; j++ {
+				for _, band := range [2]int{max(j-1, 0), min(j, last-1)} {
+					lift := float32(0)
+					if last > 0 {
+						lift = min(b.Bands[band].Lift, 0)
+						if band < len(sec.Lifts) {
+							lift = min(sec.Lifts[band], 0)
+						}
+					}
+					low = min(low, sec.Height+sec.Tilt(j)+lift)
+				}
+			}
+			return cornerAt(sec.At[0], low-onUnder), cornerAt(sec.At[last], low-onUnder)
+		}
+		for q := 1; q < len(b.Sections); q++ {
+			if !reaching(box, b.Sections[q-1].At...) && !reaching(box, b.Sections[q].At...) {
+				continue
+			}
+			a0, a1 := side(q - 1)
+			c0, c1 := side(q)
+			tri(a0, c0, c1)
+			tri(a0, c1, a1)
+		}
+	}
+	for i := range on.Hubs {
+		h := &on.Hubs[i]
+		if !reaching(box, h.Outline...) {
+			continue
+		}
+		for _, tr := range h.Middle {
+			tri(cornerAt(tr[0], h.Height(tr[0])-onUnder), cornerAt(tr[1], h.Height(tr[1])-onUnder),
+				cornerAt(tr[2], h.Height(tr[2])-onUnder))
+		}
+	}
+	for i := range on.Plazas {
+		p := &on.Plazas[i]
+		if !reaching(box, p.Outline...) {
+			continue
+		}
+		for q, tr := range p.Middle {
+			hs := p.Highs[q]
+			tri(cornerAt(tr[0], hs[0]-onUnder), cornerAt(tr[1], hs[1]-onUnder),
+				cornerAt(tr[2], hs[2]-onUnder))
+		}
+	}
+	return out
 }
 
 // laidBy is what one bed or one junction's ground added to the roads' mesh: its triangles and
