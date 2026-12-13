@@ -280,9 +280,10 @@ func TestAFootwayLeavingAPavementIsABedLevelWithItThereAndOnTheGroundBeyond(t *t
 			b.Banked)
 	}
 	first, last := b.Sections[0], b.Sections[len(b.Sections)-1]
-	// the pavement's outer edge lies 5 m off the street's line, 12 cm over its lanes
+	// the pavement's outer edge lies 5 m off the street's line, 12 cm over its lanes; the end
+	// lies 10 cm onto it
 	for j, at := range first.At {
-		if math.Abs(float64(at.Y-105)) > 0.01 {
+		if math.Abs(float64(at.Y-104.9)) > 0.01 {
 			t.Fatalf("edge %d of the footway's end stands at %v, the pavement's edge at y 105", j,
 				at)
 		}

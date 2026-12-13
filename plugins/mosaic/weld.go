@@ -429,6 +429,9 @@ func mended(tris []packed) []packed { return mendedBy(tris, mendChain) }
 const (
 	mendChain     = 64
 	mendChainRoad = 4096
+	// how far off an edge a corner stands to be put in it where roads lie, units of a file:
+	// a weld moves a corner up to weldReach across and as far along, so far in all
+	mendReach = 3
 )
 
 // leant are corners put in an edge from a to b, each how far along it at says, with the way
@@ -453,6 +456,19 @@ func mendedBy(tris []packed, most int) []packed {
 	type at [2]int32
 	place := func(w [mapfile.VertexWords]uint32) at {
 		return at{int32(w[0]<<8) >> 8, int32(w[1]<<8) >> 8}
+	}
+	reach := float64(weldReach)
+	if most > mendChain {
+		reach = mendReach
+	}
+	// on reports how far along a to b a place lies, where it lies within reach of it
+	on := func(a, b, c at) (float64, bool) {
+		dx, dy := float64(b[0]-a[0]), float64(b[1]-a[1])
+		cx, cy := float64(c[0]-a[0]), float64(c[1]-a[1])
+		l := dx*dx + dy*dy
+		s := (cx*dx + cy*dy) / l
+		off := math.Abs(cx*dy-cy*dx) / math.Sqrt(l)
+		return s, s > 0 && s < 1 && off <= reach
 	}
 	type side struct{ a, b at }
 	sideOf := func(p, q at) side {
@@ -483,15 +499,6 @@ func mendedBy(tris []packed, most int) []packed {
 	if len(lone) == 0 {
 		return tris
 	}
-	// on reports how far along a to b a place lies, where it lies within weldReach of it
-	on := func(a, b, c at) (float64, bool) {
-		dx, dy := float64(b[0]-a[0]), float64(b[1]-a[1])
-		cx, cy := float64(c[0]-a[0]), float64(c[1]-a[1])
-		l := dx*dx + dy*dy
-		s := (cx*dx + cy*dy) / l
-		off := math.Abs(cx*dy-cy*dx) / math.Sqrt(l)
-		return s, s > 0 && s < 1 && off <= weldReach
-	}
 	// where roads lie on the ground a cut leaves slivers that weld to nothing, a gap in the
 	// run of edges along another's: every corner at the end of an edge of one triangle alone
 	// that stands on the edge from a to b is put in it, found by the squares it lies in
@@ -515,8 +522,10 @@ func mendedBy(tris []packed, most int) []packed {
 	standing := func(wa, wb [mapfile.VertexWords]uint32, apex at) [][mapfile.VertexWords]uint32 {
 		a, b := place(wa), place(wb)
 		ha, hb := float64(wa[2]&0xffff), float64(wb[2]&0xffff)
-		lo := cell{min(a[0], b[0]) >> 8, min(a[1], b[1]) >> 8}
-		hi := cell{max(a[0], b[0]) >> 8, max(a[1], b[1]) >> 8}
+		// a corner off the edge may lie in the square beside the edge's
+		r := int32(math.Ceil(reach))
+		lo := cell{(min(a[0], b[0]) - r) >> 8, (min(a[1], b[1]) - r) >> 8}
+		hi := cell{(max(a[0], b[0]) + r) >> 8, (max(a[1], b[1]) + r) >> 8}
 		if int(hi[0]-lo[0]+1)*int(hi[1]-lo[1]+1) > 1<<16 {
 			return nil
 		}
@@ -545,7 +554,11 @@ func mendedBy(tris []packed, most int) []packed {
 			case p.t > q.t:
 				return 1
 			}
-			return int(p.w[2]&0xffff) - int(q.w[2]&0xffff)
+			if d := int(p.w[2]&0xffff) - int(q.w[2]&0xffff); d != 0 {
+				return d
+			}
+			// whichever way the corners were met: the same one of two at a place
+			return slices.Compare(p.w[:], q.w[:])
 		})
 		var ws [][mapfile.VertexWords]uint32
 		for k, f := range out {
@@ -580,45 +593,93 @@ func mendedBy(tris []packed, most int) []packed {
 		return nil
 	}
 	out := make([]packed, 0, len(tris))
+	// a triangle as a fan across an edge from the corner over it, each piece keeping the
+	// triangle's first corner's kind and shade; the pieces holding its two other edges whole
+	fan := func(tr packed, e int, cs [][mapfile.VertexWords]uint32) (first, last packed) {
+		kind := [2]uint32{tr[0][0] & 0xff000000, tr[0][1] & 0xff000000}
+		ends := append(append([][mapfile.VertexWords]uint32{tr[e]}, cs...), tr[(e+1)%3])
+		for k := 1; k < len(ends); k++ {
+			piece := tr
+			piece[e], piece[(e+1)%3] = ends[k-1], ends[k]
+			for v := range 3 {
+				if piece[v] != tr[v] {
+					piece[v][0] = piece[v][0]&0xffffff | kind[0]
+					piece[v][1] = piece[v][1]&0xffffff | kind[1]
+				}
+			}
+			if k == 1 {
+				first = piece
+			}
+			if last = piece; k > 1 && k < len(ends)-1 {
+				out = append(out, piece)
+			}
+		}
+		return first, last
+	}
 	for _, tr := range tris {
-		split := false
+		var cs [3][][mapfile.VertexWords]uint32
+		some := false
 		for e := range 3 {
 			a, b := place(tr[e]), place(tr[(e+1)%3])
-			if a == b {
+			if a == b || some && held == nil {
 				continue
 			}
-			cs := along(a, b)
+			cs[e] = along(a, b)
 			if held != nil {
-				cs = leant(standing(tr[e], tr[(e+1)%3], place(tr[(e+2)%3])), tr[e], tr[(e+1)%3],
-					func(w [mapfile.VertexWords]uint32) float64 {
+				cs[e] = leant(standing(tr[e], tr[(e+1)%3], place(tr[(e+2)%3])), tr[e],
+					tr[(e+1)%3], func(w [mapfile.VertexWords]uint32) float64 {
 						t, _ := on(a, b, place(w))
 						return t
 					})
 			}
-			if len(cs) == 0 {
+			some = some || len(cs[e]) > 0
+		}
+		if !some {
+			out = append(out, tr)
+			continue
+		}
+		// across each edge in turn: the piece left holding the edges to come is cut next, the
+		// edge before a triangle's corner e its edge (e+2)%3 and the one after it its edge e
+		pieces := []packed{tr}
+		for e := range 3 {
+			if len(cs[e]) == 0 {
 				continue
 			}
-			// the triangle as a fan from its corner across the edge, each piece keeping its
-			// first corner's kind and shade
-			kind := [2]uint32{tr[0][0] & 0xff000000, tr[0][1] & 0xff000000}
-			ends := append(append([][mapfile.VertexWords]uint32{tr[e]}, cs...), tr[(e+1)%3])
-			for k := 1; k < len(ends); k++ {
-				piece := tr
-				piece[e], piece[(e+1)%3] = ends[k-1], ends[k]
-				for v := range 3 {
-					if piece[v] != tr[v] {
-						piece[v][0] = piece[v][0]&0xffffff | kind[0]
-						piece[v][1] = piece[v][1]&0xffffff | kind[1]
-					}
+			// the piece holding edge e whole: the one with both its ends
+			at := -1
+			for q, piece := range pieces {
+				if piece[e] == tr[e] && piece[(e+1)%3] == tr[(e+1)%3] {
+					at = q
 				}
-				out = append(out, piece)
 			}
-			split = true
-			break
+			if at < 0 {
+				continue
+			}
+			first, last := fan(pieces[at], e, cs[e])
+			pieces = append(append(pieces[:at], pieces[at+1:]...), first, last)
 		}
-		if !split {
-			out = append(out, tr)
-		}
+		out = append(out, pieces...)
 	}
-	return out
+	if held == nil {
+		return out
+	}
+	// a sliver cut at every corner along it is cut into the same pieces as the slivers beside
+	// it: each piece once
+	type same struct {
+		at   [3][3]uint32
+		kind [2]uint32
+	}
+	seen := make(map[same]bool, len(out))
+	return slices.DeleteFunc(out, func(tr packed) bool {
+		k := same{kind: [2]uint32{tr[0][0] & 0xff000000, tr[0][1] & 0xff000000}}
+		for v := range 3 {
+			k.at[v] = [3]uint32{tr[v][0] & 0xffffff, tr[v][1] & 0xffffff, tr[v][2] & 0xffff}
+		}
+		slices.SortFunc(k.at[:], func(p, q [3]uint32) int { return slices.Compare(p[:], q[:]) })
+		if seen[k] {
+			return true
+		}
+		seen[k] = true
+		return false
+	})
 }

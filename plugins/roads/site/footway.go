@@ -154,11 +154,30 @@ type footLine struct {
 // rest refused. A flight is told apart from the pavement lines in Walked.
 func (n *Network) pavementLines(features []mapfile.Feature, t Table) []footLine {
 	n.Walked = Walked{Refused: map[string]float32{}, Gone: map[string]int{}}
+	walked := func(f *mapfile.Feature) bool {
+		k := f.Kind()
+		return (k == mapfile.Pavement || k == mapfile.Steps) && f.Shape == mapfile.Line &&
+			len(f.Path) >= 2
+	}
+	// a place two lines share stays a corner of both: they meet there
+	shared := map[geom.Vec]int{}
+	for i := range features {
+		if !walked(&features[i]) {
+			continue
+		}
+		seen := map[geom.Vec]bool{}
+		for _, q := range features[i].Path {
+			if !seen[q] {
+				seen[q] = true
+				shared[q]++
+			}
+		}
+	}
+	met := func(q xy) bool { return shared[q.vec()] > 1 }
 	var out []footLine
 	for _, f := range features {
 		k := f.Kind()
-		if k != mapfile.Pavement && k != mapfile.Steps || f.Shape != mapfile.Line ||
-			len(f.Path) < 2 {
+		if !walked(&f) {
 			continue
 		}
 		flight := k == mapfile.Steps
@@ -176,7 +195,7 @@ func (n *Network) pavementLines(features []mapfile.Feature, t Table) []footLine 
 				n.Walked.FlightsOff++
 				continue
 			}
-			out = append(out, footLine{pts: smoothed(pts, fillet), across: a,
+			out = append(out, footLine{pts: smoothedBut(pts, fillet, met), across: a,
 				half: float64(a.Half()), line: -1, flight: true})
 			continue
 		}
@@ -188,7 +207,7 @@ func (n *Network) pavementLines(features []mapfile.Feature, t Table) []footLine 
 		}
 		k2 := len(n.Walked.Lines)
 		n.Walked.Lines = append(n.Walked.Lines, f.Path)
-		out = append(out, footLine{pts: smoothed(pts, fillet), across: a,
+		out = append(out, footLine{pts: smoothedBut(pts, fillet, met), across: a,
 			half: float64(a.Half()), line: k2})
 	}
 	return out

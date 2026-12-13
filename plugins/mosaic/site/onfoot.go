@@ -13,7 +13,9 @@ import (
 // tread of it is, how near a footway's end what it meets lies and how near a place of the end
 // the edge it is put on, how far from such an end its way alone lies, level with what it
 // meets, at the least and past the edge it crosses, how far on its other bands have spread and
-// sunk to their own, the least a footway is long to be led so.
+// sunk to their own, the least a footway is long to be led so, and how far over the edge it
+// meets its end stands, lying footPast onto what it meets over the face that edge may stand
+// on.
 const (
 	footGrade   = 0.2
 	flightGrade = 0.75
@@ -25,6 +27,7 @@ const (
 	footPast    = 0.1
 	footSunk    = 1.2
 	footLeast   = 6.0
+	footOver    = 0.003
 )
 
 // rimSquare is the side of the squares rims are found by, metres
@@ -244,7 +247,7 @@ func mulVec(v geom.Vec, k float32) geom.Vec { return geom.NewVec(v.X*k, v.Y*k) }
 
 // footways lays the network's footways and flights of steps as beds, each end that meets
 // something walked standing on its edge at its height: those meeting a footway after it
-func (o *On) footways(n *roads.Network, g func(xy) float32) {
+func (o *On) footways(n *roads.Network, g func(xy) float32, r *rims) {
 	var left []int
 	for fi := range n.Footways {
 		if n.Footways[fi].Laid() {
@@ -253,10 +256,6 @@ func (o *On) footways(n *roads.Network, g func(xy) float32) {
 	}
 	if len(left) == 0 {
 		return
-	}
-	r := &rims{by: map[[2]int32][]rim{}}
-	for i := range o.Beds {
-		r.road(&o.Beds[i])
 	}
 	laid := map[int]bool{}
 	for len(left) > 0 {
@@ -387,16 +386,50 @@ func footBed(n *roads.Network, fi int, g func(xy) float32, r *rims) (Bed, bool) 
 				if under, _, ok := r.near(q, footOnto); ok {
 					var z float64
 					q, z = under.by(q)
-					sec.Tilts = append(sec.Tilts, float32(z)-sec.Height)
+					sec.Tilts = append(sec.Tilts, float32(z+footOver)-sec.Height)
 				} else {
 					sec.Tilts = append(sec.Tilts, 0)
 				}
 			}
 			sec.At = append(sec.At, q.placed())
 		}
+		if e := i / max(last, 1); (i == 0 || i == last) && met[e] {
+			pastCorners(&sec, dir.mul(2*float64(e)-1), r)
+		}
 		b.Sections = append(b.Sections, sec)
 	}
 	return b, true
+}
+
+// pastCorners draws a footway's end, its places on the edge it meets, on along its way out
+// footPast past that edge's corners, where they lie past the line between its places: the end
+// lies over what it meets all across, wherever the edge bends
+func pastCorners(sec *Section, way xy, r *rims) {
+	a, b := xyOf(sec.At[0]), xyOf(sec.At[len(sec.At)-1])
+	ab := b.sub(a)
+	turn := ab.cross(way)
+	if ab.len() < footPast || math.Abs(turn) < 0.3*ab.len() {
+		return
+	}
+	deep := 0.0
+	parts := int(math.Ceil(ab.len() / footOnto))
+	for k := 1; k < parts; k++ {
+		under, _, ok := r.near(a.add(ab.mul(float64(k)/float64(parts))), footOnto)
+		if !ok {
+			continue
+		}
+		for _, c := range [2]xy{under.a, under.b} {
+			// the corner at a + s·ab + t·way
+			d := c.sub(a)
+			s, t := d.cross(way)/turn, ab.cross(d)/turn
+			if s > 0 && s < 1 && t <= footOnto {
+				deep = math.Max(deep, t)
+			}
+		}
+	}
+	for j := range sec.At {
+		sec.At[j] = xyOf(sec.At[j]).add(way.mul(deep + footPast)).placed()
+	}
 }
 
 // ontoRim is a place of a footway's end led along its way, in from the end, onto the line of

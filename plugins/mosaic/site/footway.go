@@ -677,11 +677,18 @@ func (b *builder) endTarget(end roads.FootEnd, at xy) (Cell, bool) {
 		}
 	}
 	var on *foot
-	var fs float64
+	fs, least := 0.0, math.Inf(1)
 	b.footsNear(at, -1, 8, func(f *foot, off, along float64) {
-		if on == nil && along > 0 && along < f.path.total &&
-			math.Abs(off) < float64(f.rows.half) {
-			on, fs = f, along
+		if along <= 0 || along >= f.path.total || math.Abs(off) >= float64(f.rows.half) {
+			return
+		}
+		// the footway the end meets before any other holding the place, its own among them
+		d := math.Abs(off)
+		if end.Meets == roads.OnFootway && f.fi == end.Footway {
+			d = -1
+		}
+		if d < least {
+			on, fs, least = f, along, d
 		}
 	})
 	if on != nil {
