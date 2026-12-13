@@ -1,6 +1,7 @@
 package mosaic
 
 import (
+	"bytes"
 	"cmp"
 	"fmt"
 	"os"
@@ -238,7 +239,25 @@ func TestTheStoreysLaidAnewAreTheLevelsOverItsOwnRoadsAndABridgeAddedIsStoreysMo
 }
 
 func TestABuildingIsAWalledCellOnLevelGroundMetAcrossItsDoorAlone(t *testing.T) {
-	_, dir := bakedBands(t, false)
+	const buildings = `{"type": "Feature", "id": "house", "properties": {"building": "house"},
+		"geometry": {"type": "Polygon", "coordinates":
+			[[[100, 278], [112, 278], [112, 286], [100, 286], [100, 278]]]}},
+	{"type": "Feature", "id": "door", "properties": {"entrance": "yes"},
+		"geometry": {"type": "Point", "coordinates": [106, 286]}},
+	{"type": "Feature", "id": "shed", "properties": {"building": "shed"},
+		"geometry": {"type": "Polygon", "coordinates":
+			[[[140, 270], [146, 270], [146, 276], [140, 276], [140, 270]]]}},
+	`
+	_, dir := bakedBandsWith(t, "testdata/decks", false, func(name string, data []byte) []byte {
+		if name != "features.geojson" {
+			return data
+		}
+		at := bytes.Index(data, []byte(`{"type":"Feature"`))
+		if at < 0 {
+			t.Fatal("the level's features begin with none")
+		}
+		return slices.Concat(data[:at], []byte(buildings), data[at:])
+	})
 	m, err := Load(os.DirFS(dir), "level.yaml")
 	if err != nil {
 		t.Fatal(err)
@@ -247,19 +266,16 @@ func TestABuildingIsAWalledCellOnLevelGroundMetAcrossItsDoorAlone(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	v := geom.NewVec
-	door := v(106, 286)
-	built, err := m.Retold(append(slices.Clone(features),
-		mapfile.Feature{ID: "house", Tags: map[string]string{"building": "house"},
-			Shape: mapfile.Area, Path: []geom.Vec{v(100, 278), v(112, 278), v(112, 286),
-				v(100, 286)}},
-		mapfile.Feature{ID: "door", Tags: map[string]string{"entrance": "yes"},
-			Shape: mapfile.Point, Path: []geom.Vec{door}},
-		mapfile.Feature{ID: "shed", Tags: map[string]string{"building": "shed"},
-			Shape: mapfile.Area, Path: []geom.Vec{v(140, 270), v(146, 270), v(146, 276),
-				v(140, 276)}}))
+	// a map's y runs north, the world's south, the level 592 m tall
+	door := geom.NewVec(106, 592-286)
+	built, err := m.Retold(features)
 	if err != nil {
 		t.Fatal(err)
+	}
+	// the level's own buildings stand under a map no roads were told anew of, too
+	if n, err := RoadsOf(m); err != nil || len(m.held(n).on.Buildings) != 2 {
+		t.Fatalf("%d buildings stand on the level as it was loaded (%v)",
+			len(m.held(n).on.Buildings), err)
 	}
 	cells, err := NewRegrounding(Baking{}).Cells(built, built.Roads)
 	if err != nil {
