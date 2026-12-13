@@ -41,11 +41,18 @@
 // refused. The road is drawn along its line, green where it may lie and yellow where it may not:
 // off the level, shorter than 10 m, its bed standing more than 16 m over the ground or under it,
 // running into a road beside it, crossing one or meeting it too near where another meets it.
+// What is walked is laid by the same tool, a kind each where the table has its section: a
+// footway and a flight of steps as a road is, their ends taken to a footway's end, a
+// pavement's edge or a square's outline near them, no shorter than 4 m; a square
+// (site.AsSquare, the pedestrian section's ground) and a car park corner by corner, every
+// click the next, OK closing the outline, no smaller than 36 m²; a crossing by one click on a
+// road, lying across it there and asked about at once.
 // Once its ends are marked [Plugin.Bending] says what it takes, and its OK, or Enter, is [Done]:
 // [Plugin.Window] asks with its length, the earth its bed moves and its price, and [Build] has it
 // built at the next step. The road is kept in hand while the tool is ([Held]), the cursor over a
 // window or not. Shift+X takes the [RazeTool]: the cursor points it at a road between two of its
-// meetings ([Raze]), drawn red, a left click picks it and [Plugin.RazeWindow] asks, Build razing
+// meetings, or at a footway, a flight of steps, a crossing, a square or a car park ([Raze]),
+// drawn red, a left click picks it and [Plugin.RazeWindow] asks, Build razing
 // it at the next step. What was built and razed is kept in Resources.Edits and saved with the
 // game; once built or razed, or once a game is loaded, the ground of the squares it reaches is
 // baked anew on a goroutine of its own as the level was baked (Config.Baking) and drawn a moment
@@ -60,14 +67,15 @@
 //
 // # Over a board of squares or hexes, as lines of their own
 //
-// With Config.Table, what lies across each kind of road, a board of squares or hexes has its
-// roads as such a network too: Config.Roads the level's own, lines in metres ([Lines] reads
-// both from a file), Config.Cells the kind of cell each kind of road is walked as. The roads
-// are laid out, bent, built and razed as above, and drawn as bands over the tiles with their
-// junctions and roundabouts, as a [Look] says ([Plugin.WithLook], the scene's); the cells a
-// road's line runs through carry its way wholly faded, so the board walks them at the road's
-// pace and draws none. Without a table the roads are laid cell by cell, as the first section
-// says.
+// With Config.Table, what lies across each kind of road, a board of squares or hexes has its roads
+// as such a network too: Config.Roads the level's own, lines in metres ([Lines] reads both from a
+// file), Config.Cells the kind of cell each kind of road is walked as. The roads are laid out,
+// bent, built and razed as above, what is walked with them (Config.Roads' areas its squares and car
+// parks), and drawn as bands over the tiles with their junctions and roundabouts, as a [Look] says
+// ([Plugin.WithLook], the scene's); the cells a road's line runs through, a footway's, a
+// crossing's, and those a square or a car park covers carry a way wholly faded, so the board walks
+// them at their kind's pace and draws none. Without a table the roads are laid cell by cell, as the
+// first section says.
 //
 // # Rules of the game
 //

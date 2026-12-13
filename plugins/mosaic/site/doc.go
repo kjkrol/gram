@@ -121,8 +121,14 @@
 // its arms' ends, and a bed round each of its corners, the two arms' bands past their kerbs
 // led by kind from the one's end to the other's, one an arm lacks running out to nothing, a
 // kerb stepping across where a wide arm runs on into a narrow one run straight on to the
-// other instead. [Profile] is how a road laid along a line climbs as its bed is laid: what a
-// game building one prices its earth by.
+// other instead. What is walked is told so too: a footway and a flight of steps each a bed of
+// its own ([Bed.Footway]; a flight's steps its [Bed.Treads]), an end that meets a pavement, a
+// road's edge, another footway or a square standing on that edge at its height; a crossing a
+// [Zebra] on its stretch's bed, what stands past the kerbs either side of it down at the
+// carriageway's; a square and a car park each a [Plaza], its ground one plane but near what
+// is walked beside it, which its corners there stand as high as, a car park's bays lined.
+// [Profile] is how a road laid along a line climbs as its bed is laid: what a game building
+// one prices its earth by.
 //
 // A [Board] is plain values: its [Point]s, its [Cell]s with their lines and its masks are
 // written and read back as they are, and kept in a level's tiles as board/mapfile keeps a
