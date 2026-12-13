@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"image"
 	"image/png"
+	"slices"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -41,29 +42,41 @@ import (
 // ridge; north up, so its places' y run the other way
 func decked(t testing.TB) (grid.Mapped, *image.Gray16) {
 	t.Helper()
-	over := sourceOf(t, "../mosaic/testdata/decks")
-	var c map[string]any
-	if err := json.Unmarshal(over["features.geojson"].Data, &c); err != nil {
-		t.Fatal(err)
-	}
 	road := func(id string, tags map[string]any, line ...[2]float64) map[string]any {
 		return map[string]any{"type": "Feature", "id": id, "properties": tags,
 			"geometry": map[string]any{"type": "LineString", "coordinates": line}}
 	}
 	bridge := map[string]any{"highway": "secondary", "bridge": "yes", "layer": "1"}
-	var kept []any
-	for _, f := range c["features"].([]any) {
-		if f.(map[string]any)["id"] != "way/3" {
-			kept = append(kept, f)
-		}
-	}
-	c["features"] = append(kept,
+	return decksLevel(t, "", []string{"way/3"},
 		road("way/3", bridge, [2]float64{200, 240}, [2]float64{200, 320}),
 		road("way/30", bridge, [2]float64{200, 320}, [2]float64{200, 352}),
 		road("way/31", bridge, [2]float64{200, 320}, [2]float64{260, 340},
 			[2]float64{320, 380}),
 		road("way/32", map[string]any{"highway": "residential"}, [2]float64{320, 380},
 			[2]float64{320, 552}))
+}
+
+// decksLevel is the mosaic's level of decks baked with more said in its file, without some of its
+// ways and with others, its heights reshaped
+func decksLevel(t testing.TB, more string, without []string, with ...map[string]any) (grid.Mapped,
+	*image.Gray16) {
+	t.Helper()
+	over := sourceOf(t, "../mosaic/testdata/decks")
+	over["level.yaml"].Data = append(over["level.yaml"].Data, more...)
+	var c map[string]any
+	if err := json.Unmarshal(over["features.geojson"].Data, &c); err != nil {
+		t.Fatal(err)
+	}
+	var kept []any
+	for _, f := range c["features"].([]any) {
+		if !slices.Contains(without, f.(map[string]any)["id"].(string)) {
+			kept = append(kept, f)
+		}
+	}
+	for _, f := range with {
+		kept = append(kept, f)
+	}
+	c["features"] = kept
 	out, err := json.Marshal(c)
 	if err != nil {
 		t.Fatal(err)

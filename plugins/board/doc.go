@@ -158,7 +158,9 @@
 // the grid keeps numbers free for the cells of roads a game builds, and [Write.Retell] lays the
 // roads' cells anew as the level's cells over the roads built and razed give them: a road's cell
 // lying as one the grid holds keeps its number, the others take free ones, each of the kind its
-// geography names, and every cell's passage changes, so routes are searched anew.
+// geography names, and every cell's passage changes, so routes are searched anew. The storeys of
+// the roads off the ground are laid anew with them; a plugin standing them as wholes keeps those
+// whose pieces stayed, lets the others go and stands what is new ([Complexes], [Relaid]).
 //
 // A highway's line tagged bridge, tunnel or ford (any value but no) runs from the cell before
 // what it crosses to the cell after, three cells at least: no road is laid between its ends,
@@ -243,5 +245,5 @@
 // [Around]).
 // Knobs, for an effect's Alter: cell.Ground (a cell's kind), cell.Floor, cell.Wall, cell.Rail
 // (what stands on it). Commands, a player's: [Grid], [Holds] (looks). A map's storeys, for the
-// plugins laying them: [StoreyPiece], [StoreyPieces].
+// plugins laying them: [StoreyPiece], [StoreyPieces], [StoreyKey], [Complexes], [Relaid].
 package board
