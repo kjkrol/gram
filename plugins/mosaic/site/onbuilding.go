@@ -5,20 +5,16 @@ import (
 	"github.com/kjkrol/gram/plugins/board/mapfile"
 )
 
-// PadUnder is how far under a building's floor the ground lies level under it, metres: the
-// floor is the building's own to draw.
-const PadUnder = 0.1
-
 // Stand lays the ground under buildings level, each a Plaza of the kind Building as far under
-// its floor as PadUnder: the floor as high as the ground at its door, or at its middle where it
-// has none.
+// its floor as mapfile.FloorOver: the floor as high as the ground at its door, or at its middle
+// where it has none.
 func (o *On) Stand(buildings []mapfile.Footprint, ground func(geom.Vec) float32) {
 	for _, b := range buildings {
 		at := b.Mid
 		if b.Wide > 0 {
 			at = b.Door
 		}
-		pad := ground(at) - PadUnder
+		pad := ground(at) - mapfile.FloorOver
 		corners := b.Outline()
 		ring := corners[:]
 		if area(xys(ring)) < 0 {

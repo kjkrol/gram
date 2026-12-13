@@ -39,11 +39,15 @@ geography:
     12: steps
     13: car park
 # The roads off the ground the level's map keeps as storeys of its cells: its deck is the
-# bridge, its tube the tunnel.
+# bridge, its tube the tunnel; and its buildings, each on its walled cell.
 board:
   entities:
     - {kind: bridge, storeys: true}
     - {kind: tunnel, storeys: true}
+    # the map's buildings, by what their building tag says they are
+    - {kind: house, footprints: house}
+    - {kind: barn, footprints: barn}
+    - {kind: shed, footprints: shed}
 # The walkers, each where its row says, [x, y] in metres: on the street by its crossing with the
 # avenue, on the avenue, on the road of two lanes each way by its roundabout, on the gravel
 # road in the valley, on the road over the hill and on the road climbing the hill in hairpins.

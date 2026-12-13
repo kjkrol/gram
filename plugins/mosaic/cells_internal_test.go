@@ -303,7 +303,7 @@ func TestABuildingIsAWalledCellOnLevelGroundMetAcrossItsDoorAlone(t *testing.T) 
 	ground, _ := built.unheld()
 	floor := ground(door)
 	for _, c := range house.Rings[0] {
-		if f32.Abs(c.Height-(floor-site.PadUnder)) > 0.011 {
+		if f32.Abs(c.Height-(floor-mapfile.FloorOver)) > 0.011 {
 			t.Errorf("the house's corner at %v lies %.2f high, its floor %.2f", c.At, c.Height,
 				floor)
 		}

@@ -174,21 +174,20 @@ func TestAMosaicsWalkGoesRoundTheWalledCellsInItsWayAndIsPricedSo(t *testing.T) 
 func TestAMosaicsWalkComesToAWalledCellsDoorSquarelyFromBehindItToo(t *testing.T) {
 	m, boxes := housed(t)
 	v := geom.NewVec
-	if walk := m.Through(0, v(50, 90), 1, v(50, 45), nil); len(walk) != 1 {
-		t.Errorf("from before the door the walk %v goes in by more than its sill", walk)
-	}
-	for _, from := range []geom.Vec{v(50, 10), v(20, 45), v(80, 30), v(20, 55)} {
+	for _, from := range []geom.Vec{v(50, 90), v(50, 10), v(20, 45), v(80, 30), v(20, 55),
+		v(49.5, 50.2)} {
 		walk := m.Through(0, from, 1, v(50, 45), nil)
-		if x, in := through(from, walk, boxes, 1); in {
+		// the sill, the place past it and the goal lie within the house
+		if x, in := through(from, walk, boxes, 3); in {
 			t.Errorf("from %v the walk %v runs through a wall at %v", from, walk, x)
 			continue
 		}
-		if len(walk) < 3 {
+		if len(walk) < 4 {
 			t.Errorf("from %v the walk %v comes to the door by no place before it", from, walk)
 			continue
 		}
-		sill, before := walk[len(walk)-2], walk[len(walk)-3]
-		if sill.Y != 50 || sill.X < 49.4 || sill.X > 50.6 || f32.Abs(before.X-sill.X) > 0.01 ||
+		past, sill, before := walk[len(walk)-2], walk[len(walk)-3], walk[len(walk)-4]
+		if sill != v(50, 50) || past != v(50, 49.5) || f32.Abs(before.X-sill.X) > 0.01 ||
 			f32.Abs(before.Y-50.5) > 0.01 {
 			t.Errorf("from %v the walk %v crosses the sill at %v from %v", from, walk, sill,
 				before)

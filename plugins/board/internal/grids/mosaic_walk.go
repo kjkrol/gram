@@ -24,6 +24,15 @@ func (m *tiling) Through(c cell.ID, from geom.Vec, i int, to geom.Vec,
 		}
 		return w.end(to)
 	}
+	if before, sill, past, door := m.door(c, i); door {
+		w.by(c, before)
+		w.put(sill)
+		w.put(past)
+		if line := m.line(cell.ID(m.nears[at])); len(line) >= 2 {
+			w.along(line, nearest(line, past, 0, f32.Inf(1)), nearest(line, to, 0, f32.Inf(1)))
+		}
+		return w.end(to)
+	}
 	out := from
 	if line := m.line(c); len(line) >= 2 {
 		feet := m.feet[at]
@@ -51,6 +60,11 @@ func (m *tiling) Into(c cell.ID, from geom.Vec, i int, dst []geom.Vec) []geom.Ve
 	at, ok := m.nearAt(c, i)
 	if !ok {
 		return dst
+	}
+	if before, sill, past, door := m.door(c, i); door {
+		w.by(c, before)
+		w.put(sill)
+		return w.end(past)
 	}
 	n, s := cell.ID(m.nears[at]), m.stretchOf(c, at)
 	next, feet := m.line(n), [2]float32{}
@@ -461,6 +475,14 @@ func (w *walk) put(p geom.Vec) {
 	}
 }
 
+// by puts p, come to along c's line where it has one
+func (w *walk) by(c cell.ID, p geom.Vec) {
+	if line := w.m.line(c); len(line) >= 2 {
+		w.along(line, nearest(line, w.last, 0, f32.Inf(1)), nearest(line, p, 0, f32.Inf(1)))
+	}
+	w.put(p)
+}
+
 // end puts to last, even where the walk went nowhere, in place of a last place a float's
 // rounding off it
 func (w *walk) end(to geom.Vec) []geom.Vec {
@@ -814,6 +836,9 @@ func (m *tiling) Across(c cell.ID, at geom.Vec, out int, to geom.Vec) float32 {
 	if c >= cell.ID(len(m.kinds)) {
 		return 0
 	}
+	if before, sill, _, door := m.door(c, out); door {
+		return m.span(at, before) + apart(before, sill)
+	}
 	if out >= 0 {
 		a, b := m.Portal(c, out)
 		if q := nearestOnPiece(at, a, b); m.clear(c, at, q) {
@@ -828,6 +853,9 @@ func (m *tiling) Across(c cell.ID, at geom.Vec, out int, to geom.Vec) float32 {
 }
 
 func (m *tiling) Leaves(c cell.ID, at geom.Vec, out int) geom.Vec {
+	if _, sill, _, door := m.door(c, out); door {
+		return sill
+	}
 	a, b := m.Portal(c, out)
 	if q := nearestOnPiece(at, a, b); m.clear(c, at, q) {
 		return q

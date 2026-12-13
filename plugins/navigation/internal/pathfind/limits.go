@@ -1,6 +1,7 @@
 package pathfind
 
 import (
+	"github.com/kjkrol/aabbworld/geom"
 	"github.com/kjkrol/gram/plugins/board/cell"
 	"github.com/kjkrol/gram/plugins/board/grid"
 )
@@ -65,7 +66,13 @@ func (p *Finder) through(gap cell.Gap, from, to cell.ID, body Body) bool {
 		return false
 	}
 	if way, ok := grid.Way(p.grid, from, to); ok && from != to {
-		return breadth(p.grid.StepOf(from, way), body.Size) <= gap.Width
+		step := p.grid.StepOf(from, way)
+		if p.lattice == nil {
+			// a map's cells are stepped between squarely across what they share
+			a, b := p.grid.Portal(from, way)
+			step = geom.NewVec(a.Y-b.Y, b.X-a.X)
+		}
+		return breadth(step, body.Size) <= gap.Width
 	}
 	return min(body.Size.X, body.Size.Y) <= gap.Width
 }

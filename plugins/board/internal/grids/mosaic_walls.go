@@ -313,3 +313,30 @@ func (m *tiling) span(p, q geom.Vec) float32 {
 }
 
 func (m *tiling) Walled(c cell.ID) bool { return int(c) < len(m.walled) && m.walled[c] }
+
+// door is how the stretch c shares with its i-th neighbour is crossed where either is walled,
+// by a door: squarely across its middle, from the place wallClear before it to the one as far
+// past it
+func (m *tiling) door(c cell.ID, i int) (before, sill, past geom.Vec, ok bool) {
+	if m.walled == nil || i < 0 || i >= m.Degree(c) {
+		return before, sill, past, false
+	}
+	n := cell.ID(m.nears[m.near[c]+uint32(i)])
+	if !m.walled[c] && !m.walled[n] {
+		return before, sill, past, false
+	}
+	a, b := m.Portal(c, i)
+	sill = geom.NewVec((a.X+b.X)/2, (a.Y+b.Y)/2)
+	on := outOf(a, b)
+	// out of c: away from its middle where it is the walled one, into the other's else
+	to, sign := m.middles[c], float32(-1)
+	if !m.walled[c] {
+		to, sign = m.middles[n], 1
+	}
+	if ((to.X-sill.X)*on.X+(to.Y-sill.Y)*on.Y)*sign < 0 {
+		on = geom.NewVec(-on.X, -on.Y)
+	}
+	before = geom.NewVec(sill.X-on.X*wallClear, sill.Y-on.Y*wallClear)
+	past = geom.NewVec(sill.X+on.X*wallClear, sill.Y+on.Y*wallClear)
+	return before, sill, past, true
+}

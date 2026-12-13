@@ -31,6 +31,7 @@ func (s *System) walkLevels(c cell.ID, on cell.Level, from geom.Vec, next cell.I
 		}
 		i = k
 	}
+	on, onto = s.walkedOn(c, on), s.walkedOn(next, onto)
 	switch {
 	case s.mapped == nil || on == cell.OnGround && onto == cell.OnGround:
 		return s.grid.Through(c, from, i, to, dst)
@@ -46,6 +47,15 @@ func (s *System) walkLevels(c cell.ID, on cell.Level, from geom.Vec, next cell.I
 		return s.grid.Through(next, from, -1, to, dst)
 	}
 	return s.mapped.StoreyThrough(next, uint8(onto), from, to, dst)
+}
+
+// walkedOn is the level a walk the grid tells takes c on: a room on a map's walled cell is
+// walked as the cell's ground, by its door
+func (s *System) walkedOn(c cell.ID, on cell.Level) cell.Level {
+	if on != cell.OnGround && s.mapped != nil && s.mapped.Walled(c) {
+		return cell.OnGround
+	}
+	return on
 }
 
 // planeFrom is where the last leg of the walk from c's middle, off it by off, to want in next
@@ -122,7 +132,8 @@ func (s *System) walkInto(have geom.Vec, at cell.ID, p *order.Path, target cell.
 			continue
 		default:
 			if i, ok := grid.Way(s.grid, c, next); ok {
-				if s.mapped != nil && (on != cell.OnGround || onto != cell.OnGround) {
+				if s.mapped != nil && (s.walkedOn(c, on) != cell.OnGround ||
+					s.walkedOn(next, onto) != cell.OnGround) {
 					s.route = s.mapped.StoreyInto(c, uint8(on), from, i, uint8(onto), s.route)
 				} else {
 					s.route = s.grid.Into(c, from, i, s.route)
