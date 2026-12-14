@@ -11,6 +11,7 @@ import (
 	"github.com/kjkrol/gram/control"
 	"github.com/kjkrol/gram/entity/kind"
 	"github.com/kjkrol/gram/internal/f32"
+	"github.com/kjkrol/gram/lod"
 	"github.com/kjkrol/gram/plugin"
 	"github.com/kjkrol/gram/plugins/board"
 	"github.com/kjkrol/gram/plugins/board/cell"
@@ -61,8 +62,10 @@ type Plugin struct {
 	shaper      ground.Shaper
 	module      *module
 	tubes       *tubes
-	marker      *marker
-	kept        *plugin.Kept[Resources]
+	// its tunnels as the level shows them
+	shown  *world.Feature
+	marker *marker
+	kept   *plugin.Kept[Resources]
 
 	hands map[command.Issuer]*hand
 	laid  []laid
@@ -91,6 +94,7 @@ func NewPlugin(w *world.Plugin, brd *board.Plugin, cfg Config) *Plugin {
 			"under a flat one")
 	}
 	p := &Plugin{worldPlugin: w, board: brd, cfg: cfg, hands: map[command.Issuer]*hand{}}
+	p.shown = w.Feature(lod.Feature{Name: "Tunnels", Shows: lod.Shown(lod.UpTo(lod.L4, 1))})
 	p.kept = plugin.Keep(&p.Res)
 	p.write.p = p
 	p.types = &Types{p: p}

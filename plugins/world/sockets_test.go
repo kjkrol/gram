@@ -39,6 +39,8 @@ type street struct {
 	orders heards
 	heard  []string
 	road   outline.Lot
+	// how far off a door's height the ground on its threshold may lie, zero any
+	step float32
 }
 
 func newStreet(t *testing.T) *street {
@@ -100,7 +102,7 @@ func newStreet(t *testing.T) *street {
 				comp.Const(world.Velocity{}),
 				comp.Const(world.Fixed{}),
 				comp.Load(func(r houseRow) world.Socket {
-					return world.Socket{Socket: outline.Socket{
+					return world.Socket{Step: s.step, Socket: outline.Socket{
 						At:    geom.NewVec(r.x, 300),
 						Way:   geom.NewVec(0, 1),
 						Width: 2,
@@ -224,5 +226,43 @@ func TestSockets_AnOutlineLaidFarOffAsksNoSocketAndWhatFitsSaidAnewAsksEveryOne(
 	if got := s.run(2); len(got) != 0 || s.w.SocketsAsked() != asked+3 {
 		t.Fatalf("a wood said to fit a door, the houses heard %v and %d sockets were asked, "+
 			"want both asked", got, s.w.SocketsAsked()-asked-1)
+	}
+}
+
+func TestSockets_TheGroundMovedOnAThresholdBarsItsSocketAndOneMovedFarOffAsksNone(t *testing.T) {
+	s := newStreet(t)
+	s.step = 0.5
+	if err := s.eng.Init(); err != nil {
+		t.Fatalf("Init: %v", err)
+	}
+	var dug geom.AABB
+	s.w.Write().SetGround(func(at geom.Vec) float32 {
+		if at.X > dug.TopLeft.X && at.X < dug.BottomRight.X && at.Y > dug.TopLeft.Y &&
+			at.Y < dug.BottomRight.Y {
+			return -2
+		}
+		return 0
+	})
+	s.run(4)
+	asked := s.w.SocketsAsked()
+	dig := func(x, y float32) {
+		dug = geom.NewAABB(geom.NewVec(x-5, y-5), geom.NewVec(x+5, y+5))
+		s.w.Write().GroundChanged(dug)
+	}
+	dig(900, 900)
+	if got := s.run(2); len(got) != 0 || s.w.SocketsAsked() != asked {
+		t.Fatalf("the ground dug far off, the houses heard %v and %d sockets were asked, want "+
+			"none", got, s.w.SocketsAsked()-asked)
+	}
+	dig(300, 302)
+	if got := s.run(2); len(got) != 1 || got[0] != "barred" || s.w.SocketsAsked() != asked+1 {
+		t.Fatalf("the ground dug on a door's threshold, the houses heard %v and %d sockets "+
+			"were asked, want one barred", got, s.w.SocketsAsked()-asked)
+	}
+	filled := dug
+	dug = geom.AABB{}
+	s.w.Write().GroundChanged(filled)
+	if got := s.run(2); len(got) != 1 || got[0] != "cleared" {
+		t.Fatalf("the ground filled again, the houses heard %v, want one cleared", got)
 	}
 }

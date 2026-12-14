@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/kjkrol/goke/v3"
+	"github.com/kjkrol/gram/lod"
 	"github.com/kjkrol/gram/render"
 )
 
@@ -32,8 +33,8 @@ func (r *Read) ShadowsCoarse() bool { return r.p.Res.Settings.Coarse }
 // ShadowsAdaptive reports whether the shadows follow the frame budget.
 func (r *Read) ShadowsAdaptive() bool { return r.p.Res.Settings.AdaptiveShadows }
 
-// LampShadows is how many lamps nearest a picture's camera cast shadows.
-func (r *Read) LampShadows() int { return r.p.Res.Settings.LampShadows }
+// LampShadows is whether the lamps seen close cast shadows.
+func (r *Read) LampShadows() bool { return r.p.Res.Settings.LampShadows }
 
 // Reporter is the light's part of the telemetry panel, as the frame drawn is lit: the distant
 // light's strength, the lamps and how many cast shadows.
@@ -46,8 +47,12 @@ func (r reporter) Report(line func(label, value string)) {
 	if l := r.p.drawn(); l != nil {
 		lit = *l
 	}
-	line("Light", fmt.Sprintf("sun %.2f\nlamps %d\nshadows of %d", lit.Sun.Strength,
-		len(lit.Lamps), min(len(lit.Lamps), lit.LampShadows)))
+	shine, cast := len(lit.Lamps), 0
+	if len(lit.Seen) > 0 {
+		shine, cast = len(lit.Seen[0].Shine), len(lit.Seen[0].Cast)
+	}
+	line("Light", fmt.Sprintf("sun %.2f\nlamps %d of %d\nshadows of %d", lit.Sun.Strength,
+		shine, len(lit.Lamps), cast))
 }
 
 // SetCoarseShadows has the shadows baked half as fine a side, a quarter of the GPU's work, or
@@ -58,9 +63,8 @@ func (w *Write) SetCoarseShadows(on bool) { w.p.Res.Settings.Coarse = on }
 // (Settings.AdaptiveShadows).
 func (w *Write) AdaptShadows(on bool) { w.p.Res.Settings.AdaptiveShadows = on }
 
-// SetLampShadows has the n lamps nearest a picture's camera cast shadows, 0 none
-// (Settings.LampShadows).
-func (w *Write) SetLampShadows(n int) { w.p.Res.Settings.LampShadows = n }
+// SetLampShadows has the lamps seen close cast shadows, or none (Settings.LampShadows).
+func (w *Write) SetLampShadows(on bool) { w.p.Res.Settings.LampShadows = on }
 
 // Following is whether the shadows follow the frame budget (cameras.Lever).
 func (w *Write) Following() bool { return w.p.Res.Settings.AdaptiveShadows }
@@ -69,8 +73,8 @@ func (w *Write) Following() bool { return w.p.Res.Settings.AdaptiveShadows }
 // it could (cameras.Lever).
 func (w *Write) Coarser() bool {
 	switch {
-	case w.p.Res.Settings.LampShadows > 0:
-		w.SetLampShadows(0)
+	case w.p.Res.Settings.LampShadows:
+		w.SetLampShadows(false)
 	case !w.p.Res.Settings.Coarse:
 		w.SetCoarseShadows(true)
 	default:
@@ -79,14 +83,14 @@ func (w *Write) Coarser() bool {
 	return true
 }
 
-// Finer bakes the shadows fine, or brings the lamps' shadows back once they are, as many as the
-// Config says, true where it could (cameras.Lever).
+// Finer bakes the shadows fine, or brings the lamps' shadows back once they are, where the
+// Config has them, true where it could (cameras.Lever).
 func (w *Write) Finer() bool {
 	switch {
 	case w.p.Res.Settings.Coarse:
 		w.SetCoarseShadows(false)
-	case w.p.Res.Settings.LampShadows < w.p.cfg.LampShadows:
-		w.SetLampShadows(w.p.cfg.LampShadows)
+	case !w.p.Res.Settings.LampShadows && w.p.cfg.LampShadows:
+		w.SetLampShadows(true)
 	default:
 		return false
 	}
@@ -112,4 +116,16 @@ func (l lighting) Mark(cur *goke.Cursor, i int) render.Shadowing {
 		out.Shelter = l.p.sheltering.place(s[i].In) + 1
 	}
 	return out
+}
+
+// Casting is the most a thing drawn at level casts of a live shadow, as the ladder shows the
+// shadows.
+func (l lighting) Casting(level lod.Level) render.Casting {
+	switch l.p.shadowsShown.Form(level) {
+	case shapedForm:
+		return Silhouette
+	case patchForm:
+		return Patch
+	}
+	return NoShadow
 }

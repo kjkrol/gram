@@ -99,16 +99,14 @@ func (r *Register) SocketNamed(name string) SocketKind {
 // says it, a game or a plugin given the other.
 func (r *Register) Fits(socket, outline string) {
 	r.fits[r.SocketNamed(socket)-1].add(r.Named(outline))
-	r.said++
-	r.version++
+	r.counts.TouchAll()
 }
 
 // Bars has outlines of a kind bar sockets of a kind, both named before: one lying on a socket's
 // threshold leaves nobody room to pass it.
 func (r *Register) Bars(socket, outline string) {
 	r.bars[r.SocketNamed(socket)-1].add(r.Named(outline))
-	r.said++
-	r.version++
+	r.counts.TouchAll()
 }
 
 // SocketName is the name a kind of socket was given, empty for none.

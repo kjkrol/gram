@@ -65,6 +65,10 @@ func (r *Read) Scale() Scale { return r.p.Res.Config.Scale }
 // it (Write.SetGround); 0 in a world without one.
 func (r *Read) GroundAt(at geom.Vec) float32 { return r.p.module.groundAt(at) }
 
+// GroundChanges are the counts of the changes of the ground's heights by sector, as whoever
+// gives the world its ground tells them (Write.GroundChanged).
+func (r *Read) GroundChanges() *sector.Counts { return r.p.module.grounds }
+
 // Lights are the lights the frame drawn is lit by, the light plugin's; nil without one, or before
 // a frame was published.
 func (r *Read) Lights() *render.Lights {
@@ -94,6 +98,9 @@ func (r *Read) ViewFor(cam camera.Camera) *view.View {
 // Views are the Views of every camera Write.NewView made, as the last tick left them: what
 // publishes for a frame culls by them.
 func (r *Read) Views() []*view.View { return r.p.module.views }
+
+// Viewers are the cameras the Views were made for, one a View, in their order.
+func (r *Read) Viewers() []camera.Camera { return r.p.module.viewers }
 
 // InView reports whether some camera's View holds id, as the last tick left them; with no
 // camera, everything is.
@@ -213,10 +220,7 @@ func (r *Read) Bodied() bool {
 
 // BodiesReach is the furthest level the kinds with a body stand whole at in relief, L1 to L3:
 // as the Settings say, drawn in by the frame budget.
-func (r *Read) BodiesReach() lod.Level {
-	s := r.p.Res.Settings
-	return lod.L3 - lod.Level(min(int(s.BodiesShort)+int(s.BodiesPulled), 2))
-}
+func (r *Read) BodiesReach() lod.Level { return lod.L3 - lod.Level(r.p.bodies.Shift()) }
 
 // Banner is a kind's loose units in a sector drawn as one at the strategic scale: the entities
 // IDs, standing for Count units (an aggregate folded for its Strength), drawn over Box round their
@@ -457,6 +461,7 @@ func (w *Write) NewView(cam camera.Camera) *view.View {
 		v = view.NewSeen(cam, seenSectors{p.module.sectors})
 	}
 	p.module.views = append(p.module.views, v)
+	p.module.viewers = append(p.module.viewers, cam)
 	p.views[cam] = v
 	return v
 }
@@ -474,6 +479,10 @@ func (w *Write) GivesWay() { w.p.renderer.othersGive = true }
 func (w *Write) SetGround(ground func(at geom.Vec) float32) {
 	w.p.module.ground, w.p.module.sectors.ground = ground, ground
 }
+
+// GroundChanged counts a change of the ground's heights within box, told by whoever gives the
+// world its ground: what was worked out of the ground there is worked out anew.
+func (w *Write) GroundChanged(box geom.AABB) { w.p.module.grounds.Touch(box) }
 
 // SetLighting has the world's entities marked by l as they are published, the light plugin's.
 // Before Install.
@@ -553,17 +562,23 @@ func (w *Write) ShowCounts(on bool) {
 	}
 }
 
-// SetBodies has the bodies stand whole out to the level reach, L1 to L3, whatever the frame
-// budget had drawn them in by (Bodies, Settings.BodiesShort).
-func (w *Write) SetBodies(reach lod.Level) {
-	s := &w.p.Res.Settings
-	s.BodiesShort, s.BodiesPulled = uint8(lod.L3-min(max(reach, lod.L1), lod.L3)), 0
-	w.p.bodiesTries = bodiesTries{}
+// Coarsen has the feature named shown by levels coarser than it declares at the most, as many
+// as it yields, whatever the frame budget had it (Coarsen, Settings.Features); nothing for one
+// that does not yield.
+func (w *Write) Coarsen(feature string, by uint8) {
+	if f := w.p.yielding(feature); f != nil {
+		f.set(func(y *Yielding) { y.Short, y.Pulled = min(by, f.decl.Yields), 0 })
+		f.tries = tries{}
+	}
 }
 
-// AdaptBodies has the bodies' reach follow the cameras' frame budget, or stay as set
-// (AdaptBodies, Settings.StillBodies).
-func (w *Write) AdaptBodies(on bool) { w.p.Res.Settings.StillBodies = !on }
+// FollowBudget has the feature named follow the cameras' frame budget, or stay as set
+// (FollowBudget, Settings.Features).
+func (w *Write) FollowBudget(feature string, on bool) {
+	if f := w.p.yielding(feature); f != nil {
+		f.set(func(y *Yielding) { y.Still = !on })
+	}
+}
 
 // GiveWay has what gives way do so before a camera loose over the world or centred on a unit,
 // or stand whole there (GiveWay, Settings.Covers).

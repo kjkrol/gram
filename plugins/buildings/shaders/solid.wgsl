@@ -5,7 +5,8 @@
 // U.SolidBend·d² off U.SolidEye), in the frame's light, the relief's shade and the air's haze. A
 // building with a room has its door and the windows of its room's storey open, where the ground
 // outside lies under their sills, and its body is left out where the eye stands in its room;
-// near, what lies over something uncovered gives way (U.SolidUncovering).
+// near, what lies over something uncovered gives way (U.SolidUncovering). Seen plainly
+// (U.SolidPainted) nothing opens, its door and those windows painted as the rest are.
 
 struct Solid {
     @builtin(position) clip: vec4<f32>,
@@ -25,14 +26,19 @@ struct Solid {
     @location(9) @interpolate(flat) turn: f32,
     // the stone its plinth, its corners and its openings' frames are dressed in, 1 where it is
     @location(8) @interpolate(flat) stone: vec4<f32>,
+    // how strongly its room's lamp burns, 0 to 1
+    @location(10) @interpolate(flat) lamp: f32,
 }
 
 const wallVertices = 12u;
 const slopeVertices = 12u;
 const endVertices = 6u;
 
-// what a door hanging open is given over its height (openStep of the renderer)
+// what a door hanging open is given over its height (openStep of the renderer), and its room's
+// lamp over whether it is dressed in stone (lampStep, lampShares)
 const openStep = 4096.0;
+const lampStep = 2.0;
+const lampShares = 64.0;
 
 @vertex
 fn vs_main(
@@ -43,7 +49,7 @@ fn vs_main(
     @location(3) d: vec4<f32>, // its walls' colour, its seed
     @location(4) e: vec4<f32>, // its roof's colour, the ground its storeys are counted from
     @location(5) f: vec4<f32>, // its door, as Solid.door
-    @location(6) g: vec4<f32>, // its stone, as Solid.stone
+    @location(6) g: vec4<f32>, // its stone, as Solid.stone, its room's lamp over it
 ) -> Solid {
     var across = array<f32, 6>(0.0, 1.0, 0.0, 1.0, 1.0, 0.0);
     var up = array<f32, 6>(0.0, 0.0, 1.0, 0.0, 1.0, 1.0);
@@ -181,7 +187,9 @@ fn vs_main(
     s.lit = vec4<f32>(lamps, reached);
     s.door = door;
     s.turn = turn;
-    s.stone = g;
+    let burns = floor(g.w / lampStep);
+    s.stone = vec4<f32>(g.rgb, g.w - lampStep * burns);
+    s.lamp = burns / lampShares;
     return s;
 }
 
@@ -226,8 +234,8 @@ fn fs_main(s: Solid) -> @location(0) vec4<f32> {
         let way = s.normal.xy;
         let door = doorIn(s.door, s.world.xy, s.at.x, way, vec2<f32>(way.y, -way.x), 0.0);
         let pane = paneOf(s.at.x, s.at.y, s.face.w, bay, storey, s.tiles.w, door);
-        // far off nothing opens: a door and the panes of its storey are painted as the rest
-        if U.SolidFar < 0.5 && opened(s.world, s.normal.xy, s.door, floor, pane, storey) {
+        // painted, nothing opens: a door and the panes of its storey are painted as the rest
+        if U.SolidPainted < 0.5 && opened(s.world, s.normal.xy, s.door, floor, pane, storey) {
             discard;
         }
         // in storeys, one building and one wall apart from the next
@@ -254,19 +262,26 @@ fn fs_main(s: Solid) -> @location(0) vec4<f32> {
             let share = U.SolidPane.x * (U.SolidPane.z - U.SolidPane.y) * (1.0 - sharp);
             var glass = share;
             var lit = share * U.SolidPane.w;
+            // painted, the windows of its room's storey are lit as its lamp burns
+            let roomed = U.SolidPainted > 0.5 && s.door.z > 0.0 && pane.y < 0.5;
+            if roomed {
+                lit = share * s.lamp;
+            }
             if pane.z > 0.5 {
                 let side = dot(s.normal.xy, vec2<f32>(3.0, 5.0));
                 let which = vec3<f32>(pane.x + 7.0 * s.walls.w, pane.y, side);
                 glass += sharp;
-                if chance(which) < U.SolidPane.w {
+                if roomed {
+                    lit += sharp * s.lamp;
+                } else if chance(which) < U.SolidPane.w {
                     lit += sharp;
                 }
             }
             rgb = mix(rgb, vec3<f32>(0.16, 0.2, 0.25), glass);
             glow = lamp * lit;
         }
-        if U.SolidFar > 0.5 && doorAt(s.world, way, s.door, floor, 0.0) {
-            // far off its door is painted: its leaf, or open the dark of its room
+        if U.SolidPainted > 0.5 && doorAt(s.world, way, s.door, floor, 0.0) {
+            // its door painted: its leaf, or open the dark of its room
             glow = vec3<f32>(0.0);
             rgb = vec3<f32>(0.1, 0.09, 0.08);
             if s.turn < 0.5 {

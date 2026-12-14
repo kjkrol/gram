@@ -16,6 +16,7 @@ import (
 	"github.com/kjkrol/gram/camera"
 	"github.com/kjkrol/gram/control"
 	"github.com/kjkrol/gram/entity/kind"
+	"github.com/kjkrol/gram/lod"
 	"github.com/kjkrol/gram/plugin"
 	"github.com/kjkrol/gram/plugin/parallel"
 	"github.com/kjkrol/gram/plugins/atmosphere/sky"
@@ -219,7 +220,7 @@ func TestPlugin_LampsLightWhatLiesInTheirReachFadingWithTheDistance(t *testing.T
 }
 
 func TestPlugin_LightsTheFrameByTheLampsReachingWhatTheCameraSees(t *testing.T) {
-	w, p, tick := litWorld(t, light.Config{LampShadows: 2}, func(w *world.Plugin, p *light.Plugin) {
+	w, p, tick := litWorld(t, light.Config{}, func(w *world.Plugin, p *light.Plugin) {
 		torch := lampKind(w, "torch", light.Source{Strength: 1, Reach: 50})
 		var entries []kind.Entry
 		for i := range 10 {
@@ -241,9 +242,68 @@ func TestPlugin_LightsTheFrameByTheLampsReachingWhatTheCameraSees(t *testing.T) 
 		t.Errorf("the frame's lamps lie in cells %v wide, %v of them; want 4 wide, the three "+
 			"reaching what the camera sees", g[2], g[3])
 	}
-	if len(lit.Lamps) != 10 || lit.LampShadows != 2 {
-		t.Errorf("%d lamps published, %d casting, want the ten, the two nearest casting",
-			len(lit.Lamps), lit.LampShadows)
+	if len(lit.Lamps) != 10 || len(lit.Seen) != 0 {
+		t.Errorf("%d lamps published, picked for %d cameras; want the ten, the world having no "+
+			"camera", len(lit.Lamps), len(lit.Seen))
+	}
+}
+
+type observer struct{ cam camera.Camera }
+
+func (o observer) Observers(each func(cam camera.Camera)) { each(o.cam) }
+
+func TestPlugin_PicksForACameraTheLampsItsLevelsShowShiningAndCasting(t *testing.T) {
+	wcfg := levelWorld
+	wcfg.Sectors = world.SectorsCfg{Buckets: 8}
+	wcfg.LOD = lod.Ladder{Scales: [lod.Levels - 1]float32{0, 0, 0.8, 0.4, 0.2}}
+	cam := cameratest.Showing(cameratest.NewFromSpace(1000, 1000, 0))
+	cam.SetViewport(100, 100)
+	w, p, tick := litWorldIn(t, wcfg, light.Config{LampShadows: true},
+		func(w *world.Plugin, p *light.Plugin) {
+			torch := lampKind(w, "torch", light.Source{Strength: 1, Reach: 50})
+			w.Write().Seed(torch.Entry(spot{300, 500}), torch.Entry(spot{500, 500}),
+				torch.Entry(spot{700, 500}))
+			w.Write().NewView(cam)
+			w.Write().Observe(observer{cam})
+		})
+	at := func(zoom float32) (shine, cast int) {
+		t.Helper()
+		cam.ZoomIn(zoom/cam.Zoom(), 0, 0)
+		cam.CenterOn(500, 500, 0)
+		tick()
+		tick()
+		lit := lightsOf(w, p)
+		if len(lit.Seen) != 1 || lit.Seen[0].Camera != camera.Camera(cam) {
+			t.Fatalf("the lamps are picked for %d cameras, want the world's one", len(lit.Seen))
+		}
+		return len(lit.Seen[0].Shine), len(lit.Seen[0].Cast)
+	}
+	if shine, cast := at(1); shine != 3 || cast != 3 {
+		t.Errorf("seen in full, %d lamps shine and %d cast; want the three doing both", shine,
+			cast)
+	}
+	if shine, cast := at(0.5); shine != 3 || cast != 0 {
+		t.Errorf("seen coarsely, %d lamps shine and %d cast; want the three shining alone",
+			shine, cast)
+	}
+	if shine, cast := at(0.25); shine != 0 || cast != 0 {
+		t.Errorf("seen at the strategic scale, %d lamps shine and %d cast; want none", shine,
+			cast)
+	}
+	p.Write().SetLampShadows(false)
+	if shine, cast := at(1); shine != 3 || cast != 0 {
+		t.Errorf("their shadows off, %d lamps shine and %d cast; want the three shining alone",
+			shine, cast)
+	}
+	for level, want := range map[lod.Level]light.Casting{
+		lod.L2:      light.Silhouette,
+		lod.L3:      light.Patch,
+		lod.L5:      light.Patch,
+		lod.Omitted: light.NoShadow,
+	} {
+		if got := light.Lighting(p).Casting(level); got != want {
+			t.Errorf("at L%d a thing casts %v at the most, want %v", level, got, want)
+		}
 	}
 }
 
@@ -297,13 +357,13 @@ func TestPlugin_MarksEachEntityAsItsShadowSaysAndTheFrameLightsItSo(t *testing.T
 }
 
 func TestPlugin_CommandsSwitchTheShadowsCoarseAndTheLampsOff(t *testing.T) {
-	w, p, tick := litWorld(t, light.Config{LampShadows: 3}, nil)
+	w, p, tick := litWorld(t, light.Config{LampShadows: true}, nil)
 	w.Write().Carrier().Put(command.Nobody, light.CoarseShadows{On: true})
-	w.Write().Carrier().Put(command.Nobody, light.LampShadows{Count: 0})
+	w.Write().Carrier().Put(command.Nobody, light.LampShadows{On: false})
 	tick()
-	if !p.Read(0).ShadowsCoarse() || p.Read(0).LampShadows() != 0 {
+	if !p.Read(0).ShadowsCoarse() || p.Read(0).LampShadows() {
 		t.Errorf(
-			"switched: coarse %v, lamps casting %d; want coarse, none",
+			"switched: coarse %v, lamps casting %v; want coarse, none",
 			p.Read(0).ShadowsCoarse(),
 			p.Read(0).LampShadows(),
 		)
@@ -314,23 +374,23 @@ func TestPlugin_CommandsSwitchTheShadowsCoarseAndTheLampsOff(t *testing.T) {
 	}
 	w.Write().Carrier().Put(command.Nobody, lamps.Set(true))
 	tick()
-	if p.Read(0).LampShadows() != 3 || !lamps.Get() {
-		t.Errorf("switched again, %d lamps cast, want the Config's 3", p.Read(0).LampShadows())
+	if !p.Read(0).LampShadows() || !lamps.Get() {
+		t.Error("switched again, the lamps cast no shadows")
 	}
 	saved := p.Serializable().Persisted()
-	_, q, _ := litWorld(t, light.Config{LampShadows: 3}, nil)
+	_, q, _ := litWorld(t, light.Config{}, nil)
 	loading := q.Serializable().Persisted()
 	*loading[0].(*[]byte) = append([]byte(nil), *saved[0].(*[]byte)...)
 	q.Restore()
-	if !q.Read(0).ShadowsCoarse() || q.Read(0).LampShadows() != 3 {
-		t.Errorf("loaded: coarse %v, lamps %d; want what was saved", q.Read(0).ShadowsCoarse(),
+	if !q.Read(0).ShadowsCoarse() || !q.Read(0).LampShadows() {
+		t.Errorf("loaded: coarse %v, lamps %v; want what was saved", q.Read(0).ShadowsCoarse(),
 			q.Read(0).LampShadows())
 	}
 	var lines []string
 	p.Read(0).
 		Reporter().
 		Report(func(label, value string) { lines = append(lines, label+": "+value) })
-	if len(lines) != 1 || lines[0] != "Light: sun 0.00\nlamps 0\nshadows of 0" {
+	if len(lines) != 1 || lines[0] != "Light: sun 0.00\nlamps 0 of 0\nshadows of 0" {
 		t.Errorf("the panel says %v", lines)
 	}
 }
@@ -350,26 +410,26 @@ func TestPlugin_AsksEveryKindToCastAPatchUnlessItSays(t *testing.T) {
 }
 
 func TestPlugin_AsALeverOfTheFrameBudgetDropsTheLampsShadowsThenBakesCoarseAndBack(t *testing.T) {
-	_, p, _ := litWorld(t, light.Config{LampShadows: 3}, nil)
+	_, p, _ := litWorld(t, light.Config{LampShadows: true}, nil)
 	rd, wr := p.Read(0), p.Write()
 	if wr.Following() {
 		t.Fatal("not adaptive, the shadows follow the frame budget")
 	}
 	wr.AdaptShadows(true)
-	if !wr.Following() || !wr.Coarser() || rd.LampShadows() != 0 || rd.ShadowsCoarse() {
-		t.Fatalf("coarser once: lamps %d, coarse %v; want the lamps' shadows gone first",
+	if !wr.Following() || !wr.Coarser() || rd.LampShadows() || rd.ShadowsCoarse() {
+		t.Fatalf("coarser once: lamps %v, coarse %v; want the lamps' shadows gone first",
 			rd.LampShadows(), rd.ShadowsCoarse())
 	}
 	if !wr.Coarser() || !rd.ShadowsCoarse() || wr.Coarser() {
 		t.Fatalf("coarser twice: coarse %v; want the shadows coarse, then no further",
 			rd.ShadowsCoarse())
 	}
-	if !wr.Finer() || rd.ShadowsCoarse() || rd.LampShadows() != 0 {
-		t.Fatalf("finer once: coarse %v, lamps %d; want the shadows fine first",
+	if !wr.Finer() || rd.ShadowsCoarse() || rd.LampShadows() {
+		t.Fatalf("finer once: coarse %v, lamps %v; want the shadows fine first",
 			rd.ShadowsCoarse(), rd.LampShadows())
 	}
-	if !wr.Finer() || rd.LampShadows() != 3 || wr.Finer() {
-		t.Errorf("finer twice: lamps %d; want the Config's 3 back, then no further",
+	if !wr.Finer() || !rd.LampShadows() || wr.Finer() {
+		t.Errorf("finer twice: lamps %v; want their shadows back, then no further",
 			rd.LampShadows())
 	}
 }

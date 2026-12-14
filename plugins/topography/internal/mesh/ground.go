@@ -489,6 +489,13 @@ func (g *Ground) work() {
 	}
 }
 
+// TileBox is the ground the tile of a tier at a column and row lies over.
+func (g *Ground) TileBox(tier, col, row int) geom.AABB {
+	side := g.side * float32(int(1)<<tier)
+	return geom.NewAABB(geom.NewVec(float32(col)*side, float32(row)*side),
+		geom.NewVec(float32(col+1)*side, float32(row+1)*side))
+}
+
 // tileOf is the tile whose meshes u is
 func (g *Ground) tileOf(u unit) tileAt {
 	if u.afar > 0 {

@@ -9,9 +9,9 @@ import (
 // (Settings.Coarse). The settings screen alone.
 type CoarseShadows struct{ On bool }
 
-// LampShadows has the Count lamps nearest a picture's camera cast shadows, 0 none
-// (Settings.LampShadows). The settings screen alone: off or as many as the Config says.
-type LampShadows struct{ Count int }
+// LampShadows has the lamps seen close cast shadows, or none (Settings.LampShadows). The
+// settings screen alone.
+type LampShadows struct{ On bool }
 
 // AdaptShadows has the shadows follow the cameras' frame budget, or not
 // (Settings.AdaptiveShadows): the light's Write is a cameras.Lever (cameras.Config.Levers), the
@@ -26,7 +26,7 @@ var _ command.Command = AdaptShadows{}
 // Settings is what the light lets the players adjust, saved with the game.
 type Settings struct {
 	Coarse          bool
-	LampShadows     int
+	LampShadows     bool
 	AdaptiveShadows bool
 }
 
@@ -66,17 +66,12 @@ func (p *Plugin) Settings() []control.Setting {
 		Get:     func() bool { return p.Res.Settings.Coarse },
 		Set:     func(on bool) command.Command { return CoarseShadows{On: on} },
 	}}
-	if p.cfg.LampShadows > 0 {
+	if p.cfg.LampShadows {
 		out = append(out, control.Switch{
 			Label:   "Lamps' shadows",
 			Section: control.PictureShadows,
-			Get:     func() bool { return p.Res.Settings.LampShadows > 0 },
-			Set: func(on bool) command.Command {
-				if on {
-					return LampShadows{Count: p.cfg.LampShadows}
-				}
-				return LampShadows{Count: 0}
-			},
+			Get:     func() bool { return p.Res.Settings.LampShadows },
+			Set:     func(on bool) command.Command { return LampShadows{On: on} },
 		})
 	}
 	return out

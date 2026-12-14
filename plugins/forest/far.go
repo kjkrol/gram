@@ -7,7 +7,6 @@ import (
 	"math"
 	"slices"
 
-	"github.com/kjkrol/aabbworld/geom"
 	"github.com/kjkrol/ceremony/cond"
 	"github.com/kjkrol/ceremony/tag"
 	"github.com/kjkrol/goke/v3"
@@ -96,7 +95,9 @@ type far struct {
 	parts   [][]farPart
 	nFields int
 	idsMix  uint64
-	cover   []sector.Part
+	// the outlines' changes as the trees laid were last asked about
+	outlines uint64
+	cover    []sector.Part
 
 	// by sector the share and the growth of its trees a scale thins them to, as last worked out
 	thin []farThin
@@ -209,6 +210,8 @@ func (r *far) Publish() {
 			// its feet set again once the meshes of the level it is drawn at are read
 			l = r.newLaid(r.parts[w.sector])
 			l.level, l.again = w.level, r.publish+farFeet
+			l.outlines = r.p.worldPlugin.Read(0).Outlines().Changes().
+				Round(w.sector, r.p.widestCrown()/2)
 			r.laid[w.sector] = l
 			r.kept++
 		}
@@ -341,8 +344,8 @@ func (r *far) refield() {
 			mix += uint64(id) * 0x9E3779B97F4A7C15
 		}
 	}
-	mix += r.p.worldPlugin.Read(0).Outlines().ChangedAnywhere() * 0xD6E8FEB86659FD93
 	if n == r.nFields && mix == r.idsMix {
+		r.replant()
 		return
 	}
 	r.nFields, r.idsMix = n, mix
@@ -379,6 +382,23 @@ func (r *far) refield() {
 	}
 }
 
+// replant lets go of the trees laid of the sectors the outlines changed round, within a crown's
+// reach: they are planted anew as they are wanted
+func (r *far) replant() {
+	changes := r.p.worldPlugin.Read(0).Outlines().Changes()
+	if changes.Any() == r.outlines {
+		return
+	}
+	r.outlines = changes.Any()
+	reach := r.p.widestCrown() / 2
+	for i, l := range r.laid {
+		if l != nil && l.outlines != changes.Round(i, reach) {
+			r.laid[i] = nil
+			r.kept--
+		}
+	}
+}
+
 // want appends to dst the sectors v sees far trees of, and queues those not laid yet
 func (r *far) want(v *view.View, dst []farWant) []farWant {
 	if v.Grid() == nil {
@@ -394,14 +414,15 @@ func (r *far) want(v *view.View, dst []farWant) []farWant {
 	if least == 0 {
 		least = 0.25
 	}
-	v.Sectors(func(i int, _ geom.AABB, level lod.Level) {
+	r.p.shown.Seen(v, func(at world.Showing) {
+		i, level := at.Sector, at.Level
 		if i >= len(r.parts) || len(r.parts[i]) == 0 {
 			return
 		}
 		parts := r.parts[i]
 		w := farWant{sector: i, share: 1, grow: 1, scale: v.Scale(i), level: level}
 		switch {
-		case level < lod.Strategic:
+		case at.Form == standingForm:
 			// the entities' but where the parts are not unfolded yet
 			for k, pt := range parts {
 				if !read.Unfolded(pt.whole, i) {
@@ -411,7 +432,7 @@ func (r *far) want(v *view.View, dst []farWant) []farWant {
 			if w.parts == 0 || len(parts) > 64 {
 				return
 			}
-		case level == lod.L5 && from > 0 && w.scale < from:
+		case at.Form == thinnedForm && from > 0 && w.scale < from:
 			// worked out anew only as the scale it is seen at moves: every sector, every publish
 			t := &r.thin[i]
 			if t.scale != w.scale || t.from != from {
@@ -626,3 +647,11 @@ func seeing(cam camera.Camera) bool {
 	_, rays := cam.(camera.Rays)
 	return rays
 }
+
+// the forms a sector's trees are drawn in by its level: standing as entities, the far trees
+// drawn where a part is not unfolded yet; the far trees, every one; the far trees thinned
+const (
+	standingForm = 1 + iota
+	farForm
+	thinnedForm
+)

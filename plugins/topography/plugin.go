@@ -77,6 +77,7 @@ type Plugin struct {
 
 	cfg         Config
 	worldPlugin *world.Plugin
+	cellBoxes   []geom.AABB
 	boardPlugin *board.Plugin
 	board       *board.BoardRead // the board's main read
 	drawnBoard  board.Drawn      // the board as the frame drawn holds it
@@ -312,7 +313,7 @@ func NewPlugin(worldPlugin *world.Plugin, boardPlugin *board.Plugin, lightPlugin
 		p.relief = irelief.Over(brd, ground, mapped)
 		p.tiles = ground
 	} else {
-		p.relief = irelief.New(brd, boardPlugin.Write().Board().Touch)
+		p.relief = irelief.New(brd, p.touched)
 	}
 	p.shaper = &shaper{relief: p.relief, cfg: shaping}
 	p.painter = ipainter.New(p.drawnBoard, p.drawnRelief, true, map[cell.Name]painter.Style{}).
@@ -649,6 +650,16 @@ func (p *Plugin) Install(ctx plugin.Installer) error {
 func (p *Plugin) RunPlan(ctx goke.RunCtx, d time.Duration) {
 	p.hazing.Drain(func(i command.Issued[Haze]) { p.write.SetHaze(i.Command.On) })
 	p.module.RunPlan(ctx, d)
+}
+
+// touched counts a change to the corners of c: the board's passage there and the world's ground
+func (p *Plugin) touched(c cell.ID) {
+	p.boardPlugin.Write().Board().Touch(c)
+	w := p.worldPlugin.Write()
+	p.cellBoxes = p.board.CellBoxes(c, p.cellBoxes[:0])
+	for _, box := range p.cellBoxes {
+		w.GroundChanged(box)
+	}
 }
 
 // EventHandler is nil: the topography takes commands, not input.

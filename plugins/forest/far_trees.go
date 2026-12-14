@@ -42,6 +42,8 @@ type farLaid struct {
 	level lod.Level
 	again uint64
 	least uint32
+	// the count of the outlines' changes round its sector it was planted at
+	outlines uint64
 }
 
 // farList is a part's trees laid, ranked, down to the rank upto

@@ -8,9 +8,9 @@ import (
 	"github.com/kjkrol/aabbworld/geom"
 	"github.com/kjkrol/gram/camera"
 	"github.com/kjkrol/gram/internal/f32"
-	"github.com/kjkrol/gram/lod"
 	"github.com/kjkrol/gram/plugin"
 	"github.com/kjkrol/gram/plugins/board/cell"
+	"github.com/kjkrol/gram/plugins/world"
 	"github.com/kjkrol/gram/render"
 	"github.com/kjkrol/uid"
 )
@@ -26,6 +26,7 @@ var solidUniforms = []render.Uniform{
 	{Name: "SolidHazeWay", Size: 3},
 	{Name: "SolidSight", Size: 4},
 	{Name: "SolidFar", Size: 1},
+	{Name: "SolidPainted", Size: 1},
 	{Name: "SolidPane", Size: 4},
 	{Name: "SolidUncovering", Size: 1},
 	{Name: "SolidUncoveredIn", Size: 4},
@@ -180,6 +181,8 @@ type seen struct {
 	inner    render.InstanceRange
 	sector   int
 	far      bool
+	// the form its buildings are shown in there (wholeForm and its kin)
+	form uint8
 }
 
 // how far past its sector's edge a building may stand, world units: half the widest
@@ -262,6 +265,13 @@ func (r *solids) lay() {
 					h = &got
 				}
 			}
+			if h != nil {
+				h.lamp = 1
+				if r.p.rooms != nil {
+					id, ok := r.p.rooms.Read(0).At(h.door, RoomStorey)
+					h.lamp = r.lampOf(id, ok)
+				}
+			}
 			at := spec.of(b.Row)
 			first, far := len(fine[k])/solidFloats, len(coarse[k])/solidFloats
 			blind := r.p.blind(at)
@@ -279,12 +289,7 @@ func (r *solids) lay() {
 						bays = max(bays, int(wide/bay))
 					}
 				}
-				if r.p.rooms != nil {
-					id, ok := r.p.rooms.Read(0).At(h.door, RoomStorey)
-					room.lamp = r.lampOf(id, ok)
-				} else {
-					room.lamp = 1
-				}
+				room.lamp = h.lamp
 				room.inner[15] = room.lamp
 				room.leaf[9] = room.lamp
 				rooms = append(rooms, room)
@@ -355,8 +360,13 @@ func (s *stock) hang(k int) {
 	s.inside.Patch(room.at*innerFloats+innerDoor, []float32{in})
 }
 
-// a door hanging open is given the shaders with its height, openStep over it (solid.wgsl)
-const openStep = 4096
+// a door hanging open is given the shaders with its height, openStep over it (solid.wgsl); the
+// lamp of a body's room with whether it is dressed in stone, lampStep a share of lampShares
+const (
+	openStep   = 4096
+	lampStep   = 2
+	lampShares = 64
+)
 
 // leaf is the leaf of the door of h of a building of spec as its shader takes it, shut: the
 // jamb it hangs on, its floor and its height, the way it runs shut, its width, how far open it
@@ -398,6 +408,9 @@ func lay(dst []float32, spec Spec, b standing, at func(geom.Vec) float32, seed f
 		var dressed float32
 		if spec.Stone != (color.RGBA{}) {
 			dressed = 1
+		}
+		if h != nil && k == 0 {
+			dressed += lampStep * float32(int(min(max(h.lamp, 0), 1)*lampShares+0.5))
 		}
 		sr, sg, sb := straight(spec.Stone, spec.Stone)
 		dst = append(dst,
@@ -533,10 +546,11 @@ func (r *solids) Compose(f *render.Frame, cam camera.Camera) {
 	if view == nil || view.Grid() == nil {
 		return
 	}
-	view.Sectors(func(i int, box geom.AABB, level lod.Level) {
-		if parts := st.coarse[i]; level >= lod.Strategic && parts.Count > 0 {
-			r.sectors = append(r.sectors, seen{box: box, low: st.spans[i][0],
-				top: st.spans[i][1], parts: parts, far: true})
+	r.p.shown.Seen(view, func(at world.Showing) {
+		i := at.Sector
+		if parts := st.coarse[i]; at.Form == bodyForm && parts.Count > 0 {
+			r.sectors = append(r.sectors, seen{box: at.Box, low: st.spans[i][0],
+				top: st.spans[i][1], parts: parts, far: true, form: bodyForm})
 		}
 	})
 	if len(r.sectors) > 0 {
@@ -554,13 +568,14 @@ func (r *solids) Draw(t render.Target, cam camera.Camera, u render.Uniforms) {
 	if !ok {
 		return
 	}
-	r.ranges = shownOf(r.ranges[:0], r.sectors, cam, &tr, w, h, false)
+	r.ranges = shownOf(r.ranges[:0], r.sectors, cam, &tr, w, h, false, bodyForm)
 	if len(r.ranges) == 0 {
 		return
 	}
 	r.d.begin(u)
 	r.p.scene(&r.d, cam, &tr, r.hazed)
 	r.d.set("SolidFar", 1)
+	r.d.set("SolidPainted", 1)
 	r.d.opts.Depth, r.d.opts.WriteDepth = t.Depth, true
 	r.d.opts.Kept, r.d.opts.Vertices, r.d.opts.Spans = r.shown.kept, farVertices, r.ranges
 	t.Screen.DrawMesh(nil, solidShader, &r.d.opts)
@@ -584,9 +599,12 @@ func transformOf(cam camera.Camera) (tr camera.Transform, w, h float32, ok bool)
 // shownOf appends to dst the parts of the sectors tr shows of a picture drawn in layers, or the
 // insides of their rooms: in the layer's window and not wholly in the next one's
 func shownOf(dst []render.InstanceRange, sectors []seen, cam camera.Camera,
-	tr *camera.Transform, w, h float32, insides bool) []render.InstanceRange {
+	tr *camera.Transform, w, h float32, insides bool, form uint8) []render.InstanceRange {
 	hole, holed := camera.Inner(cam)
 	for _, s := range sectors {
+		if form != 0 && s.form != form {
+			continue
+		}
 		if s.box.BottomRight != s.box.TopLeft &&
 			!tr.Shows(s.box, overhang, s.low, s.top, w, h, hole, holed) {
 			continue
@@ -659,3 +677,12 @@ func (d *drawer) set(name string, v ...float32) {
 	copy(u, v)
 	d.opts.Uniforms[name] = d.boxed[name]
 }
+
+// the forms a building is drawn in by its sector's level: whole, among the figures; plain, the
+// same solid with its door and its room's windows painted, no room behind them; and its body
+// alone under a level lid, with the ground
+const (
+	wholeForm = 1 + iota
+	plainForm
+	bodyForm
+)

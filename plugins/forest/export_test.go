@@ -134,3 +134,6 @@ func (p *Plugin) FarLaidTo(sector int, share float32) (worked, trees int) {
 	}
 	return worked, trees
 }
+
+// TreesAsked is how many trees were asked whether something came to lie on them, ever.
+func (p *Plugin) TreesAsked() uint64 { return p.module.fell.asked }
