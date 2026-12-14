@@ -117,6 +117,53 @@ Madeira at 100 m a cell, gram's own examples till v0.22.0.
   again. An answer never depends on the level (a forest far off would plant on a road); the
   level is for what is held in memory and how coarsely it is drawn, each waiting for its first
   user (map parts read by reach; far forms of roads).
+- **A socket joins an outline, never another socket** (2026-12-09): a street is joined along
+  its whole side, which points cannot say; two things meeting at one place each put a socket
+  into the other's outline. A join is a question (`outline.Read.Joined`: the ring before the
+  socket, as wide as it and its `Reach` long, meeting outlines of the kinds `Fits` named),
+  kept nowhere. An entity's socket is a component (`world.Socket`), not a register entry: who
+  plugs one does not know its entity's id before the world spawns it. The world's `sockets`
+  pass walks them as the register's count moves and asks those alone whose sectors' counts
+  moved (`Joint.Asked` against `Read.ChangedOver` of `Socket.Box`; all of them after a load
+  and as `Fits` or `Bars` is said), a new one the step after it appears (`Joint`, the world's
+  own mark, saved, so a load tells nothing twice). A kind is a number the register gives
+  (`outline.Kind`, `SocketKind`), what fits and bars a bit a kind; names stay at the
+  registration and in the moments' words (the user's word, 2026-12-11: no maps of strings on
+  the asking path). Walk links out of
+  joins are not made: a house on a lattice opens its door itself, steps and pavements are the
+  road network's own lines; they wait for a house on a mosaic or a bridge built in play, in
+  the board. Sockets of things without an entity (a road's end) wait for their first user too.
+  First user: `buildings.Door`.
+- **A door is the visible face of its socket** (the user's word, 2026-12-09: "it can be opened
+  only where the ground before it allows", meaning nothing in the way, so a house on a meadow
+  opens). Two questions of one socket: joined (something fitting within `Reach`, a street) and
+  barred (something of a kind `Bars` named on its threshold, as deep as the socket is wide and
+  clear of its own edge by `thresholdGap`, or the ground there off its `Height` by more than
+  `world.Socket.Step`; the ground is asked only as the outlines change). The world keeps both
+  in `world.Joint`, exported for the plugin owning the socket to read. A house's door is an
+  entity of its own, a piece of the house (`<kind>.door`): `Leaf` the wish, `hinge` how it hangs
+  (`Turn`, 0 shut to 1); the `doors` system swings it shut where `Leaf.Shut` or `Joint.Barred`
+  and, as it passes half open, takes the link out of the room's door cell or puts it back and
+  shuts or opens the shelter's first opening (the door is laid first so it is always kept).
+  The leaf swings out on its jamb (the user's word, 2026-12-09: a door opens physically,
+  animated, outward, so "barred" means no room to swing) and is two things besides the
+  entity. To bodies a wall of the collision's field (`leaves`, a `collision.Walled` given by
+  `WithCollision`: aabbworld's `collide.FieldWall`, a segment at any angle, so the door always
+  wins and a body in its swing is pushed ahead of it; the leaf stopping on a body or pushed by
+  one was weighed and dropped, the user's word; kept in buckets so a body asks only the leaves
+  near it; rebuilt from the hinges after a load). To the eye a draw of its own (`leaf.wgsl`,
+  twelve floats a door, gathered a frame from the rooms of the sectors drawn near, the turn
+  of those swinging from the frame's copy of `Plugin.swinging`): the user's word, 2026-12-09,
+  a swing must not lay the buildings anew. The solids know only shut or open (`openStep` over
+  the door's height, the inside's height under zero), changed as the door passes half open by
+  patching the one house's floats in place at the swap (`render.Instances.Patch`,
+  `stock.hang`), never a relay. The demo's key is Space: E and Q turn the camera. Water barring a door waits for
+  Madeira. A door one side only: two sockets come with doors between rooms.
+- **A wall built against another building is blind** (2026-12-09, the user's word): its
+  middle a little out lying in another building's outline (`Plugin.blind`, a bit a wall, given
+  the shaders in the bay, `blindStep`). A level's buildings lay every outline before any
+  stands, so the first of two knows the second; one stood alone later knows only those before
+  it. Far off the windows stay, painted flat and faded to the wall's share of glass.
 - **The space holds no L6 entity** (the index, motion's rebuild and collision skip them), so
   asking it would never find them again: the sleepers are listed by sector, laid anew at the
   first tick and after a load (`restart`), and woken by sector. A top-down zoom across a
@@ -309,6 +356,19 @@ Madeira at 100 m a cell, gram's own examples till v0.22.0.
 - The bake: nothing over a hex relief or without a sun; level ground is baked only while a
   `Baked` block stands, which gives a flat board its towers' and bridges' shadows; a bake asked
   before the frame holds the heights plans the whole anew.
+- A picture's lamps are a grid over what its camera sees (`render/internal/light/grid.go`: 64
+  by 64 cells a power of two wide, six lamps a cell, the weakest giving way), in the frame's
+  image `Lights` over the shelters' rows; laid anew only as the window crosses a cell or a lamp
+  changes. A frame's images are full at nine, hence one texture for the lamps and the shelters.
+  `lampLightAt` counts every lamp, `lampLightUnder` those under one shelter (the figures under
+  a roof), `lampLightIndoors` those under any (a room's walls, which know no row of their
+  own). A lamp `AtDusk` is dimmed on the CPU before the grid is laid.
+- A shelter with a lamp spills it by every opening that lets through (`shelter.go`, `spill`): a
+  cone lamp of the open air in the opening, `AtDusk` whatever the shelter's `ByDay` (by day the
+  sun drowns it), so the ground, the walls and the figures outside take it with no shader's
+  help. The way out is the right of A to B: an opening made with `Facing`. A lamp reaching
+  under a quarter of a grid's cell is left out of the grid, or a town's windows seen from far
+  up would fill it.
 - "Shadows follow the frame budget" (`AdaptShadows`) makes the light a `cameras.Lever`: as the
   rate falls it drops the lamps' shadows first, then bakes coarse; back the other way.
 - The blocks go a set a sector (`Lights.Casts`, `d/shade`, 2026-11-07), each with a running hash

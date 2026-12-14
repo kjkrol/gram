@@ -219,8 +219,10 @@ func (p *Plugin) Install(ctx plugin.Installer) error {
 	ctx.UseModule(p.module.effects.Module())
 	ctx.Setup(p.kinds)
 	wh := p.module.wholes
-	ctx.Hosts(&p.module.moments.host, &wh.unfolds, &wh.folds, &wh.foldings, &wh.meets)
-	ctx.Draws(p.renderer, p.sectors)
+	ctx.Hosts(&p.module.moments.host, &wh.unfolds, &wh.folds, &wh.foldings, &wh.meets,
+		&p.module.sockets.joined, &p.module.sockets.parted, &p.module.sockets.barred,
+		&p.module.sockets.cleared)
+	ctx.Draws(p.renderer, p.sectors, &socketsView{p: p})
 	ctx.Looks(p.dress)
 	p.reads = parallel.NewReads(&p.read, ctx.Pool())
 	return nil
@@ -267,6 +269,7 @@ func (p *Plugin) Restore() {
 	p.kept.Restore()
 	p.write.ShowSectors(p.Res.Settings.Sectors)
 	p.write.SetBanded(!p.Res.Settings.Unbanded)
+	p.module.sockets.again = true
 }
 
 // Populate spawns every seeded entity, or none with an error on an unknown kind or a wrong row.

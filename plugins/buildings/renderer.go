@@ -3,6 +3,7 @@ package buildings
 import (
 	"embed"
 	"image/color"
+	"maps"
 
 	"github.com/kjkrol/aabbworld/geom"
 	"github.com/kjkrol/gram/camera"
@@ -41,19 +42,24 @@ var (
 	innerShader = render.NewMeshShaderWith("buildings rooms",
 		render.Files(shaders, "shaders/common.wgsl", "shaders/interior.wgsl"),
 		solidUniforms).Instanced(6)
+	leafShader = render.NewMeshShaderWith("buildings leaves",
+		render.Files(shaders, "shaders/common.wgsl", "shaders/leaf.wgsl"),
+		solidUniforms).Instanced(3)
 	baredShader = render.NewMeshShaderWith("buildings rooms bared",
 		render.Files(shaders, "shaders/common.wgsl", "shaders/bared.wgsl"),
 		solidUniforms).Instanced(6)
 )
 
 // a part's floats and its vertices: the two walls seen, two slopes and two ends, and far off
-// the two walls and a lid; a room's floats; its faces before the reveals of its windows: its
-// floor, its four walls, its ceiling, the tops of its walls, their ends at its corners, the
-// reveals of its door, its threshold and the top of its wall cut low past it; and, bared, the
-// first three
+// the two walls and a lid; a door's leaf's floats and its vertices; a room's floats; its faces
+// before the reveals of its windows: its floor, its four walls, its ceiling, the tops of its
+// walls, their ends at its corners, the reveals of its door, its threshold and the top of its
+// wall cut low past it; and, bared, the first three
 const (
 	solidFloats   = 28
 	solidVertices = 30
+	leafFloats    = 12
+	leafVertices  = 6
 	farVertices   = 18
 	innerFloats   = 24
 	innerFaces    = 19
@@ -88,8 +94,8 @@ const (
 var roomLamp = [3]float32{0.9, 0.74, 0.45}
 
 // solids draws the buildings of the level's file, a part an instance, each sector's as its
-// level in the camera's view says: whole at the close and standard scales, their bodies alone
-// and without windows at the strategic one
+// level in the camera's view says: whole at the close and standard scales, their bodies alone,
+// their windows painted flat, at the strategic one
 type solids struct {
 	p *Plugin
 
@@ -104,6 +110,10 @@ type solids struct {
 	// the rooms of the frame drawn, frames[frame], and of the one published, the other
 	frames [2]rooms
 	frame  int
+
+	// the rooms of the stock published whose doors have swung past half open, hung anew in
+	// place at the swap
+	hung []int
 
 	// the sectors the camera composed last sees, and the ranges of those in the layer drawn
 	sectors []seen
@@ -122,6 +132,8 @@ type stock struct {
 	inside *render.Instances
 	inner  map[int]render.InstanceRange
 	rooms  []laidRoom
+	// where each sector's rooms lie among them
+	roomsIn map[int]render.InstanceRange
 	// the most bays a wall of a room has
 	bays int
 }
@@ -143,6 +155,11 @@ type laidRoom struct {
 	at     int
 	lamp   float32
 	parts  render.InstanceRange
+	// its door's leaf but for how far open it has swung, whether its door was laid shut, and
+	// where its body is kept among the parts seen far off
+	leaf [leafFloats]float32
+	shut bool
+	far  int
 }
 
 // rooms is a frame's rooms: those an uncovered entity stands in, by their place among the
@@ -150,6 +167,8 @@ type laidRoom struct {
 type rooms struct {
 	bared    []int
 	settings Settings
+	// how far open the doors neither shut nor open have swung, by the cell each opens off
+	swinging map[cell.ID]float32
 }
 
 // a sector's parts as a camera sees them and the insides of its rooms, the box they stand in and
@@ -172,8 +191,8 @@ var (
 )
 
 // Publish lays the parts and the cameras' cage anew where the level's buildings changed or a
-// room's lamp burns other than it was laid with, and finds the rooms an uncovered entity stands
-// in.
+// room's lamp burns other than it was laid with, notes the doors swung past half open, and
+// finds the rooms an uncovered entity stands in.
 func (r *solids) Publish() {
 	r.hazes = r.p.ground != nil && r.p.ground.Hazes()
 	r.lay()
@@ -184,6 +203,11 @@ func (r *solids) Publish() {
 	}
 	fr := &r.frames[r.frame^1]
 	fr.bared, fr.settings = fr.bared[:0], r.p.Res.Settings
+	if fr.swinging == nil {
+		fr.swinging = map[cell.ID]float32{}
+	}
+	clear(fr.swinging)
+	maps.Copy(fr.swinging, r.p.swinging)
 	if st == nil || r.p.rooms == nil {
 		return
 	}
@@ -192,6 +216,9 @@ func (r *solids) Publish() {
 		id, ok := read.At(room.cell, RoomStorey)
 		if r.lampOf(id, ok) != room.lamp {
 			r.stale = true
+		}
+		if turn, hung := r.p.turn[room.cell]; hung && (turn < 0.5) != room.shut {
+			r.hung = append(r.hung, k)
 		}
 		if ok && read.Bared(id) {
 			fr.bared = append(fr.bared, k)
@@ -222,8 +249,10 @@ func (r *solids) lay() {
 	fine, coarse, insides := map[int][]float32{}, map[int][]float32{}, map[int][]float32{}
 	spans := map[int][2]float32{}
 	var rooms []laidRoom
+	roomsIn := map[int]render.InstanceRange{}
 	bays := 1
 	for k, all := range r.p.Res.Stood {
+		firstRoom := len(rooms)
 		for n, b := range all {
 			spec := r.p.types.specs[b.Kind]
 			seed := float32((k*7919+n*104729)%1000) / 1000
@@ -234,11 +263,15 @@ func (r *solids) lay() {
 				}
 			}
 			at := spec.of(b.Row)
-			first := len(fine[k]) / solidFloats
-			fine[k] = lay(fine[k], spec, at, heights.At, seed, true, h)
-			coarse[k] = lay(coarse[k], spec, at, heights.At, seed, false, h)
+			first, far := len(fine[k])/solidFloats, len(coarse[k])/solidFloats
+			blind := r.p.blind(at)
+			shut := r.p.shutOf(h)
+			fine[k] = lay(fine[k], spec, at, heights.At, seed, true, h, blind, shut)
+			coarse[k] = lay(coarse[k], spec, at, heights.At, seed, false, h, blind, shut)
 			if h != nil {
-				room := laidRoom{sector: k, cell: h.door, inner: inside(spec, at, *h, seed),
+				room := laidRoom{sector: k, cell: h.door, shut: shut, leaf: h.leaf(spec),
+					far:   far,
+					inner: inside(spec, at, *h, seed, blind, shut),
 					at:    len(insides[k]) / innerFloats,
 					parts: render.InstanceRange{First: first, Count: len(spec.Parts)}}
 				if bay := room.inner[13]; bay > 0 {
@@ -253,10 +286,12 @@ func (r *solids) lay() {
 					room.lamp = 1
 				}
 				room.inner[15] = room.lamp
+				room.leaf[9] = room.lamp
 				rooms = append(rooms, room)
 				insides[k] = append(insides[k], room.inner[:]...)
 			}
 		}
+		roomsIn[k] = render.InstanceRange{First: firstRoom, Count: len(rooms) - firstRoom}
 		parts := fine[k]
 		span := [2]float32{parts[2], parts[3] + parts[8]}
 		for i := 0; i < len(parts); i += solidFloats {
@@ -270,13 +305,14 @@ func (r *solids) lay() {
 	}
 	kept, at := render.PackInstances(solidFloats, fine, coarse)
 	r.next = &stock{kept: kept, fine: at[0], coarse: at[1], spans: spans, rooms: rooms,
-		bays: bays}
+		roomsIn: roomsIn, bays: bays}
 	if len(rooms) > 0 {
 		inside, in := render.PackInstances(innerFloats, insides)
 		r.next.inside, r.next.inner = inside, in[0]
 		for i := range rooms {
 			rooms[i].at += in[0][rooms[i].sector].First
 			rooms[i].parts.First += at[0][rooms[i].sector].First
+			rooms[i].far += at[1][rooms[i].sector].First
 		}
 	}
 }
@@ -285,33 +321,79 @@ func (r *solids) lay() {
 func (r *solids) Swap() {
 	r.hazed = r.hazes
 	r.frame ^= 1
-	if r.next == nil {
-		return
+	if r.next != nil {
+		if r.shown != nil {
+			r.shown.release()
+		}
+		r.shown, r.next = r.next, nil
 	}
-	if r.shown != nil {
-		r.shown.release()
+	for _, k := range r.hung {
+		r.shown.hang(k)
 	}
-	r.shown, r.next = r.next, nil
+	r.hung = r.hung[:0]
+}
+
+// where a part's and a room's floats keep the door's height, which says how it hangs
+const (
+	solidDoor = 23
+	innerDoor = 11
+)
+
+// hang has the door of the room k drawn hanging the other way, shut or open, in place: its
+// body's, near and far off, and its inside's
+func (s *stock) hang(k int) {
+	room := &s.rooms[k]
+	room.shut = !room.shut
+	tall := room.leaf[3]
+	body, in := tall+openStep, tall
+	if room.shut {
+		body, in = tall, -tall
+	}
+	room.inner[innerDoor] = in
+	s.kept.Patch(room.parts.First*solidFloats+solidDoor, []float32{body})
+	s.kept.Patch(room.far*solidFloats+solidDoor, []float32{body})
+	s.inside.Patch(room.at*innerFloats+innerDoor, []float32{in})
+}
+
+// a door hanging open is given the shaders with its height, openStep over it (solid.wgsl)
+const openStep = 4096
+
+// leaf is the leaf of the door of h of a building of spec as its shader takes it, shut: the
+// jamb it hangs on, its floor and its height, the way it runs shut, its width, how far open it
+// has swung, a storey and how strongly its room's lamp burns, told as it is laid
+func (h house) leaf(spec Spec) [leafFloats]float32 {
+	door := h.opening(spec)
+	hung := hingeOf(h.doorAt, h.out, h.floor, 2*door[2], door[3])
+	return [leafFloats]float32{
+		hung.Jamb.X, hung.Jamb.Y, hung.Floor, hung.Tall,
+		hung.Run.X, hung.Run.Y, hung.Wide, 0,
+		spec.Storey, 0, 0, 0,
+	}
 }
 
 // lay appends to dst the parts of the building b of spec standing on the ground at, as solidsOf
-// stands them, its body's door open; whole, with its windows and its fine parts
+// stands them, its body's door shut or open; whole, with its fine parts
 func lay(dst []float32, spec Spec, b standing, at func(geom.Vec) float32, seed float32,
-	whole bool, h *house) []float32 {
+	whole bool, h *house, blind uint8, shut bool) []float32 {
 	for k, s := range solidsOf(spec, b, at, h) {
 		part := spec.Parts[k]
 		if part.Fine && !whole {
 			continue
 		}
 		bay := spec.Bay
-		if part.Blind || !whole {
+		if part.Blind {
 			bay = 0
+		} else if k == 0 {
+			bay = bayOf(bay, blind)
 		}
 		wr, wg, wb := straight(part.Walls, spec.washOf(b))
 		tr, tg, tb := straight(part.Tiles, spec.Tiles)
 		var door [4]float32
-		if h != nil && k == 0 && whole {
+		if h != nil && k == 0 {
 			door = h.opening(spec)
+			if !shut {
+				door[3] += openStep
+			}
 		}
 		var dressed float32
 		if spec.Stone != (color.RGBA{}) {
@@ -396,16 +478,20 @@ func solidsOf(spec Spec, b standing, at func(geom.Vec) float32, h *house) []soli
 // inside is the instance of the inside of the room h of the building b of spec, seed apart from
 // the others: its floor and ceiling, its body's rectangle, its door and windows, the floor's
 // colour and the walls' outside
-func inside(spec Spec, b standing, h house, seed float32) [innerFloats]float32 {
+func inside(spec Spec, b standing, h house, seed float32, blind uint8,
+	shut bool) [innerFloats]float32 {
 	body := spec.Parts[0]
 	walls := body.Height
 	if walls <= 0 {
 		walls = b.walls + body.Above
 	}
 	door := h.opening(spec)
+	if shut {
+		door[3] = -door[3]
+	}
 	fr, fg, fb := straight(spec.Floor, woodFloor)
 	wr, wg, wb := straight(body.Walls, spec.washOf(b))
-	bay := spec.Bay
+	bay := bayOf(spec.Bay, blind)
 	if body.Blind {
 		bay = 0
 	}
@@ -436,7 +522,7 @@ func straight(c, other color.RGBA) (r, g, b float32) {
 }
 
 // Compose gathers the sectors cam sees at the strategic scale or coarser with their parts,
-// drawn with the ground: their bodies alone, without windows.
+// drawn with the ground: their bodies alone, their windows painted flat.
 func (r *solids) Compose(f *render.Frame, cam camera.Camera) {
 	r.sectors = r.sectors[:0]
 	st := r.shown
@@ -517,6 +603,7 @@ func shownOf(dst []render.InstanceRange, sectors []seen, cam camera.Camera,
 // scene sets the uniforms every program of the plugin draws through cam by: its transform tr,
 // the air and the sight, the panes and the rooms' light; nothing gives way
 func (p *Plugin) scene(d *drawer, cam camera.Camera, tr *camera.Transform, hazed bool) {
+	d.opts.Images[0] = p.wallGrain()
 	d.set("SolidViewProj", tr.M[:]...)
 	d.set("SolidEye", tr.Eye[:]...)
 	d.set("SolidBend", tr.Bend)

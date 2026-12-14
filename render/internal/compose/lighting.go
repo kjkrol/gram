@@ -1,6 +1,7 @@
 package compose
 
 import (
+	"image"
 	"math"
 	"slices"
 
@@ -8,14 +9,14 @@ import (
 	"github.com/kjkrol/gram/camera"
 	"github.com/kjkrol/gram/render/internal/gfx"
 	"github.com/kjkrol/gram/render/internal/light"
-	"github.com/kjkrol/gram/render/internal/wgsl"
 )
 
 // how far over the ground the live shadows lie among what lies on it: under the board's grid
 const castLift = 0.05
 
 // lighting is the composer's light over a frame through a camera: the scene's lights in the
-// frame's uniforms, the lamps nearest the camera among them, the light on what the sources draw
+// frame's uniforms, the lamps reaching what the camera sees in its Lamps image, the light on what
+// the sources draw
 // (Frame.Lit), the shadows of what they say casts (Frame.Cast) laid once they have all composed,
 // and the ground's shade baked before the ground is drawn. It draws as a Direct of the composer.
 type lighting struct {
@@ -23,26 +24,22 @@ type lighting struct {
 	index  int32 // the composer's Direct it draws as
 	now    *light.Lights
 	beam   light.Beam
-	near   []light.Lamp
-	nearer func(a, b light.Lamp) int // byDistance, bound once
-	at     [2]float32                // the camera's viewpoint
+	near   []light.Lamp   // the lamps casting shadows: the nearest the camera
+	lamps  []*lightsImage // the lamps and shelters laid of late, the last used first
+	grid   *light.Grid    // the frame's
+	burn   []light.Lamp   // the lamps as they burn in the frame's light: those AtDusk by the sky
+	at     [2]float32     // the camera's viewpoint
 	eye    [3]float32
 	eyed   bool
 	right  [2]float32 // the camera's way across, whose side a silhouette is seen from
 
-	up    light.Illumination // the distant light's on a surface facing up
-	reach [4]float32         // the box (x0, y0, x1, y1) no lamp of near lights past
+	up light.Illumination // the distant light's on a surface facing up
 
 	casters []caster
 	casts   []float32
 	atlas   AtlasSource
 	baker   Baker
 	caster  Caster
-
-	// the shelters' rows (Lights.Shelters), as laid at their version and one more
-	shelters   *gfx.Image
-	sheltersAt uint64
-	shelterPix []byte
 }
 
 // a thing casting a live shadow, as a source said (Frame.Cast)
@@ -52,27 +49,6 @@ type caster struct {
 	cast        light.Casting
 	atlas       AtlasSource
 	sprite      SpriteID
-}
-
-// shelter hands f the shelters' rows, laid anew where their version moved on since
-func (l *lighting) shelter(f *Frame) {
-	n := len(l.now.Shelters)
-	if n == 0 {
-		return
-	}
-	if l.shelters == nil || l.sheltersAt != l.now.SheltersVersion+1 {
-		l.sheltersAt = l.now.SheltersVersion + 1
-		l.shelterPix = light.ShelterRows(l.shelterPix[:0], l.now.Shelters)
-		if l.shelters == nil || l.shelters.Bounds().Dy() != n {
-			if l.shelters != nil {
-				l.shelters.Deallocate()
-			}
-			l.shelters = gfx.NewImage(light.ShelterTexels, n)
-		}
-		pix := l.shelterPix
-		l.shelters.Defer(func(dst *gfx.Image) { dst.WritePixels(pix) })
-	}
-	f.Image("Shelters", l.shelters)
 }
 
 // begin readies the light for the frame f through cam, its ground's shade planned unless p is the
@@ -86,7 +62,6 @@ func (l *lighting) begin(f *Frame, cam camera.Camera, p part) {
 		return
 	}
 	f.lighting = l
-	l.shelter(f)
 	l.now.Sun.Frame(f)
 	l.beam = l.now.Sun.Beam()
 	l.up = light.Illumination{Light: l.beam.Shaded(0, 0, 1, 1)}
@@ -94,12 +69,9 @@ func (l *lighting) begin(f *Frame, cam camera.Camera, p part) {
 		sky := l.beam.Shaded(0, 0, 1, 0)
 		l.up.Direct = 1 - (sky[0]+sky[1]+sky[2])/sum
 	}
+	l.burning()
 	l.look(cam)
-	f.Uniform("LampCount", float32(len(l.near)))
-	for k, lamp := range l.near {
-		f.Uniform(wgsl.LampNames[k][0], lamp.X, lamp.Y, lamp.Z, lamp.Reach)
-		f.Uniform(wgsl.LampNames[k][1], lamp.Color[0], lamp.Color[1], lamp.Color[2])
-	}
+	l.lamp(f, cam)
 	if p != overPart {
 		l.plan(f)
 	}
@@ -129,37 +101,141 @@ func (l *lighting) look(cam camera.Camera) {
 		x, y = (b.TopLeft.X+b.BottomRight.X)/2, (b.TopLeft.Y+b.BottomRight.Y)/2
 	}
 	l.at = [2]float32{x, y}
-	if l.nearer == nil {
-		l.nearer = l.byDistance
+	l.nearest()
+}
+
+// burning takes the lamps as they burn in the frame's light: one AtDusk as dim as the sky's
+// light leaves it, none of it by day
+func (l *lighting) burning() {
+	l.burn = l.burn[:0]
+	sun := l.now.Sun
+	sky := sun.AmbientColor
+	if sky == (light.Light{}) {
+		sky = light.Light{1, 1, 1}
 	}
-	l.near = append(l.near[:0], l.now.Lamps...)
-	slices.SortFunc(l.near, l.nearer)
-	if len(l.near) > wgsl.Lamps {
-		l.near = l.near[:wgsl.Lamps]
-	}
-	inf := float32(math.Inf(1))
-	l.reach = [4]float32{inf, inf, -inf, -inf}
-	for _, lamp := range l.near {
-		if lamp.Reach > 0 {
-			// a unit and a sixty-fourth spare, past what rounding takes
-			r := lamp.Reach*(1+1.0/64) + 1
-			l.reach[0], l.reach[1] = min(l.reach[0], lamp.X-r), min(l.reach[1], lamp.Y-r)
-			l.reach[2], l.reach[3] = max(l.reach[2], lamp.X+r), max(l.reach[3], lamp.Y+r)
+	dusk := light.Shelter{}.Burns(light.Light{sun.Ambient * sky[0], sun.Ambient * sky[1],
+		sun.Ambient * sky[2]})
+	for _, lamp := range l.now.Lamps {
+		if lamp.AtDusk {
+			if dusk <= 0 {
+				continue
+			}
+			lamp.Color = light.Light{lamp.Color[0] * dusk, lamp.Color[1] * dusk,
+				lamp.Color[2] * dusk}
 		}
+		l.burn = append(l.burn, lamp)
 	}
 }
 
-func (l *lighting) byDistance(a, b light.Lamp) int {
-	x, y := l.at[0], l.at[1]
-	da := (a.X-x)*(a.X-x) + (a.Y-y)*(a.Y-y)
-	db := (b.X-x)*(b.X-x) + (b.Y-y)*(b.Y-y)
-	switch {
-	case da < db:
-		return -1
-	case da > db:
-		return 1
+// nearest keeps in near the lamps nearest the camera that cast shadows, as many as the lights
+// say
+func (l *lighting) nearest() {
+	l.near = l.near[:0]
+	n := min(l.now.LampShadows, len(l.burn))
+	if n <= 0 {
+		return
 	}
-	return 0
+	far := func(lamp light.Lamp) float32 {
+		dx, dy := lamp.X-l.at[0], lamp.Y-l.at[1]
+		return dx*dx + dy*dy
+	}
+	for _, lamp := range l.burn {
+		if lamp.Reach <= 0 {
+			continue
+		}
+		k := len(l.near)
+		if k < n {
+			l.near = append(l.near, lamp)
+		} else if far(lamp) < far(l.near[k-1]) {
+			k--
+		} else {
+			continue
+		}
+		for ; k > 0 && far(lamp) < far(l.near[k-1]); k-- {
+			l.near[k] = l.near[k-1]
+		}
+		l.near[k] = lamp
+	}
+}
+
+// the lamps over a camera's window and the shelters' rows under them, with their image (the
+// frame's Lights)
+type lightsImage struct {
+	grid light.Grid
+	img  *gfx.Image
+	// the lamps' pixels and the shelters', and which of them wait to be written
+	pix, rows         []byte
+	lampsDue, rowsDue bool
+	shelters          int
+	sheltersAt        uint64 // the shelters' version it holds, and one more
+}
+
+// how many are kept: a window each of the cameras a composer draws through in a frame
+const lightsImages = 4
+
+// lamp hands f the lamps reaching what cam sees, their grid over its window, and the shelters'
+// rows: laid anew where the window or a lamp moved, and where the shelters changed
+func (l *lighting) lamp(f *Frame, cam camera.Camera) {
+	l.grid = nil
+	n := len(l.now.Shelters)
+	if len(l.burn) == 0 && n == 0 {
+		return
+	}
+	b := cam.Bounds()
+	box := [4]float32{b.TopLeft.X, b.TopLeft.Y, b.BottomRight.X, b.BottomRight.Y}
+	x0, y0, cell := light.GridOver(box)
+	at := slices.IndexFunc(l.lamps, func(g *lightsImage) bool {
+		return g.grid.X0 == x0 && g.grid.Y0 == y0 && g.grid.Cell == cell
+	})
+	var g *lightsImage
+	switch {
+	case at >= 0:
+		g = l.lamps[at]
+		copy(l.lamps[1:at+1], l.lamps[:at])
+	case len(l.lamps) < lightsImages:
+		g = &lightsImage{}
+		l.lamps = append(l.lamps, nil)
+		copy(l.lamps[1:], l.lamps)
+	default:
+		g = l.lamps[len(l.lamps)-1]
+		copy(l.lamps[1:], l.lamps)
+	}
+	l.lamps[0] = g
+	if g.img == nil || g.shelters != n {
+		if g.img != nil {
+			g.img.Deallocate()
+		}
+		g.img = gfx.NewImage(light.GridWide, light.GridHigh+n)
+		g.shelters, g.sheltersAt, g.lampsDue = n, 0, true
+	}
+	if g.grid.Lay(l.burn, box) || g.pix == nil {
+		g.pix = g.grid.Pixels(g.pix[:0])
+		g.lampsDue = true
+	}
+	if n > 0 && g.sheltersAt != l.now.SheltersVersion+1 {
+		g.sheltersAt = l.now.SheltersVersion + 1
+		g.rows = light.ShelterRows(g.rows[:0], l.now.Shelters)
+		g.rowsDue = true
+	}
+	if g.lampsDue || g.rowsDue {
+		g.img.Defer(g.write)
+	}
+	l.grid = &g.grid
+	f.Image("Lights", g.img)
+	f.Uniform("LampGrid", x0, y0, cell, float32(len(g.grid.Lamps)))
+	f.Uniform("LampLow", g.grid.Low)
+}
+
+// write writes into dst what of g waits
+func (g *lightsImage) write(dst *gfx.Image) {
+	if g.lampsDue {
+		dst.SubImage(image.Rect(0, 0, light.GridWide, light.GridHigh)).WritePixels(g.pix)
+	}
+	if g.rowsDue {
+		dst.SubImage(image.Rect(0, light.GridHigh, light.ShelterTexels,
+			light.GridHigh+g.shelters)).WritePixels(g.rows)
+	}
+	g.lampsDue, g.rowsDue = false, false
 }
 
 // plan has the ground's shade baked as the lights say, drawn first of the opaque pass
@@ -220,22 +296,26 @@ func (l *lighting) on(x, y, z float32, takes light.Taking) light.Illumination {
 	}
 	lit := l.up
 	lit.Takes = takes
-	if takes&light.TakesLamps == 0 || x < l.reach[0] || y < l.reach[1] || x > l.reach[2] ||
-		y > l.reach[3] {
+	if takes&light.TakesLamps == 0 || l.grid == nil {
 		return lit
 	}
-	for _, lamp := range l.near {
-		if c, ok := lamp.Light(x, y, z); ok {
-			for k := range lit.Lamps {
-				lit.Lamps[k] += c[k]
-			}
-		}
-	}
+	lit.Lamps = l.grid.Light(x, y, z, 0, true)
 	if sum := lit.Light[0] + lit.Light[1] + lit.Light[2]; sum > 0 {
 		lit.Direct *= sum / (sum + lit.Lamps[0] + lit.Lamps[1] + lit.Lamps[2])
 	}
 	for k := range lit.Light {
 		lit.Light[k] += lit.Lamps[k]
+	}
+	return lit
+}
+
+// under is the light on what stands at (x, y, z) under the shelter s (Shadowing.Shelter): of the
+// lamps burning under it alone, the shaders adding what of the sky's light gets in
+func (l *lighting) under(x, y, z float32, s uint16) light.Illumination {
+	lit := light.Illumination{Takes: light.TakesLamps, Shelter: s}
+	if l.grid != nil {
+		lit.Lamps = l.grid.Light(x, y, z, s, false)
+		lit.Light = lit.Lamps
 	}
 	return lit
 }
@@ -261,7 +341,7 @@ func (l *lighting) cast(c *caster) {
 	if groundAt != nil {
 		return
 	}
-	for _, lamp := range l.near[:min(len(l.near), l.now.LampShadows)] {
+	for _, lamp := range l.near {
 		if u, ok := lamp.ShadowOf(c.box, c.alt, c.height, shape); ok {
 			l.gather(u, c, shape)
 		}

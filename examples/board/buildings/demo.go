@@ -6,6 +6,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/kjkrol/ceremony"
 	"github.com/kjkrol/goke/v3"
 	"github.com/kjkrol/gram"
 	"github.com/kjkrol/gram/camera"
@@ -83,12 +84,15 @@ func main() {
 			"own code. The hero walks on WSAD, the camera over it (= and - or the wheel " +
 			"zoom, the cursor in a corner turns), and in by a house's door onto its level " +
 			"floor, dug into the slope uphill: the house gives way over the room it stands " +
-			"in, the sun falls in by the windows and the door, and the room's lamp burns " +
-			"from dusk. V rides the hero, behind him and in him: the camera stays out of the " +
+			"in, the sun falls in by the windows and the door, and the plafond on the " +
+			"room's ceiling burns from dusk, as the street lamps by the road do. V rides the hero, behind him and in him: the camera stays out of the " +
 			"walls, and in a house it sees the room from inside or, behind him, through the " +
 			"house opened round him. Near, the buildings stand whole, their windows lit as " +
 			"the sun goes down and their shadows swinging round; zoomed out to the whole " +
-			"village they are bodies alone, and no longer entities.",
+			"village they are bodies alone, their windows and doors painted flat, and no " +
+			"longer entities. A door hangs shut till the hero, come up to it, swings it open " +
+			"with Space, and shut again from either side; the cottage up the slope whose door a " +
+			"shed stands before stays shut. The sockets of the doors are shown on F10.",
 		ScreenWidth: ScreenWidth, ScreenHeight: ScreenHeight, Resizable: true,
 		TargetTPS: TPS,
 	}
@@ -114,6 +118,8 @@ func main() {
 		Plugins(a.makePlugins).
 		Figures(a.defineFigures).
 		Players(a.definePlayer).
+		Commands(a.defineCommands).
+		Controls(a.bindKeys).
 		Spawn(a.spawn).
 		Scenes(a.defineScenes).
 		Shows(MainScene, telemetry.SceneName).
@@ -132,7 +138,9 @@ func (a *arena) makePlugins(w *world.Plugin) {
 		WithCollision(a.collision)
 	a.topography = topography.NewPlugin(a.world, a.board, a.light, topography.Config{})
 	a.interiors = interiors.NewPlugin(a.world, a.board)
-	a.buildings = buildings.NewPlugin(a.world, a.board).WithRooms(a.interiors)
+	a.buildings = buildings.NewPlugin(a.world, a.board).
+		WithRooms(a.interiors).
+		WithCollision(a.collision)
 	a.selection = selection.NewPlugin(a.world)
 	a.driving = driving.NewPlugin(a.world, a.motion, a.selection).WithGround(a.board)
 	a.cameras = cameras.NewPlugin(a.world, cameras.Config{
@@ -148,6 +156,10 @@ func (a *arena) makePlugins(w *world.Plugin) {
 	a.players = players.NewPlugin(a.world, a.collision, a.cameras, a.board, a.topography,
 		a.buildings, a.selection, a.driving, a.light)
 	a.board.Write().ShowGrid(false)
+	outlines := a.world.Write().Outlines()
+	outlines.Kind(StreetOutline)
+	outlines.Fits(buildings.Door, StreetOutline)
+	a.pave()
 }
 
 func (a *arena) definePlayer() error {
@@ -182,11 +194,23 @@ func (a *arena) definePlayer() error {
 	)...)
 }
 
+// Space has the hero reach for the door he stands at
+func (a *arena) defineCommands() {
+	reaching := a.world.Write().Effects().Named(ReachingEf)
+	a.world.Commands().Define(UseCmd, ceremony.Put(reaching).On(ceremony.Named(HeroName)))
+}
+
+func (a *arena) bindKeys() error {
+	return a.player.Bind(control.Give(control.KeyPress{Key: control.KeySpace},
+		"Open, or shut, the door at hand", a.world.Commands().Named(UseCmd)))
+}
+
 func (a *arena) defineFigures() {
 	a.board.Tiles(grass{}, street{}, built{})
 	a.board.Surfaces(surface{})
-	a.board.Figures(village{}, hero{})
+	// the doors' role before the hero's rules, which name it
 	a.buildings.Figures(homes{})
+	a.board.Figures(village{}, hero{}, lantern{})
 }
 
 func (a *arena) spawn() error {
@@ -207,6 +231,7 @@ func (a *arena) spawn() error {
 	})
 	return errors.Join(
 		board.Spawn[villageRow](level, nil),
+		board.Spawn[lanternRow](level, nil),
 		board.Spawn[heroRow](level, board.Sides{
 			PlayerSide: {players.Give{To: a.player.ID}, selection.Allow{}},
 		}),

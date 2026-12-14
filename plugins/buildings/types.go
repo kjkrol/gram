@@ -4,11 +4,13 @@ import (
 	"fmt"
 	"image/color"
 	"math"
+	"time"
 
 	"github.com/kjkrol/aabbworld/geom"
 	"github.com/kjkrol/aabbworld/plane"
 	"github.com/kjkrol/ceremony"
 	"github.com/kjkrol/ceremony/comp"
+	"github.com/kjkrol/ceremony/effect"
 	"github.com/kjkrol/gram/entity/kind"
 	"github.com/kjkrol/gram/internal/f32"
 	"github.com/kjkrol/gram/plugins/board"
@@ -66,7 +68,8 @@ type Spec struct {
 	Size   geom.Vec
 	Walls  color.RGBA
 	Tiles  color.RGBA
-	// Bay is how wide a window's bay is along a wall, world units; zero, no windows.
+	// Bay is how wide a window's bay is along a wall, world units; zero, no windows. A wall
+	// another building stands against takes none.
 	Bay   float32
 	Parts []Part
 	// Roles are the roles a building of the kind plays beside BuildingRole.
@@ -74,6 +77,19 @@ type Spec struct {
 	// Door is how wide and tall a building's door is where its line of the map gives it one;
 	// zero, none does.
 	Door cell.Gap
+	// Reach is how far before its door a house is joined to what lies there (world.Socket);
+	// zero, to the middle of the cell the door opens onto.
+	Reach float32
+	// Step is how far over or under its floor the ground before a house's door may lie without
+	// barring it, world units; zero, any.
+	Step float32
+	// Shut has a house's door hang shut till something opens it (Leaf); Swing is how long it
+	// takes to swing open or shut, half a second where zero.
+	Shut  bool
+	Swing time.Duration
+	// Doorway is what the entity of a house's door carries besides: the roles it plays, told
+	// of its socket (world.Joined, world.Barred), a collider for whoever comes up to it.
+	Doorway kind.Spec
 	// Wall is how thick the walls of a house with a room are, world units; zero, a twelfth of a
 	// storey.
 	Wall float32
@@ -191,16 +207,68 @@ func (s Spec) of(r Row) standing {
 // Outline is the kind of the outlines buildings lie in the world by (world.Read.Outlines).
 const Outline = "building"
 
+// Door is the kind of the socket a building's door is (world.Socket): a game says what it is
+// joined to, a street's outline (outline.Register.Fits); another building on its threshold bars
+// it.
+const Door = "door"
+
+// Leaf is how a house's door is to hang, on the door's entity: it swings out to open and back
+// to shut, and shut nobody passes it and no light gets in by it. A door whose socket is barred
+// (world.Barred) swings shut whatever it says.
+type Leaf struct{ Shut bool }
+
+// Knob: an effect may turn it (effect.Knob).
+func (Leaf) Knob() {}
+
+var _ effect.Knob = Leaf{}
+
 // outline is the building's walls' ring on the ground
-func (b standing) outline() outline.Outline {
+func (b standing) outline(kind outline.Kind) outline.Outline {
 	hx, hy := b.size.X/2, b.size.Y/2
 	ring := make([]geom.Vec, 0, 4)
 	for _, c := range [4][2]float32{{-hx, -hy}, {hx, -hy}, {hx, hy}, {-hx, hy}} {
 		ring = append(ring, geom.NewVec(b.mid.X+c[0]*b.dir.X-c[1]*b.dir.Y,
 			b.mid.Y+c[0]*b.dir.Y+c[1]*b.dir.X))
 	}
-	return outline.Outline{Ring: ring, Kind: Outline}
+	return outline.Outline{Ring: ring, Kind: kind}
 }
+
+// blind are the walls of b another building stands against at their middles, which take no
+// windows, a bit a wall: the two along it, the one its width runs to first, then its two ends,
+// the one its length runs to first (blindStep in the shaders)
+func (p *Plugin) blind(b standing) uint8 {
+	side := geom.NewVec(-b.dir.Y, b.dir.X)
+	read := p.worldPlugin.Read(0).Outlines()
+	var mask uint8
+	for k, out := range [4]geom.Vec{
+		scaled(side, b.size.Y/2+partyGap),
+		scaled(side, -b.size.Y/2-partyGap),
+		scaled(b.dir, b.size.X/2+partyGap),
+		scaled(b.dir, -b.size.X/2-partyGap),
+	} {
+		read.At(b.mid.Add(out), 0, func(l outline.Laid) bool {
+			if l.Kind == p.outlineKind {
+				mask |= 1 << k
+			}
+			return l.Kind != p.outlineKind
+		})
+	}
+	return mask
+}
+
+// how far out of a wall another building's wall may stand and still be built against it
+const partyGap = 0.5
+
+// bayOf is a bay as the shaders take it with the walls blind says take no windows
+func bayOf(bay float32, blind uint8) float32 {
+	if bay <= 0 {
+		return 0
+	}
+	return bay + blindStep*float32(blind)
+}
+
+// what a wall's bit of the blind walls counts for in a bay the shaders take (common.wgsl)
+const blindStep = 1024
 
 // Wash is a colour a kind's buildings are washed in and the share of them washed in it.
 type Wash struct {

@@ -15,9 +15,12 @@ import (
 	"github.com/kjkrol/gram/plugin"
 	"github.com/kjkrol/gram/plugins/atmosphere/air"
 	"github.com/kjkrol/gram/plugins/board"
+	"github.com/kjkrol/gram/plugins/board/cell"
+	"github.com/kjkrol/gram/plugins/collision"
 	"github.com/kjkrol/gram/plugins/interiors"
 	"github.com/kjkrol/gram/plugins/world"
 	"github.com/kjkrol/gram/plugins/world/outline"
+	"github.com/kjkrol/gram/render"
 )
 
 // BuildingRole is the role every building plays, the plugin's own: a building goes as its
@@ -45,6 +48,10 @@ type Plugin struct {
 	types       Types
 	module      *module
 	solids      *solids
+	// the walls' grain, an image made as a draw first asks for it
+	grain *render.Image
+	// the kind of the outlines its buildings lie by
+	outlineKind outline.Kind
 	near        *near
 	read        Read
 	write       Write
@@ -56,6 +63,13 @@ type Plugin struct {
 	kept         *plugin.Kept[Resources]
 	// the outlines the buildings standing lie in the world by
 	lots []outline.Lot
+	// derived of the doors' entities each step: how far open the door of the room's cell has
+	// swung, 0 shut to 1
+	turn map[cell.ID]float32
+	// those of them neither shut nor open, for the frame's leaves
+	swinging map[cell.ID]float32
+	// the leaves swung off their walls, as bodies are pushed out of them
+	leaves *leaves
 }
 
 // Resources is the state of buildings, saved with the game whole: the buildings standing, by
@@ -91,11 +105,17 @@ func NewPlugin(w *world.Plugin, brd *board.Plugin) *Plugin {
 		panic("buildings: the world has no heights (world.Config.Heights): a solid stands " +
 			"on a ground in relief")
 	}
-	p := &Plugin{worldPlugin: w, board: brd, Res: Resources{Stood: map[int][]Stood{}}}
+	p := &Plugin{worldPlugin: w, board: brd, Res: Resources{Stood: map[int][]Stood{}},
+		turn: map[cell.ID]float32{}, swinging: map[cell.ID]float32{}}
+	p.leaves = &leaves{span: 4 * brd.Read(0).Board().Grid.CellSpan(),
+		walls: map[cell.ID]leafWall{}, at: map[[2]int32][]cell.ID{}}
 	p.kept = plugin.Keep(&p.Res)
 	p.types.p, p.read.p, p.write.p = p, p, p
 	p.cage.stale = true
 	w.Write().Outlines().Kind(Outline)
+	p.outlineKind = w.Write().Outlines().Named(Outline)
+	w.Write().Outlines().SocketKind(Door)
+	w.Write().Outlines().Bars(Door, Outline)
 	p.solids = &solids{p: p}
 	p.near = &near{s: p.solids}
 	p.Self = world.NewSelf(w, p)
@@ -109,6 +129,12 @@ func NewPlugin(w *world.Plugin, brd *board.Plugin) *Plugin {
 // over a room an uncovered entity stands in gives way to it whole.
 func (p *Plugin) WithRooms(rooms *interiors.Plugin) *Plugin {
 	p.rooms = rooms
+	return p
+}
+
+// WithCollision has c push bodies out of the leaves of the doors swung off their walls.
+func (p *Plugin) WithCollision(c *collision.Plugin) *Plugin {
+	c.WithWalls(p.leaves)
 	return p
 }
 
@@ -148,6 +174,9 @@ func (p *Plugin) Restore() {
 		p.Res.Stood = map[int][]Stood{}
 	}
 	p.solids.stale, p.cage.stale = true, true
+	clear(p.turn)
+	clear(p.swinging)
+	p.leaves.clear()
 	p.outlined()
 }
 
@@ -162,9 +191,13 @@ func (p *Plugin) outlined() {
 	for _, all := range p.Res.Stood {
 		for _, b := range all {
 			spec := p.types.Named(b.Kind)
-			p.lots = append(p.lots, outlines.Lay(spec.of(b.Row).outline()))
+			p.lots = append(p.lots, outlines.Lay(spec.of(b.Row).outline(p.outlineKind)))
 		}
 	}
+}
+
+func (p *Plugin) outline(b standing) {
+	p.lots = append(p.lots, p.worldPlugin.Write().Outlines().Lay(b.outline(p.outlineKind)))
 }
 
 func (p *Plugin) DefaultBindings() []control.Binding { return nil }

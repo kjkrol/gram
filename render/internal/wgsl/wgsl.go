@@ -16,18 +16,7 @@ var library embed.FS
 // out with.
 type MaterialID uint8
 
-// Lamps is how many lamps at most light a picture (light.wgsl).
-const Lamps = 8
-
-// LampNames are the uniforms each lamp's place and colour go to the frame by.
-var LampNames = func() (names [Lamps][2]string) {
-	for k := range Lamps {
-		names[k] = [2]string{fmt.Sprintf("Lamp%dAt", k), fmt.Sprintf("Lamp%dColor", k)}
-	}
-	return names
-}()
-
-var libraryUniforms = append([]gpu.Uniform{
+var libraryUniforms = []gpu.Uniform{
 	{Name: "Toward", Size: 3},
 	{Name: "Clock", Size: 1},
 	{Name: "Pixel", Size: 1},
@@ -45,15 +34,8 @@ var libraryUniforms = append([]gpu.Uniform{
 	{Name: "LightColor", Size: 3},
 	{Name: "AmbientColor", Size: 3},
 	{Name: "Ambience", Size: 3},
-	{Name: "LampCount", Size: 1},
-}, lampUniforms()...)
-
-func lampUniforms() []gpu.Uniform {
-	var u []gpu.Uniform
-	for _, n := range LampNames {
-		u = append(u, gpu.Uniform{Name: n[0], Size: 4}, gpu.Uniform{Name: n[1], Size: 3})
-	}
-	return u
+	{Name: "LampGrid", Size: 4},
+	{Name: "LampLow", Size: 1},
 }
 
 var (
@@ -61,8 +43,8 @@ var (
 	uniforms = append([]gpu.Uniform(nil), libraryUniforms...)
 	entries  []string // by MaterialID
 	// the frame's, by their binding: the library's own first, the ground's heights and shade and
-	// the shelters' rows (light.wgsl's shelteredLight)
-	images = []string{"GroundHeights", "GroundShade", "GroundShadeWas", "Shelters"}
+	// the picture's lamps and the shelters' rows (light.wgsl's lampsLight, shelteredLight)
+	images = []string{"GroundHeights", "GroundShade", "GroundShadeWas", "Lights"}
 	sealed bool // a shader has been built on the materials: no more may come
 )
 

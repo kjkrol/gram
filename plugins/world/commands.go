@@ -164,6 +164,9 @@ type Settings struct {
 	// before a camera riding a unit too, behind it or inside it.
 	Covers         bool
 	GivesWayRiding bool
+	// Sockets has the ground before every entity's Socket outlined, green where it is joined
+	// and red where barred.
+	Sockets bool
 }
 
 // Shown is whether a setting has something drawn, or AsConfig.
@@ -180,7 +183,7 @@ func (p *Plugin) Queues() []command.CommandQueue {
 	m := p.module
 	return []command.CommandQueue{
 		&m.pauses, &m.fasters, &m.slowers, &m.tempos, &m.bandSwitches, &m.sectorSwitches,
-		&m.bodies, &m.bodyAdapts, &m.ways, &m.waysRiding,
+		&m.bodies, &m.bodyAdapts, &m.ways, &m.waysRiding, &m.socketSwitches,
 		&m.farLooks, &m.counts, &m.spawns, &m.spawnParts, &m.spawnWholes, &m.despawns, &m.keens,
 		&m.calms, &m.effectCmds.queue, &m.effectCmds.triggers,
 	}
@@ -240,6 +243,11 @@ func (p *Plugin) Settings() []control.Setting {
 			Set: func(i int) command.Command { return Tempo{X: tempos[i]} },
 		})
 	}
+	out = append(out, control.Switch{
+		Label: "Sockets",
+		Get:   func() bool { return p.Res.Settings.Sockets },
+		Set:   func(on bool) command.Command { return ShowSockets{On: on} },
+	})
 	if p.module.sectors.grid == nil {
 		return out
 	}

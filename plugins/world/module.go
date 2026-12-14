@@ -64,6 +64,8 @@ type module struct {
 	clockRunnable   goke.Runnable
 	momentsRunnable goke.Runnable
 	wholes          *wholes
+	sockets         *sockets
+	socketsRunnable goke.Runnable
 	wholesRunnable  goke.Runnable
 
 	selves selves
@@ -91,6 +93,7 @@ type module struct {
 	// what is drawn of the sectors, switched by sectorSwitches
 	sectorsShown   SectorsShown
 	sectorSwitches command.Queue[SwitchSectors]
+	socketSwitches command.Queue[ShowSockets]
 	spawns         command.Queue[Spawn]
 	spawnParts     command.Queue[SpawnPart]
 	spawnWholes    command.Queue[SpawnWhole]
@@ -115,6 +118,7 @@ func newModule(cfg Config) *module {
 	w.sectors = newSectors(w)
 	w.outlines = outline.NewRegister(w.sectors.grid)
 	w.wholes = newWholes(w)
+	w.sockets = newSockets(w)
 	w.despawner = newDespawnSystem(w)
 	return w
 }
@@ -156,6 +160,7 @@ func (w *module) RegSystems(ecs *goke.ECS) {
 	w.plansRunnable = ecs.RegSys(w.plansSys)
 	w.momentsRunnable = ecs.RegSys(w.moments.system())
 	w.wholesRunnable = ecs.RegSys(w.wholes)
+	w.socketsRunnable = ecs.RegSys(w.sockets)
 	w.effects.Module().RegSystems(ecs)
 }
 
@@ -174,6 +179,9 @@ func (w *module) RunPlan(ctx goke.RunCtx, d time.Duration) {
 		w.p.write.GiveWayRiding(i.Command.On)
 	})
 	w.switchSectors()
+	w.socketSwitches.Drain(func(i command.Issued[ShowSockets]) {
+		w.p.write.ShowSockets(i.Command.On)
+	})
 	ctx.Run(w.clockRunnable, d)
 	ctx.Run(w.sectorsRunnable, d)
 	// a plugin run before the world may have synced since the last tick
@@ -193,6 +201,7 @@ func (w *module) simulate(ctx goke.RunCtx, step time.Duration) {
 	ctx.Run(w.effectCmdsRunnable, step)
 	ctx.Run(w.momentsRunnable, step)
 	ctx.Run(w.wholesRunnable, step)
+	ctx.Run(w.socketsRunnable, step)
 	// lands the spawns and despawns, the clock settling the space after it
 	ctx.Sync()
 	w.effects.Module().RunPlan(ctx, step)
@@ -236,6 +245,8 @@ func (w *module) LoadComps() []goke.CompToken {
 		goke.LoadComp[Fixed](),
 		goke.LoadComp[stretch](),
 		goke.LoadComp[meeting](),
+		goke.LoadComp[Socket](),
+		goke.LoadComp[Joint](),
 	}, w.effects.Module().LoadComps()...)
 	tokens = append(tokens, w.selves.tokens()...)
 	return append(tokens, w.plansSys.LoadComps()...)

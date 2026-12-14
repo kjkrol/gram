@@ -28,7 +28,7 @@ func TestLay_StandsABuildingOnItsLowestGroundItsStoreysOverItsHighest(t *testing
 		},
 	}
 	b := spec.of(Row{Mid: [2]float32{100, 50}, Size: [2]float32{40, 20}, Floors: 3})
-	whole := lay(nil, spec, b, slope, 0.5, true, nil)
+	whole := lay(nil, spec, b, slope, 0.5, true, nil, 0, true)
 	if len(whole) != 2*solidFloats {
 		t.Fatalf("%d floats of a body and a turret, want %d", len(whole), 2*solidFloats)
 	}
@@ -52,10 +52,16 @@ func TestLay_StandsABuildingOnItsLowestGroundItsStoreysOverItsHighest(t *testing
 		t.Errorf("the turret stands %v, want it a quarter of the length west, 6 over the "+
 			"walls, a pyramid 2 high and blind", turret)
 	}
-	coarse := lay(nil, spec, b, slope, 0.5, false, nil)
-	if len(coarse) != solidFloats || coarse[11] != 0 {
-		t.Errorf("far off %d floats, a bay of %v; want the body alone, without windows",
-			len(coarse), coarse[11])
+	coarse := lay(nil, spec, b, slope, 0.5, false, nil, 0, true)
+	if len(coarse) != solidFloats || coarse[11] != whole[11] {
+		t.Errorf("far off %d floats, a bay of %v; want the body alone, with its windows' bay %v",
+			len(coarse), coarse[11], whole[11])
+	}
+	// the walls its width runs to first and its length runs to last stand against others
+	if shared := lay(nil, spec, b, slope, 0.5, true, nil, 0b1001, true); shared[11] !=
+		whole[11]+9*blindStep || shared[solidFloats+11] != 0 {
+		t.Errorf("with two walls shared its body's bay is %v and its turret's %v; want %v "+
+			"and none", shared[11], shared[solidFloats+11], whole[11]+9*blindStep)
 	}
 }
 
@@ -98,6 +104,7 @@ func TestSolids_AreHazedOnlyWhereTheGroundIs(t *testing.T) {
 func TestShaders_Compile(t *testing.T) {
 	gputest.Need(t)
 	for name, s := range map[string]*render.Shader{"solids": solidShader, "rooms": innerShader,
+		"leaves":      leafShader,
 		"rooms bared": baredShader} {
 		if err := s.Compile(); err != nil {
 			t.Errorf("%s: %v", name, err)
@@ -132,7 +139,7 @@ func TestOpenings_LeaveOutTheWindowsTooNearTheDoor(t *testing.T) {
 		Parts: []Part{{Roof: Hip, Pitch: 0.5}}}
 	at := spec.of(Row{Mid: [2]float32{128, 112}, Size: [2]float32{64, 32}})
 	h := house{spec: spec, at: at, floor: 10, doorAt: geom.NewVec(112, 128)}
-	room := openings(spec, at, h, func(geom.Vec) float32 { return 10 })
+	room := openings(spec, at, h, func(geom.Vec) float32 { return 10 }, 0)
 	opens := func(x float32) bool {
 		for _, o := range room.Openings[:room.Open] {
 			if o.Bottom > 0 && o.A.Y == 128 && min(o.A.X, o.B.X) < x && x < max(o.A.X, o.B.X) {

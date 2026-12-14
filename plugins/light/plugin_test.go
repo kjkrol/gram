@@ -218,7 +218,7 @@ func TestPlugin_LampsLightWhatLiesInTheirReachFadingWithTheDistance(t *testing.T
 	}
 }
 
-func TestPlugin_LightsTheFrameByTheLampsNearestTheCamera(t *testing.T) {
+func TestPlugin_LightsTheFrameByTheLampsReachingWhatTheCameraSees(t *testing.T) {
 	w, p, tick := litWorld(t, light.Config{LampShadows: 2}, func(w *world.Plugin, p *light.Plugin) {
 		torch := lampKind(w, "torch", light.Source{Strength: 1, Reach: 50})
 		var entries []kind.Entry
@@ -236,11 +236,10 @@ func TestPlugin_LightsTheFrameByTheLampsNearestTheCamera(t *testing.T) {
 	c.Light(w.Read(0).Lights)
 	c.DrawWorld(nil, cam)
 	got := c.Uniforms()
-	if got["LampCount"][0] != light.MaxLamps || got["Lamp0At"][0] != 860 ||
-		got["Lamp1At"][0] != 770 || got["Lamp7At"][0] != 230 {
-		t.Errorf("the frame is handed %v lamps, the first at %v, the second %v, the last %v; "+
-			"want 8 nearest 900: 860, 770 .. 230", got["LampCount"], got["Lamp0At"],
-			got["Lamp1At"], got["Lamp7At"])
+	// the camera sees 800..1000 across: the lamps at 770 and 860 reach it
+	if g := got["LampGrid"]; g[2] != 4 || g[3] != 2 {
+		t.Errorf("the frame's lamps lie in cells %v wide, %v of them; want 4 wide, the three "+
+			"reaching what the camera sees", g[2], g[3])
 	}
 	if len(lit.Lamps) != 10 || lit.LampShadows != 2 {
 		t.Errorf("%d lamps published, %d casting, want the ten, the two nearest casting",
