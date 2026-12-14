@@ -12,6 +12,14 @@ const (
 	HouseKind  = "house"
 	BarnKind   = "barn"
 	ShedKind   = "shed"
+	WoodKind   = "wood"
+	OakKind    = "oak"
+	PineKind   = "pine"
+)
+
+const (
+	WoodRole    = "wood"
+	BuilderRole = "builder"
 )
 
 const PlayerSide = "player"

@@ -5,6 +5,8 @@ import (
 	"log"
 	"time"
 
+	"github.com/kjkrol/ceremony/act"
+	"github.com/kjkrol/ceremony/cond"
 	"github.com/kjkrol/goke/v3"
 	"github.com/kjkrol/gram"
 	"github.com/kjkrol/gram/control"
@@ -18,6 +20,7 @@ import (
 	"github.com/kjkrol/gram/plugins/cameras"
 	"github.com/kjkrol/gram/plugins/collision"
 	"github.com/kjkrol/gram/plugins/driving"
+	"github.com/kjkrol/gram/plugins/forest"
 	"github.com/kjkrol/gram/plugins/gravity"
 	"github.com/kjkrol/gram/plugins/interiors"
 	"github.com/kjkrol/gram/plugins/light"
@@ -62,6 +65,7 @@ type arena struct {
 	roads      *roads.Plugin
 	bridges    *bridges.Plugin
 	tunnels    *underground.Plugin
+	forest     *forest.Plugin
 	interiors  *interiors.Plugin
 	buildings  *buildings.Plugin
 	selection  *selection.Plugin
@@ -139,6 +143,7 @@ func main() {
 		Plugins(a.makePlugins).
 		Figures(a.defineFigures).
 		Players(a.definePlayer).
+		Rules(a.defineRules).
 		Controls(a.bindKeys).
 		Spawn(a.spawn).
 		Scenes(a.defineScenes).
@@ -176,6 +181,7 @@ func (a *arena) makePlugins(w *world.Plugin) {
 	}).WithPatcher(a.topography.Write())
 	a.bridges = bridges.NewPlugin(a.world, a.board, bridges.Config{})
 	a.tunnels = underground.NewPlugin(a.world, a.board, underground.Config{})
+	a.forest = forest.NewPlugin(a.world, a.board)
 	a.interiors = interiors.NewPlugin(a.world, a.board)
 	a.buildings = buildings.NewPlugin(a.world, a.board).
 		WithRooms(a.interiors).
@@ -210,11 +216,22 @@ func (a *arena) defineFigures() {
 	a.bridges.Figures(bridge{})
 	a.tunnels.Figures(tunnel{})
 	a.buildings.Figures(homes{})
+	a.forest.Figures(wood{})
 }
 
 func (a *arena) definePlayer() error {
 	a.player = a.players.Local("player")
 	return a.player.Bind(a.players.Defaults()...)
+}
+
+// defineRules has no road laid through a building: a wood gives way to one, its trees felled
+func (a *arena) defineRules() {
+	a.world.Roles().Define(BuilderRole, act.Branch[roads.Estimated]{
+		Name: "a building in the way",
+		When: cond.Self.If(roads.Over(buildings.Outline)),
+		Then: act.Self.Do(roads.Refuse{Why: "a building stands in its way"}),
+	})
+	a.roads.Plays(a.world.Roles().Named(BuilderRole))
 }
 
 // highways are what the road tool lays, keys 1 to 9 and 0 in turn, the last two by the window
@@ -280,6 +297,9 @@ func (a *arena) spawn() error {
 	if err := a.buildings.Write().Spawn(level); err != nil {
 		return err
 	}
+	if err := board.Spawn[fieldRow](level, nil); err != nil {
+		return err
+	}
 	return board.Spawn[unitRow](level, board.Sides{
 		PlayerSide: {players.Give{To: a.player.ID}, selection.Allow{}},
 	})
@@ -302,6 +322,7 @@ func (a *arena) update(ctx goke.RunCtx, d time.Duration) {
 	a.collision.RunPlan(ctx, d)
 	a.gravity.RunPlan(ctx, d)
 	a.board.RunPlan(ctx, d)
+	a.forest.RunPlan(ctx, d)
 	a.interiors.RunPlan(ctx, d)
 	a.nav.RunPlan(ctx, d)
 	a.driving.RunPlan(ctx, d)
