@@ -13,7 +13,10 @@ type mainScene struct {
 	arena *arena
 }
 
-var skyColor = color.RGBA{R: 150, G: 178, B: 204, A: 255}
+var (
+	skyColor   = color.RGBA{R: 150, G: 178, B: 204, A: 255}
+	panelColor = color.RGBA{R: 20, G: 24, B: 30, A: 200}
+)
 
 // a green ground under grey roads: lanes of asphalt, a junction's middle and a roundabout's
 // sectors a darker grey, pavements, footways and squares of pale stones, verges, islands, the
@@ -49,5 +52,9 @@ func (m *mainScene) screen() *ui.Element {
 		ui.Blank().Fill(skyColor),
 		ui.Image(render.NewFeed(cam, a.world.Read(0).Picture())).
 			Input(a.players.Through(a.player)),
+		ui.TopMiddle(a.roads.Bending()).Margin(16),
+		ui.BottomMiddle(a.roads.Reason().Padding(6).Fill(panelColor)).Margin(40),
+		ui.Center(a.roads.Window()),
+		ui.Center(a.roads.RazeWindow()),
 	)
 }

@@ -17,6 +17,7 @@ import (
 	"github.com/kjkrol/gram/plugins/cameras"
 	"github.com/kjkrol/gram/plugins/light"
 	"github.com/kjkrol/gram/plugins/players"
+	"github.com/kjkrol/gram/plugins/roads"
 	"github.com/kjkrol/gram/plugins/telemetry"
 	"github.com/kjkrol/gram/plugins/topography"
 	"github.com/kjkrol/gram/plugins/world"
@@ -42,6 +43,7 @@ type arena struct {
 	light      *light.Plugin
 	board      *board.Plugin
 	topography *topography.Plugin
+	roads      *roads.Plugin
 	cameras    *cameras.Plugin
 	tele       *telemetry.Plugin
 	players    *players.Plugin
@@ -67,7 +69,9 @@ func main() {
 			"wheel), the roads are ribbons as on a map and the hills a few large faces; " +
 			"drawn in (=) the ground under the camera comes finer sector by sector, the " +
 			"roads get their lanes, their kerbs standing over them, pavements and verges, a " +
-			"crossing and the forks their rounded corners. The cursor in a corner turns the " +
+			"crossing and the forks their rounded corners. Shift+R lays a road by its ends " +
+			"and the points it bends through, Shift+X razes one, and the road built is a " +
+			"ribbon from far off as the level's own are. The cursor in a corner turns the " +
 			"camera, at an edge scrolls it; ~ shows the sectors' levels and how many of the " +
 			"ground's meshes are read, F10 the board's grid, the outlines of its cells " +
 			"drawn on the ground closely.",
@@ -110,6 +114,10 @@ func (a *arena) makePlugins(w *world.Plugin) {
 	a.light = light.NewPlugin(a.world, light.Config{})
 	a.board = board.NewPlugin(cells, &cell.SingleOccupancy{}, a.world)
 	a.topography = topography.NewPlugin(a.world, a.board, a.light, topography.Config{})
+	a.roads = roads.NewPlugin(a.world, a.board, roads.Config{
+		Kind:   ResidentialHighway,
+		Baking: bakedBy(),
+	}).WithPatcher(a.topography.Write())
 	a.cameras = cameras.NewPlugin(a.world, cameras.Config{
 		Turn:        true,
 		Tilt:        true,
@@ -119,7 +127,7 @@ func (a *arena) makePlugins(w *world.Plugin) {
 		Cage:        a.topography.Read(0),
 	})
 	a.tele = telemetry.NewPlugin(a.world).With(a.topography.Read(0).Reporter())
-	a.players = players.NewPlugin(a.world, a.cameras, a.board, a.topography, a.light)
+	a.players = players.NewPlugin(a.world, a.cameras, a.board, a.topography, a.light, a.roads)
 	a.light.WithDistant(sun)
 }
 
@@ -140,6 +148,7 @@ func (a *arena) definePlayer() error {
 		a.players.DefaultBindings(),
 		a.world.DefaultBindings(),
 		a.light.DefaultBindings(),
+		a.roads.DefaultBindings(),
 		a.cameras.Bindings(view),
 	)...)
 }
@@ -161,6 +170,7 @@ func (a *arena) update(ctx goke.RunCtx, d time.Duration) {
 	a.light.RunPlan(ctx, d)
 	a.board.RunPlan(ctx, d)
 	a.topography.RunPlan(ctx, d)
+	a.roads.RunPlan(ctx, d)
 	a.cameras.RunPlan(ctx, d)
 	a.players.RunPlan(ctx, d)
 	ctx.Sync()
