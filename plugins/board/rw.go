@@ -111,10 +111,11 @@ func (w *Write) Board() *BoardWrite { return &w.p.board.write }
 // Occupancy is who holds the cells, to take and let go of them.
 func (w *Write) Occupancy() cell.Occupancy { return w.p.occupancy }
 
-// Retell lays the cells of the roads of a level whose roads' cells lie over the ground's own anew
-// (grid.Mapped.Retell), each of the kind of cell the level's geography lays its kind as:
-// whoever crosses the board finds its way by them from the next step on.
-func (w *Write) Retell(cells []mapfile.Cell) error {
+// Retell lays the cells of the roads of a level whose roads' cells lie over the ground's own
+// anew with the storeys of the roads off the ground (grid.Mapped.Retell), each cell of the
+// kind the level's geography lays its kind as: whoever crosses the board finds its way by
+// them from the next step on.
+func (w *Write) Retell(cells []mapfile.Cell, storeys []mapfile.Storey) error {
 	p := w.p
 	m := p.board.mapped
 	if m == nil {
@@ -143,7 +144,7 @@ func (w *Write) Retell(cells []mapfile.Cell) error {
 			was[c] = int16(k)
 		}
 	}
-	changed, err := m.Retell(cells)
+	changed, err := m.Retell(cells, storeys)
 	if err != nil {
 		return err
 	}

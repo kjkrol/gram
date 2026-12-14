@@ -21,8 +21,13 @@ import (
 	"github.com/kjkrol/gram/ui"
 )
 
-// Tool is a road in a player's hand, for control.Take.
-const Tool control.Tool = "road"
+// Tool is a road in a player's hand, for control.Take; BridgeTool one laid as a bridge and
+// TunnelTool one laid as a tunnel, over a level whose roads lie as bands of their own.
+const (
+	Tool       control.Tool = "road"
+	BridgeTool control.Tool = "road bridge"
+	TunnelTool control.Tool = "road tunnel"
+)
 
 // Config is what the game allows a road (Rules), the kind of road the Tool lays (Kind, a kind
 // of cell defined on the board, Graded or a track) and how wide (a fifth of a cell for none),
@@ -332,7 +337,7 @@ func (p *Plugin) Serializable() plugin.Serializable { return p.kept }
 func (p *Plugin) Restore() {
 	p.kept.Restore()
 	if p.bed != nil {
-		p.bed.restored()
+		p.bed.restored(p.Res.Edits)
 		p.net.outlined = -1
 	}
 }

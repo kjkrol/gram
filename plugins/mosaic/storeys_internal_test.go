@@ -448,11 +448,14 @@ func TestAWayLeavesItsHeadsCellsForTheCellsBeyond(t *testing.T) {
 	}
 	st = squaresOf(2, 1, 2, [2]sEnd{ground, ground}, v(50, 50), v(150, 50))
 	ps = st.cut(0, nil)
-	if !slices.Equal(pieceCells(ps), []int32{1}) || ps[0].s0 != 0 ||
-		ps[0].ends[0] != (pEnd{kind: endGround, cell: 0}) || ps[0].ends[1].kind != endLanding ||
-		st.told.Told[toldLandBridge] != 1 {
-		t.Errorf("a short bridge between two cells is %v, its ends %v, told %v", pieceCells(ps),
-			ps[0].ends, st.told.Told)
+	if !slices.Equal(pieceCells(ps), []int32{1, 0}) || ps[0].s0 != 0 || ps[0].s1 != 50 ||
+		ps[1].s0 != 50 || ps[1].s1 != 100 ||
+		ps[0].ends[0] != (pEnd{kind: endGround, cell: 0}) ||
+		ps[0].ends[1] != (pEnd{kind: endCross, other: 1}) ||
+		ps[1].ends[0] != (pEnd{kind: endCross, other: 0}) ||
+		ps[1].ends[1] != (pEnd{kind: endGround, cell: 1}) {
+		t.Errorf("a short bridge between two cells is %v, its ends %v and %v", pieceCells(ps),
+			ps[0].ends, ps[len(ps)-1].ends)
 	}
 	st = squaresOf(2, 1, 2, [2]sEnd{ground, {kind: endDead}}, v(20, 50), v(80, 50))
 	ps = st.cut(0, nil)

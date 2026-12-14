@@ -205,6 +205,13 @@ func (m *tiling) readStoreys(rules uint32) error {
 		}
 		m.storeys = append(m.storeys, ss...)
 	}
+	return m.storeyed()
+}
+
+// storeyed sorts the storeys the tiling holds by cell and level and works out what it tells
+// of them: no two of a cell's at one level
+func (m *tiling) storeyed() error {
+	n := len(m.kinds)
 	slices.SortStableFunc(m.storeys, func(a, b mapfile.Storey) int {
 		return cmp.Or(cmp.Compare(a.Cell, b.Cell), cmp.Compare(a.Level, b.Level))
 	})

@@ -24,7 +24,9 @@
 // head: [Write.Spawn] builds every one in the Spawn section and fails with the line of one that
 // may not stand. On a board of a map's own cells `{kind: bridge, storeys: true}` lays the map's
 // decks, the storeys its level keeps, as pieces of that kind, a whole a complex: unseen, the
-// ground drawing them, railed where they stand clear of their heads.
+// ground drawing them, railed where they stand clear of their heads. As the board lays its
+// storeys anew (a road built or razed in the game) the wholes follow: one whose pieces stayed
+// stands as it stood, the others go and the new stand.
 //
 // # A bridge in a player's hand
 //
@@ -34,7 +36,8 @@
 // it may not stand ([Plugin.Reason] says why), green where it may. [Plugin.Window] asks "Build
 // the bridge?": [Build] has it built at the next step of the simulation, its heads levelled on
 // the ground [Plugin.WithShaper] gives, [Cancel] builds nothing. A bridge confirmed waits for
-// its step in Resources.Orders, saved with the game.
+// its step in Resources.Orders, saved with the game. Over a board of a map's own cells the
+// plugin binds none of it: a bridge is laid there by the roads' tool.
 //
 // # Figures
 //

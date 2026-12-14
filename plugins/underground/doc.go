@@ -39,8 +39,10 @@
 // dead end, a roof kept under the ground drawn over it as far as a man's height lets, what
 // stands over lower ground drawn from outside as its cover of concrete, and a frame running in
 // as far as the ground lies under its roof. A mouth stands open onto the tube: a level lays no
-// surface over it. Where the level's ground lays its tubes' floors, its roads' bands under the
-// ground (mapfile.File.TubesFloored), a tube stands without a floor of its own.
+// surface over it. As the board lays its storeys anew (a road built or razed in the game) the
+// wholes follow, one whose pieces stayed lying as it lay. Where the level's ground lays its
+// tubes' floors, its roads' bands under the ground (mapfile.File.TubesFloored), a tube stands
+// without a floor of its own.
 //
 // # A tunnel in a player's hand
 //
@@ -50,6 +52,8 @@
 // why), green where it may. [Plugin.Window] asks "Dig the tunnel?": [Dig] has it dug at the next
 // step of the simulation, its heads levelled on the ground [Plugin.WithShaper] gives, [Cancel]
 // digs nothing. A tunnel confirmed waits for its step in Resources.Orders, saved with the game.
+// Over a board of a map's own cells the plugin binds none of it: a tunnel is dug there by the
+// roads' tool.
 //
 // # Seen from above
 //

@@ -33,7 +33,7 @@ func newLattice(p *Plugin, net *network) *lattice {
 func (l *lattice) want(*site.Edit) {}
 func (l *lattice) step()           {}
 
-func (l *lattice) restored() {
+func (l *lattice) restored([]site.Edit) {
 	l.edits = -1
 	clear(l.laid)
 }

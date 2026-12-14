@@ -252,6 +252,34 @@ func TestAMapsStoreysAreSteppedOntoAlongAndOffAsTheirNodesLead(t *testing.T) {
 				cost, want)
 		}
 	}
+	// a leg between a head's ground and its storey tells the head and the ground walked to it,
+	// either way; a leg between two storeys tells none
+	for _, h := range []head{south, north, east} {
+		for i := range g.Degree(h.ground) {
+			for onto := uint8(1); onto < cell.Levels; onto++ {
+				if _, _, _, ok := g.StoreyLeg(h.ground, 0, i, onto); !ok {
+					continue
+				}
+				n, _ := g.Toward(h.ground, i)
+				at, run, ok := g.StoreyHead(h.ground, 0, i, onto)
+				back, ran, okBack := g.StoreyHead(n, onto, g.Back(h.ground, i), 0)
+				if !ok || !okBack || at != h.at || back != h.at ||
+					f32.Abs(run-toHead(h)) > 0.01 || ran != run {
+					t.Errorf("the head of the leg from %v onto storey %d is %v, %.2f m of "+
+						"ground to it (%v), back %v, %.2f m (%v), want %v and %.2f m", h.at,
+						onto, at, run, ok, back, ran, okBack, h.at, toHead(h))
+				}
+				for j := range g.Degree(n) {
+					if _, _, _, leg := g.StoreyLeg(n, onto, j, onto); !leg {
+						continue
+					}
+					if _, _, ok := g.StoreyHead(n, onto, j, onto); ok {
+						t.Errorf("a leg from storey to storey by %v tells a head", h.at)
+					}
+				}
+			}
+		}
+	}
 	// the lane under the deck is no head: none of its cells steps onto a storey
 	under, _ := g.CellAt(geom.NewVec(200, 296))
 	for i := range g.Degree(under) {

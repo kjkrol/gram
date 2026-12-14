@@ -86,7 +86,7 @@ func (e Edit) Tags() map[string]string {
 	t := map[string]string{"highway": e.Highway}
 	switch {
 	case e.Level > 0:
-		t["bridge"], t["layer"] = "yes", strconv.Itoa(e.Level)
+		t["bridge"], t["layer"] = Standing, strconv.Itoa(e.Level)
 	case e.Level < 0:
 		t["tunnel"], t["layer"] = "yes", strconv.Itoa(e.Level)
 	}

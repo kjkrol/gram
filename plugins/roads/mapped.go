@@ -50,7 +50,7 @@ type mapped struct {
 	adopting   bool
 	// lays the cells of the level's roads anew on the board, and how many of the edits the
 	// cells it holds are of, laid one edit after another so a load lays them as the game did
-	retell func([]mapfile.Cell) error
+	retell func([]mapfile.Cell, []mapfile.Storey) error
 	celled int
 }
 
@@ -82,7 +82,13 @@ type regrounded struct {
 	err        error
 	projection *projection
 	from       int
-	cells      [][]mapfile.Cell
+	cells      []*celled
+}
+
+// celled is a level's cells laid anew over its roads, with the storeys of those off the ground
+type celled struct {
+	cells   []mapfile.Cell
+	storeys []mapfile.Storey
 }
 
 // newMapped is the roads of a level whose roads lie as bands of their own, nil those of any
@@ -113,11 +119,26 @@ func newMapped(l *mapfile.File, b mosaic.Baking) (*mapped, error) {
 
 // restored has what the edits a game loaded reach baked anew, and every tile told anew before,
 // any bake running and any projection let go, and the level's cells laid anew over the roads of
-// each edit in turn
-func (d *mapped) restored() {
+// each edit in turn: at once where an edit runs off the ground, so that who stood on its
+// storeys stands on them from the first step
+func (d *mapped) restored(edits []site.Edit) {
+	if d.bake != nil {
+		<-d.bake
+		d.bake, d.committing, d.running = nil, false, nil
+	}
 	d.edits, d.celled = -1, 0
 	d.bakes++
 	d.wanted, d.ready, d.adopting = nil, nil, false
+	if !slices.ContainsFunc(edits, func(e site.Edit) bool { return e.Level != 0 }) {
+		return
+	}
+	for k := 1; k <= len(edits); k++ {
+		m, err := d.m.Retold(site.Edited(d.own, edits[:k]))
+		if c := d.cellsOf(m, err); c != nil {
+			d.tell(c)
+		}
+	}
+	d.celled = len(edits)
 }
 
 // edited has the features and their roads follow the edits, and what the edits not told yet
@@ -314,25 +335,29 @@ func (d *mapped) regrounded(out chan<- regrounded, bake uint64, features []mapfi
 	out <- r
 }
 
-// cellsOf are the level's cells over m's roads, as m is told, or why not; nil where they are not
-func (d *mapped) cellsOf(m mosaic.Map, err error) []mapfile.Cell {
-	var cells []mapfile.Cell
+// cellsOf are the level's cells over m's roads and their storeys, as m is told, or why not; nil
+// where they are not
+func (d *mapped) cellsOf(m mosaic.Map, err error) *celled {
+	var c celled
 	if err == nil {
-		cells, err = d.baking.Cells(m, m.Roads)
+		c.cells, err = d.baking.Cells(m, m.Roads)
+	}
+	if err == nil {
+		c.storeys, err = d.baking.Storeys(m, m.Roads, c.cells)
 	}
 	if err != nil {
 		log.Printf("roads: the cells of the roads not laid anew: %v", err)
 		return nil
 	}
-	return cells
+	return &c
 }
 
-// tell has the board lay the level's cells anew as cells gives them
-func (d *mapped) tell(cells []mapfile.Cell) {
+// tell has the board lay the level's cells and storeys anew as c gives them
+func (d *mapped) tell(c *celled) {
 	if d.retell == nil {
 		return
 	}
-	if err := d.retell(cells); err != nil {
+	if err := d.retell(c.cells, c.storeys); err != nil {
 		log.Printf("roads: the cells of the roads not laid anew on the board: %v", err)
 	}
 }

@@ -346,6 +346,17 @@ func fromTilt(w uint32) float32 { return float32(float64(int32(w)) * tiltUnit) }
 // encodeStoreys is a tile's storeys as its file keeps them: seven tables, the storeys, their
 // nodes, ways, stations, hubs, hubs' corners and hubs' lines, each in columns as lines.bin's,
 // a place or a height in PlaceUnit steps, deflated
+// StoreysAsKept are storeys as a level's tiles keep them, their places and heights in the
+// file's units.
+func StoreysAsKept(storeys []Storey) ([]Storey, error) {
+	raw, err := encodeStoreys(0, storeys)
+	if err != nil {
+		return nil, err
+	}
+	_, kept, err := decodeStoreys(raw)
+	return kept, err
+}
+
 func encodeStoreys(rules uint32, storeys []Storey) ([]byte, error) {
 	var t [7][]uint32
 	for _, s := range storeys {
