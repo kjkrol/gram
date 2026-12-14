@@ -146,7 +146,10 @@ Madeira at 100 m a cell, gram's own examples till v0.22.0.
   and, as it passes half open, takes the link out of the room's door cell or puts it back and
   shuts or opens the shelter's first opening (the door is laid first so it is always kept).
   The leaf swings out on its jamb (the user's word, 2026-12-09: a door opens physically,
-  animated, outward, so "barred" means no room to swing) and is two things besides the
+  animated, outward, so "barred" means no room to swing), or into its room where the kind
+  says `Spec.Inward` (the user's word, 2026-12-14: two ways of opening, a game using one):
+  `Spec.hinged` hangs it off the wall's inner face with its way turned round, the one place
+  the two differ, so nothing of it stands before the front. It is two things besides the
   entity. To bodies a wall of the collision's field (`leaves`, a `collision.Walled` given by
   `WithCollision`: aabbworld's `collide.FieldWall`, a segment at any angle, so the door always
   wins and a body in its swing is pushed ahead of it; the leaf stopping on a body or pushed by
@@ -1287,6 +1290,9 @@ Madeira at 100 m a cell, gram's own examples till v0.22.0.
 
 ## bridges
 
+- `storeySystem` takes a board's raised floor for a deck unless it is a room's
+  (`cell.Floor.Room`, dug or standing): asking `Dug` alone despawned every house's room at the
+  first `Retell`, a road built in play (mended 2026-12-14).
 - `Types.Define` registers three kinds: the name itself over `Row{From, To}`, never spawned, the
   type a level's `{kind: bridge, from, to}` is read as; `<name>.deck` (a `Graded` band through
   `board.NewEntities`); `<name>.pier`, spawned only over a relief (without heights a bridge is a
@@ -1429,6 +1435,8 @@ Madeira at 100 m a cell, gram's own examples till v0.22.0.
 
 ## forest
 
+- A tree is the world's entity: the fell pass removes one through `world.Write.Despawn`, as
+  everything a plugin takes out of the world, or the world's count and its cascade miss it.
 - The world has no canopies (2026-11-18; it held them as `Slot.Canopy`, `CanopyLook` and a
   setting till then, a specific thing in the general plugin): a tree's look is
   `Slot.GivesWay()`, what it gives way to is what a game's looks declare `Slot.Uncovered`, its
@@ -1571,9 +1579,11 @@ Madeira at 100 m a cell, gram's own examples till v0.22.0.
   line's middle and takes its door from the stretch it shares with its one neighbour, the room
   one `cell.Floor{Standing}` on it `mapfile.FloorOver` up; a footprint whose cell meets none
   stands without a door (`footprints` drops it). The map's `entrance` width is the gap in the
-  walls, the kind's `Spec.Door` what is drawn and what limits a body. An open leaf swings out
-  and is a wall to bodies a door's width before the front: a walker passing close along a
-  row of fronts strikes it, so the demo's houses stand back with a path each. A building
+  walls, the kind's `Spec.Door` what is drawn and what limits a body. A leaf opening
+  outward is a wall to bodies a door's width before the front: a walker passing close along a
+  row of fronts strikes it, so a house opening so stands back with a path; the demo's row
+  opens inward (`Spec.Inward`) and stands on the pavement, whose cell the bake joins to the
+  house's across the door. A building
   gaining or losing its neighbour by a road built at its door keeps its door as laid till a
   load.
 - **Near, the solids are drawn among the figures** (`near.go`, an `Overlying` source, so they

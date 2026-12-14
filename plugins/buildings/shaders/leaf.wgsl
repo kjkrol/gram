@@ -1,8 +1,9 @@
-// A door's leaf an instance: a slab hung on its jamb, swung out off its wall a quarter turn at
-// the most. Drawn as the buildings' solids are (solid.wgsl), near alone, giving way as they do;
-// cut as low as its wall where its house stands open round its room (U.SolidOpen). The face it
-// shows its room is lit as the room's walls are while it hangs shut, and by the light outside
-// the further it swings out.
+// A door's leaf an instance: a slab hung on its jamb, swung off its wall a quarter turn at the
+// most, out before it or into its room. Drawn as the buildings' solids are (solid.wgsl), near
+// alone, giving way as they do; cut as low as its wall where its house stands open round its
+// room (U.SolidOpen). The face it shows its room is lit as the room's walls are while it hangs
+// shut, and by the light outside the further it swings out; one swinging in shows the light
+// outside its other face, the less the further it swings.
 
 struct Leaf {
     @builtin(position) clip: vec4<f32>,
@@ -15,6 +16,8 @@ struct Leaf {
     @location(3) @interpolate(flat) size: vec4<f32>,
     // the lamps' light, and how much of the sun the relief and the clouds let through
     @location(4) lit: vec4<f32>,
+    // 1 where it swings into its room
+    @location(5) @interpolate(flat) inward: f32,
 }
 
 @vertex
@@ -22,7 +25,8 @@ fn vs_main(
     @builtin(vertex_index) vid: u32,
     @location(0) a: vec4<f32>, // its jamb, its floor and its height
     @location(1) b: vec4<f32>, // the way it runs shut, its width, how far open it has swung
-    @location(2) c: vec4<f32>, // a storey of its house, how strongly its room's lamp burns
+    // a storey of its house, how strongly its room's lamp burns, whether it swings inward
+    @location(2) c: vec4<f32>,
 ) -> Leaf {
     var across = array<f32, 6>(0.0, 1.0, 0.0, 1.0, 1.0, 0.0);
     var up = array<f32, 6>(0.0, 0.0, 1.0, 0.0, 1.0, 1.0);
@@ -33,7 +37,9 @@ fn vs_main(
     let angle = b.w * 1.5707963;
     let swung = run * cos(angle) + out * sin(angle);
     var tall = a.w;
-    if U.SolidOpen.x > 0.5 &&
+    // swinging inward it runs the other way along its wall
+    let side = 1.0 - 2.0 * c.z;
+    if U.SolidOpen.x > 0.5 && side *
         facing(a.xy + run * 0.5 * b.z, vec2<f32>(0.0), run * 0.5 * b.z, a.z, a.z + a.w) > 0.0 {
         tall = min(tall, c.x * U.SolidOpen.y);
     }
@@ -44,6 +50,7 @@ fn vs_main(
     s.normal = vec3<f32>(out * cos(angle) - run * sin(angle), 0.0);
     s.at = vec2<f32>((u - 0.5) * b.z, v * tall);
     s.size = vec4<f32>(0.5 * b.z, a.w, b.w, c.y);
+    s.inward = c.z;
     var reached = groundShadeAt(p.xy, v * tall, 0.25 * c.x);
     if U.Cover > 0.0 && U.CloudsShadeFigures > 0.5 {
         reached *= 1.0 - cloudShade(cloudsShadeAt(p, b.z));
@@ -64,10 +71,10 @@ fn fs_main(s: Leaf) -> @location(0) vec4<f32> {
     }
     // either face is seen: lit as the one the eye is on
     var n = s.normal;
-    var inner = 0.0;
+    var inner = s.inward;
     if dot(n.xy, U.SolidEye.xy - s.world.xy) < 0.0 {
         n = -n;
-        inner = 1.0 - s.size.z;
+        inner = mix(1.0 - s.size.z, s.size.z, s.inward);
     }
     var rgb = leaf(s.at.x, s.at.y, s.size.x, s.size.y);
     let diffuse = max(dot(n, sun), 0.0) * day;

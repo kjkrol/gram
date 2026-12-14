@@ -266,3 +266,37 @@ func TestSockets_TheGroundMovedOnAThresholdBarsItsSocketAndOneMovedFarOffAsksNon
 		t.Fatalf("the ground filled again, the houses heard %v, want one cleared", got)
 	}
 }
+
+func TestSockets_AShownSocketsGroundIsDrawnOnTheGroundBeforeItAndNoLowerThanItself(t *testing.T) {
+	s := newStreet(t)
+	if err := s.eng.Init(); err != nil {
+		t.Fatalf("Init: %v", err)
+	}
+	// a bank rising south of the first house's door, a hollow south of the second's
+	s.w.Write().SetGround(func(at geom.Vec) float32 {
+		switch {
+		case at.Y <= 300:
+			return 0
+		case at.X < 500:
+			return at.Y - 300
+		}
+		return -3
+	})
+	s.w.Write().ShowSockets(true)
+	s.run(2)
+	marks := s.w.SocketMarks()
+	if len(marks) != 2 {
+		t.Fatalf("%d sockets are shown, want both houses'", len(marks))
+	}
+	for _, m := range marks {
+		low, high := min(m[0], m[1], m[2], m[3]), max(m[0], m[1], m[2], m[3])
+		// a door 2 wide reaches 1 before it where its Reach is zero
+		if (high != 1 || low != 0) && (high != 0 || low != 0) {
+			t.Fatalf("a socket's ground is drawn %v high, want it on the bank before one door, "+
+				"0 to 1, and at the other's own height over the hollow, 0", m)
+		}
+	}
+	if marks[0] == marks[1] {
+		t.Fatalf("both sockets' grounds are drawn %v high, want one on its bank", marks[0])
+	}
+}
