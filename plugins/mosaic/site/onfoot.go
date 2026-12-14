@@ -9,18 +9,21 @@ import (
 )
 
 // A footway's bed, metres but the climbs, a rise a metre along: how steep a footway climbs at
-// the most and a flight of steps, how far apart a flight's sections stand and how deep a
-// tread of it is, how near a footway's end what it meets lies and how near a place of the end
-// the edge it is put on, how far from such an end its way alone lies, level with what it
-// meets, at the least and past the edge it crosses, how far on its other bands have spread and
-// sunk to their own, the least a footway is long to be led so, and how far over the edge it
-// meets its end stands, lying footPast onto what it meets over the face that edge may stand
-// on.
+// the most and a flight of steps, how far apart a flight's sections stand, how deep a tread of
+// it is at the least and how high a riser where its slope lets, how far the ground parts from
+// a flight before it bends, how near a footway's end what it meets lies and how near a place
+// of the end the edge it is put on, how far from such an end its way alone lies, level with
+// what it meets, at the least and past the edge it crosses, how far on its other bands have
+// spread and sunk to their own, the least a footway is long to be led so, and how far over the
+// edge it meets its end stands, lying footPast onto what it meets over the face that edge may
+// stand on.
 const (
 	footGrade   = 0.2
 	flightGrade = 0.75
 	flightApart = 2.0
 	treadDeep   = 0.32
+	riserHigh   = 0.16
+	flightOff   = 1.0
 	footMeets   = 2.5
 	footOnto    = 0.5
 	footFlat    = 1.0
@@ -177,8 +180,8 @@ func (b *Bed) Flight() bool {
 }
 
 // Treads are a flight of steps' sections as its steps stand, each tread level from its riser to
-// the next, the two sections of a riser at one place, and how high the bed's ramp stands at
-// each; the bed's own sections are its ramp.
+// the next, the two sections of a riser at one place, every riser as high as every other, and
+// how high the bed's ramp stands at each; the bed's own sections are its ramp.
 func (b *Bed) Treads() ([]Section, []float32) {
 	n := len(b.Sections)
 	ramp := func(ss []Section) []float32 {
@@ -197,8 +200,19 @@ func (b *Bed) Treads() ([]Section, []float32) {
 		along[i] = along[i-1] + xyOf(mid(&b.Sections[i])).sub(xyOf(mid(&b.Sections[i-1]))).len()
 	}
 	total := along[n-1]
-	steps := int(math.Round(total / treadDeep))
-	if steps < 2 {
+	// the way's own surface: a section's height with the lift its steps stand at there
+	w := slices.IndexFunc(b.Bands, func(band Band) bool { return band.Kind == Steps })
+	lift := func(s *Section) float32 {
+		if w < len(s.Lifts) {
+			return s.Lifts[w]
+		}
+		return b.Bands[w].Lift
+	}
+	top := func(i int) float64 { return float64(b.Sections[i].Height + lift(&b.Sections[i])) }
+	foot, head := top(0), top(n-1)
+	// as many risers as stand riserHigh each, fewer where the treads would be too shallow
+	steps := min(int(math.Round(math.Abs(head-foot)/riserHigh)), int(total/treadDeep))
+	if steps < 1 {
 		return b.Sections, ramp(b.Sections)
 	}
 	// the ramp's section a way along it
@@ -227,19 +241,48 @@ func (b *Bed) Treads() ([]Section, []float32) {
 		}
 		return out
 	}
-	deep := total / float64(steps)
-	out := make([]Section, 0, 2*steps)
-	for k := range steps {
-		from, to := at(float64(k)*deep), at(float64(k+1)*deep)
-		out = append(out, from, to)
+	// a riser wherever the ramp has climbed or fallen half a riser past the tread: every riser
+	// as high as every other, a tread as deep as the ramp is gentle, the first and the last its
+	// landings, standing as the ramp's ends do
+	riser := (head - foot) / float64(steps)
+	half := math.Abs(riser)/2 + 1e-6
+	out := make([]Section, 0, 2*steps+2)
+	var levels []int
+	level, from := 0, 0.0
+	tread := func(to float64) {
+		out = append(out, at(from), at(to))
+		levels = append(levels, level)
+		from = to
 	}
+	for i := 1; i < n; i++ {
+		ha, hc := top(i-1), top(i)
+		for {
+			here := foot + float64(level)*riser
+			if math.Abs(hc-here) <= half {
+				break
+			}
+			way := 1.0
+			if hc < here {
+				way = -1
+			}
+			s := along[i-1] + (here+way*math.Abs(riser)/2-ha)/(hc-ha)*(along[i]-along[i-1])
+			tread(min(max(s, from), along[i]))
+			if (riser > 0) == (way > 0) {
+				level++
+			} else {
+				level--
+			}
+		}
+	}
+	tread(total)
 	over := ramp(out)
-	for k := range steps {
-		// as high as the ramp a like share of its way along: the first tread and the last its
-		// landings, standing as the ramp's ends do
-		high := at(total * float64(k) / float64(steps-1)).Height
-		out[2*k].Height, out[2*k+1].Height = high, high
+	for k, level := range levels {
+		high := float32(foot + float64(level)*riser)
+		for _, s := range []*Section{&out[2*k], &out[2*k+1]} {
+			s.Height = high - lift(s)
+		}
 	}
+	out[0].Height, out[len(out)-1].Height = b.Sections[0].Height, b.Sections[n-1].Height
 	return out, over
 }
 
@@ -357,8 +400,20 @@ func footBed(n *roads.Network, fi int, g func(xy) float32, r *rims) (Bed, bool) 
 			heights[k] = high[e] - lift
 		}
 	}
-	evened(along, heights)
-	heights = sloped(along, heights, grade)
+	if b.Flight() {
+		// a landing at each end that meets something, as far as its way lies alone there
+		lo, hi := 0.0, l.total
+		if met[0] {
+			lo = flat[0]
+		}
+		if met[1] {
+			hi = l.total - flat[1]
+		}
+		heights = flown(along, heights, lo, hi, grade)
+	} else {
+		evened(along, heights)
+		heights = sloped(along, heights, grade)
+	}
 	half := float64(f.Across.Half())
 	for i, a := range along {
 		at, dir := l.frame(a)
@@ -408,6 +463,56 @@ func footBed(n *roads.Network, fi int, g func(xy) float32, r *rims) (Bed, bool) 
 		b.Sections = append(b.Sections, sec)
 	}
 	return b, true
+}
+
+// flown are a flight's heights at its stations: level as far as lo and from hi on, its
+// landings on what its ends meet, and straight between them, bent only where the ground parts
+// from the line by more than flightOff and no steeper than grade, so its steps are alike all
+// along a stretch whatever the ground does under it
+func flown(along, heights []float64, lo, hi, grade float64) []float64 {
+	last := len(along) - 1
+	if hi-lo < bedLeast {
+		lo, hi = along[0], along[last]
+	}
+	at, high := []float64{lo}, []float64{heights[0]}
+	for i, a := range along {
+		if a > lo+bedLeast && a < hi-bedLeast {
+			at, high = append(at, a), append(high, heights[i])
+		}
+	}
+	at, high = append(at, hi), append(high, heights[last])
+	bends := []int{0}
+	var split func(a, c int)
+	split = func(a, c int) {
+		worst, bend := flightOff, -1
+		for i := a + 1; i < c; i++ {
+			t := (at[i] - at[a]) / (at[c] - at[a])
+			if off := math.Abs(high[i] - high[a] - (high[c]-high[a])*t); off > worst {
+				worst, bend = off, i
+			}
+		}
+		if bend < 0 {
+			bends = append(bends, c)
+			return
+		}
+		split(a, bend)
+		split(bend, c)
+	}
+	split(0, len(at)-1)
+	for k, i := range bends {
+		at[k], high[k] = at[i], high[i]
+	}
+	at, high = at[:len(bends)], sloped(at[:len(bends)], high[:len(bends)], grade)
+	out := make([]float64, len(along))
+	k := 1
+	for i, a := range along {
+		a = min(max(a, lo), hi)
+		for k+1 < len(at) && at[k] < a {
+			k++
+		}
+		out[i] = high[k-1] + (high[k]-high[k-1])*(a-at[k-1])/(at[k]-at[k-1])
+	}
+	return out
 }
 
 // pastCorners draws a footway's end, its places on the edge it meets, on along its way out
