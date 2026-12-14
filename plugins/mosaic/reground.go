@@ -242,7 +242,8 @@ func groundCells(l *mapfile.File) ([]mapfile.Cell, error) {
 	if err != nil {
 		return nil, err
 	}
-	road := func(c *mapfile.Cell) bool { return c.Stretch >= 0 || c.Junction >= 0 }
+	// a building's cell is laid with the roads', among them
+	road := func(c *mapfile.Cell) bool { return c.Stretch >= 0 || c.Junction >= 0 || c.Walled }
 	n := slices.IndexFunc(all, road)
 	if n < 0 {
 		n = len(all)
