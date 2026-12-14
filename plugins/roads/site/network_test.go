@@ -379,6 +379,21 @@ func TestNetwork_ABridgeOverARoadRunsOnALevelOfItsOwnAndOverNothingWithTheGround
 	}
 }
 
+func TestNetwork_ABridgeToldStandingRunsOnALevelOfItsOwnOverNothing(t *testing.T) {
+	n := network(t,
+		line("to", nil, 300, 0, 300, 100),
+		line("span", map[string]string{"bridge": site.Standing}, 300, 100, 300, 160),
+		line("from", nil, 300, 160, 300, 260),
+	)
+	for _, s := range n.Stretches {
+		if want := map[bool]int{true: 1}[len(s.Path) > 0 && s.Path[0].Y >= 100 &&
+			s.Path[len(s.Path)-1].Y <= 160]; s.Level != want {
+			t.Errorf("the stretch from %v to %v runs on the level %d, want %d", s.Path[0],
+				s.Path[len(s.Path)-1], s.Level, want)
+		}
+	}
+}
+
 func TestNetwork_LeavesAsideWhatItLaysNoRoadOf(t *testing.T) {
 	walk := mapfile.Feature{ID: "walk", Shape: mapfile.Line,
 		Tags: map[string]string{"highway": "footway", "footway": "sidewalk"},

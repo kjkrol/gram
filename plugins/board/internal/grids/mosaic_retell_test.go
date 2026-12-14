@@ -15,6 +15,7 @@ import (
 	"github.com/kjkrol/gram/plugins/board/mapfile"
 	"github.com/kjkrol/gram/plugins/mosaic"
 	"github.com/kjkrol/gram/plugins/mosaic/site"
+	roads "github.com/kjkrol/gram/plugins/roads/site"
 )
 
 // banded is the mosaic's level of decks baked with its roads laid as bands, and its grid
@@ -103,7 +104,11 @@ func TestTheRoadsCellsLaidAnewKeepTheirNumbersWhereTheyLieAsTheyLay(t *testing.T
 			len(cells))
 	}
 	grounds := slices.IndexFunc(cells, func(c mapfile.Cell) bool { return c.Stretch >= 0 })
-	if changed, err := g.Retell(cells); err != nil || len(changed) != 0 {
+	storeys, err := r.Storeys(own, own.Roads, cells)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if changed, err := g.Retell(cells, storeys); err != nil || len(changed) != 0 {
 		t.Fatalf("over the level's own roads the cells %v changed (%v)", changed, err)
 	}
 	middles := map[cell.ID]geom.Vec{}
@@ -114,7 +119,11 @@ func TestTheRoadsCellsLaidAnewKeepTheirNumbersWhereTheyLieAsTheyLay(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	changed, err := g.Retell(added)
+	addedStoreys, err := r.Storeys(more, more.Roads, added)
+	if err != nil {
+		t.Fatal(err)
+	}
+	changed, err := g.Retell(added, addedStoreys)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -161,7 +170,7 @@ func TestTheRoadsCellsLaidAnewKeepTheirNumbersWhereTheyLieAsTheyLay(t *testing.T
 			}
 		}
 	})
-	if _, err := g.Retell(cells); err != nil {
+	if _, err := g.Retell(cells, storeys); err != nil {
 		t.Fatal(err)
 	}
 	for _, c := range cells[grounds:] {
@@ -169,6 +178,87 @@ func TestTheRoadsCellsLaidAnewKeepTheirNumbersWhereTheyLieAsTheyLay(t *testing.T
 			t.Errorf("over the level's own roads again its cell at %v is %d, whose middle is %v",
 				c.Middle, found, g.CellCenter(found))
 		}
+	}
+}
+
+// TestABridgeLaidAnewIsStoreysOfTheCellsUnderItAndGoneWithIt lays a standing bridge over a
+// level whose roads lie as bands: the cells under its line have storeys holding it and are
+// among those changed, no other storey moves, and over the level's own roads again the
+// storeys are the level's.
+func TestABridgeLaidAnewIsStoreysOfTheCellsUnderItAndGoneWithIt(t *testing.T) {
+	m, g := banded(t)
+	features, err := m.Features()
+	if err != nil {
+		t.Fatal(err)
+	}
+	own, err := m.Retold(features)
+	if err != nil {
+		t.Fatal(err)
+	}
+	line := []geom.Vec{geom.NewVec(40, 100), geom.NewVec(150, 170)}
+	more, err := m.Retold(append(slices.Clone(features), mapfile.Feature{
+		Tags:  map[string]string{"highway": "residential", "bridge": roads.Standing},
+		Shape: mapfile.Line,
+		Path:  line,
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := mosaic.NewRegrounding(mosaic.Baking{})
+	lay := func(m mosaic.Map) []cell.ID {
+		cells, err := r.Cells(m, m.Roads)
+		if err != nil {
+			t.Fatal(err)
+		}
+		storeys, err := r.Storeys(m, m.Roads, cells)
+		if err != nil {
+			t.Fatal(err)
+		}
+		changed, err := g.Retell(cells, storeys)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return changed
+	}
+	count := func() (n int) {
+		g.EachCell(func(c cell.ID) { n += len(g.Storeys(c)) })
+		return n
+	}
+	before := count()
+	if before == 0 {
+		t.Fatal("the level keeps no storeys")
+	}
+	changed := lay(more)
+	if count() <= before {
+		t.Fatalf("%d storeys with a bridge laid, %d before", count(), before)
+	}
+	holds := func(p geom.Vec) (cell.ID, bool) {
+		var at cell.ID
+		found := false
+		g.StoreysOn(p, func(c cell.ID, _ uint8, _, _ float32) bool {
+			at, found = c, true
+			return false
+		})
+		return at, found
+	}
+	for s := 6.0; s < 120; s += 6 {
+		p := placeAlong(line, s)
+		c, ok := holds(p)
+		if !ok {
+			t.Errorf("no storey holds the bridge's line at %v", p)
+		} else if !slices.Contains(changed, c) {
+			t.Errorf("the cell %d under the bridge at %v is not among those changed", c, p)
+		}
+	}
+	if again := lay(more); len(again) != 0 {
+		t.Errorf("the same laid again changed the cells %v", again)
+	}
+	lay(own)
+	if count() != before {
+		t.Errorf("%d storeys over the level's own roads again, %d before", count(), before)
+	}
+	if _, ok := holds(placeAlong(line, 60)); ok {
+		t.Error("a storey still holds the bridge's line once it is gone")
 	}
 }
 

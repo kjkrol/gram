@@ -359,6 +359,29 @@ func (m *tiling) StoreyLeg(c cell.ID, level uint8, i int, onto uint8) (length, r
 	return length, (to - from) / max(length, 1e-3), width, true
 }
 
+func (m *tiling) StoreyHead(c cell.ID, level uint8, i int, onto uint8) (at geom.Vec,
+	run float32, ok bool) {
+	n, ok := m.Toward(c, i)
+	back := m.Back(c, i)
+	if !ok || back < 0 || (level == 0) == (onto == 0) {
+		return at, 0, false
+	}
+	// the storey, the direction its node crosses in and the cell whose ground it meets
+	of, storey, way, land := c, level, i, n
+	if level == 0 {
+		of, storey, way, land = n, onto, back, c
+	}
+	s, ok := m.storeyOf(of, storey)
+	if !ok {
+		return at, 0, false
+	}
+	k := storeyCrossing(&m.storeys[s], way, 0)
+	if k < 0 {
+		return at, 0, false
+	}
+	return m.storeys[s].Nodes[k].At, m.headRun(land, s, k), true
+}
+
 // headRun is the walk on c's ground from its middle to the head of storey s at its node k
 func (m *tiling) headRun(c cell.ID, s, k int) float32 {
 	slot := &m.storey.heads[int(m.storey.nodeAt[s])+k]

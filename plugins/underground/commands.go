@@ -4,6 +4,7 @@ import (
 	"github.com/kjkrol/aabbworld/geom"
 	"github.com/kjkrol/ceremony/command"
 	"github.com/kjkrol/gram/control"
+	"github.com/kjkrol/gram/plugins/board/grid"
 )
 
 // Tool is a tunnel in a player's hand, for control.Take.
@@ -57,8 +58,12 @@ func (p *Plugin) Settings() []control.Setting {
 }
 
 // DefaultBindings are Shift+T taking the tunnel in hand and, while it is held, the cursor aiming
-// it, a left click marking a head and a right click or Esc putting it down.
+// it, a left click marking a head and a right click or Esc putting it down; none over a board
+// of a map's own cells, where the roads lay it.
 func (p *Plugin) DefaultBindings() []control.Binding {
+	if _, ok := grid.MappedOf(p.board.Read(0).Board().Grid); ok {
+		return nil
+	}
 	aim := func(c control.Context) (Aim, bool) { return Aim{At: c.World(c.Cursor)}, true }
 	mark := func(c control.Context) (Mark, bool) { return Mark{At: c.World(c.Cursor)}, true }
 	left, right := control.MouseButtonLeft, control.MouseButtonRight

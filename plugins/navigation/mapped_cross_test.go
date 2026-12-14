@@ -1,8 +1,10 @@
 package navigation
 
 import (
+	"image"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/kjkrol/aabbworld/geom"
 	"github.com/kjkrol/gram/plugins/board/cell"
@@ -141,5 +143,73 @@ func TestNavigation_ARouteOffARoadOverTheGroundTakesNoBankHigherThanAStep(t *tes
 		if got := route(left, road); !slices.Equal(got, on) {
 			t.Errorf("onto the road over a bank of %g m the route is %v, want %v", bank, got, on)
 		}
+	}
+}
+
+// a deck between two fields over a pit, a road going round it: who stands by the deck's head
+// walks onto it there, the field's middle no place it goes by
+func TestNavigation_ARoutePlacedByAStoreysHeadStepsOntoItThere(t *testing.T) {
+	const lane = 0
+	kerbed := func(n mapfile.Neighbour, kerb float32) mapfile.Neighbour {
+		n.Kerb = kerb
+		return n
+	}
+	const (
+		west = iota
+		pit
+		east
+		road
+	)
+	cells := []mapfile.Cell{
+		{ID: west, Kind: lane, Stretch: -1, Junction: -1, Anchor: geom.NewVec(40, 50),
+			Middle: geom.NewVec(40, 50), Box: boxOf(0, 0, 80, 100),
+			Rings: ringOf(0, 0, 0, 80, 0, 0, 80, 100, 0, 0, 100, 0),
+			Neighbours: []mapfile.Neighbour{kerbed(edgeTo(pit, 80, 0, 80, 100), -4),
+				edgeTo(road, 70, 10, 80, 10)}},
+		{ID: pit, Kind: lane, Stretch: -1, Junction: -1, Anchor: geom.NewVec(120, 50),
+			Middle: geom.NewVec(120, 50), Box: boxOf(80, 0, 160, 100),
+			Rings: ringOf(80, 0, -4, 160, 0, -4, 160, 100, -4, 80, 100, -4),
+			Neighbours: []mapfile.Neighbour{kerbed(edgeTo(west, 80, 0, 80, 100), 4),
+				kerbed(edgeTo(east, 160, 0, 160, 100), 4)}},
+		{ID: east, Kind: lane, Stretch: -1, Junction: -1, Anchor: geom.NewVec(200, 50),
+			Middle: geom.NewVec(200, 50), Box: boxOf(160, 0, 240, 100),
+			Rings: ringOf(160, 0, 0, 240, 0, 0, 240, 100, 0, 160, 100, 0),
+			Neighbours: []mapfile.Neighbour{kerbed(edgeTo(pit, 160, 0, 160, 100), -4),
+				edgeTo(road, 160, 10, 170, 10)}},
+		{ID: road, Kind: lane, Stretch: 0, Junction: -1, Anchor: geom.NewVec(120, 5),
+			Middle: geom.NewVec(120, 5), Box: boxOf(0, 0, 240, 10),
+			Rings: ringOf(0, 0, 0, 240, 0, 0, 240, 10, 0, 0, 10, 0),
+			Way:   []geom.Vec{geom.NewVec(0, 5), geom.NewVec(240, 5)},
+			Neighbours: []mapfile.Neighbour{edgeTo(west, 70, 10, 80, 10),
+				edgeTo(east, 160, 10, 170, 10)}},
+	}
+	cells[road].Neighbours[0].Feet = [2]float32{70, 80}
+	cells[road].Neighbours[1].Feet = [2]float32{160, 170}
+	heads := [2]geom.Vec{geom.NewVec(80, 50), geom.NewVec(160, 50)}
+	deck := mapfile.Storey{Cell: pit, Level: 1, Thickness: 0.5,
+		Nodes: []mapfile.StoreyNode{
+			{At: heads[0], Kind: mapfile.NodeCrossing, Neighbour: 0},
+			{At: heads[1], Kind: mapfile.NodeCrossing, Neighbour: 1},
+		},
+		Ways: []mapfile.StoreyWay{{From: 0, To: 1, Half: 3,
+			Stations: []mapfile.Station{{At: heads[0]}, {At: heads[1]}}}},
+	}
+	g := storeyedLevelOf(t, 240, 100, []mapfile.Storey{deck}, cells)
+	if !g.Overlaid() {
+		t.Fatal("the road lies over no field")
+	}
+	sw := newStoreyWorld(t, g, image.NewGray16(image.Rect(0, 0, 2, 2)), nil, cell.Rail{})
+	sw.ecs.Tick(50 * time.Millisecond)
+	from, to := geom.NewVec(75, 50), geom.NewVec(165, 50)
+	sw.nav.finder.Placed(from, to, true)
+	got, levels := sw.routeOf(t, from, to)
+	if !slices.Equal(got, []cell.ID{west, pit, east}) || !slices.Equal(levels, []uint8{0, 1, 0}) {
+		t.Errorf("by the heads the route is %v on the levels %v, want over the deck", got,
+			levels)
+	}
+	from, to = geom.NewVec(75, 12), geom.NewVec(165, 12)
+	sw.nav.finder.Placed(from, to, true)
+	if got, _ := sw.routeOf(t, from, to); !slices.Equal(got, []cell.ID{west, road, east}) {
+		t.Errorf("by the road the route is %v, want along it", got)
 	}
 }

@@ -36,7 +36,6 @@ const (
 	// the landings, where there is no cell to cross from, by why
 	toldLandMouth  = "a landing at a tube's dead-end mouth"
 	toldLandNoCell = "a landing at a head on no cell"
-	toldLandBridge = "a landing at the far head of a way between two neighbouring cells"
 	toldLandWithin = "a landing at a head of a way within its head's cell"
 	toldOverLand   = "a cell of more than three storeys, a landing one among them"
 	toldNoCross    = "a landing storey with no crossing"
@@ -459,6 +458,8 @@ func (st *storeying) graph() {
 				e.ends[end] = sEnd{kind: endJoint, node: node}
 			case d.Tube && p.Kind == roads.DeadEnd:
 				e.ends[end] = sEnd{kind: endLanding}
+			case p.Kind == roads.DeadEnd && st.footed(&e, end):
+				e.ends[end] = sEnd{kind: endGround, junction: -1}
 			default:
 				e.ends[end] = sEnd{kind: endDead}
 			}
@@ -673,6 +674,7 @@ func (st *storeying) cut(ei int, out []sPiece) []sPiece {
 			run[k].ends = [2]pEnd{{kind: endCross}, {kind: endCross}}
 		}
 		headed := false
+		var first sPiece
 		switch {
 		case run[0].s0 > 0 && ri == 0 && e.ends[0].kind == endGround:
 			run[0].ends[0] = st.landing(toldLandNoCell, e.point(run[0].s0), true)
@@ -683,7 +685,7 @@ func (st *storeying) cut(ei int, out []sPiece) []sPiece {
 			run = run[1:]
 			st.beyond(e, run[0].cell, head)
 			run[0].s0, run[0].ends[0] = head.s0, pEnd{kind: endGround, cell: head.cell}
-			headed = true
+			headed, first = true, head
 		case e.ends[0].kind == endGround && len(run) == 1 && run[0].s1 == e.total() &&
 			st.alone(e.ends[1]):
 			st.pending[e.ends[1].node] = pendingHead{run[0].cell, []int{len(out)}, 0}
@@ -718,7 +720,15 @@ func (st *storeying) cut(ei int, out []sPiece) []sPiece {
 			st.beyond(e, run[last-1].cell, head)
 			run[last-1].s1, run[last-1].ends[1] = head.s1, pEnd{kind: endGround, cell: head.cell}
 		case e.ends[1].kind == endGround && headed:
-			run[last].ends[1] = st.landing(toldLandBridge, e.point(e.total()), true)
+			// a way between two neighbouring cells: each keeps the stretch over the other, a
+			// storey of its own crossing onto the other's ground at its head
+			far := run[last]
+			far.cell, far.s0 = first.cell, first.s1
+			far.ends = [2]pEnd{{kind: endCross}, {kind: endGround, cell: run[last].cell}}
+			st.beyond(e, far.cell, far)
+			run[last].s1, run[last].ends[1] = first.s1, pEnd{kind: endCross}
+			run = append(run, far)
+			last++
 		case e.ends[1].kind == endGround && len(run) == 1 && run[0].s0 == 0 &&
 			st.alone(e.ends[0]):
 			st.pending[e.ends[0].node] = pendingHead{run[0].cell, []int{len(out)}, 1}
@@ -858,6 +868,17 @@ func (st *storeying) strays(e *sEdge, c int32, s0, s1 float64) float64 {
 		}
 	}
 	return far
+}
+
+// footReach is how far off the ground a deck's dead end stands at the most to meet it, metres
+const footReach = 1
+
+// footed reports whether a deck's end stands on the ground: a dead end there meets the ground
+// of the cell it lies in as one a road runs on from does
+func (st *storeying) footed(e *sEdge, end int) bool {
+	s := float64(end) * e.total()
+	h, _ := e.height(st, s)
+	return f32.Abs(h-st.m.Ground(e.point(s))) < footReach
 }
 
 // landing is a landing where there is no cell to cross from, counted by why

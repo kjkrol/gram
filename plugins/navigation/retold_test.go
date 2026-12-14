@@ -72,7 +72,7 @@ func TestMapped_AWalkerFindsItsWayAnewOverARoadLaidAcrossIt(t *testing.T) {
 		goal, _ := g.CellAt(to)
 		mw := newMappedWorld(t, g, []geom.Vec{from})
 		retell := func() {
-			if err := mw.brd.Write().Retell(cells); err != nil {
+			if err := mw.brd.Write().Retell(cells, nil); err != nil {
 				t.Fatal(err)
 			}
 		}

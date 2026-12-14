@@ -61,8 +61,9 @@
 // chosen by the heights as they were. The level keeps how the roads off the ground run through the
 // cells under them: each connected piece of theirs within a cell a storey of it, 1 to 3, its ways
 // at their heights and where they lead, into a neighbour's storey or at its head into the ground of
-// the cell the head lies in; what does not fit is counted and told ([Storeyed]): the bake's last
-// step, and alone over a level baked before ([KeepStoreys]).
+// the cell the head lies in, a way ending on the ground with no road beyond it as one meeting a
+// road there; what does not fit is counted and told ([Storeyed]): the bake's last step, and alone
+// over a level baked before ([KeepStoreys]).
 //
 // A level whose manifest says so (mosaic: {roads: bands}) lays its roads of the ground as bands of
 // their own, no cell of the ground's moved by them: its board is the ground's alone, and the bake
@@ -99,8 +100,9 @@
 // ([Regrounding]): their meshes as a bake of the whole level over those roads would keep them,
 // the level's own to the word over its own roads, to be drawn in place of the level's. What of
 // a window no road on the ground changes is laid at its first bake and kept for the next. The
-// level's cells over those roads are laid anew alike ([Regrounding.Cells]), for the board to lay
-// in place of its roads' own (the board's Write.Retell).
+// level's cells over those roads are laid anew alike ([Regrounding.Cells]), and the storeys of
+// the roads off the ground over them ([Regrounding.Storeys]), for the board to lay in place of
+// its roads' own (the board's Write.Retell).
 //
 // A level's coastlines end the ground on their line, the sea beyond lying at zero, no cell of
 // the game's moved, and tell the sea's surf how far off the shore it lies as far as 20 m out: a

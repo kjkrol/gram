@@ -1,6 +1,10 @@
 package board
 
 import (
+	"cmp"
+	"fmt"
+	"slices"
+
 	"github.com/kjkrol/aabbworld/geom"
 	"github.com/kjkrol/gram/internal/f32"
 	"github.com/kjkrol/gram/plugins/board/cell"
@@ -93,6 +97,80 @@ func StoreyPieces(g grid.Grid) []StoreyPiece {
 		}
 	})
 	return out
+}
+
+// StoreyKey tells a storey's piece from any other: its cell and storey, where it leads, how
+// high it stands over its cell's level and how wide.
+type StoreyKey struct {
+	Cell   cell.ID
+	Storey uint8
+	Links  cell.Links
+	Height float32
+	Width  float32
+}
+
+// Key is the piece's key.
+func (p StoreyPiece) Key() StoreyKey {
+	return StoreyKey{Cell: p.Cell, Storey: p.Storey, Links: p.Links, Height: p.Height,
+		Width: p.Width}
+}
+
+// Complexes are pieces by the complex each is of, the complexes in their numbers' order.
+func Complexes(pieces []StoreyPiece) [][]StoreyPiece {
+	pieces = slices.Clone(pieces)
+	slices.SortStableFunc(pieces, func(a, b StoreyPiece) int {
+		return cmp.Compare(a.Complex, b.Complex)
+	})
+	var out [][]StoreyPiece
+	for k := 0; k < len(pieces); {
+		n := k + 1
+		for n < len(pieces) && pieces[n].Complex == pieces[k].Complex {
+			n++
+		}
+		out = append(out, pieces[k:n:n])
+		k = n
+	}
+	return out
+}
+
+// Relaid tells, once a map's storeys are laid anew, which of the wholes standing for them
+// stand for none now and which complexes have no whole yet: a whole stands for the complex
+// whose pieces' keys are its own pieces'.
+func Relaid[W comparable](standing map[W][]StoreyKey, wanted [][]StoreyPiece) (gone []W,
+	fresh [][]StoreyPiece) {
+	told := func(keys []StoreyKey) string {
+		keys = slices.Clone(keys)
+		slices.SortFunc(keys, func(a, b StoreyKey) int {
+			return cmp.Or(cmp.Compare(a.Cell, b.Cell), cmp.Compare(a.Storey, b.Storey))
+		})
+		return fmt.Sprint(keys)
+	}
+	stands := map[string]bool{}
+	for _, complex := range wanted {
+		keys := make([]StoreyKey, len(complex))
+		for i, piece := range complex {
+			keys[i] = piece.Key()
+		}
+		stands[told(keys)] = false
+	}
+	for whole, keys := range standing {
+		k := told(keys)
+		if stood, ok := stands[k]; ok && !stood {
+			stands[k] = true
+			continue
+		}
+		gone = append(gone, whole)
+	}
+	for _, complex := range wanted {
+		keys := make([]StoreyKey, len(complex))
+		for i, piece := range complex {
+			keys[i] = piece.Key()
+		}
+		if !stands[told(keys)] {
+			fresh = append(fresh, complex)
+		}
+	}
+	return gone, fresh
 }
 
 // storeyLift is the least a piece's Height lies off its cell's level, metres: one of none

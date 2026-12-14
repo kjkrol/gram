@@ -2230,6 +2230,21 @@ a level's board (`Map.Lay`), counts it (`CensusOf`) and bakes its ground into th
   `Config.Baking` must be the level's own bake's, or no tile matches. Snapping and the raze
   tool's hit are over `mapfile` roads (between meetings); the estimate's earth is
   `mosaic/site.Profile` over the level's relief (`Map.Ground`), never the drawn mesh.
+- **Bridges and tunnels in play over a level of bands** (2026-12-13): one hand, three tools,
+  all the roads' (`Tool`, `BridgeTool`, `TunnelTool`; the level in `Held.Level`); over a
+  mapped board `bridges` and `underground` bind nothing. One built in play runs from the
+  ground to the ground alone: a junction off the ground, a bridge over a bridge and a tunnel
+  under a tunnel are refused, a level's file may have them. Its storeys come from
+  `Regrounding.Storeys` with the cells, go to the board in `Write.Retell`, and the wholes
+  follow the grid's `Retold` count (`board.Relaid`). After a load the cells and storeys of the
+  edits are laid in `Restore`, at once, where an edit is off the ground (who stood on a deck
+  would fall while the bake ran); the ground's tiles still come from the bake. Traps: a deck's
+  end with no road beyond is a head only by `footed` (within a metre of the ground), a
+  `NodeLanding` is walked by nobody; a way whose stretch from its head lies in the head's own
+  cell lands there and is told (`toldLandWithin`), so a bridge with both ends on one cell is
+  refused; the placed search (`Finder.Placed`) prices a step onto a storey and off it from the
+  head (`grid.Mapped.StoreyHead`), never from the head's cell's middle, which in a big cell is
+  tens of metres off and sent a walker round the valley.
 - `site.Rules` are what the game allows, zero allowing nothing (the user, 2026-11-02), but for
   `Longest`, a cap, 0 no limit. The price is the game's (`Config.Tariff`), the decision its
   rules': `Estimated` and `Built` are `host.StepRules` on the plugin's own entity, run in the

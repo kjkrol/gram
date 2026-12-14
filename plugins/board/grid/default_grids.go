@@ -70,6 +70,10 @@ type Mapped interface {
 	// where a storey's node leads one: its walk's length from middle to middle, its rise over
 	// that and how wide its narrowest way is.
 	StoreyLeg(c cell.ID, level uint8, i int, onto uint8) (length, rise, width float32, ok bool)
+	// StoreyHead is the head the StoreyLeg between c's ground and a storey of a neighbour's, or
+	// between c's storey and a neighbour's ground, meets the ground at, and how much of the leg
+	// is walked on the ground to it; false for no such leg.
+	StoreyHead(c cell.ID, level uint8, i int, onto uint8) (at geom.Vec, run float32, ok bool)
 	// StoreyInto appends to dst the places a walk from from, on c's level, passes on its way
 	// into c's i-th neighbour on onto, the last where it is in; none where no node leads there.
 	StoreyInto(c cell.ID, level uint8, from geom.Vec, i int, onto uint8,
@@ -121,9 +125,10 @@ type Mapped interface {
 	// of other cells or heights, or worked out otherwise, are refused and none read.
 	ReadWalks(r io.Reader) error
 	// Retell lays the cells of the map's roads anew as cells gives them, the level's as a bake
-	// over other roads would keep them, and reports the cells changed: a road's cell lying as
-	// one held keeps its number, the others take numbers kept free for them.
-	Retell(cells []mapfile.Cell) ([]cell.ID, error)
+	// over other roads would keep them, with the storeys of them all, and reports the cells
+	// changed: a road's cell lying as one held keeps its number, the others take numbers kept
+	// free for them.
+	Retell(cells []mapfile.Cell, storeys []mapfile.Storey) ([]cell.ID, error)
 	// Retold counts the times the roads' cells were laid anew; a number whose cell lies no more
 	// (KindOf false) may hold another's after the next.
 	Retold() uint64

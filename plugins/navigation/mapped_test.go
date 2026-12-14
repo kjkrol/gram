@@ -499,6 +499,13 @@ func embankment(t *testing.T) (g grid.Mapped, ramp, low, bank, high cell.ID) {
 // each tile in turn
 func levelOf(t *testing.T, width, height int, tiles ...[]mapfile.Cell) grid.Mapped {
 	t.Helper()
+	return storeyedLevelOf(t, width, height, nil, tiles...)
+}
+
+// storeyedLevelOf is levelOf with the storeys of the first tile's cells
+func storeyedLevelOf(t *testing.T, width, height int, storeys []mapfile.Storey,
+	tiles ...[]mapfile.Cell) grid.Mapped {
+	t.Helper()
 	dir := t.TempDir()
 	for col, cells := range tiles {
 		if err := mapfile.KeepCells(dir, col, 0, 7, cells); err != nil {
@@ -509,6 +516,14 @@ func levelOf(t *testing.T, width, height int, tiles ...[]mapfile.Cell) grid.Mapp
 		width, height)
 	if err := os.WriteFile(filepath.Join(dir, "level.yaml"), []byte(manifest), 0o644); err != nil {
 		t.Fatal(err)
+	}
+	if len(storeys) > 0 {
+		if err := mapfile.KeepStoreys(dir, 0, 0, 7, storeys); err != nil {
+			t.Fatal(err)
+		}
+		if err := mapfile.KeepStoreyed(dir, "level.yaml", nil, false); err != nil {
+			t.Fatal(err)
+		}
 	}
 	level, err := mapfile.Load(os.DirFS(dir), "level.yaml")
 	if err != nil {
