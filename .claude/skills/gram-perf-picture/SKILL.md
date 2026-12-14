@@ -39,7 +39,12 @@ Protokół i pułapki pomiaru: `gram-perf`; jak się rysuje: `gram-render`. Licz
   którego grunt pod ziemią, bez wody, nie używa. Sama ta faktura kosztuje 8–14% klatek
   wszędzie, gdzie grunt jest daleki (jeden–dwa odczyty tekstury na piksel tam, gdzie wcześniej
   nie było żadnego), więc dostaje ją tylko kamera z okiem (`MeshPerspective`); z góry daleki
-  grunt to same kolory rodzajów.
+  grunt to same kolory rodzajów. Linia malowana na drodze, węższa niż piksel, jest poszerzana
+  w `vs_main` (`meshLine`, `meshLineOut`: krawędź odsunięta w poprzek o ułamek piksela), nic
+  w etapie fragmentów: SIMD16 trzyma (2026-12-14).
+- Drogi jako pasy kosztują grunt skali strategicznej (L4) ok. 7% klatek wobec dróg jako
+  punktów planszy: siatki L4 niosą własne trójkąty dróg. Na L2, L3 i z daleka różnicy nie ma
+  (`BENCHMARKS.md`, „The ground demo's roads as bands”).
 - `Painter_Bake` (`plugins/topography/internal/painter`) i `Composer_Render`
   (`render/internal/compose`) leżą poza `bench/`: `measure.sh` ich nie widzi.
 - Klatki dem i ich GC mierzy `gram-probe`; klatka headless niesie readback (`CLAUDE.md`).

@@ -15,6 +15,7 @@ import (
 	"github.com/kjkrol/gram/lod"
 	"github.com/kjkrol/gram/plugins/board/mapfile"
 	"github.com/kjkrol/gram/plugins/mosaic/site"
+	lib "github.com/kjkrol/mosaic"
 )
 
 // bakedBands is the level of testdata/decks with its roads of the ground laid as bands, with
@@ -774,13 +775,23 @@ func TestACrossingOnRoadsLaidAsBandsIsACellOfItsKindBetweenItsRoadsAndItsPavemen
 		}
 		z := b.Zebras[0]
 		stripes := 0
-		paintLines(b, func(_ Kind, p, q, _, s corner3) {
-			from, to := b.Sections[z.From].At[0].X, b.Sections[z.To].At[0].X
-			if min(p[0], q[0]) < min(from, to)-0.01 || max(p[0], q[0]) > max(from, to)+0.01 {
-				return
+		from, to := b.Sections[z.From].At[0].X, b.Sections[z.To].At[0].X
+		within := func(p, q corner3) bool {
+			return min(p[0], q[0]) >= min(from, to)-0.01 && max(p[0], q[0]) <= max(from, to)+0.01
+		}
+		paintLines(b, func(p, q, _, _ corner3, x, _ geom.Vec) {
+			if within(p, q) {
+				t.Fatalf("a line from %v to %v between the crossing's lines", p, q)
+			}
+			if f32.Abs(f32.Hypot(x.X, x.Y)-1) > 1e-3 {
+				t.Fatalf("a line's way across it %v, no unit's", x)
+			}
+		}, func(_ Kind, p, q, _, s corner3) {
+			if !within(p, q) {
+				t.Fatalf("a stripe from %v to %v past the crossing's lines", p, q)
 			}
 			if wide := f32.Abs(s[1] - p[1]); f32.Abs(wide-0.5) > 0.01 {
-				t.Fatalf("a line %g m wide between the crossing's lines", wide)
+				t.Fatalf("a stripe %g m wide", wide)
 			}
 			stripes++
 		})
@@ -828,5 +839,172 @@ func TestAFloorLiesUnderWhatStandsOnTheGroundUnderItsLowestBand(t *testing.T) {
 	}
 	if far := floored(on, geom.NewAABB(at(100, 100), at(200, 200))); len(far) != 0 {
 		t.Errorf("a box nothing stands in is floored with %d triangles", len(far)/9)
+	}
+}
+
+// A window laid its roads 40 m past its core, while a triangle of its ground touching a square's
+// band ran further at a coarse level: over a road of the window beside it, which never cut it.
+func TestRoadsAreLaidAsFarAsTheTrianglesASquareKeepsReach(t *testing.T) {
+	core := geom.NewAABB(geom.NewVec(0, 0), geom.NewVec(256, 256))
+	squares := []geom.AABB{core}
+	s := lib.Mesh{Positions: []float32{
+		// touching the square's band at 270, running 90 m past it
+		100, 270, 0, 140, 350, 0, 60, 360, 0,
+		// past the band
+		300, 300, 0, 400, 300, 0, 350, 380, 0,
+		// within
+		10, 10, 0, 50, 10, 0, 30, 40, 0,
+	}}
+	want := geom.NewAABB(geom.NewVec(0, 0), geom.NewVec(256, 360))
+	if got := reachOf(s, core, squares); got != want {
+		t.Errorf("the squares' triangles reach %v, want %v", got, want)
+	}
+}
+
+func TestNoGroundOfASquaresMeshLiesOverACarriagewayOfTheSquareBesideIt(t *testing.T) {
+	// a road 70 m off the windows' border at 512, along it
+	more := `,
+{"type":"Feature","id":"way/8","properties":{"highway":"residential"},"geometry":` +
+		`{"type":"LineString","coordinates":[[230,150],[390,150]]}}
+]}`
+	_, dir := bakedBandsWith(t, "testdata/decks", false, func(name string, data []byte) []byte {
+		if name != "features.geojson" {
+			return data
+		}
+		end := bytes.LastIndex(data, []byte("]}"))
+		return append(bytes.TrimRight(data[:end], "\n"), more...)
+	})
+	level, err := mapfile.Load(os.DirFS(dir), "level.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	type tri [3][3]float32
+	for _, want := range []uint8{uint8(lod.L3), uint8(lod.L4)} {
+		var roads [][3]float32
+		var ground []tri
+		for i := range 9 {
+			g, err := level.GroundOf(0, i%3, i/3)
+			if err != nil || g == nil {
+				t.Fatalf("the tile %d, %d: %v, %v", i%3, i/3, g, err)
+			}
+			for k := range g.Meshes {
+				m := &g.Meshes[k]
+				if m.Finest > want || m.Coarsest < want {
+					continue
+				}
+				if err := g.Read(k); err != nil {
+					t.Fatal(err)
+				}
+				for at := 0; at+3 <= len(m.Indices); at += 3 {
+					var x tri
+					var kind uint8
+					var mid [3]float32
+					for c := range 3 {
+						v := g.Vertex(m, int(m.Indices[at+c]))
+						x[c], kind = [3]float32{v.At.X, v.At.Y, v.Height}, v.Kind
+						for d := range 3 {
+							mid[d] += x[c][d] / 3
+						}
+					}
+					in := mid[0] >= m.Square.TopLeft.X && mid[0] < m.Square.BottomRight.X &&
+						mid[1] >= m.Square.TopLeft.Y && mid[1] < m.Square.BottomRight.Y
+					switch {
+					case Kind(kind) == Carriageway && in:
+						roads = append(roads, mid)
+					case Kind(kind) == Ground:
+						ground = append(ground, x)
+					}
+				}
+			}
+		}
+		if len(roads) == 0 {
+			t.Fatalf("no carriageway at L%d", want)
+		}
+		under := 0
+		for _, r := range roads {
+			for _, g := range ground {
+				if h, ok := heightOver(g, r[0], r[1]); ok && h > r[2]+0.05 {
+					under++
+					break
+				}
+			}
+		}
+		if under > 0 {
+			t.Errorf("at L%d the ground lies over %d of the carriageways' %d triangles", want,
+				under, len(roads))
+		}
+	}
+}
+
+// heightOver is the height of a triangle over a place within it
+func heightOver(p [3][3]float32, x, y float32) (float32, bool) {
+	d := (p[1][1]-p[2][1])*(p[0][0]-p[2][0]) + (p[2][0]-p[1][0])*(p[0][1]-p[2][1])
+	if d == 0 {
+		return 0, false
+	}
+	a := ((p[1][1]-p[2][1])*(x-p[2][0]) + (p[2][0]-p[1][0])*(y-p[2][1])) / d
+	b := ((p[2][1]-p[0][1])*(x-p[2][0]) + (p[0][0]-p[2][0])*(y-p[2][1])) / d
+	if a < 0 || b < 0 || a+b > 1 {
+		return 0, false
+	}
+	return a*p[0][2] + b*p[1][2] + (1-a-b)*p[2][2], true
+}
+
+func TestAPaintedLinesEdgesTellTheirWaysOutAcrossItOnTheGroundAndOnADeck(t *testing.T) {
+	_, dir := bakedBandsWith(t, "testdata/decks", false, nil)
+	level, err := mapfile.Load(os.DirFS(dir), "level.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines, over := 0, 0
+	for i := range 9 {
+		g, err := level.GroundOf(0, i%3, i/3)
+		if err != nil || g == nil {
+			t.Fatalf("the tile %d, %d: %v, %v", i%3, i/3, g, err)
+		}
+		for k := range g.Meshes {
+			m := &g.Meshes[k]
+			if err := g.Read(k); err != nil {
+				t.Fatal(err)
+			}
+			for at := 0; at+3 <= len(m.Indices); at += 3 {
+				var vs [3]mapfile.GroundVertex
+				var mid geom.Vec
+				for c := range 3 {
+					vs[c] = g.Vertex(m, int(m.Indices[at+c]))
+					mid = mid.Add(mul(vs[c].At, 1.0/3))
+				}
+				if !vs[0].Line {
+					if vs[1].Line || vs[2].Line {
+						t.Fatalf("a triangle at %v a line's in part", mid)
+					}
+					continue
+				}
+				if m.Finest > uint8(lod.L3) || Kind(vs[0].Kind) != Crossing {
+					t.Fatalf("a line of the kind %d in a mesh from L%d", vs[0].Kind, m.Finest)
+				}
+				lines++
+				// 20 m up is the bridge's deck alone
+				if vs[0].Height > 20 {
+					over++
+				}
+				for _, v := range vs {
+					out := geom.NewVec(v.Up[0], v.Up[1])
+					if f32.Abs(v.Up[2]) > 0.02 || f32.Abs(f32.Hypot(out.X, out.Y)-1) > 0.02 {
+						t.Fatalf("a line's corner at %v tells the way out %v", v.At, v.Up)
+					}
+					// a corner stands a third of the line's width off its triangle's middle
+					// at the least, the way it tells
+					d := v.At.Sub(mid)
+					if across := d.X*out.X + d.Y*out.Y; across < paintWide/3-0.01 {
+						t.Fatalf("a line's corner at %v, %v off its triangle's middle, tells "+
+							"the way out %v", v.At, d, out)
+					}
+				}
+			}
+		}
+	}
+	if lines == 0 || over == 0 {
+		t.Fatalf("%d triangles of lines, %d of them on a deck", lines, over)
 	}
 }

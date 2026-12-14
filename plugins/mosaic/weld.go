@@ -50,12 +50,16 @@ func welded(s lib.Mesh, step float32) []corner {
 	}
 	ups := groundUps(s, at, heights, walls)
 	sides := stepSides(s, at, heights, walls)
+	told := len(s.Normals) == len(s.Positions)
 	out := make([]corner, n)
 	for v := range n {
 		out[v] = corner{at: at[v].vec(), height: level[v]}
-		if t := v / 3; walls[t] {
+		switch t := v / 3; {
+		case told && plane.Origin(s.Tags[t])&laidLine != 0:
+			out[v].up = [3]float32(s.Normals[3*v : 3*v+3])
+		case walls[t]:
 			out[v].up = sides[t]
-		} else {
+		default:
 			out[v].up = ups[v]
 		}
 	}

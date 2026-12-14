@@ -1,19 +1,18 @@
-// The ground of a level's meshes (board/mapfile's ground.bin), a vertex three words: its place
-// from the tile's corner U.MeshTile.xy in 1/128 m with its surface's kind, whose look is
-// image0's column of that kind (its colour, then its detail's tile, the tile's side and how much
-// what stands on it sways, then how much its still water shines, how much its running water
-// does and how fast it runs, then how wide that ripples and how slow it runs at the least:
-// mesh.Config.Kinds), and the shade it takes with whether it stands on the shore (meshShore),
-// its height in steps U.MeshTile.z over the mesh's base U.MeshTile.w and the way up off the
-// ground, at a corner of running water the way it runs where it leans as far as meshToldWay
+// The ground of a level's meshes (board/mapfile's ground.bin), a vertex three words: its place from
+// the tile's corner U.MeshTile.xy in 1/128 m with its surface's kind, whose look is image0's column
+// of that kind (its colour, then its detail's tile, the tile's side and how much what stands on it
+// sways, then how much its still water shines, how much its running water does and how fast it
+// runs, then how wide that ripples and how slow it runs at the least: mesh.Config.Kinds), and the
+// shade it takes with whether it stands on the shore (meshShore) and on a painted line's edge
+// (meshLine), its height in steps U.MeshTile.z over the mesh's base U.MeshTile.w and the way up off
+// the ground, at a corner of running water the way it runs where it leans as far as meshToldWay
 // says: normalize(w.x / 2, w.y / 2, 1), w its unit way downstream. A surface under the ground
 // (meshUnder) is lit as under a roof (meshUnderLight), none of the sun's light nor the clouds'
-// shadow reaching it. Drawn through
-// U.MeshViewProj as the relief's mesh is (camera.Transform, sunk by U.MeshBend·d² off
-// U.MeshEye), in the frame's light and air; the ground from afar (U.MeshSectors.w) only where
-// no sector is drawn of its own (meshDrawn). How deep the sea lies is the level's image3
-// (meshDepthAt), the vertices at zero. A surface whose kind's colour is clear, its alpha under a
-// half, is left out, what lies behind it showing.
+// shadow reaching it. Drawn through U.MeshViewProj as the relief's mesh is (camera.Transform, sunk
+// by U.MeshBend·d² off U.MeshEye), in the frame's light and air; the ground from afar
+// (U.MeshSectors.w) only where no sector is drawn of its own (meshDrawn). How deep the sea lies is
+// the level's image3 (meshDepthAt), the vertices at zero. A surface whose kind's colour is clear,
+// its alpha under a half, is left out, what lies behind it showing.
 
 struct Piece {
     @builtin(position) clip: vec4<f32>,
@@ -61,6 +60,12 @@ const meshBelow: u32 = 2048u;
 // render.Taking leaves free
 const meshShore: u32 = 16u;
 
+// the bit of a vertex's shade telling it stands on a painted line's edge (board/mapfile's
+// Line), its way up the way out across the line, and how far out the edge is drawn, shown
+// pixels: a line of any width is wider than a pixel's diagonal, lost between no pixels
+const meshLine: u32 = 64u;
+const meshLineOut: f32 = 0.36;
+
 // meshUpright is the way up n, but where it lies level, as a face between steps does, leaned up
 // by meshWallLean towards the sky, so a wall reads as stone in the light: shaded turned from the
 // sun, lit turned to it. A slope of the land, its z over meshWallFrom, stays as it is.
@@ -90,9 +95,9 @@ fn vs_main(@location(0) w: vec3<u32>) -> Piece {
     let b = f32(w.z >> 24u) / 255.0 * 2.0 - 1.0;
     let nx = (a + b) * 0.5;
     let ny = (a - b) * 0.5;
-    let n = vec3<f32>(nx, ny, max(1.0 - abs(nx) - abs(ny), 0.0));
+    var n = vec3<f32>(nx, ny, max(1.0 - abs(nx) - abs(ny), 0.0));
     let told = w.y >> 24u;
-    var t = told & ~(meshShore | meshUnder);
+    var t = told & ~(meshShore | meshUnder | meshLine);
     if t == 0u {
         t = takesRelief | takesBlocks | takesClouds | takesLamps;
     } else if (t & meshShines) != 0u {
@@ -102,10 +107,17 @@ fn vs_main(@location(0) w: vec3<u32>) -> Piece {
         t = (t & ~takesClouds) | meshBelow;
     }
     var s: Piece;
-    let from = p.xy - U.MeshEye.xy;
-    s.clip = U.MeshViewProj * vec4<f32>(p.xy, p.z - U.MeshBend * dot(from, from), 1.0);
+    var at = p;
+    var from = at.xy - U.MeshEye.xy;
+    s.clip = U.MeshViewProj * vec4<f32>(at.xy, at.z - U.MeshBend * dot(from, from), 1.0);
     s.seen = s.clip.w * U.MeshPixel;
-    s.world = p;
+    if (told & meshLine) != 0u {
+        at = vec3<f32>(p.xy + normalize(n).xy * meshLineOut * s.seen, p.z);
+        from = at.xy - U.MeshEye.xy;
+        s.clip = U.MeshViewProj * vec4<f32>(at.xy, at.z - U.MeshBend * dot(from, from), 1.0);
+        n = vec3<f32>(0.0, 0.0, 1.0);
+    }
+    s.world = at;
     s.normal = normalize(n + vec3<f32>(0.0, 0.0, 1e-6));
     let kind = vec2<f32>(f32(w.x >> 24u), 0.0);
     let colour = textureLoad(image0, vec2<i32>(D.rect0.xy + kind), 0);
