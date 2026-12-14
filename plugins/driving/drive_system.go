@@ -38,6 +38,10 @@ const driveTurn = math.Pi / 45
 // world units past the entity's edge
 const driveMargin = 2.0
 
+// how far out the way it heads, in halves of its box, a unit under gravity is stopped by a
+// floor over its step
+const driveEdge = 1.1
+
 func (s *driveSystem) Init(si *goke.SysInit) {
 	s.build(si)
 	s.drivenID = si.RegComp[steering.Driven]()
@@ -267,7 +271,11 @@ func (s *driveSystem) open(w walker, heading geom.Vec) (cell.ID, bool) {
 		return ahead, false
 	case w.falls && w.z != nil && s.surfaces != nil:
 		if sf := s.surfaces(); sf != nil {
-			floor, _ := sf.Surface(point, w.domain, w.z.Altitude, w.z.Reach())
+			// a wall is a floor over its step where its edge comes next: asked as far off as
+			// the cell ahead is, a slope or a flight of steps would be one
+			edge := (reach - driveMargin) * driveEdge
+			near := geom.NewVec(centre.X+heading.X*edge, centre.Y+heading.Y*edge)
+			floor, _ := sf.Surface(near, w.domain, w.z.Altitude, w.z.Reach())
 			if floor > w.z.Altitude+w.z.Reach() {
 				return ahead, false
 			}

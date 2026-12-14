@@ -132,6 +132,15 @@
   the way out across the line.
 
 **Fixed**
+- `mosaic`: a flight of steps took each tread's height from a ramp following the ground, so its
+  risers stood 8 cm high where the slope was gentle and 19 cm where it was steep; a flight is
+  laid straight between a level landing at each end that meets something, bent only where the
+  ground parts from it by more than a metre, and every riser of it is as high as every other,
+  16 cm where its slope lets with treads no shallower than 32 cm. Levels baked before are
+  baked anew (`site.Rules` 18).
+- `driving`: a unit under gravity walked by hand was stopped on any slope or flight of steps
+  climbing more than its step in the two metres past its edge, and went up only by jumping; a
+  floor over its step stops it where its edge comes next.
 - `bridges`: a house on a level's map lost its room as soon as a road was built or razed
   beside it, the room's standing floor taken for a deck no bridge owns as the board was told
   anew; no room's floor is a deck.
