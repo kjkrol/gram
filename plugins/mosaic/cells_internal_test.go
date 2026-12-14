@@ -247,6 +247,8 @@ func TestABuildingIsAWalledCellOnLevelGroundMetAcrossItsDoorAlone(t *testing.T) 
 	{"type": "Feature", "id": "shed", "properties": {"building": "shed"},
 		"geometry": {"type": "Polygon", "coordinates":
 			[[[140, 270], [146, 270], [146, 276], [140, 276], [140, 270]]]}},
+	{"type": "Feature", "id": "spur", "properties": {"highway": "residential"},
+		"geometry": {"type": "LineString", "coordinates": [[300, 296], [300, 440]]}},
 	`
 	_, dir := bakedBandsWith(t, "testdata/decks", false, func(name string, data []byte) []byte {
 		if name != "features.geojson" {
@@ -280,6 +282,23 @@ func TestABuildingIsAWalledCellOnLevelGroundMetAcrossItsDoorAlone(t *testing.T) 
 	cells, err := NewRegrounding(Baking{}).Cells(built, built.Roads)
 	if err != nil {
 		t.Fatal(err)
+	}
+	// the spur's junction's cells are numbered before the buildings', the beds' after them
+	side, _ := m.level.Tiled()
+	kept, err := cellsRead(m.level, side)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cells) != len(kept) {
+		t.Fatalf("%d cells laid anew over the level's own roads, the level keeps %d",
+			len(cells), len(kept))
+	}
+	// as printed: a cell of no neighbour keeps none either way
+	for i := range cells {
+		if fmt.Sprintf("%+v", cells[i]) != fmt.Sprintf("%+v", *kept[i]) {
+			t.Fatalf("over the level's own roads the cell %d differs from the level's",
+				kept[i].ID)
+		}
 	}
 	byID := map[uint32]*mapfile.Cell{}
 	var house, shed *mapfile.Cell

@@ -74,11 +74,13 @@ const (
 	paintEdged float32 = 5.5
 )
 
-// paintLines paints the lines on a bed's lanes, each piece of one handed to band: one unbroken
-// along the middle of an even number of lanes, a dashed one between two others, and one
-// unbroken inside either edge of a carriageway wide enough; a track has none. A crossing has
-// its stripes across the carriageway in their place.
-func paintLines(b *site.Bed, band func(k Kind, a, b, c, d corner3)) {
+// paintLines paints the lines on a bed's lanes, each piece of one handed to line with the ways
+// across it at its start and its end: one unbroken along the middle of an even number of
+// lanes, a dashed one between two others, and one unbroken inside either edge of a carriageway
+// wide enough; a track has none. A crossing has its stripes across the carriageway in their
+// place, each handed to band.
+func paintLines(b *site.Bed, line func(a, b, c, d corner3, x, y geom.Vec),
+	band func(k Kind, a, b, c, d corner3)) {
 	c0, c1 := b.Carriageway()
 	if c0 < 0 || len(b.Sections) < 2 {
 		return
@@ -103,7 +105,7 @@ func paintLines(b *site.Bed, band func(k Kind, a, b, c, d corner3)) {
 		}
 	}
 	// a line along the edge j of the bands, so far in from it, dashed or not
-	line := func(j int, in float32, dashed bool) {
+	lined := func(j int, in float32, dashed bool) {
 		at := func(i int, t float32) (geom.Vec, geom.Vec, float32) {
 			a, c := &b.Sections[i-1], &b.Sections[i]
 			p := a.At[j].Add(mul(across[i-1], in))
@@ -114,9 +116,9 @@ func paintLines(b *site.Bed, band func(k Kind, a, b, c, d corner3)) {
 		piece := func(i int, t0, t1 float32) {
 			p, x, hp := at(i, t0)
 			q, y, hq := at(i, t1)
-			band(Crossing, cornerAt(p.Sub(mul(x, paintWide/2)), hp),
+			line(cornerAt(p.Sub(mul(x, paintWide/2)), hp),
 				cornerAt(q.Sub(mul(y, paintWide/2)), hq), cornerAt(q.Add(mul(y, paintWide/2)), hq),
-				cornerAt(p.Add(mul(x, paintWide/2)), hp))
+				cornerAt(p.Add(mul(x, paintWide/2)), hp), x, y)
 		}
 		for i := 1; i < n; i++ {
 			s0, s1 := along[i-1], along[i]
@@ -136,11 +138,11 @@ func paintLines(b *site.Bed, band func(k Kind, a, b, c, d corner3)) {
 		}
 	}
 	for j := c0 + 1; j <= c1; j++ {
-		line(j, 0, lanes%2 != 0 || j != c0+lanes/2)
+		lined(j, 0, lanes%2 != 0 || j != c0+lanes/2)
 	}
 	if wide >= paintEdged {
-		line(c0, paintIn, false)
-		line(c1+1, -paintIn, false)
+		lined(c0, paintIn, false)
+		lined(c1+1, -paintIn, false)
 	}
 	for _, z := range b.Zebras {
 		stripes := b.Stripes(z)
@@ -429,7 +431,7 @@ func (m *onMesh) bed(b *site.Bed, under func(geom.Vec) (float32, bool)) {
 		m.treads(b, steps)
 	}
 	if m.lined && b.Junction < 0 {
-		paintLines(b, m.band)
+		paintLines(b, m.line, m.band)
 	}
 	for e, i := range [2]int{0, n - 1} {
 		if !b.Capped[e] && !b.Faced[e] {
@@ -860,13 +862,14 @@ func (m *onMesh) plaza(p *site.Plaza, under func(geom.Vec) (float32, bool)) {
 			if l == 0 {
 				continue
 			}
-			side := mul(geom.NewVec(-d.Y, d.X), paintWide/2/l)
+			across := mul(geom.NewVec(-d.Y, d.X), 1/l)
+			side := mul(across, paintWide/2)
 			at := site.BayPieces(line)
 			for q := 1; q < len(at); q++ {
 				a, c := at[q-1], at[q]
 				ha, hc := p.Height(a)+paintOver, p.Height(c)+paintOver
-				m.band(Crossing, cornerAt(a.Sub(side), ha), cornerAt(c.Sub(side), hc),
-					cornerAt(c.Add(side), hc), cornerAt(a.Add(side), ha))
+				m.line(cornerAt(a.Sub(side), ha), cornerAt(c.Sub(side), hc),
+					cornerAt(c.Add(side), hc), cornerAt(a.Add(side), ha), across, across)
 			}
 		}
 	}
@@ -993,10 +996,13 @@ func (k *baking) onGround(s lib.Mesh, kinds []Kind, core geom.AABB,
 		s.Normals = append(s.Normals, 0, 0, 1)
 	}
 	s.Tags = slices.Clip(s.Tags)
-	for _, kind := range add.kinds {
+	for i, kind := range add.kinds {
 		tag := uint64(laidOn) | uint64(kind)
 		if kind == Roadside && lv[0] >= lod.L4 {
 			tag |= uint64(laidFar)
+		}
+		if add.lines[i] {
+			tag |= uint64(laidLine)
 		}
 		s.Tags = append(s.Tags, tag)
 	}
@@ -1127,6 +1133,7 @@ func (m *onMesh) yield(by []laidBy) {
 		out.pos = append(out.pos, m.pos[9*t:9*t+9]...)
 		out.up = append(out.up, m.up[9*t:9*t+9]...)
 		out.kinds, out.under = append(out.kinds, m.kinds[t]), append(out.under, m.under[t])
+		out.lines = append(out.lines, m.lines[t])
 	}
 	var seen []int32
 	cut, done := false, 0
@@ -1186,6 +1193,7 @@ func (m *onMesh) yield(by []laidBy) {
 						out.up = append(out.up, v[3], v[4], v[5])
 					}
 					out.kinds, out.under = append(out.kinds, kind), append(out.under, m.under[t])
+					out.lines = append(out.lines, false)
 				}
 			}
 		}
@@ -1197,6 +1205,7 @@ func (m *onMesh) yield(by []laidBy) {
 		keep(t)
 	}
 	m.pos, m.up, m.kinds, m.under = out.pos, out.up, out.kinds, out.under
+	m.lines = out.lines
 }
 
 // yieldThin is how wide, metres, what is left of a bank or a verge cut is at the least: a

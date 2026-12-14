@@ -46,6 +46,10 @@ const laidOff plane.Origin = 1 << 61
 // ground, where neither the sun nor a cloud reaches
 const laidUnder plane.Origin = 1 << 58
 
+// laidLine marks the tag of a triangle of a painted line, beside laidOn or laidOff: its
+// corners' ways up are their ways out across the line, kept as told
+const laidLine plane.Origin = 1 << 57
+
 // offOf is what of a network lies off the ground, which the tests of a level as it lies with
 // none hold to nil
 var offOf = site.OffGround
@@ -195,6 +199,9 @@ func (k *baking) offGround(s lib.Mesh, kinds []Kind, core geom.AABB,
 		tag := uint64(laidOff) | uint64(kind)
 		if add.under[i] {
 			tag |= uint64(laidUnder)
+		}
+		if add.lines[i] {
+			tag |= uint64(laidLine)
 		}
 		s.Tags = append(s.Tags, tag)
 	}
@@ -570,7 +577,9 @@ type offMesh struct {
 	pos, up []float32
 	kinds   []Kind
 	under   []bool
-	sunk    bool
+	// whether a triangle is a painted line's, its corners' ways up their ways out across it
+	lines []bool
+	sunk  bool
 	// whether a deck's verges are drawn as its edges of stone, and whether the roads' lines
 	// are painted on their lanes: at the scales a line is seen at
 	bridged bool
@@ -597,6 +606,23 @@ func (m *offMesh) tri(k Kind, n *[3]float32, cs ...corner3) {
 	}
 	m.kinds = append(m.kinds, k)
 	m.under = append(m.under, m.sunk)
+	m.lines = append(m.lines, false)
+}
+
+// line adds a painted line's piece, a and b along its left edge, c and d back along its right,
+// x the way across it at a and d, y at b and c: each corner's way up its way out across
+func (m *offMesh) line(a, b, c, d corner3, x, y geom.Vec) {
+	cs := [4]corner3{a, b, c, d}
+	out := [4]geom.Vec{mul(x, -1), mul(y, -1), y, x}
+	for _, tri := range [2][3]int{{0, 1, 2}, {0, 2, 3}} {
+		for _, i := range tri {
+			m.pos = append(m.pos, cs[i][:]...)
+			m.up = append(m.up, out[i].X, out[i].Y, 0)
+		}
+		m.kinds = append(m.kinds, Crossing)
+		m.under = append(m.under, m.sunk)
+		m.lines = append(m.lines, true)
+	}
 }
 
 // quad adds the four corners' two triangles, a b c d round it
@@ -774,7 +800,7 @@ func (m *offMesh) bands(d *site.Deck, edged bool) {
 			bed.Sections = append(bed.Sections, site.Section{At: places[i],
 				Height: d.Height(s, 0)})
 		}
-		paintLines(&bed, func(k Kind, a, b, c, e corner3) { m.quad(k, nil, a, b, c, e) })
+		paintLines(&bed, m.line, func(k Kind, a, b, c, e corner3) { m.quad(k, nil, a, b, c, e) })
 	}
 }
 

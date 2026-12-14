@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/kjkrol/aabbworld/geom"
+	"github.com/kjkrol/gram/internal/f32"
 	"github.com/kjkrol/gram/plugins/board/mapfile"
 )
 
@@ -121,5 +122,114 @@ func TestTheGroundOfSquaresBakedAnewIsTheLevelsOverItsOwnRoadsAndTheWholesOverMo
 	}
 	if r.stood != 4 {
 		t.Errorf("the windows laid %d times, want the four the area reaches once each", r.stood)
+	}
+}
+
+// TestTheLinesFromAfarToldAnewAreTheLevelsOverItsOwnRoadsAndFollowThoseBuiltAndRazed bakes
+// testdata/decks with its roads laid as bands: the lines of its overview's tiles told anew in
+// memory over its own roads are those the bake kept; over a road more they keep its line, over
+// the roads without its residential one none along it.
+func TestTheLinesFromAfarToldAnewAreTheLevelsOverItsOwnRoadsAndFollowThoseBuiltAndRazed(
+	t *testing.T) {
+	_, dir := bakedBands(t, false)
+	m, err := Load(os.DirFS(dir), "level.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	features, err := m.Features()
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := NewRegrounding(Baking{})
+	world := geom.NewAABB(geom.NewVec(0, 0), geom.NewVec(decksSide, decksSide))
+	lines := func(features []mapfile.Feature, area geom.AABB) map[[2]int][]mapfile.LinePiece {
+		t.Helper()
+		told, err := m.Retold(features)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out, err := r.Lines(told, told.Roads, area)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	// along reports whether a piece of the lines runs along the way from a to b
+	along := func(lines map[[2]int][]mapfile.LinePiece, a, b geom.Vec) bool {
+		mid := geom.NewVec((a.X+b.X)/2, (a.Y+b.Y)/2)
+		for _, tile := range lines {
+			for _, p := range tile {
+				if segDist(mid, p.From, p.To) < 0.5 && segDist(p.From, a, b) < lineStray+0.5 &&
+					segDist(p.To, a, b) < lineStray+0.5 {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	own := lines(features, world)
+	if len(own) == 0 {
+		t.Fatal("no tile of the overview told anew")
+	}
+	pieces := 0
+	for at, told := range own {
+		kept, err := m.level.LinesOf(mapfile.Overview, at[0], at[1])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(told) != len(kept) {
+			t.Fatalf("the tile %v told anew in %d pieces, the level keeps %d", at, len(told),
+				len(kept))
+		}
+		pieces += len(told)
+		for i, p := range told {
+			k := kept[i]
+			near := func(a, b float32) bool { return f32.Abs(a-b) <= 0.05 }
+			if !near(p.From.X, k.From.X) || !near(p.From.Y, k.From.Y) || !near(p.To.X, k.To.X) ||
+				!near(p.To.Y, k.To.Y) || !near(p.Heights[0], k.Heights[0]) ||
+				!near(p.Heights[1], k.Heights[1]) || !near(p.Half, k.Half) || p.Rank != k.Rank ||
+				p.Water != k.Water || p.Under != k.Under || p.Kind != k.Kind ||
+				!near(p.Along, k.Along) {
+				t.Errorf("the tile %v's piece %d told anew %+v, the level keeps %+v", at, i, p, k)
+			}
+		}
+	}
+	if pieces == 0 {
+		t.Fatal("the level keeps no lines")
+	}
+	from, to := geom.NewVec(40, 100), geom.NewVec(150, 170)
+	if along(own, from, to) {
+		t.Fatal("a line along the road to build before it is built")
+	}
+	area := geom.NewAABB(from, to)
+	built := lines(append(slices.Clone(features), mapfile.Feature{
+		Tags:  map[string]string{"highway": "residential"},
+		Shape: mapfile.Line,
+		Path:  []geom.Vec{from, to},
+	}), area)
+	if !along(built, from, to) {
+		t.Error("no line along the road built")
+	}
+	if len(built) >= len(own) && len(own) > 1 {
+		t.Errorf("%d tiles told anew of an area in one, of %d", len(built), len(own))
+	}
+	var fewer []mapfile.Feature
+	var razed []geom.Vec
+	for _, f := range features {
+		if f.Tags["highway"] == "residential" && razed == nil {
+			razed = f.Path
+			continue
+		}
+		fewer = append(fewer, f)
+	}
+	if razed == nil {
+		t.Fatal("the level has no residential road")
+	}
+	a, b := razed[0], razed[1]
+	if !along(own, a, b) {
+		t.Fatalf("no line along the level's road from %v to %v", a, b)
+	}
+	if along(lines(fewer, world), a, b) {
+		t.Error("a line along the road razed")
 	}
 }
