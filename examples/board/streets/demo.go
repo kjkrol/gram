@@ -154,6 +154,7 @@ func main() {
 
 func (a *arena) makePlugins(w *world.Plugin) {
 	a.world = w
+	a.fresh = false
 	dir, err := levelDir()
 	if err != nil {
 		panic(err)
