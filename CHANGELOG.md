@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.31.0 — 2026-12-15
 
 **Added**
 - **A feature on the ladder** (`lod`, `world`): what a plugin would hide or fade with distance

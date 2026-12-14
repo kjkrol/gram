@@ -52,7 +52,8 @@ What is left to do. Take an item out when it lands.
   a climb or a swim; a unit under gravity does them only by hand.
 - **Bridges that turn** — a bridge runs straight; a knee (two links not opposite) is refused by
   the board's rules and not made by `gramap`.
-- **Bridges and roads taken down** — a player builds both and takes neither down.
+- **Bridges taken down** — a bridge laid with the bridges' own tool is never taken down;
+  the roads' tool razes one it laid over a level of bands.
 - **The road planner's reach** — `roads/site.Route` prices a step by the slope left after the
   permitted levelling and knows no turn cost, so down a slope it lays a staircase of bends,
   which the levelling must flatten into one chain; a bend or a diagonal step is judged a cell or
@@ -284,7 +285,7 @@ What is left to do. Take an item out when it lands.
 - **The mosaic, what is left** — the ground of a mapped grid (`grid.Mapped`, the topography's
   meshes) is drawn in the frame's light and air, grained and lit in bands as the kinds' styles
   say, and nothing more: its baked shade and its height image for the other plugins' shaders;
-  the level's other features on the mosaic (other areas, buildings, what stands); the walkable
+  the level's other features on the mosaic (other areas, what stands); the walkable
   cells round the junctions' corners, across the mouths of the roads with no pavement and to the
   crossings meeting nothing on a side; the close scale's own detail. Then on the third grid:
   roads laid and removed with the tool, HPA* without a rectangle, a step through a portal,
