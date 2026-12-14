@@ -12,7 +12,7 @@ import (
 
 // Rules is the version of the rules a board is laid by: a change that moves a point of a board
 // is a new version, and a board kept in a level's tiles by other rules is refused.
-const Rules = 16
+const Rules = 17
 
 // Kind is what a cell of the board is, or what a point laid for the picture alone shows.
 type Kind uint8
@@ -24,7 +24,7 @@ type Kind uint8
 // footway, a pavement the map draws as a line of its own, the green strip between it and a
 // carriageway beside it, and a track's way; a crossing, its stretch's carriageway shared by
 // traffic and pedestrians with the land between roads it goes on through, a flight of steps
-// and a car park.
+// and a car park; and a building's floor, walled round.
 const (
 	Lane Kind = iota
 	Pavement
@@ -43,13 +43,14 @@ const (
 	Crossing
 	Steps
 	CarPark
+	Building
 	Kinds
 )
 
 func (k Kind) String() string {
 	return [...]string{"lane", "pavement", "verge", "middle", "sector", "island", "bank",
 		"separator", "islet", "square", "pedestrian street", "footway", "green strip",
-		"track", "crossing", "steps", "car park"}[k]
+		"track", "crossing", "steps", "car park", "building"}[k]
 }
 
 // Cell is what a group of the board's points is: its kind and whose it is, -1 where none.

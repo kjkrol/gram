@@ -12,6 +12,7 @@ import (
 	"github.com/kjkrol/gram/plugins/board"
 	"github.com/kjkrol/gram/plugins/board/cell"
 	"github.com/kjkrol/gram/plugins/board/grid"
+	"github.com/kjkrol/gram/plugins/board/mapfile"
 	"github.com/kjkrol/gram/plugins/interiors"
 	"github.com/kjkrol/gram/plugins/light"
 	"github.com/kjkrol/gram/plugins/vision"
@@ -61,8 +62,12 @@ func (t *Types) roomsOf(name string, spec Spec) {
 	if door.Height <= 0 || door.Height > spec.Storey {
 		door.Height = spec.Storey
 	}
-	pieces := board.NewEntities(brd, board.Shape{Size: span, Height: spec.Storey},
-		func(r roomRow) cell.ID { return r.At })
+	shape := board.Shape{Size: span, Height: spec.Storey}
+	if _, mapped := grid.MappedOf(brd.Read(0).Board().Grid); mapped {
+		// unseen, standing for a room as wide as its cell: as small as the world lets
+		shape.Size = max(float32(w.Res.Config.Entities.MinSize), 1)
+	}
+	pieces := board.NewEntities(brd, shape, func(r roomRow) cell.ID { return r.At })
 	pieces.Define(roomName(name),
 		comp.Load(func(r roomRow) cell.Floor { return spec.roomFloor(r, door) }),
 		comp.Const(light.Shadow{Cast: light.NoShadow}),
@@ -181,12 +186,52 @@ func (s Spec) doorTall() float32 {
 	return s.Storey
 }
 
+// houseOn is where the building of the kind spec on row stands its room on a board of a map's
+// own cells, or why it may not: on the walled cell the map keeps under it, its door the stretch
+// that cell shares with the one before it, its floor mapfile.FloorOver over the cell
+func (p *Plugin) houseOn(m grid.Mapped, spec Spec, row Row) (house, error) {
+	var h house
+	if spec.Door.Width <= 0 {
+		return h, fmt.Errorf("its kind has no door (Spec.Door)")
+	}
+	b := spec.of(row)
+	h.spec, h.at = spec, b
+	c, ok := m.CellAt(b.mid)
+	if !ok || !m.Walled(c) {
+		return h, fmt.Errorf("a building with a door stands on a walled cell of the map's, " +
+			"none under it")
+	}
+	at := geom.NewVec(row.Door[0], row.Door[1])
+	best := f32.Inf(1)
+	for way := range m.Degree(c) {
+		a, z := m.Portal(c, way)
+		mid := geom.NewVec((a.X+z.X)/2, (a.Y+z.Y)/2)
+		if d := f32.Hypot(mid.X-at.X, mid.Y-at.Y); d < best {
+			best, h.way, h.doorAt = d, way, mid
+			l := f32.Hypot(z.X-a.X, z.Y-a.Y)
+			h.out = geom.NewVec((z.Y-a.Y)/l, (a.X-z.X)/l)
+		}
+	}
+	if best > spec.Door.Width {
+		return h, fmt.Errorf("its door at %v is none of its cell's", at)
+	}
+	if away := h.doorAt.Sub(b.mid); away.X*h.out.X+away.Y*h.out.Y < 0 {
+		h.out = geom.NewVec(-h.out.X, -h.out.Y)
+	}
+	h.cells, h.door = []cell.ID{c}, c
+	h.floor = m.HeightOf(c) + mapfile.FloorOver
+	return h, nil
+}
+
 // houseOf is where the building of the kind spec on row stands its room on the ground ground
 // gives, or why it may not: square to the board's square grid on whole cells, its door in the
-// middle of one of its outer edges
+// middle of one of its outer edges; on a board of a map's own cells, as houseOn has it
 func (p *Plugin) houseOf(spec Spec, row Row, ground func(geom.Vec) float32) (house, error) {
 	var h house
 	brd := p.board.Read(0).Board()
+	if m, ok := grid.MappedOf(brd.Grid); ok {
+		return p.houseOn(m, spec, row)
+	}
 	shape, ok := grid.ShapeOf(brd.Grid)
 	g, lattice := brd.Lattice()
 	switch {
@@ -348,7 +393,11 @@ func scaled(v geom.Vec, k float32) geom.Vec { return geom.NewVec(v.X*k, v.Y*k) }
 // corners', into its other cells along the grid and out by its door
 func (p *Plugin) lay(name string, h house, ground func(geom.Vec) float32) {
 	brd := p.board.Read(0).Board()
-	g, ok := brd.Lattice() // a house stands on a square grid alone (houseOf)
+	if _, mapped := grid.MappedOf(brd.Grid); mapped {
+		p.layOn(name, h, ground)
+		return
+	}
+	g, ok := brd.Lattice() // a house stands on a square grid, or on a map's cell (houseOf)
 	if !ok {
 		return
 	}
@@ -393,4 +442,30 @@ func (p *Plugin) lay(name string, h house, ground func(geom.Vec) float32) {
 		Way:   uint8(h.way),
 	}))
 	p.worldPlugin.Write().SeedWhole(kind.EntryOf(houseName(name), whole), pieces...)
+}
+
+// layOn seeds the room h of the building of the kind name on the map's walled cell under it: a
+// floor over the cell's whole, out by its door
+func (p *Plugin) layOn(name string, h house, ground func(geom.Vec) float32) {
+	var links cell.Links
+	if !h.spec.Shut {
+		links = 1 << h.way
+	}
+	hx, hy := h.at.reach()
+	whole := houseRow{
+		At:      geom.NewVec(h.at.mid.X-hx, h.at.mid.Y-hy),
+		Size:    geom.NewVec(2*hx, 2*hy),
+		Floor:   h.floor,
+		Shelter: openings(h.spec, h.at, h, ground, p.blind(h.at)),
+	}
+	p.worldPlugin.Write().SeedWhole(kind.EntryOf(houseName(name), whole),
+		kind.EntryOf(roomName(name),
+			roomRow{At: h.door, Links: links, Height: mapfile.FloorOver}),
+		kind.EntryOf(doorName(name), doorRow{
+			At:    h.doorAt,
+			Out:   h.out,
+			Floor: h.floor,
+			Cell:  h.door,
+			Way:   uint8(h.way),
+		}))
 }

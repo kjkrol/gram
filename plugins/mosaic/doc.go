@@ -85,6 +85,12 @@
 // floor, its banks ending on a face either side of the portal. The lanes are lined where a line is
 // seen, at the close and standard scales, in the crossings' paint.
 //
+// A building of such a level's map, an area tagged building with its door a point tagged
+// entrance on its outline, is baked as a cell of its own too, walled ([site.Building]): the
+// ground under its outline is laid level, as high as the ground before its door, and its cell
+// meets one cell alone, across its door's sill, the road's or the footway's lying there, else
+// the ground's; without a door it meets none.
+//
 // A level baked before is baked anew an area at a time ([BakeArea]) where the rules have moved
 // its heights and nothing else: the board of the windows the area reaches is laid again with
 // the board round them, and their tiles are told its heights, the ground's meshes and their

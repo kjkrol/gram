@@ -25,6 +25,7 @@ const (
 	CrossingCell   = "crossing"
 	StepsCell      = "steps"
 	CarParkCell    = "car park"
+	BuildingCell   = "building"
 	GroundCell     = "ground"
 	SeaCell        = "sea"
 )

@@ -155,7 +155,8 @@ func (c *cage) index(cellAt func(geom.Vec) (cell.ID, bool), span float32, i int3
 	ux, uy := f32.Abs(p.dir.X), f32.Abs(p.dir.Y)
 	hx := ux*p.half.X + uy*p.half.Y
 	hy := uy*p.half.X + ux*p.half.Y
-	step := span / 2
+	// a part smaller than a cell, on a map's own cells, is found by its own measure
+	step := min(span/2, max(min(p.half.X, p.half.Y), 0.5))
 	var seen []cell.ID
 	for x := -hx; ; x += step {
 		x = min(x, hx)

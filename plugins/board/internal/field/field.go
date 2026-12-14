@@ -32,6 +32,8 @@ type Field struct {
 	altitude func(c cell.ID) float32
 	veils    *[]veil // by ordinal, the board's: kept by Veil and Veils as the cells change
 	boxes    []geom.AABB
+	ring     []geom.Vec
+	gaps     [][2]float32
 	decks    []terrain.Deck
 	seen     []storey
 	// a map's own cells, walled along their storeys alone, and what is found of them by
@@ -269,7 +271,14 @@ func (f *Field) Solid(
 func (f *Field) Walls(layers world.Layers, band collision.Band, box geom.AABB,
 	visit func(collide.FieldWall) bool) {
 	if f.mapped != nil {
-		f.storeyWalls(layers, band, box, visit)
+		on := true
+		f.storeyWalls(layers, band, box, func(w collide.FieldWall) bool {
+			on = visit(w)
+			return on
+		})
+		if on {
+			f.walledCells(band, box, visit)
+		}
 		return
 	}
 	if !f.cells.Banded() && !f.cells.Rooms() {

@@ -224,7 +224,7 @@ func TestATilesCellsAreReadAsTheyWereKept(t *testing.T) {
 				{ID: 9, Portal: [2]geom.Vec{geom.NewVec(160, 40), geom.NewVec(160, 60)},
 					Width: 20, Feet: [2]float32{68.01, 68.01}},
 			}},
-		{ID: 7, Kind: 18, Stretch: -1, Strip: -1, Junction: -1, Piece: -1,
+		{ID: 7, Kind: 18, Stretch: -1, Strip: -1, Junction: -1, Piece: -1, Walled: true,
 			Anchor: geom.NewVec(95, 61), Middle: geom.NewVec(110, 75), Height: 3.37,
 			Box: geom.NewAABB(geom.NewVec(90, 60), geom.NewVec(160, 120)),
 			Rings: [][]mapfile.Corner{
@@ -264,14 +264,14 @@ func TestATilesCellsAreReadAsTheyWereKept(t *testing.T) {
 			t.Errorf("the byte %d changed, the cells read as kept", at)
 		}
 	}
-	// the format before kept one portal a side, no width, middle or line
+	// the format before told no cell walled
 	old := append([]byte(nil), raw...)
-	binary.LittleEndian.PutUint32(old[4:], 2)
+	binary.LittleEndian.PutUint32(old[4:], 3)
 	if err := os.WriteFile(file, old, 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := l.CellsOf(0, 0, rules); err == nil ||
-		!strings.Contains(err.Error(), "cells of format 2, where this reader reads 3") {
-		t.Errorf("cells of the format 2 read: %v", err)
+		!strings.Contains(err.Error(), "cells of format 3, where this reader reads 4") {
+		t.Errorf("cells of the format 3 read: %v", err)
 	}
 }

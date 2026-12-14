@@ -14,7 +14,10 @@
 // at a place through squares that are an index alone, and the storeys the level keeps of it
 // under the roads off the ground (Mapped.Storeys): found over a place by their ways
 // (StoreysOn), stepped between neighbours as their nodes lead (StoreyLeg, from the ground at
-// the head StoreyHead tells) and walked along their ways (StoreyInto, StoreyThrough).
+// the head StoreyHead tells) and walked along their ways (StoreyInto, StoreyThrough). A cell of
+// it may be walled, a building's (Mapped.Walled): entered across the stretches it shares with
+// its neighbours alone, squarely by their middles, and a walk across a cell under it goes
+// round its corners, a metre off its walls.
 //
 // Nothing outside a grid spells its neighbours out: [Way] and [Link] name the neighbour one cell
 // is of another, [Nearest] the one a vector points to; on a lattice [Direction] names the

@@ -39,6 +39,9 @@ type Cell struct {
 	Way []geom.Vec
 	// Neighbours are the cells sharing an edge with it.
 	Neighbours []Neighbour
+	// Walled says the cell is walled round, a building's: entered by its neighbours alone and
+	// walked round by whoever crosses a cell it lies over.
+	Walled bool
 }
 
 // Corner is a corner of a cell's outline and the ground's height there on the cell's side.
@@ -63,7 +66,7 @@ type Neighbour struct {
 
 const (
 	cellsFile   = "cells.bin"
-	cellsFormat = 3
+	cellsFormat = 4
 	// a length the file keeps in whole centimetres
 	centimetre = 0.01
 )
@@ -118,6 +121,12 @@ func encodeCells(rules uint32, cells []Cell) ([]byte, error) {
 		func(c *Cell) uint32 { return uint32(len(c.Rings)) },
 		func(c *Cell) uint32 { return uint32(len(c.Neighbours)) },
 		func(c *Cell) uint32 { return uint32(len(c.Way)) },
+		func(c *Cell) uint32 {
+			if c.Walled {
+				return 1
+			}
+			return 0
+		},
 	} {
 		each(len(cells), func(i int) uint32 { return get(&cells[i]) })
 	}
@@ -186,7 +195,7 @@ func decodeCells(raw []byte) (rules uint32, cells []Cell, err error) {
 	n, rings, corners, near := int(counts[0]), int(counts[1]), int(counts[2]), int(counts[3])
 	ways := int(counts[4])
 	// deflate packs at most 1032 to 1: a body counting more than its stream holds is damaged
-	if 69*n+4*rings+12*corners+36*near+8*ways > 1032*len(raw) {
+	if 73*n+4*rings+12*corners+36*near+8*ways > 1032*len(raw) {
 		return 0, nil, errors.New("cells of more than their file holds")
 	}
 	cells = make([]Cell, n)
@@ -209,6 +218,7 @@ func decodeCells(raw []byte) (rules uint32, cells []Cell, err error) {
 		func(c *Cell, v uint32) { c.Rings = make([][]Corner, min(int(v), rings+1)) },
 		func(c *Cell, v uint32) { c.Neighbours = make([]Neighbour, min(int(v), near+1)) },
 		func(c *Cell, v uint32) { c.Way = make([]geom.Vec, min(int(v), ways+1)) },
+		func(c *Cell, v uint32) { c.Walled = v != 0 },
 	} {
 		for i, v := range r.column(n) {
 			set(&cells[i], v)
