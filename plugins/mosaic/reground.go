@@ -9,6 +9,7 @@ import (
 	"sync"
 
 	"github.com/kjkrol/aabbworld/geom"
+	"github.com/kjkrol/gram/internal/f32"
 	"github.com/kjkrol/gram/plugins/board/mapfile"
 	"github.com/kjkrol/gram/plugins/mosaic/site"
 	roads "github.com/kjkrol/gram/plugins/roads/site"
@@ -114,6 +115,56 @@ func (r *Regrounding) Reground(m Map, n *roads.Network, areas ...geom.AABB) (
 		for at, tile := range tiles {
 			out[at] = tile
 		}
+	}
+	return out, nil
+}
+
+// Lines are the lines drawn from afar of the overview's tiles the areas reach, by column and
+// row, over m's roads as a bake of the whole level over them would keep them: the roads' told
+// anew at the heights of the ground told from afar as the level keeps it, the open water's the
+// level's own. m is as Retold tells it, n its roads' network; none of a level keeping no lines.
+func (r *Regrounding) Lines(m Map, n *roads.Network, areas ...geom.AABB) (
+	map[[2]int][]mapfile.LinePiece, error) {
+	l := m.level
+	if l == nil {
+		return nil, errors.New("mosaic: lines are told anew once a level's tiles carry its " +
+			"board")
+	}
+	if kept, err := l.LinesKept(); !kept || err != nil || !l.Tier(mapfile.Overview) {
+		return nil, err
+	}
+	m = m.filled()
+	b := r.b.filled(m)
+	wanted := map[[2]int]bool{}
+	t := tracingOver(l, func(col, row int) bool { return wanted[[2]int{col, row}] })
+	for _, a := range areas {
+		lo := [2]int{int(f32.Floor(a.TopLeft.X / t.side)), int(f32.Floor(a.TopLeft.Y / t.side))}
+		hi := [2]int{int(f32.Floor(a.BottomRight.X / t.side)),
+			int(f32.Floor(a.BottomRight.Y / t.side))}
+		for row := max(lo[1], 0); row <= min(hi[1], t.rows-1); row++ {
+			for col := max(lo[0], 0); col <= min(hi[0], t.cols-1); col++ {
+				wanted[[2]int{col, row}] = true
+			}
+		}
+	}
+	t.roads(m, n, b)
+	finest := b.steps(m)[0].tier
+	out := make(map[[2]int][]mapfile.LinePiece, len(wanted))
+	for at := range wanted {
+		lines, err := tileLines(l, m, finest, t.lines[at[1]*t.cols+at[0]])
+		if err != nil {
+			return nil, err
+		}
+		own, err := l.LinesOf(mapfile.Overview, at[0], at[1])
+		if err != nil {
+			return nil, err
+		}
+		for _, p := range own {
+			if p.Water {
+				lines = append(lines, p)
+			}
+		}
+		out[at] = lines
 	}
 	return out, nil
 }
