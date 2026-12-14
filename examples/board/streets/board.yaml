@@ -48,6 +48,8 @@ board:
     - {kind: house, footprints: house}
     - {kind: barn, footprints: barn}
     - {kind: shed, footprints: shed}
+    # a wood over the meadow behind the houses, its corners in metres
+    - {kind: wood, from: [96, 1062], to: [226, 1178]}
 # The walkers, each where its row says, [x, y] in metres: on the street by its crossing with the
 # avenue, on the avenue, on the road of two lanes each way by its roundabout, on the gravel
 # road in the valley, on the road over the hill and on the road climbing the hill in hairpins.

@@ -87,6 +87,9 @@ type Spec struct {
 	// takes to swing open or shut, half a second where zero.
 	Shut  bool
 	Swing time.Duration
+	// Inward has a house's door swing into its room, off the inner face of its wall; out
+	// before its wall where not.
+	Inward bool
 	// Doorway is what the entity of a house's door carries besides: the roles it plays, told
 	// of its socket (world.Joined, world.Barred), a collider for whoever comes up to it.
 	Doorway kind.Spec
@@ -215,7 +218,7 @@ const Outline = "building"
 // it.
 const Door = "door"
 
-// Leaf is how a house's door is to hang, on the door's entity: it swings out to open and back
+// Leaf is how a house's door is to hang, on the door's entity: it swings open and back
 // to shut, and shut nobody passes it and no light gets in by it. A door whose socket is barred
 // (world.Barred) swings shut whatever it says.
 type Leaf struct{ Shut bool }

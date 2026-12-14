@@ -19,6 +19,16 @@ func (p *Plugin) FieldsWalked() int { return p.module.wholes.walked }
 // SocketsAsked is how many times a socket was asked what lies before it, ever.
 func (p *Plugin) SocketsAsked() uint64 { return p.module.sockets.asked }
 
+// SocketMarks are how high the corners of the ground before each socket are drawn, as the last
+// step left them.
+func (p *Plugin) SocketMarks() [][4]float32 {
+	var out [][4]float32
+	for _, m := range p.module.sockets.marks {
+		out = append(out, m.heights)
+	}
+	return out
+}
+
 // SheetTexels is how many texels a world unit the sheets span at L4, held or not.
 func (p *Plugin) SheetTexels() float32 { return p.renderer.sheet.perUnit }
 

@@ -370,14 +370,19 @@ const (
 
 // leaf is the leaf of the door of h of a building of spec as its shader takes it, shut: the
 // jamb it hangs on, its floor and its height, the way it runs shut, its width, how far open it
-// has swung, a storey and how strongly its room's lamp burns, told as it is laid
+// has swung, a storey, how strongly its room's lamp burns, told as it is laid, and whether it
+// swings into its room
 func (h house) leaf(spec Spec) [leafFloats]float32 {
 	door := h.opening(spec)
-	hung := hingeOf(h.doorAt, h.out, h.floor, 2*door[2], door[3])
+	hung := spec.hinged(h.doorAt, h.out, h.floor, 2*door[2], door[3])
+	var inward float32
+	if spec.Inward {
+		inward = 1
+	}
 	return [leafFloats]float32{
 		hung.Jamb.X, hung.Jamb.Y, hung.Floor, hung.Tall,
 		hung.Run.X, hung.Run.Y, hung.Wide, 0,
-		spec.Storey, 0, 0, 0,
+		spec.Storey, 0, inward, 0,
 	}
 }
 
