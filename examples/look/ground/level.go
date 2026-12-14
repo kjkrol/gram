@@ -43,6 +43,11 @@ func levelDir() (string, error) {
 	return filepath.Join(cache, "gram", "look-ground-"+hex.EncodeToString(sum.Sum(nil)[:6])), nil
 }
 
+// bakedBy is how the level's ground is baked, and baked anew under the roads built on it
+func bakedBy() mosaic.Baking {
+	return mosaic.Baking{Far: FarApart, Afar: func(string) bool { return true }}
+}
+
 // cells are the level's cells, read from where it lies baked by this gram's rules
 func cells(dir string) (grid.Mapped, error) {
 	level, err := mapfile.Load(os.DirFS(dir), "level.yaml")
@@ -86,8 +91,7 @@ func bake() error {
 	if err != nil {
 		return err
 	}
-	err = mosaic.Bake(laid, worked.Roads, WorldSide, WorldSide, baking, "level.yaml",
-		mosaic.Baking{Far: FarApart, Afar: func(string) bool { return true }})
+	err = mosaic.Bake(laid, worked.Roads, WorldSide, WorldSide, baking, "level.yaml", bakedBy())
 	if err != nil {
 		return err
 	}

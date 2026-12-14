@@ -111,8 +111,33 @@
 - `grid.Mapped.StoreyHead`: the head a leg between a cell's ground and a storey meets the
   ground at, and how far it runs on the ground.
 - `examples/board/streets`: Shift+B lays a bridge and Shift+T a tunnel, priced by the metre.
+- **A road built in play is seen from afar** (`mosaic`, `topography`, `roads`): the lines a
+  level's overview keeps of its roads are told anew, a tile of the overview at a time, over
+  the roads as they stand (`mosaic.Regrounding.Lines`), and the picture takes a tile's lines
+  in place of the level's own from the next frame (`topography.Write.PatchLines`, a
+  `ground.Patcher`'s). The roads' plugin tells them with the ground it bakes, as a road is
+  built or razed and once a game is loaded; a road in hand changes none. The ground told from
+  afar stays the level's.
+- `examples/look/ground` lays its roads as bands, of three ranks, and takes the road tool
+  (Shift+R, 1 to 3 the kind) and the raze tool (Shift+X): a road built near is a ribbon on the
+  map far off.
+- `mapfile.GroundVertex.Line`: a vertex on the edge of a line painted on a surface, its `Up`
+  the way out across the line.
 
 **Fixed**
+- `mosaic`, `topography`: a road's painted lines, narrower than a pixel at L3, were drawn in
+  patches from above wherever the road bent; a line's edge is drawn a third of a pixel out
+  across it, so a line of any width is whole. A level baked before keeps its lines as they
+  were till it is baked anew.
+- `mosaic`: over a level of bands baked in windows, the ground of one window lay over the
+  carriageway of the next along their border at L3 and L4, where a triangle a square keeps
+  reached past the roads laid for it; the roads are laid as far as those triangles reach.
+- `mosaic`: a square's mesh was told from the lowest of its triangles' own corners, which a
+  weld may leave a step over the corner as welded, and a level of eight kilometres of bands
+  was refused; it is told from the corners as welded.
+- `mosaic`: over a level with buildings a road built in play left its cells unlaid ("the
+  level numbers a cell of the ground's past its roads'") wherever a junction's cells were
+  numbered before a building's; a building's cell counts among those laid with the roads'.
 - `mosaic`: a road off the ground ending on the ground where no road meets it (a bridge from
   grass to grass) led nowhere; its end leads onto the ground now, and a way between two
   neighbouring cells meets the ground at both its heads.
@@ -125,6 +150,7 @@
   stood within the house's length: the neighbour's outer wall, or the open, in its place.
 
 **Changed**
+- Breaking, `board/ground`: a `Patcher` takes a tile's lines from afar too (`PatchLines`).
 - Breaking, `mosaic/site`: `Rules` is 17 and a building's cells take the number 17, the
   ground's 18 and the sea's 19 in a level's `geography` tables; a level baked before is
   refused and baked anew.

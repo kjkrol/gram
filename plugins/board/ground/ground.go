@@ -54,7 +54,9 @@ type Shaper interface {
 
 // Patcher is ground a level keeps in tiles (board/mapfile) whose tiles may be told anew while a
 // game runs: Patch has the tile of a tier at a column and row drawn from t in place of the
-// level's own, nil the level's own again.
+// level's own, nil the level's own again, PatchLines the lines drawn from afar of the
+// overview's tile there from lines.
 type Patcher interface {
 	Patch(tier, col, row int, t *mapfile.Ground) error
+	PatchLines(col, row int, lines []mapfile.LinePiece)
 }

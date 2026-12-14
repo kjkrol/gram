@@ -2024,6 +2024,24 @@ a level's board (`Map.Lay`), counts it (`CensusOf`) and bakes its ground into th
   square game marks a tunnel's course, near nothing), its dashes counted from the line's
   start (`LinePiece.Along`). They cost the whole island's view a third of its frames
   (197 to 131), the price of roads that stay.
+  A road built in play is told to them (2026-12-14): `Regrounding.Lines` tells the roads'
+  pieces of the overview's tiles an area overlaps from the network as it stands, at the
+  heights the level's ground from afar keeps, and keeps the tile's own water; the ground from
+  afar is never baked anew (a road across a 15 % slope lies on it as a ribbon, neither hung
+  nor sunk). The roads' plugin tells them in the edits' bake, never a projection's, and after
+  a load every tile it ever told (`mapped.lined`), so a road the save has not is taken back.
+  Traps: the lines are thinned by rank (`painter.Lines.Ranks`), so a residential road built is
+  gone at about 0.3 px a unit as the level's own are, no fault of the telling; a level's
+  cache folder is named by its files, not by the bake's rules, so a change to a rule of the
+  bake is seen only after the level is baked anew.
+- **A painted line is never narrower than a pixel** (2026-12-14): 15 cm is under a pixel at
+  L3, where a line was drawn only on the pixels whose middles it crossed: whole along a
+  straight deck, in patches wherever the road bent. A line's triangles are tagged
+  (`laidLine`), the weld leaves their corners' ways up as told (the way out across the line,
+  level: `mapfile.GroundVertex.Line`), and the ground's vertex shader draws such a corner
+  `meshLineOut` of a pixel out. A crossing's stripes are not marked: their gaps would close.
+  Nothing cuts a line's triangles today; if something comes to, the level length of a cut
+  corner's way up must be its share across the line, which the shader multiplies by.
 - **What a shore is drawn as** (2026-11-30): a face down a step a man high is the cliff's
   cover (`Baking.Cliff`), near and from afar; a piece of land apart from the land, no longer
   than `isletSpan` (under a window's margin, so every window sees it whole) and with nothing of
@@ -2225,6 +2243,12 @@ a level's board (`Map.Lay`), counts it (`CensusOf`) and bakes its ground into th
   it draws the tiles baked (`adopts` over `ready`: the same edits, nothing of theirs waiting or
   baking) or the bake running of it as it ends (`adopting`), else a bake as before, after the
   bake running ends (a bake is never cut short: `Regrounding` is one goroutine's at a time).
+  Over a level baked in windows (8 km: 2 km a window with its reach) the first road to reach a
+  window waits for it to be stood, 2.4–2.7 s each and up to four by a corner, the standing
+  already on every core; kept after. The roads of a window are laid as far as the triangles
+  its squares keep reach (`reachOf`), else the ground of one window lay over the carriageway
+  of the next along their border. A building's cell is laid with the roads' (`groundCells`
+  counts a walled cell among them): a junction's cells are numbered before the buildings'.
   What is walked is an `Edit` too (2026-12-13; `Edit.Walked`, `Outlined`): the hand's class
   by its highway (`classOf`: a line, an outline closed by OK, a crossing one point asked at
   once), a razed one picked by `lyingAt` (a crossing before the road under it). A build's

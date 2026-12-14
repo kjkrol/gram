@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/kjkrol/aabbworld/geom"
+	"github.com/kjkrol/gram/internal/f32"
 	"github.com/kjkrol/gram/plugins/board"
 	"github.com/kjkrol/gram/plugins/board/cell"
 	"github.com/kjkrol/gram/plugins/board/grid"
@@ -107,11 +108,52 @@ func bandsLevelOver(t *testing.T, sections string, shape func(*image.Gray16)) st
 }
 
 // recorder notes the tiles of the finest tier told anew, last as each was told (nil the
-// level's own), and has the topography draw them
+// level's own), and the lines from afar of the overview's, and has the topography draw them
 type recorder struct {
 	g     ground.Patcher
 	tiles map[[2]int]*mapfile.Ground
 	calls int
+	lines map[[2]int][]mapfile.LinePiece
+	lined int
+}
+
+func (r *recorder) PatchLines(col, row int, lines []mapfile.LinePiece) {
+	r.lines[[2]int{col, row}] = lines
+	r.lined++
+	r.g.PatchLines(col, row, lines)
+}
+
+// along reports whether a line from afar told anew runs along the way from a to b
+func (r *recorder) along(a, b geom.Vec) bool {
+	mid := geom.NewVec((a.X+b.X)/2, (a.Y+b.Y)/2)
+	off := func(p geom.Vec, a, b geom.Vec) float32 {
+		d := b.Sub(a)
+		t := min(max(((p.X-a.X)*d.X+(p.Y-a.Y)*d.Y)/(d.X*d.X+d.Y*d.Y), 0), 1)
+		return f32.Hypot(a.X+d.X*t-p.X, a.Y+d.Y*t-p.Y)
+	}
+	for _, tile := range r.lines {
+		for _, p := range tile {
+			if p.From != p.To && off(mid, p.From, p.To) < 0.5 && off(p.From, a, b) < 3 &&
+				off(p.To, a, b) < 3 {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// relined ticks f till the lines from afar a change reached are told anew, PatchLines called
+// more than before
+func (f *field) relined(rec *recorder, before int) {
+	f.t.Helper()
+	deadline := time.Now().Add(time.Minute)
+	for rec.lined == before {
+		if time.Now().After(deadline) {
+			f.t.Fatal("the lines from afar never told anew")
+		}
+		f.ticks(1)
+		time.Sleep(5 * time.Millisecond)
+	}
 }
 
 func (r *recorder) Patch(tier, col, row int, t *mapfile.Ground) error {
@@ -162,7 +204,8 @@ func mappedField(t *testing.T, dir string) (*field, *recorder) {
 		t.Fatal(err)
 	}
 	f.topo = topography.NewPlugin(f.w, f.board, nil, topography.Config{})
-	rec := &recorder{g: f.topo.Write(), tiles: map[[2]int]*mapfile.Ground{}}
+	rec := &recorder{g: f.topo.Write(), tiles: map[[2]int]*mapfile.Ground{},
+		lines: map[[2]int][]mapfile.LinePiece{}}
 	f.roads = roads.NewPlugin(f.w, f.board, roads.Config{Kind: "residential"}).
 		WithPatcher(rec)
 	if err := f.w.Carry(f.roads); err != nil {
@@ -290,6 +333,11 @@ func TestMapped_ARoadBuiltIsBakedIntoTheGroundAndRazedLeavesTheLevelsOwn(t *test
 			t.Errorf("the tile %v far off told anew", far)
 		}
 	}
+	north, south := geom.NewVec(300, 150), geom.NewVec(300, 296)
+	f.relined(rec, 0)
+	if !rec.along(north, south) {
+		t.Error("no line from afar along the road built")
+	}
 
 	loaded, again := mappedField(t, dir)
 	loaded.start()
@@ -300,6 +348,10 @@ func TestMapped_ARoadBuiltIsBakedIntoTheGroundAndRazedLeavesTheLevelsOwn(t *test
 	}
 	if len(again.tiles) != len(built) {
 		t.Errorf("after a load %d tiles told anew, want %d", len(again.tiles), len(built))
+	}
+	loaded.relined(again, 0)
+	if !again.along(north, south) {
+		t.Error("after a load no line from afar along the road built")
 	}
 	for at, g := range built {
 		if !sameTile(again.tiles[at], g) {
@@ -349,6 +401,12 @@ func TestMapped_ARoadBuiltIsBakedIntoTheGroundAndRazedLeavesTheLevelsOwn(t *test
 		}
 	}
 	f.celled(geom.NewVec(300, 220), "ground")
+	if rec.along(north, south) {
+		t.Error("a line from afar along the road razed")
+	}
+	if !rec.along(geom.NewVec(200, 296), geom.NewVec(400, 296)) {
+		t.Error("no line from afar along the level's own road, a road razed off it")
+	}
 }
 
 // sameTile reports whether two tiles keep the same ground to the word
@@ -474,8 +532,9 @@ func TestMapped_ARoadInHandIsBakedAheadAndDrawnOnlyOnceBuilt(t *testing.T) {
 	f.give(roads.Mark{At: geom.NewVec(300, 150)})
 	f.give(roads.Mark{At: geom.NewVec(300, 297)})
 	f.bakedAhead()
-	if rec.calls != 0 {
-		t.Errorf("%d tiles told anew before the road is built", rec.calls)
+	if rec.calls != 0 || rec.lined != 0 {
+		t.Errorf("%d tiles and the lines from afar of %d told anew before the road is built",
+			rec.calls, rec.lined)
 	}
 	if got := f.kindAt(geom.NewVec(300, 220)); got != "ground" {
 		t.Errorf("the road in hand's line lies in a cell of %q before it is built", got)
@@ -488,6 +547,10 @@ func TestMapped_ARoadInHandIsBakedAheadAndDrawnOnlyOnceBuilt(t *testing.T) {
 			"lanes laid", g)
 	}
 	f.celled(geom.NewVec(300, 220), "road")
+	f.relined(rec, 0)
+	if !rec.along(geom.NewVec(300, 150), geom.NewVec(300, 296)) {
+		t.Error("no line from afar along the road built of its ground baked ahead")
+	}
 
 	calls := rec.calls
 	f.give(roads.Mark{At: geom.NewVec(150, 150)})

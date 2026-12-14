@@ -1,12 +1,12 @@
 {
 "type": "FeatureCollection",
 "features": [
-{"type": "Feature", "id": "road-1", "properties": {"highway": "residential", "name": "West Road"}, "geometry": {"type": "LineString", "coordinates": [[200.000, 4164.000], [3828.000, 4164.000]]}},
-{"type": "Feature", "id": "road-2", "properties": {"highway": "residential", "name": "Middle Road"}, "geometry": {"type": "LineString", "coordinates": [[3828.000, 4164.000], [4328.000, 4164.000]]}},
-{"type": "Feature", "id": "road-3", "properties": {"highway": "residential", "name": "East Road"}, "geometry": {"type": "LineString", "coordinates": [[4328.000, 4164.000], [6000.000, 4164.000]]}},
-{"type": "Feature", "id": "road-4", "properties": {"highway": "residential", "name": "Far East Road"}, "geometry": {"type": "LineString", "coordinates": [[6000.000, 4164.000], [7992.000, 4164.000]]}},
-{"type": "Feature", "id": "road-5", "properties": {"highway": "residential", "name": "North Road"}, "geometry": {"type": "LineString", "coordinates": [[3828.000, 4164.000], [3828.000, 7992.000]]}},
-{"type": "Feature", "id": "road-6", "properties": {"highway": "residential", "name": "South Road"}, "geometry": {"type": "LineString", "coordinates": [[3828.000, 4164.000], [3828.000, 200.000]]}},
+{"type": "Feature", "id": "road-1", "properties": {"highway": "primary", "name": "West Road"}, "geometry": {"type": "LineString", "coordinates": [[200.000, 4164.000], [3828.000, 4164.000]]}},
+{"type": "Feature", "id": "road-2", "properties": {"highway": "primary", "name": "Middle Road"}, "geometry": {"type": "LineString", "coordinates": [[3828.000, 4164.000], [4328.000, 4164.000]]}},
+{"type": "Feature", "id": "road-3", "properties": {"highway": "primary", "name": "East Road"}, "geometry": {"type": "LineString", "coordinates": [[4328.000, 4164.000], [6000.000, 4164.000]]}},
+{"type": "Feature", "id": "road-4", "properties": {"highway": "primary", "name": "Far East Road"}, "geometry": {"type": "LineString", "coordinates": [[6000.000, 4164.000], [7992.000, 4164.000]]}},
+{"type": "Feature", "id": "road-5", "properties": {"highway": "secondary", "name": "North Road"}, "geometry": {"type": "LineString", "coordinates": [[3828.000, 4164.000], [3828.000, 7992.000]]}},
+{"type": "Feature", "id": "road-6", "properties": {"highway": "secondary", "name": "South Road"}, "geometry": {"type": "LineString", "coordinates": [[3828.000, 4164.000], [3828.000, 200.000]]}},
 {"type": "Feature", "id": "road-7", "properties": {"highway": "residential", "name": "Bend"}, "geometry": {"type": "LineString", "coordinates": [[4328.000, 4164.000], [4428.000, 3990.795], [4428.000, 3990.795], [4428.642, 3989.654], [4429.259, 3988.500], [4429.851, 3987.332], [4430.417, 3986.152], [4430.957, 3984.960], [4431.471, 3983.756], [4431.959, 3982.541], [4432.420, 3981.316], [4432.854, 3980.081], [4433.261, 3978.837], [4433.641, 3977.585], [4433.994, 3976.324], [4434.319, 3975.056], [4434.616, 3973.781], [4434.886, 3972.500], [4435.127, 3971.214], [4435.340, 3969.922], [4435.525, 3968.626], [4435.682, 3967.327], [4435.810, 3966.024], [4435.910, 3964.719], [4435.981, 3963.412], [4436.024, 3962.104], [4436.038, 3960.795], [4436.038, 200.000]]}},
 {"type": "Feature", "id": "road-8", "properties": {"highway": "residential", "name": "Hill Road"}, "geometry": {"type": "LineString", "coordinates": [[6000.000, 4164.000], [7900.000, 7454.897]]}}
 ]

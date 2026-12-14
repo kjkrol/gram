@@ -46,6 +46,64 @@ const (
 	lineBucket float32 = 64
 )
 
+// tracing files the stretches of the lines drawn from afar by the overview's tile they lie in,
+// side a side: those of the tiles wanted alone, nil all
+type tracing struct {
+	side       float32
+	cols, rows int
+	lines      [][]traced
+	want       func(col, row int) bool
+}
+
+func tracingOver(l *mapfile.File, want func(col, row int) bool) *tracing {
+	side, _ := l.Tiled()
+	side *= 1 << mapfile.Overview
+	t := &tracing{side: side, want: want}
+	t.cols, t.rows = int(f32.Ceil(l.Width/side)), int(f32.Ceil(l.Height/side))
+	t.lines = make([][]traced, t.cols*t.rows)
+	return t
+}
+
+func (t *tracing) put(path []geom.Vec, like traced) {
+	for _, piece := range cutToTiles(simplified(path, lineStray), t.side) {
+		c, r := min(piece.col, t.cols-1), min(piece.row, t.rows-1)
+		if c < 0 || r < 0 || t.want != nil && !t.want(c, r) {
+			continue
+		}
+		like.path = piece.path
+		if like.under {
+			like.along = piece.along
+		}
+		t.lines[r*t.cols+c] = append(t.lines[r*t.cols+c], like)
+	}
+}
+
+// roads files the stretches of n's roads that are drawn from afar, as b ranks them
+func (t *tracing) roads(m Map, n *roads.Network, b Baking) {
+	rank := b.Ranks
+	if rank == nil {
+		rank = LineRank
+	}
+	// a road on a deck runs at the deck's height, not the ground's under it
+	decks := map[int]*site.Deck{}
+	if off := m.held(n).off; off != nil {
+		for i := range off.Decks {
+			if d := &off.Decks[i]; !d.Tube {
+				decks[d.Stretch] = d
+			}
+		}
+	}
+	for i, s := range n.Stretches {
+		if s.Across.Half() <= 0 {
+			continue
+		}
+		if r := rank(s.Highway); r > 0 {
+			t.put(s.Path, traced{half: s.Across.Half(), rank: min(r, mapfile.LineRanks-1),
+				kind: Carriageway, under: s.Level < 0 || tunnelled(s.Tags), deck: decks[i]})
+		}
+	}
+}
+
 // KeepLines writes into each tile of the overview of the level in dir, its manifest name,
 // baked already, the lines of its roads and open water drawn from afar (mapfile.LinePiece) at
 // the heights of the finest step of the ground told from afar it keeps: Bake's last step, and
@@ -76,45 +134,8 @@ func KeepLines(m Map, n *roads.Network, dir, name string, b Baking) error {
 	if err != nil {
 		return err
 	}
-	side, _ := l.Tiled()
-	side *= 1 << mapfile.Overview
-	cols, rows := int(f32.Ceil(l.Width/side)), int(f32.Ceil(l.Height/side))
-	lines := make([][]traced, cols*rows)
-	put := func(path []geom.Vec, t traced) {
-		for _, piece := range cutToTiles(simplified(path, lineStray), side) {
-			c, r := min(piece.col, cols-1), min(piece.row, rows-1)
-			if c < 0 || r < 0 {
-				continue
-			}
-			t.path = piece.path
-			if t.under {
-				t.along = piece.along
-			}
-			lines[r*cols+c] = append(lines[r*cols+c], t)
-		}
-	}
-	rank := b.Ranks
-	if rank == nil {
-		rank = LineRank
-	}
-	// a road on a deck runs at the deck's height, not the ground's under it
-	decks := map[int]*site.Deck{}
-	if off := m.held(n).off; off != nil {
-		for i := range off.Decks {
-			if d := &off.Decks[i]; !d.Tube {
-				decks[d.Stretch] = d
-			}
-		}
-	}
-	for i, s := range n.Stretches {
-		if s.Across.Half() <= 0 {
-			continue
-		}
-		if r := rank(s.Highway); r > 0 {
-			put(s.Path, traced{half: s.Across.Half(), rank: min(r, mapfile.LineRanks-1),
-				kind: Carriageway, under: s.Level < 0 || tunnelled(s.Tags), deck: decks[i]})
-		}
-	}
+	tiles := tracingOver(l, nil)
+	tiles.roads(m, n, b)
 	var streams []mapfile.Feature
 	for _, f := range all {
 		k := f.Kind()
@@ -124,8 +145,8 @@ func KeepLines(m Map, n *roads.Network, dir, name string, b Baking) error {
 		if k != mapfile.Channel || underground(f.Tags) || len(f.Path) < 2 {
 			continue
 		}
-		put(f.Path, traced{half: cmp.Or(widthOf(f.Tags["width"]), b.Water.Channel) / 2, rank: 1,
-			water: true, kind: Channel})
+		tiles.put(f.Path, traced{half: cmp.Or(widthOf(f.Tags["width"]), b.Water.Channel) / 2,
+			rank: 1, water: true, kind: Channel})
 	}
 	up := upstreamOf(streams)
 	for i, f := range streams {
@@ -140,24 +161,25 @@ func KeepLines(m Map, n *roads.Network, dir, name string, b Baking) error {
 			}
 		}
 		if from > 0 {
-			put(f.Path[:min(from+1, len(f.Path))], t)
+			tiles.put(f.Path[:min(from+1, len(f.Path))], t)
 		}
 		if from < len(f.Path)-1 {
 			t.rank = 2
-			put(f.Path[from:], t)
+			tiles.put(f.Path[from:], t)
 		}
 	}
-	errs := make([]error, len(lines))
+	errs := make([]error, len(tiles.lines))
 	next := make(chan int)
 	var wg sync.WaitGroup
 	for range runtime.GOMAXPROCS(0) {
 		wg.Go(func() {
 			for i := range next {
-				errs[i] = keepTileLines(l, m, finest, dir, i%cols, i/cols, lines[i])
+				errs[i] = keepTileLines(l, m, finest, dir, i%tiles.cols, i/tiles.cols,
+					tiles.lines[i])
 			}
 		})
 	}
-	for i := range lines {
+	for i := range tiles.lines {
 		next <- i
 	}
 	close(next)
@@ -270,12 +292,22 @@ func tunnelled(tags map[string]string) bool {
 	return v != "" && v != "no" && v != "building_passage"
 }
 
-// keepTileLines keeps the overview's tile at col and row the pieces of its lines, at the
-// heights its ground told from afar has there
+// keepTileLines keeps the overview's tile at col and row the pieces of its lines
 func keepTileLines(l *mapfile.File, m Map, finest int, dir string, col, row int,
 	lines []traced) error {
+	out, err := tileLines(l, m, finest, lines)
+	if err != nil {
+		return err
+	}
+	return mapfile.KeepLines(dir, mapfile.Overview, col, row, out)
+}
+
+// tileLines are the pieces of a tile's lines, at the heights the level's ground told from afar
+// has there
+func tileLines(l *mapfile.File, m Map, finest int, lines []traced) ([]mapfile.LinePiece,
+	error) {
 	if len(lines) == 0 {
-		return mapfile.KeepLines(dir, mapfile.Overview, col, row, nil)
+		return nil, nil
 	}
 	side, _ := l.Tiled()
 	side *= float32(int(1) << finest)
@@ -316,10 +348,7 @@ func keepTileLines(l *mapfile.File, m Map, finest int, dir string, col, row int,
 			}
 		}
 	}
-	if failed != nil {
-		return failed
-	}
-	return mapfile.KeepLines(dir, mapfile.Overview, col, row, out)
+	return out, failed
 }
 
 // piecesOf appends to out the pieces from a to b no longer than lineLongest, each split where
