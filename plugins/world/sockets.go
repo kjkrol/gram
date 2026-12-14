@@ -290,12 +290,15 @@ func (s *sockets) mark() {
 			if len(s.ring) != 4 {
 				continue
 			}
-			s.marks = append(s.marks, socketMark{
+			m := socketMark{
 				ring:   [4]geom.Vec(s.ring),
-				height: sock.Height,
 				joined: joints[i].Joined,
 				barred: joints[i].Barred,
-			})
+			}
+			for k, at := range m.ring {
+				m.heights[k] = max(s.w.groundAt(at), sock.Height)
+			}
+			s.marks = append(s.marks, m)
 		}
 	}
 }

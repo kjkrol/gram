@@ -111,6 +111,13 @@
 - `grid.Mapped.StoreyHead`: the head a leg between a cell's ground and a storey meets the
   ground at, and how far it runs on the ground.
 - `examples/board/streets`: Shift+B lays a bridge and Shift+T a tunnel, priced by the metre.
+- **A door swinging into its room** (`buildings.Spec.Inward`): the leaf hung off the inner face
+  of its wall, nothing of it before the front, so a house stands on a pavement and whoever
+  walks past its door is not struck; out before the wall where not, as before.
+- `examples/board/streets`: the row of houses on the street's pavement, their doors opening
+  inward and fitting a road (the ground before each shown by the setting "Sockets"); a wood
+  of oaks and pines behind them, felled where a road is built through it; a road through a
+  building refused by the game's rule, with its reason in the tool's window.
 - **A road built in play is seen from afar** (`mosaic`, `topography`, `roads`): the lines a
   level's overview keeps of its roads are told anew, a tile of the overview at a time, over
   the roads as they stand (`mosaic.Regrounding.Lines`), and the picture takes a tile's lines
@@ -125,6 +132,24 @@
   the way out across the line.
 
 **Fixed**
+- `mosaic`: a flight of steps took each tread's height from a ramp following the ground, so its
+  risers stood 8 cm high where the slope was gentle and 19 cm where it was steep; a flight is
+  laid straight between a level landing at each end that meets something, bent only where the
+  ground parts from it by more than a metre, and every riser of it is as high as every other,
+  16 cm where its slope lets with treads no shallower than 32 cm. Levels baked before are
+  baked anew (`site.Rules` 18).
+- `driving`: a unit under gravity walked by hand was stopped on any slope or flight of steps
+  climbing more than its step in the two metres past its edge, and went up only by jumping; a
+  floor over its step stops it where its edge comes next.
+- `bridges`: a house on a level's map lost its room as soon as a road was built or razed
+  beside it, the room's standing floor taken for a deck no bridge owns as the board was told
+  anew; no room's floor is a deck.
+- `forest`: a tree felled as something came to lie on it stayed in the world's count of
+  entities; it is despawned through the world.
+- `world`: the ground before a socket was outlined at the socket's own height, so over ground
+  lying higher than the sill none of it showed; each corner is drawn on the ground there.
+- `examples/board/streets`: a load in a game begun in the same run put the camera back over
+  the start.
 - `mosaic`, `topography`: a road's painted lines, narrower than a pixel at L3, were drawn in
   patches from above wherever the road bent; a line's edge is drawn a third of a pixel out
   across it, so a line of any width is whole. A level baked before keeps its lines as they

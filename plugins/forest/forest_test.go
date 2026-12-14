@@ -891,12 +891,17 @@ func TestOutlines_ATreeStandsUnderNothingLaidOnTheBoardAndGoesAsSomethingIs(t *t
 	outlines.Lay(outline.Outline{Kind: outlines.Named("square"), Ring: []geom.Vec{lot.TopLeft,
 		geom.NewVec(lot.BottomRight.X, lot.TopLeft.Y), lot.BottomRight,
 		geom.NewVec(lot.TopLeft.X, lot.BottomRight.Y)}})
+	counted, stood := g.w.Res.Telemetry.Count, len(g.planted()["oak"])
 	g.run(2)
 	// those beside the square within half a crown of it go too
 	felled, left := within()
 	if felled != 0 || left > out || left < out*9/10 {
 		t.Errorf("a square laid: %d oaks on it and %d of %d off it, want none on it and most "+
 			"off it", felled, left, out)
+	}
+	if gone := counted - g.w.Res.Telemetry.Count; gone != stood-left {
+		t.Errorf("%d oaks gone, the world counts %d entities fewer, want as many", stood-left,
+			gone)
 	}
 	// folded and unfolded again, the forest plants the trees left standing and no other
 	g.zoom(0.1)

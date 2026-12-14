@@ -98,7 +98,8 @@ func (s *storeySystem) Update(cb *goke.CmdBuf, _ time.Duration) {
 		cur := s.query.Cursor()
 		floors, ons, pieces := s.floor.Slice(cur), s.on.Slice(cur), s.piece.Slice(cur)
 		for i, f := range floors {
-			if f.Dug() {
+			// a room's floor, dug or standing, is no deck: a tunnel's, a house's
+			if f.Room() {
 				continue
 			}
 			whole := pieces[i].Whole

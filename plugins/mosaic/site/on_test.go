@@ -321,8 +321,11 @@ func TestAFlightOfStepsIsLevelTreadsWithARiserBetweenEachTwo(t *testing.T) {
 	if len(ramp) != len(treads) {
 		t.Fatalf("the ramp told at %d of the %d sections", len(ramp), len(treads))
 	}
-	if want := int(math.Round(45 / 0.32)); len(treads) != 2*want {
-		t.Fatalf("%d sections of a flight 45 m long, %d treads", len(treads), want)
+	// too steep for risers of 16 cm: as many as leave a tread 32 cm deep
+	rise := float64(stepsTop(b, b.Sections[len(b.Sections)-1]) - stepsTop(b, b.Sections[0]))
+	risers := len(treads)/2 - 1
+	if high := rise / float64(risers); high < 0.16 || high > 0.19 {
+		t.Fatalf("%d risers of a flight climbing %g m in 45 m, %g m each", risers, rise, high)
 	}
 	if treads[0].Height != b.Sections[0].Height ||
 		treads[len(treads)-1].Height != b.Sections[len(b.Sections)-1].Height {
@@ -332,9 +335,9 @@ func TestAFlightOfStepsIsLevelTreadsWithARiserBetweenEachTwo(t *testing.T) {
 	}
 	for k := 0; k+1 < len(treads); k += 2 {
 		from, to := treads[k], treads[k+1]
-		if from.Height != to.Height {
-			t.Fatalf("tread %d stands %g high at its riser and %g at the next", k/2, from.Height,
-				to.Height)
+		if math.Abs(float64(stepsTop(b, from)-stepsTop(b, to))) > 1e-5 {
+			t.Fatalf("tread %d stands %g high at its riser and %g at the next", k/2,
+				stepsTop(b, from), stepsTop(b, to))
 		}
 		if k+2 == len(treads) {
 			break
@@ -343,9 +346,58 @@ func TestAFlightOfStepsIsLevelTreadsWithARiserBetweenEachTwo(t *testing.T) {
 		if !slices.Equal(to.At, next.At) {
 			t.Fatalf("the riser past tread %d stands at %v and %v", k/2, to.At, next.At)
 		}
-		if rise := next.Height - to.Height; rise < 0 || rise > 0.75*0.32+0.01 {
-			t.Fatalf("the riser past tread %d is %g m high", k/2, rise)
+		got := float64(stepsTop(b, next) - stepsTop(b, to))
+		if math.Abs(got-rise/float64(risers)) > 1e-3 {
+			t.Fatalf("the riser past tread %d is %g m high, every riser %g", k/2, got,
+				rise/float64(risers))
 		}
+	}
+}
+
+// stepsTop is how high a flight's steps stand at a section of it
+func stepsTop(b *site.Bed, s site.Section) float32 {
+	w := slices.IndexFunc(b.Bands, func(band site.Band) bool { return band.Kind == site.Steps })
+	if w < len(s.Lifts) {
+		return s.Height + s.Lifts[w]
+	}
+	return s.Height + b.Bands[w].Lift
+}
+
+func TestAFlightsStepsAreAlikeWhateverTheGroundDoesUnderIt(t *testing.T) {
+	// steep at its foot and its head, gentle between, as a slope between two roads' banks,
+	// under a metre off the line between them
+	banked := func(at geom.Vec) float32 {
+		y := at.Y - 106
+		return 0.2*y + 0.7*float32(math.Sin(float64(y)/44*2*math.Pi))
+	}
+	_, b := footBedOf(t, banked, map[string]string{"highway": "steps"},
+		geom.NewVec(300, 106), geom.NewVec(300, 150))
+	treads, _ := b.Treads()
+	if len(treads) < 8 {
+		t.Fatalf("%d sections of the flight's treads", len(treads))
+	}
+	riser := stepsTop(b, treads[2]) - stepsTop(b, treads[1])
+	var deep float32
+	for k := 2; k+3 < len(treads); k += 2 {
+		got := stepsTop(b, treads[k+2]) - stepsTop(b, treads[k+1])
+		if math.Abs(float64(got-riser)) > 1e-3 {
+			t.Fatalf("the riser past tread %d is %g m high, the first %g", k/2, got, riser)
+		}
+		// an end is laid onto the edge it meets: its treads are told past it
+		at := treads[k].At[0].Y
+		if at < 112 || at > 144 {
+			continue
+		}
+		got = treads[k+1].At[0].Y - at
+		if deep == 0 {
+			deep = got
+		}
+		if math.Abs(float64(got-deep)) > 2e-3 {
+			t.Fatalf("tread %d is %g m deep, the first past the end %g", k/2, got, deep)
+		}
+	}
+	if riser < 0.1 || riser > 0.24 || deep < 0.25 {
+		t.Fatalf("a riser %g m high and a tread %g m deep", riser, deep)
 	}
 }
 

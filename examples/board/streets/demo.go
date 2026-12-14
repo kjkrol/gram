@@ -5,6 +5,8 @@ import (
 	"log"
 	"time"
 
+	"github.com/kjkrol/ceremony/act"
+	"github.com/kjkrol/ceremony/cond"
 	"github.com/kjkrol/goke/v3"
 	"github.com/kjkrol/gram"
 	"github.com/kjkrol/gram/control"
@@ -18,6 +20,7 @@ import (
 	"github.com/kjkrol/gram/plugins/cameras"
 	"github.com/kjkrol/gram/plugins/collision"
 	"github.com/kjkrol/gram/plugins/driving"
+	"github.com/kjkrol/gram/plugins/forest"
 	"github.com/kjkrol/gram/plugins/gravity"
 	"github.com/kjkrol/gram/plugins/interiors"
 	"github.com/kjkrol/gram/plugins/light"
@@ -62,6 +65,7 @@ type arena struct {
 	roads      *roads.Plugin
 	bridges    *bridges.Plugin
 	tunnels    *underground.Plugin
+	forest     *forest.Plugin
 	interiors  *interiors.Plugin
 	buildings  *buildings.Plugin
 	selection  *selection.Plugin
@@ -98,12 +102,15 @@ func main() {
 			"sharp fork, a road climbing the hill in hairpins and a street lowered to pass " +
 			"under a road's bridge. A footway crosses the green, steps climb a slope, a " +
 			"street to walk opens onto a square, a car park lies by the street and " +
-			"crossings lead over it. Houses stand in a row by the street, a path from " +
-			"each door to its pavement, a barn turned in the meadow behind them, a house cut " +
-			"into the hill's slope and a shed in a meadow, each as the level's map tells " +
-			"it: a walker sent into a house goes in by its door, one crossing the meadow " +
-			"goes round the walls. The ground's own cells lie whole under the roads (F10 " +
-			"shows the board's grid). A click selects a walker, a right click sends the " +
+			"crossings lead over it. Houses stand in a row on the street's pavement, their " +
+			"doors opening inward onto it, one more back from it with a path to its door, a " +
+			"barn turned in the meadow behind them, a house cut into the hill's slope and a " +
+			"shed in a meadow, each as the level's map tells it: a walker sent into a house " +
+			"goes in by its door, one crossing the meadow goes round the walls. A wood of " +
+			"oaks and pines grows behind the houses. The ground's own cells lie whole under " +
+			"the roads (F10 shows the board's grid, and the ground before every door: green " +
+			"where a road or a pavement meets it, white where none does, red where " +
+			"something bars it). A click selects a walker, a right click sends the " +
 			"selected, over the bridge and through the tunnel too; C follows one and V rides " +
 			"him, WSAD walking him then. Shift+R takes a road in hand: 1 to 0 or the window " +
 			"choose its kind, a click marks its start and another its end, a road met joined, " +
@@ -112,11 +119,13 @@ func main() {
 			"a road; " +
 			"OK or Enter asks whether to build the road laid out, and Build lays it at once, " +
 			"its ground baked while it was in hand, the walkers sent finding their ways along " +
-			"it from then on, those under way too. " +
+			"it from then on, those under way too; a road through the wood fells the trees " +
+			"in its way, one through a building is refused, and a track built up to the " +
+			"barn's gate turns its mark green. " +
 			"Shift+B lays a bridge and Shift+T a tunnel the same way, each from the ground " +
 			"to the ground: a bridge over a valley, a tunnel where the hill covers it, walked " +
 			"as soon as they stand. " +
-			"Shift+X razes what is clicked. The " +
+			"Shift+X razes what is clicked. F5 saves all of it and F9 brings it back. The " +
 			"cursor at an edge scrolls the camera, in a corner turns it, a right drag with " +
 			"nobody selected moves the map, = and - draw it in and out; ~ shows the sectors' " +
 			"levels.",
@@ -139,6 +148,7 @@ func main() {
 		Plugins(a.makePlugins).
 		Figures(a.defineFigures).
 		Players(a.definePlayer).
+		Rules(a.defineRules).
 		Controls(a.bindKeys).
 		Spawn(a.spawn).
 		Scenes(a.defineScenes).
@@ -149,6 +159,7 @@ func main() {
 
 func (a *arena) makePlugins(w *world.Plugin) {
 	a.world = w
+	a.fresh = false
 	dir, err := levelDir()
 	if err != nil {
 		panic(err)
@@ -176,10 +187,12 @@ func (a *arena) makePlugins(w *world.Plugin) {
 	}).WithPatcher(a.topography.Write())
 	a.bridges = bridges.NewPlugin(a.world, a.board, bridges.Config{})
 	a.tunnels = underground.NewPlugin(a.world, a.board, underground.Config{})
+	a.forest = forest.NewPlugin(a.world, a.board)
 	a.interiors = interiors.NewPlugin(a.world, a.board)
 	a.buildings = buildings.NewPlugin(a.world, a.board).
 		WithRooms(a.interiors).
 		WithCollision(a.collision)
+	a.world.Write().Outlines().Fits(buildings.Door, roads.Outline)
 	a.selection = selection.NewPlugin(a.world)
 	a.driving = driving.NewPlugin(a.world, a.motion, a.selection).WithGround(a.board)
 	a.nav = navigation.NewPlugin(a.board, a.world, a.motion, a.selection, a.driving).
@@ -209,11 +222,22 @@ func (a *arena) defineFigures() {
 	a.bridges.Figures(bridge{})
 	a.tunnels.Figures(tunnel{})
 	a.buildings.Figures(homes{})
+	a.forest.Figures(wood{})
 }
 
 func (a *arena) definePlayer() error {
 	a.player = a.players.Local("player")
 	return a.player.Bind(a.players.Defaults()...)
+}
+
+// defineRules has no road laid through a building: a wood gives way to one, its trees felled
+func (a *arena) defineRules() {
+	a.world.Roles().Define(BuilderRole, act.Branch[roads.Estimated]{
+		Name: "a building in the way",
+		When: cond.Self.If(roads.Over(buildings.Outline)),
+		Then: act.Self.Do(roads.Refuse{Why: "a building stands in its way"}),
+	})
+	a.roads.Plays(a.world.Roles().Named(BuilderRole))
 }
 
 // highways are what the road tool lays, keys 1 to 9 and 0 in turn, the last two by the window
@@ -279,6 +303,9 @@ func (a *arena) spawn() error {
 	if err := a.buildings.Write().Spawn(level); err != nil {
 		return err
 	}
+	if err := board.Spawn[fieldRow](level, nil); err != nil {
+		return err
+	}
 	return board.Spawn[unitRow](level, board.Sides{
 		PlayerSide: {players.Give{To: a.player.ID}, selection.Allow{}},
 	})
@@ -301,6 +328,7 @@ func (a *arena) update(ctx goke.RunCtx, d time.Duration) {
 	a.collision.RunPlan(ctx, d)
 	a.gravity.RunPlan(ctx, d)
 	a.board.RunPlan(ctx, d)
+	a.forest.RunPlan(ctx, d)
 	a.interiors.RunPlan(ctx, d)
 	a.nav.RunPlan(ctx, d)
 	a.driving.RunPlan(ctx, d)

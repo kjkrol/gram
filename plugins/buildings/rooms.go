@@ -124,7 +124,7 @@ func (t *Types) roomsOf(name string, spec Spec) {
 		}),
 		comp.Const(Leaf{Shut: spec.Shut}),
 		comp.Load(func(r doorRow) hinge {
-			h := hingeOf(r.At, r.Out, r.Floor, door.Width, spec.doorTall())
+			h := spec.hinged(r.At, r.Out, r.Floor, door.Width, spec.doorTall())
 			h.Cell, h.Way, h.Swing = r.Cell, r.Way, spec.swing()
 			if spec.Shut {
 				h.Shut = true
