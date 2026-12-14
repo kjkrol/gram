@@ -10,8 +10,21 @@ heights:
 features: features.geojson
 # the radius the kerbs round a junction's corners at
 corner: 8
-# how a road of each highway lies across
+# how a road of each highway lies across: the main road west to east, the road north to south
+# crossing it and the roads off them, each seen from farther off than the next
 roads:
+  primary:
+    lanes: 4
+    lane: 3.5
+    walk: 2.5
+    kerb: 0.15
+    verge: 2
+  secondary:
+    lanes: 2
+    lane: 3.75
+    walk: 2.5
+    kerb: 0.15
+    verge: 1.5
   residential:
     lanes: 2
     lane: 3.5

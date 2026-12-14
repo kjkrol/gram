@@ -52,6 +52,7 @@ func (m *mainScene) screen() *ui.Element {
 		ui.Blank().Fill(skyColor),
 		ui.Image(render.NewFeed(cam, a.world.Read(0).Picture())).
 			Input(a.players.Through(a.player)),
+		ui.MiddleLeft(a.roads.Kinds()).Margin(16),
 		ui.TopMiddle(a.roads.Bending()).Margin(16),
 		ui.BottomMiddle(a.roads.Reason().Padding(6).Fill(panelColor)).Margin(40),
 		ui.Center(a.roads.Window()),

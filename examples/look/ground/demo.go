@@ -70,8 +70,10 @@ func main() {
 			"drawn in (=) the ground under the camera comes finer sector by sector, the " +
 			"roads get their lanes, their kerbs standing over them, pavements and verges, a " +
 			"crossing and the forks their rounded corners. Shift+R lays a road by its ends " +
-			"and the points it bends through, Shift+X razes one, and the road built is a " +
-			"ribbon from far off as the level's own are. The cursor in a corner turns the " +
+			"and the points it bends through (1 a residential one, 2 a secondary, 3 a " +
+			"primary), Shift+X razes one, and the road built is a ribbon from far off as " +
+			"the level's own are, the main roads seen from farthest off, the lesser gone " +
+			"sooner. The cursor in a corner turns the " +
 			"camera, at an edge scrolls it; ~ shows the sectors' levels and how many of the " +
 			"ground's meshes are read, F10 the board's grid, the outlines of its cells " +
 			"drawn on the ground closely.",
@@ -94,6 +96,7 @@ func main() {
 		Plugins(a.makePlugins).
 		Figures(a.defineFigures).
 		Players(a.definePlayer).
+		Controls(a.bindKeys).
 		Spawn(a.spawn).
 		Scenes(a.defineScenes).
 		Shows(MainScene, telemetry.SceneName).
@@ -116,6 +119,7 @@ func (a *arena) makePlugins(w *world.Plugin) {
 	a.topography = topography.NewPlugin(a.world, a.board, a.light, topography.Config{})
 	a.roads = roads.NewPlugin(a.world, a.board, roads.Config{
 		Kind:   ResidentialHighway,
+		Kinds:  highways,
 		Baking: bakedBy(),
 	}).WithPatcher(a.topography.Write())
 	a.cameras = cameras.NewPlugin(a.world, cameras.Config{
@@ -151,6 +155,19 @@ func (a *arena) definePlayer() error {
 		a.roads.DefaultBindings(),
 		a.cameras.Bindings(view),
 	)...)
+}
+
+// highways are what the road tool lays, keys 1 to 3 in turn
+var highways = []string{ResidentialHighway, SecondaryHighway, PrimaryHighway}
+
+func (a *arena) bindKeys() error {
+	keys := []control.Key{control.Key1, control.Key2, control.Key3}
+	var bindings []control.Binding
+	for i, name := range highways {
+		bindings = append(bindings, control.Give(control.KeyPress{Key: keys[i]},
+			"Lay a "+name, roads.Kind{Name: name}).With(roads.Tool))
+	}
+	return a.player.Bind(bindings...)
 }
 
 func (a *arena) spawn() error {
