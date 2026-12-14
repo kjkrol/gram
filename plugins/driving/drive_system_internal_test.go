@@ -13,6 +13,7 @@ import (
 	"github.com/kjkrol/gram/plugins/board"
 	"github.com/kjkrol/gram/plugins/board/cell"
 	"github.com/kjkrol/gram/plugins/board/grid"
+	"github.com/kjkrol/gram/plugins/board/ground"
 	"github.com/kjkrol/gram/plugins/board/unit"
 	"github.com/kjkrol/gram/plugins/motion/steering"
 	"github.com/kjkrol/gram/plugins/world"
@@ -173,6 +174,46 @@ func TestDrive_AStepTheMobilityRefusesIsNotDrivenAndLeadsNowhere(t *testing.T) {
 	r.drive(steering.Driven{})
 	if at := r.at(); at.Next != 0 {
 		t.Errorf("the hand lifted: led into %v from %v, want nowhere", at.Next, at.Cell)
+	}
+}
+
+type floorAt func(x float32) float32
+
+func (f floorAt) Surface(p geom.Vec, _ cell.Domain, _, _ float32) (float32, float32) {
+	return f(p.X), float32(math.Inf(1))
+}
+
+func TestDrive_AUnitUnderGravityClimbsASlopeAndIsStoppedByAFloorOverItsStepAtItsEdge(t *testing.T) {
+	r := newDriveRig(t)
+	east := geom.NewVec(1, 0)
+	// four wide and four tall: it steps a metre up
+	standing := func(x, altitude float32) walker {
+		return walker{
+			id:     r.walker,
+			pos:    world.Position{AABB: plane.NewAABB(geom.NewVec(x-2, 3), 4, 4)},
+			at:     r.grid.At(2, 0),
+			domain: cell.Land,
+			z:      &world.Z{Altitude: altitude, Height: 4},
+			falls:  true,
+		}
+	}
+	slope := floorAt(func(x float32) float32 { return 0.4 * x })
+	r.sys.surfaces = func() ground.Surfaces { return slope }
+	if !r.sys.opens(standing(25, slope(25)), east) {
+		t.Error("driven up a slope climbing 0.4 a metre, under its step at its edge: stopped")
+	}
+	wall := floorAt(func(x float32) float32 {
+		if x > 30 {
+			return 2
+		}
+		return 0
+	})
+	r.sys.surfaces = func() ground.Surfaces { return wall }
+	if !r.sys.opens(standing(25, 0), east) {
+		t.Error("driven at a wall three metres past its edge: stopped, want driven up to it")
+	}
+	if r.sys.opens(standing(28, 0), east) {
+		t.Error("driven at a wall two metres high at its edge, over its step of one: let on")
 	}
 }
 
