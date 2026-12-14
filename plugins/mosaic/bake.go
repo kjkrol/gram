@@ -527,8 +527,14 @@ func (k *baking) over(w windowGround, core geom.AABB, squares []geom.AABB) (
 		if core != w.core {
 			s, ks = trianglesIn(s, ks, grown(core, overRound))
 		}
-		s, ks = k.onGround(s, ks, core, lv)
-		s, ks = k.offGround(s, ks, core, lv)
+		// roads laid as bands are laid as far as the triangles the squares keep reach: a
+		// triangle of the ground touching a square's band may run far past it at a coarse level
+		over := core
+		if k.m.on != nil {
+			over = reachOf(s, core, squares)
+		}
+		s, ks = k.onGround(s, ks, over, lv)
+		s, ks = k.offGround(s, ks, over, lv)
 		var err error
 		meshes[i], err = k.meshes(s, squares, lv, ks)
 		return err
@@ -1643,6 +1649,30 @@ func (k *baking) mainRoads() func(geom.Vec) bool {
 		s := k.n.Stretches[best]
 		return near <= 1.5*s.Across.Half()+2 && k.b.Afar(s.Highway)
 	}
+}
+
+// reachOf is the box round a core and every triangle of a surface the meshes of squares keep:
+// those touching a square grown by the meshes' band
+func reachOf(s lib.Mesh, core geom.AABB, squares []geom.AABB) geom.AABB {
+	out := core
+	for t := range s.Triangles() {
+		p := s.Positions[9*t : 9*t+9]
+		lo := geom.NewVec(min(p[0], p[3], p[6]), min(p[1], p[4], p[7]))
+		hi := geom.NewVec(max(p[0], p[3], p[6]), max(p[1], p[4], p[7]))
+		if lo.X >= out.TopLeft.X && lo.Y >= out.TopLeft.Y && hi.X <= out.BottomRight.X &&
+			hi.Y <= out.BottomRight.Y {
+			continue
+		}
+		a, b, c := geom.NewVec(p[0], p[1]), geom.NewVec(p[3], p[4]), geom.NewVec(p[6], p[7])
+		for _, sq := range squares {
+			if touches(a, b, c, grown(sq, meshBand)) {
+				out = geom.NewAABB(geom.NewVec(min(out.TopLeft.X, lo.X), min(out.TopLeft.Y, lo.Y)),
+					geom.NewVec(max(out.BottomRight.X, hi.X), max(out.BottomRight.Y, hi.Y)))
+				break
+			}
+		}
+	}
+	return out
 }
 
 // trianglesIn is the triangles of a surface touching a box, in order, and their kinds where
