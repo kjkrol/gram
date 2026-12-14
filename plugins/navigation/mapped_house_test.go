@@ -13,9 +13,11 @@ import (
 	"github.com/kjkrol/gram/plugins/board"
 	"github.com/kjkrol/gram/plugins/board/cell"
 	"github.com/kjkrol/gram/plugins/board/grid"
+	"github.com/kjkrol/gram/plugins/bridges"
 	"github.com/kjkrol/gram/plugins/buildings"
 	"github.com/kjkrol/gram/plugins/collision"
 	"github.com/kjkrol/gram/plugins/interiors"
+	"github.com/kjkrol/gram/plugins/mosaic"
 	"github.com/kjkrol/gram/plugins/world"
 )
 
@@ -166,5 +168,63 @@ func TestMapped_AWalkerGoesIntoAHouseByItsDoorAndRoundTheWallsInItsWay(t *testin
 	if w := ways[2]; w.order || dist(w.at, past) > 1.5 {
 		t.Errorf("the walker sent past the shed stands at %v (an order %v), sent to %v", w.at,
 			w.order, past)
+	}
+}
+
+// housesByBridges is houses with the map's decks standing as bridges beside them
+func housesByBridges(w *world.Plugin, c *collision.Plugin, brd *board.Plugin) []stander {
+	brs := bridges.NewPlugin(w, brd, bridges.Config{})
+	return append(houses(w, c, brd), stander{
+		plugin: brs,
+		lines:  "    - {kind: bridge, storeys: true}\n",
+		define: func() {
+			brs.Types().Define("bridge", bridges.Spec{Allows: cell.Land, Width: 8,
+				Thickness: 1.2, Pace: 1})
+		},
+		stand: brs.Write().Spawn,
+	})
+}
+
+func TestMapped_AHouseKeepsItsRoomAsTheBoardIsToldAnewWhereBridgesStand(t *testing.T) {
+	g := housed(t)
+	mw := newMappedWorldMade(t, g, []geom.Vec{geom.NewVec(106, 296)},
+		func(i int) command.Issuer { return command.Issuer(1 + i) }, bodysWalk, Hierarchy{},
+		housesByBridges)
+	mw.ecs.Tick(time.Second / 60)
+	brd := mw.brd.Read(0).Board()
+	inside := geom.NewVec(106, 311)
+	if _, on, ok := brd.LevelFor(inside, 6, 2); !ok || on == cell.OnGround {
+		t.Fatalf("a pick on the house's roof is the level %d (%v), want its room's", on, ok)
+	}
+	m, err := mosaic.Of(g.File())
+	if err != nil {
+		t.Fatal(err)
+	}
+	features, err := m.Features()
+	if err != nil {
+		t.Fatal(err)
+	}
+	told, err := m.Retold(features)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := mosaic.NewRegrounding(mosaic.Baking{})
+	cells, err := r.Cells(told, told.Roads)
+	if err != nil {
+		t.Fatal(err)
+	}
+	storeys, err := r.Storeys(told, told.Roads, cells)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := mw.brd.Write().Retell(cells, storeys); err != nil {
+		t.Fatal(err)
+	}
+	for range 4 {
+		mw.ecs.Tick(time.Second / 60)
+	}
+	if _, on, ok := brd.LevelFor(inside, 6, 2); !ok || on == cell.OnGround {
+		t.Fatalf("the board told anew, a pick on the house's roof is the level %d (%v), want "+
+			"its room's still", on, ok)
 	}
 }
