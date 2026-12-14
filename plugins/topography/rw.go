@@ -74,6 +74,15 @@ func (w *Write) Patch(tier, col, row int, t *mapfile.Ground) error {
 	return nil
 }
 
+// PatchLines has the lines of the roads and the open water drawn from afar in the level's
+// overview's tile at a column and row drawn from lines in place of what the level keeps there,
+// from the frame after. Off a level's meshes it does nothing.
+func (w *Write) PatchLines(col, row int, lines []mapfile.LinePiece) {
+	if w.p.tiles != nil {
+		w.p.tiles.PatchLines(col, row, lines)
+	}
+}
+
 // Grade puts the cell c's corners at corners, in CellOutline's order, the ground round them
 // following within the Shaping's MaxStep, and reports whether they stand so. Nothing moves
 // where a road would be left lying as Transport Tycoon would not lay it.

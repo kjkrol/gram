@@ -42,10 +42,14 @@ var afarShader = render.NewMeshShaderWith("topography mesh lines afar",
 	}).Instanced(2)
 
 // afarLines are the lines of the roads and the open water the overview's tiles keep, as the
-// GPU keeps them, and the span of them each tile keeps with what its pieces cover
+// GPU keeps them, and the span of them each tile keeps with what its pieces cover; the pieces
+// of each tile, cols of them a row, kept to tell them all anew as a tile's change
 type afarLines struct {
 	kept  *render.Instances
 	tiles []afarTile
+	cols  int
+	told  [][]float32
+	spans []afarTile
 }
 
 // afarTile is a tile's pieces, the higher ranks first: from First on, as many of each rank
@@ -58,7 +62,7 @@ type afarTile struct {
 }
 
 // linesOf is the lines the overview's tiles of level keep, fc by fr of them, read on every
-// processor; nil where they keep none
+// processor; nil where it keeps none
 func linesOf(level *mapfile.File, fc, fr int) (*afarLines, error) {
 	if ok, err := level.LinesKept(); err != nil || !ok {
 		return nil, err
@@ -79,47 +83,86 @@ func linesOf(level *mapfile.File, fc, fr int) (*afarLines, error) {
 	}
 	close(next)
 	wg.Wait()
-	var data []float32
-	l := &afarLines{}
+	l := &afarLines{cols: fc, told: make([][]float32, len(read)),
+		spans: make([]afarTile, len(read))}
 	for i, pieces := range read {
 		if errs[i] != nil {
 			return nil, errs[i]
 		}
-		if len(pieces) == 0 {
+		l.told[i], l.spans[i] = afarPieces(pieces)
+	}
+	l.join()
+	return l, nil
+}
+
+// afarPieces are a tile's pieces as the GPU keeps them, the higher ranks first, and what they
+// cover
+func afarPieces(pieces []mapfile.LinePiece) ([]float32, afarTile) {
+	if len(pieces) == 0 {
+		return nil, afarTile{}
+	}
+	pieces = slices.Clone(pieces)
+	slices.SortStableFunc(pieces, func(a, b mapfile.LinePiece) int {
+		return int(b.Rank) - int(a.Rank)
+	})
+	data := make([]float32, 0, 8*len(pieces))
+	t := afarTile{low: f32.Inf(1), high: f32.Inf(-1)}
+	lo, hi := geom.NewVec(f32.Inf(1), f32.Inf(1)), geom.NewVec(f32.Inf(-1), f32.Inf(-1))
+	for _, p := range pieces {
+		code := float32(p.Rank) + 8*float32(p.Kind)
+		if p.Water {
+			code += 4
+		}
+		if p.Under {
+			along := int(f32.Round(p.Along/afarAlongStep)) % afarAlongSteps
+			code += afarUnder + 2*afarUnder*float32(along)
+		}
+		data = append(data, p.From.X, p.From.Y, p.To.X, p.To.Y, p.Heights[0], p.Heights[1],
+			p.Half, code)
+		t.ranked[mapfile.LineRanks-1-int(p.Rank)]++
+		lo = geom.NewVec(min(lo.X, p.From.X-p.Half, p.To.X-p.Half),
+			min(lo.Y, p.From.Y-p.Half, p.To.Y-p.Half))
+		hi = geom.NewVec(max(hi.X, p.From.X+p.Half, p.To.X+p.Half),
+			max(hi.Y, p.From.Y+p.Half, p.To.Y+p.Half))
+		t.low = min(t.low, p.Heights[0], p.Heights[1])
+		t.high = max(t.high, p.Heights[0], p.Heights[1])
+	}
+	t.box = geom.NewAABB(lo, hi)
+	return data, t
+}
+
+// join has the GPU keep the pieces of every tile as they are told, a tile after another, in
+// place of those it kept
+func (l *afarLines) join() {
+	if l.kept != nil {
+		l.kept.Release()
+		l.kept = nil
+	}
+	l.tiles = l.tiles[:0]
+	var data []float32
+	for i, told := range l.told {
+		if len(told) == 0 {
 			continue
 		}
-		slices.SortStableFunc(pieces, func(a, b mapfile.LinePiece) int {
-			return int(b.Rank) - int(a.Rank)
-		})
-		t := afarTile{first: len(data) / 8, low: f32.Inf(1), high: f32.Inf(-1)}
-		lo, hi := geom.NewVec(f32.Inf(1), f32.Inf(1)), geom.NewVec(f32.Inf(-1), f32.Inf(-1))
-		for _, p := range pieces {
-			code := float32(p.Rank) + 8*float32(p.Kind)
-			if p.Water {
-				code += 4
-			}
-			if p.Under {
-				along := int(f32.Round(p.Along/afarAlongStep)) % afarAlongSteps
-				code += afarUnder + 2*afarUnder*float32(along)
-			}
-			data = append(data, p.From.X, p.From.Y, p.To.X, p.To.Y, p.Heights[0], p.Heights[1],
-				p.Half, code)
-			t.ranked[mapfile.LineRanks-1-int(p.Rank)]++
-			lo = geom.NewVec(min(lo.X, p.From.X-p.Half, p.To.X-p.Half),
-				min(lo.Y, p.From.Y-p.Half, p.To.Y-p.Half))
-			hi = geom.NewVec(max(hi.X, p.From.X+p.Half, p.To.X+p.Half),
-				max(hi.Y, p.From.Y+p.Half, p.To.Y+p.Half))
-			t.low = min(t.low, p.Heights[0], p.Heights[1])
-			t.high = max(t.high, p.Heights[0], p.Heights[1])
-		}
-		t.box = geom.NewAABB(lo, hi)
+		t := l.spans[i]
+		t.first = len(data) / 8
 		l.tiles = append(l.tiles, t)
+		data = append(data, told...)
 	}
-	if len(data) == 0 {
-		return nil, nil
+	if len(data) > 0 {
+		l.kept = render.NewInstances(data)
 	}
-	l.kept = render.NewInstances(data)
-	return l, nil
+}
+
+// tell has the tiles at the columns and rows of fresh drawn by the pieces given, in place of
+// what each drew
+func (l *afarLines) tell(fresh map[[2]int][]mapfile.LinePiece) {
+	for at, pieces := range fresh {
+		if i := at[1]*l.cols + at[0]; at[0] >= 0 && at[0] < l.cols && i >= 0 && i < len(l.told) {
+			l.told[i], l.spans[i] = afarPieces(pieces)
+		}
+	}
+	l.join()
 }
 
 // SetLines styles the lines drawn over the ground from afar as l says.
@@ -144,7 +187,7 @@ const (
 func (r *Renderer) drawAfar(t render.Target, cam camera.Camera, u render.Uniforms) {
 	l := r.ground.lined
 	s := r.seen[camera.OriginOf(cam)]
-	if l == nil || t.Screen == nil || t.Ground == nil || s == nil || !s.afar ||
+	if l == nil || l.kept == nil || t.Screen == nil || t.Ground == nil || s == nil || !s.afar ||
 		r.sectors == nil || r.cfg.Kinds == nil {
 		return
 	}

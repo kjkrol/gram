@@ -64,6 +64,8 @@ type Ground struct {
 	patches map[tileAt]uint64
 	retired []*part
 	farNew  map[tileAt][]*part
+	// the lines from afar of the overview's tiles told anew, not drawn yet
+	linesNew map[[2]int][]mapfile.LinePiece
 }
 
 // tileAt is a tile of a tier at a column and row
@@ -615,6 +617,18 @@ func (g *Ground) Patch(tier, col, row int, t *mapfile.Ground) error {
 	return nil
 }
 
+// PatchLines has the lines from afar of the overview's tile at a column and row drawn from
+// lines in place of those the level keeps there, from the next frame on. Nothing is drawn of a
+// level keeping no lines.
+func (g *Ground) PatchLines(col, row int, lines []mapfile.LinePiece) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.linesNew == nil {
+		g.linesNew = map[[2]int][]mapfile.LinePiece{}
+	}
+	g.linesNew[[2]int{col, row}] = slices.Clone(lines)
+}
+
 // retire lets go of the GPU's buffers of the meshes a tile told anew stands in for and has the
 // coarsest step's tiles told anew drawn: called as a frame begins, before it takes any
 func (g *Ground) retire() {
@@ -644,7 +658,12 @@ func (g *Ground) retire() {
 		g.far = far
 		g.reading++
 	}
+	lines := g.linesNew
+	g.linesNew = nil
 	g.mu.Unlock()
+	if len(lines) > 0 && g.lined != nil {
+		g.lined.tell(lines)
+	}
 	if len(fresh) > 0 {
 		if g.afar != nil {
 			g.afar.vertices.Release()
