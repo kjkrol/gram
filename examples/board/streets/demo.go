@@ -102,12 +102,15 @@ func main() {
 			"sharp fork, a road climbing the hill in hairpins and a street lowered to pass " +
 			"under a road's bridge. A footway crosses the green, steps climb a slope, a " +
 			"street to walk opens onto a square, a car park lies by the street and " +
-			"crossings lead over it. Houses stand in a row by the street, a path from " +
-			"each door to its pavement, a barn turned in the meadow behind them, a house cut " +
-			"into the hill's slope and a shed in a meadow, each as the level's map tells " +
-			"it: a walker sent into a house goes in by its door, one crossing the meadow " +
-			"goes round the walls. The ground's own cells lie whole under the roads (F10 " +
-			"shows the board's grid). A click selects a walker, a right click sends the " +
+			"crossings lead over it. Houses stand in a row on the street's pavement, their " +
+			"doors opening inward onto it, one more back from it with a path to its door, a " +
+			"barn turned in the meadow behind them, a house cut into the hill's slope and a " +
+			"shed in a meadow, each as the level's map tells it: a walker sent into a house " +
+			"goes in by its door, one crossing the meadow goes round the walls. A wood of " +
+			"oaks and pines grows behind the houses. The ground's own cells lie whole under " +
+			"the roads (F10 shows the board's grid, and the ground before every door: green " +
+			"where a road or a pavement meets it, white where none does, red where " +
+			"something bars it). A click selects a walker, a right click sends the " +
 			"selected, over the bridge and through the tunnel too; C follows one and V rides " +
 			"him, WSAD walking him then. Shift+R takes a road in hand: 1 to 0 or the window " +
 			"choose its kind, a click marks its start and another its end, a road met joined, " +
@@ -116,11 +119,13 @@ func main() {
 			"a road; " +
 			"OK or Enter asks whether to build the road laid out, and Build lays it at once, " +
 			"its ground baked while it was in hand, the walkers sent finding their ways along " +
-			"it from then on, those under way too. " +
+			"it from then on, those under way too; a road through the wood fells the trees " +
+			"in its way, one through a building is refused, and a track built up to the " +
+			"barn's gate turns its mark green. " +
 			"Shift+B lays a bridge and Shift+T a tunnel the same way, each from the ground " +
 			"to the ground: a bridge over a valley, a tunnel where the hill covers it, walked " +
 			"as soon as they stand. " +
-			"Shift+X razes what is clicked. The " +
+			"Shift+X razes what is clicked. F5 saves all of it and F9 brings it back. The " +
 			"cursor at an edge scrolls the camera, in a corner turns it, a right drag with " +
 			"nobody selected moves the map, = and - draw it in and out; ~ shows the sectors' " +
 			"levels.",
