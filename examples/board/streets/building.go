@@ -30,6 +30,10 @@ func (homes) Define(p *buildings.Plugin) {
 		Parts: []buildings.Part{{Roof: buildings.Gable, Pitch: 0.45}},
 		// as wide as the map's entrances
 		Door: cell.Gap{Width: 1.2, Height: 2.1},
+		// joined to a pavement or a path as far before its door
+		Reach: 2,
+		// a house fronts its street's pavement: a leaf swung out would bar it
+		Inward: true,
 	})
 	p.Types().Define(BarnKind, buildings.Spec{
 		Storey: 3.6,
@@ -40,7 +44,8 @@ func (homes) Define(p *buildings.Plugin) {
 		Tiles:  slateColor,
 		Parts:  []buildings.Part{{Roof: buildings.Gable, Pitch: 0.5}},
 		// a walker's box does not turn: a gate turned from the axes is as much wider than it
-		Door: cell.Gap{Width: 2, Height: 2.6},
+		Door:  cell.Gap{Width: 2, Height: 2.6},
+		Reach: 4,
 	})
 	p.Types().Define(ShedKind, buildings.Spec{
 		Storey: 2.4,

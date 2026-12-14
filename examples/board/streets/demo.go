@@ -180,6 +180,7 @@ func (a *arena) makePlugins(w *world.Plugin) {
 	a.buildings = buildings.NewPlugin(a.world, a.board).
 		WithRooms(a.interiors).
 		WithCollision(a.collision)
+	a.world.Write().Outlines().Fits(buildings.Door, roads.Outline)
 	a.selection = selection.NewPlugin(a.world)
 	a.driving = driving.NewPlugin(a.world, a.motion, a.selection).WithGround(a.board)
 	a.nav = navigation.NewPlugin(a.board, a.world, a.motion, a.selection, a.driving).
