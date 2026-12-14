@@ -108,7 +108,10 @@
 // a window no road on the ground changes is laid at its first bake and kept for the next. The
 // level's cells over those roads are laid anew alike ([Regrounding.Cells]), and the storeys of
 // the roads off the ground over them ([Regrounding.Storeys]), for the board to lay in place of
-// its roads' own (the board's Write.Retell).
+// its roads' own (the board's Write.Retell). The lines the overview keeps of the roads are told
+// anew over them too, a tile of the overview at a time ([Regrounding.Lines]), the ground told
+// from afar staying the level's; a line painted on a road has its edges marked
+// (mapfile.GroundVertex.Line), for a picture to keep it whole however far off.
 //
 // A level's coastlines end the ground on their line, the sea beyond lying at zero, no cell of
 // the game's moved, and tell the sea's surf how far off the shore it lies as far as 20 m out: a

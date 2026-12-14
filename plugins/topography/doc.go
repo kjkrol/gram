@@ -86,7 +86,9 @@
 // afar the roads and the open water its level keeps lines of (board/mapfile's LinePiece) are
 // drawn as a map draws them, as wide as life where that is wider than their rank's floor of
 // pixels, a road under the ground a broken line, styled by a painter.Lines
-// ([Plugin.WithLines]).
+// ([Plugin.WithLines]); a tile's lines may be told anew while the game runs
+// ([Write.PatchLines]: a road built or razed), drawn from the next frame. A line painted on a
+// road is drawn no narrower than a pixel.
 //
 // # Drawing and commands
 //

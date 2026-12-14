@@ -1134,6 +1134,29 @@ the forest's canopies open against closed, alternately:
 The trees before the soldiers open round them for nothing a measurement tells: thirty discs
 and a rectangle the size of the band.
 
+## The ground demo's roads as bands (2026-12-14, `feat/roads-afar`)
+
+`examples/look/ground`, eight kilometres a side, its roads laid as bands against the same level
+laid as points of the board (the manifest's `mosaic` section left out), a window of 1280×800
+before a virtual compositor, unpaced, `GOMAXPROCS=6`, each view two runs of 10 s, the two trees
+alternately; medians of the frames a second. The bake is `-bake` into an empty cache.
+
+| | points | bands |
+|---|---|---|
+| The level's bake | 30 s, 9.8 MB | 26–40 s, 9.9 MB |
+| 8 px a unit (L2) | 284, 299 | 281, 297 |
+| 4 px (L3) | 410, 410 | 402, 402 |
+| 1 px (L4) | 325, 324 | 302, 302 |
+| 0.3 px (L5, the ground from afar) | 206, 206 | 212, 213 |
+
+Bands cost the strategic scale's ground 7%: the L4 meshes carry the roads' own triangles where
+the points' carried the cells' colours. A road built or razed is baked beside the game: the
+ground of a window of the bake (2 km a side with its reach) is stood the first time a road
+reaches it, 2.4–2.7 s each, up to four where a road lies by a corner, and kept; after that a
+road's ground is baked in about 0.3 s and its lines from afar told in 0.3 s for eight tiles of
+the overview (a road of 3.8 km razed). The demo holds 190 MB at rest and 320 MB with the windows
+that road reaches stood, 520 MB at the most while they are.
+
 ## What they say
 
 - **A tick is the plugins' RunPlan and nothing else.** The engine adds no work of its own per
