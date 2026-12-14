@@ -209,3 +209,58 @@ func TestFootways_ATrackIsItsOwnWayAsWideAsItsGradeSays(t *testing.T) {
 		}
 	}
 }
+
+func TestFootways_ALineEndingAtAnothersBendEndsOnIt(t *testing.T) {
+	// the bend a third line ends at stays a corner: smoothed, it would leave that end loose
+	n := walked(t, pavement("through", 0, 50, 100, 50, 20, 90),
+		pavement("branch", 100, 50, 170, 50))
+	if len(n.Footways) != 2 {
+		t.Fatalf("%d footways of a line and one ending at its bend", len(n.Footways))
+	}
+	met := 0
+	for _, f := range n.Footways {
+		for e, end := range f.Ends {
+			at := f.Path[(len(f.Path)-1)*e]
+			near := math.Hypot(float64(at.X-100), float64(at.Y-50)) < 3
+			if near && end.Meets == site.OnFootway {
+				met++
+			}
+			if near && end.Meets != site.OnFootway {
+				t.Errorf("an end by the bend, at %v, meets %v", at, end.Meets)
+			}
+		}
+	}
+	if met != 1 {
+		t.Errorf("%d ends on a footway at the bend, want the branch's one", met)
+	}
+}
+
+func TestCrossings_OneAcrossTwoLanesIsTooDearForCellsALaneAndLaidWhereRoadsAreBands(
+	t *testing.T) {
+	table := footTable
+	table.Sections = maps.Clone(footTable.Sections)
+	table.Sections["crossing"] = mapfile.Section{Lane: 4}
+	features := []mapfile.Feature{line("street", nil, 0, 100, 300, 100),
+		line("across", map[string]string{"highway": "footway", "footway": "crossing"}, 150, 90,
+			150, 110)}
+	n, err := site.NewNetwork(features, table)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(n.Crossings) != 0 || n.Crossed.Dear != 1 {
+		t.Fatalf("a crossing cutting two lanes' cells: laid %d, too dear %d", len(n.Crossings),
+			n.Crossed.Dear)
+	}
+	table.Banded = true
+	if n, err = site.NewNetwork(features, table); err != nil {
+		t.Fatal(err)
+	}
+	if len(n.Crossings) != 1 || n.Crossed.Dear != 0 {
+		t.Fatalf("where roads are bands: laid %d, too dear %d", len(n.Crossings),
+			n.Crossed.Dear)
+	}
+	if c := n.Crossings[0]; c.From != 148 || c.To != 152 ||
+		c.Sides != [2]site.CrossSide{site.ToPavement, site.ToPavement} {
+		t.Fatalf("the crossing %+v, want 4 m at x 150 between two pavements", c)
+	}
+}

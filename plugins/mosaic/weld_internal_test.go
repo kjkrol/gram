@@ -367,3 +367,59 @@ func TestACornerMendedIntoAnEdgeWhereRoadsLieTakesTheEdgesWayUp(t *testing.T) {
 			ups(m))
 	}
 }
+
+// flatWord is a level corner of a test's ground, a metre high
+func flatWord(t *testing.T, x, y float32) [mapfile.VertexWords]uint32 {
+	t.Helper()
+	w, ok := mapfile.PackVertex(mapfile.GroundVertex{At: geom.NewVec(x, y), Height: 1,
+		Up: [3]float32{0, 0, 1}}, geom.NewVec(0, 0), 0, 0.002)
+	if !ok {
+		t.Fatalf("the vertex at %g, %g not packed", x, y)
+	}
+	return w
+}
+
+func TestATriangleWithCornersOnTwoOfItsEdgesWhereRoadsLieTakesBothAtOnceEachPieceOnce(
+	t *testing.T) {
+	a, b, c := flatWord(t, 0, 0), flatWord(t, 10, 0), flatWord(t, 5, 10)
+	m, d := flatWord(t, 5, 0), flatWord(t, 5, -10)
+	n, e := flatWord(t, 7.5, 5), flatWord(t, 15, 5)
+	// the big triangle twice, as a sliver beside it cut alike would leave its pieces
+	tris := []packed{{a, b, c}, {a, b, c}, {a, d, m}, {m, d, b}, {b, e, n}, {n, e, c}}
+	got := mendedBy(tris, mendChainRoad)
+	if len(got) != 7 {
+		t.Fatalf("%d triangles of a triangle cut at two corners and four beside it", len(got))
+	}
+	for _, tr := range got {
+		if slices.Contains(tr[:], a) && slices.Contains(tr[:], b) ||
+			slices.Contains(tr[:], b) && slices.Contains(tr[:], c) {
+			t.Fatalf("a triangle keeps an edge whole a corner stands on: %v", tr)
+		}
+	}
+	if got := mended(tris[1:]); len(got) != 6 {
+		t.Fatalf("with no road on the ground %d triangles, the triangle cut at one edge a pass",
+			len(got))
+	}
+}
+
+func TestACornerAWeldsMoveOffAnEdgeIsPutInItWhereRoadsLie(t *testing.T) {
+	a, b, c := flatWord(t, 0, 0), flatWord(t, 10, 0), flatWord(t, 5, 10)
+	// three units of a file under the edge: farther than a weld reaches
+	m, d := flatWord(t, 5, -3*mapfile.PlaceUnit), flatWord(t, 5, -10)
+	tris := []packed{{a, b, c}, {a, d, m}, {m, d, b}}
+	holds := func(got []packed) int {
+		n := 0
+		for _, tr := range got {
+			if slices.Contains(tr[:], c) && slices.Contains(tr[:], m) {
+				n++
+			}
+		}
+		return n
+	}
+	if n := holds(mendedBy(tris, mendChainRoad)); n != 2 {
+		t.Fatalf("%d pieces of the triangle over the edge hold the corner under it", n)
+	}
+	if n := holds(mended(tris)); n != 0 {
+		t.Fatalf("with no road on the ground %d pieces hold a corner off the edge", n)
+	}
+}

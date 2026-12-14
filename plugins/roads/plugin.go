@@ -44,8 +44,8 @@ type Config struct {
 	Kinds   []string
 	// Table, over a board of squares or hexes, has roads laid as lines of their own, a network
 	// drawn as bands over the tiles: what lies across each kind of road, by its name. Roads are
-	// the level's own, lines in metres tagged highway; Cells the board's kind of cell each kind
-	// of road is walked as.
+	// the level's own, lines in metres tagged highway and the areas of its squares and car
+	// parks; Cells the board's kind of cell each section is walked as.
 	Table site.Table
 	Roads []mapfile.Feature
 	Cells map[string]string
@@ -196,6 +196,7 @@ func (p *Plugin) latticed() (*network, *lattice) {
 	if t.Size == (geom.Vec{}) {
 		t.Size = size
 	}
+	t.Banded = true
 	for name := range t.Sections {
 		if _, ok := p.cfg.Cells[name]; !ok {
 			panic(fmt.Sprintf("roads: no kind of cell named for the road %q (Config.Cells)", name))
@@ -243,7 +244,7 @@ func (p *Plugin) Settings() []control.Setting {
 // Window is the window asking a player whether to build the road it planned, with what it takes
 // and what it costs, shown while it asks.
 func (p *Plugin) Window() *ui.Element {
-	return ui.WindowOf(text{p: p, say: askText},
+	return ui.WindowOf(text{p: p, say: p.askText},
 		ui.LabelOf(text{p: p, say: estimateText}),
 		ui.Columns(
 			ui.Share(1, ui.Button("Build", Build{})),
@@ -276,9 +277,9 @@ func (p *Plugin) Kinds() *ui.Element {
 // Bending is the window of the road in a player's hand over a level whose roads lie as bands of
 // their own once its ends are marked: what it takes, and OK asking whether to build it (Done).
 func (p *Plugin) Bending() *ui.Element {
-	return ui.WindowOf(text{p: p, say: bendingText},
+	return ui.WindowOf(text{p: p, say: p.bendingText},
 		ui.LabelOf(text{p: p, say: bentText}),
-		ui.Label("A click bends it through the point clicked, a click on a point takes it back."),
+		ui.LabelOf(text{p: p, say: p.bendingHint}),
 		ui.Button("OK", Done{}),
 	)
 }
@@ -286,7 +287,7 @@ func (p *Plugin) Bending() *ui.Element {
 // RazeWindow is the window asking a player whether to raze the road it picked, with what it is
 // and what it costs, shown while it asks: over a level whose roads lie as bands of their own.
 func (p *Plugin) RazeWindow() *ui.Element {
-	return ui.WindowOf(text{p: p, say: razeText},
+	return ui.WindowOf(text{p: p, say: p.razeText},
 		ui.LabelOf(text{p: p, say: razedText}),
 		ui.Columns(
 			ui.Share(1, ui.Button("Raze", Build{})),

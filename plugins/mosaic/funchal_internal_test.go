@@ -46,7 +46,7 @@ func TestTheBoardOfFunchal(t *testing.T) {
 	}
 	want := map[site.Kind]int{site.Lane: 129, site.Pavement: 46, site.Verge: 262,
 		site.Middle: 52, site.Sector: 6, site.Island: 1, site.Separator: 4, site.Islet: 2,
-		site.Square: 6, site.Pedestrian: 9, site.Footway: 22, site.Green: 23, site.Crossing: 12,
+		site.Square: 6, site.Pedestrian: 9, site.Footway: 22, site.Green: 22, site.Crossing: 12,
 		site.Steps: 2, site.CarPark: 5}
 	for k, n := range want {
 		if c.Kinds[k] != n {
@@ -121,7 +121,7 @@ func TestABoardReadFromTheTilesIsTheBoardWorkedOut(t *testing.T) {
 		t.Fatal(err)
 	}
 	network, lay := networkOf, layOf
-	networkOf = func(*mapfile.File, []mapfile.Feature) (*roads.Network, error) {
+	networkOf = func(*mapfile.File, []mapfile.Feature, bool) (*roads.Network, error) {
 		panic("the roads' network worked out of a level whose tiles carry its board")
 	}
 	layOf = func(*roads.Network, site.Config) *site.Board {

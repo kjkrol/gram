@@ -20,7 +20,7 @@ func (p *Plugin) Ground() site.Ground { return p.readied() }
 // Says is what the window and the reason say now: the window's title, its estimate and the
 // reason, each empty where nothing is said.
 func (p *Plugin) Says() (ask, estimate, reason string) {
-	ask, _ = text{p: p, say: askText}.Text(0, false)
+	ask, _ = text{p: p, say: p.askText}.Text(0, false)
 	estimate, _ = text{p: p, say: estimateText}.Text(0, false)
 	reason, _ = text{p: p, say: reasonText}.Text(0, false)
 	return ask, estimate, reason
@@ -39,7 +39,7 @@ func (p *Plugin) Waiting() bool { return p.mapped.waiting }
 // Bends is what the window of a road laid out says now: its title and its estimate, each empty
 // where nothing is said.
 func (p *Plugin) Bends() (title, estimate string) {
-	title, _ = text{p: p, say: bendingText}.Text(0, false)
+	title, _ = text{p: p, say: p.bendingText}.Text(0, false)
 	estimate, _ = text{p: p, say: bentText}.Text(0, false)
 	return title, estimate
 }

@@ -729,10 +729,28 @@ func TestMapped_TwentyToldOnePlaceAllStandRoundIt(t *testing.T) {
 		round, nearest)
 }
 
+// cellAmid is the cell whose middle lies at a place, to a centimetre and a half: a cell found
+// by where it lies, its number moving with the rules that lay the board
+func cellAmid(t *testing.T, g grid.Mapped, at geom.Vec) cell.ID {
+	t.Helper()
+	found, best := cell.ID(0), math.Inf(1)
+	g.EachCell(func(c cell.ID) {
+		if d := dist(g.CellCenter(c), at); d < best {
+			found, best = c, d
+		}
+	})
+	if best > 0.015 {
+		t.Fatalf("no cell's middle lies at %v: the nearest, %d's, %.2f m off", at, found, best)
+	}
+	return found
+}
+
 func TestMapped_FromAVergeOntoThePavementBesideItAWalkerCrossesWhereItIs(t *testing.T) {
 	g := funchal(t)
 	// a verge and a pavement of 90 m side by side, the pavement's next piece by the verge's end
-	const verge, pavement, next = 367, 266, 272
+	verge := cellAmid(t, g, geom.NewVec(97.92, 405.67))
+	pavement := cellAmid(t, g, geom.NewVec(97.10, 406.59))
+	next := cellAmid(t, g, geom.NewVec(137.49, 393.37))
 	from := alongWay(g, verge, 0.05)
 	if far := alongWay(g, verge, 0.95); dist(far, g.CellCenter(next)) <
 		dist(from, g.CellCenter(next)) {

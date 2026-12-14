@@ -15,6 +15,8 @@ import (
 type On struct {
 	Beds []Bed
 	Hubs []Hub
+	// Plazas are the squares and the car parks on the ground.
+	Plazas []Plaza
 }
 
 // Bed is a strip of road as it is drawn: its bands across, from its right edge to its left,
@@ -24,6 +26,8 @@ type Bed struct {
 	// one it is not.
 	Stretch  int
 	Junction int
+	// Footway is the footway of the network it is, a flight of steps among them; -1, none.
+	Footway  int
 	Bands    []Band
 	Sections []Section
 	// Banked says whether the ground meets it past its right edge and its left, a bank
@@ -36,6 +40,8 @@ type Bed struct {
 	// Faced says whether its first section and its last stand at a tube's mouth, the ground
 	// over the tube standing up past them: a cutting's banks end on a face there.
 	Faced [2]bool
+	// Zebras are the pedestrian crossings on it, in the order it runs.
+	Zebras []Zebra
 }
 
 // Section is a bed's cross-section: where its bands' edges stand from its right to its left,
@@ -47,6 +53,17 @@ type Section struct {
 	// Lifts is how far over the carriageway each band stands there, where a bed's bands rise
 	// or sink along it; nil, each band's own Lift.
 	Lifts []float32
+	// Tilts is how far over its height the section stands at each of its places, where it
+	// lies as the edge it stands on does; nil, level across.
+	Tilts []float32
+}
+
+// Tilt is how far over its height the section stands at a place of it.
+func (s *Section) Tilt(j int) float32 {
+	if j < len(s.Tilts) {
+		return s.Tilts[j]
+	}
+	return 0
 }
 
 // How far apart a bed's sections stand along it at the most, how many times its heights are
@@ -70,13 +87,20 @@ func OnGround(n *roads.Network, ground func(geom.Vec) float32, off *Off) *On {
 	g := graded(ground)
 	ends := map[roads.End]float32{}
 	for si := range n.Stretches {
-		b, ok := bedOf(n, si, g, off)
-		if !ok {
-			continue
+		if b, ok := bedOf(n, si, g, off); ok {
+			o.Beds = append(o.Beds, b)
 		}
-		ends[roads.End{Stretch: si, First: true}] = b.Sections[0].Height
-		ends[roads.End{Stretch: si}] = b.Sections[len(b.Sections)-1].Height
-		o.Beds = append(o.Beds, b)
+	}
+	r := &rims{by: map[[2]int32][]rim{}}
+	for i := range o.Beds {
+		r.road(&o.Beds[i])
+	}
+	o.plazas(n, g, r)
+	o.seated()
+	for i := range o.Beds {
+		b := &o.Beds[i]
+		ends[roads.End{Stretch: b.Stretch, First: true}] = b.Sections[0].Height
+		ends[roads.End{Stretch: b.Stretch}] = b.Sections[len(b.Sections)-1].Height
 	}
 	for ji := range n.Junctions {
 		j := &n.Junctions[ji]
@@ -111,6 +135,14 @@ func OnGround(n *roads.Network, ground func(geom.Vec) float32, off *Off) *On {
 		}
 		o.Hubs = append(o.Hubs, h)
 	}
+	r = &rims{by: map[[2]int32][]rim{}}
+	for i := range o.Beds {
+		r.road(&o.Beds[i])
+	}
+	for i := range o.Plazas {
+		r.plaza(&o.Plazas[i])
+	}
+	o.footways(n, g, r)
 	return o
 }
 
@@ -410,7 +442,7 @@ func bedOf(n *roads.Network, si int, g func(xy) float32, off *Off) (Bed, bool) {
 	if l.total < bedLeast || len(l.pts) < 2 || len(bands) == 0 {
 		return Bed{}, false
 	}
-	b := Bed{Stretch: si, Junction: -1, Bands: bands, Banked: [2]bool{true, true}}
+	b := Bed{Stretch: si, Junction: -1, Footway: -1, Bands: bands, Banked: [2]bool{true, true}}
 	var along []float64
 	for k := 1; k < len(l.pts); k++ {
 		seg := l.at[k] - l.at[k-1]
@@ -419,7 +451,8 @@ func bedOf(n *roads.Network, si int, g func(xy) float32, off *Off) (Bed, bool) {
 			along = append(along, l.at[k-1]+seg*float64(q)/float64(parts))
 		}
 	}
-	along = marked(append(along, l.total), cutMarks(off, si, float64(s.Set[0])))
+	along = marked(append(along, l.total),
+		append(cutMarks(off, si, float64(s.Set[0])), zebraMarks(n, si)...))
 	ground := make([]float64, len(along))
 	for i, a := range along {
 		ground[i] = float64(g(l.point(a)))
@@ -447,6 +480,7 @@ func bedOf(n *roads.Network, si int, g func(xy) float32, off *Off) (Bed, bool) {
 		}
 		b.Sections = append(b.Sections, sec)
 	}
+	b.zebras(n, si, along)
 	for e, first := range [2]bool{true, false} {
 		line, ok := armLineOf(n, roads.End{Stretch: si, First: first})
 		if !ok {
@@ -809,7 +843,7 @@ func cornerOf(n *roads.Network, j *roads.Junction, ci int, path []xy, h *Hub) (B
 	}
 	slices.SortStableFunc(kinds, func(p, q Band) int { return rank(p.Kind) - rank(q.Kind) })
 	count := len(kinds)
-	b := Bed{Stretch: -1, Junction: h.Junction, Banked: [2]bool{true, false}}
+	b := Bed{Stretch: -1, Junction: h.Junction, Footway: -1, Banked: [2]bool{true, false}}
 	if count == 0 {
 		// nothing past the kerb: the ground meets the junction's own edge
 		for i, p := range path {

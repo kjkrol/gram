@@ -27,6 +27,13 @@ func bakedBands(t *testing.T, bare bool) (Map, string) {
 // bakedBandsOf is bakedBands of a level 592 m a side in a folder
 func bakedBandsOf(t *testing.T, level string, bare bool) (Map, string) {
 	t.Helper()
+	return bakedBandsWith(t, level, bare, nil)
+}
+
+// bakedBandsWith is bakedBandsOf with the level's files as edit makes them, where it is given
+func bakedBandsWith(t *testing.T, level string, bare bool,
+	edit func(name string, data []byte) []byte) (Map, string) {
+	t.Helper()
 	src := t.TempDir()
 	for _, name := range []string{"level.yaml", "heights.png", "features.geojson"} {
 		data, err := os.ReadFile(filepath.Join(level, name))
@@ -38,6 +45,9 @@ func bakedBandsOf(t *testing.T, level string, bare bool) (Map, string) {
 			data = append(data, "\nmosaic:\n  roads: bands\n"...)
 		case name == "features.geojson" && bare:
 			data = []byte(`{"type": "FeatureCollection", "features": []}`)
+		}
+		if edit != nil {
+			data = edit(name, data)
 		}
 		if err := os.WriteFile(filepath.Join(src, name), data, 0o644); err != nil {
 			t.Fatal(err)
@@ -663,5 +673,160 @@ func TestARoadsCellMeetsTheGroundWhereItsBankIsLowAlone(t *testing.T) {
 	if links == 0 || banked == 0 {
 		t.Fatalf("%d links of the roads' cells to the ground's, %d corners of theirs on a bank",
 			links, banked)
+	}
+}
+
+func TestABankGivesWayUnderAnothersSurfaceAndAVergeUnderAFootwaysAlone(t *testing.T) {
+	area := func(m *onMesh, k Kind) (sum float32) {
+		for t := range m.kinds {
+			if p := m.pos[9*t : 9*t+9]; m.kinds[t] == k {
+				sum += f32.Abs((p[3]-p[0])*(p[7]-p[1])-(p[6]-p[0])*(p[4]-p[1])) / 2
+			}
+		}
+		return sum
+	}
+	// a road's bank and verge over the square from 0 to 4, another's surface over its east half
+	lay := func(rank int) *onMesh {
+		m := &onMesh{}
+		for _, k := range [2]Kind{Roadside, Verge} {
+			m.band(k, corner3{0, 0, 1}, corner3{4, 0, 1}, corner3{4, 4, 1}, corner3{0, 4, 1})
+		}
+		m.take(geom.NewVec(2, -1), geom.NewVec(5, -1), geom.NewVec(5, 5), geom.NewVec(2, 5))
+		m.yield([]laidBy{{tris: [2]int{0, 4}}, {tris: [2]int{4, 4}, taken: [2]int{0, 1},
+			rank: rank}})
+		return m
+	}
+	road := lay(0)
+	if got := area(road, Roadside); f32.Abs(got-8) > 0.01 {
+		t.Fatalf("%g m² of a bank of 16 left under a road's surface over half of it", got)
+	}
+	if got := area(road, Verge); f32.Abs(got-16) > 0.01 {
+		t.Fatalf("%g m² of a verge of 16 left under another road's surface", got)
+	}
+	if got := area(lay(1), Verge); f32.Abs(got-8) > 0.01 {
+		t.Fatalf("%g m² of a verge of 16 left under a footway's surface over half of it", got)
+	}
+	// what is left narrower than a sliver's width is left out
+	m := &onMesh{}
+	m.band(Roadside, corner3{0, 0, 1}, corner3{4, 0, 1}, corner3{4, 4, 1}, corner3{0, 4, 1})
+	m.take(geom.NewVec(0.01, -1), geom.NewVec(5, -1), geom.NewVec(5, 5), geom.NewVec(0.01, 5))
+	m.yield([]laidBy{{tris: [2]int{0, 2}}, {tris: [2]int{2, 2}, taken: [2]int{0, 1}}})
+	if got := area(m, Roadside); got != 0 {
+		t.Fatalf("%g m² of a bank left as a sliver a centimetre wide", got)
+	}
+}
+
+// TestACrossingOnRoadsLaidAsBandsIsACellOfItsKindBetweenItsRoadsAndItsPavements holds a
+// crossing a map draws across a road laid as bands: the carriageway between its lines a cell
+// of the crossing's kind, the road's own cells its neighbours along and its pavements' either
+// side, and its stripes painted across in the lane lines' place.
+func TestACrossingOnRoadsLaidAsBandsIsACellOfItsKindBetweenItsRoadsAndItsPavements(
+	t *testing.T) {
+	worked, dir := bakedBandsWith(t, "testdata/decks", false,
+		func(name string, data []byte) []byte {
+			switch name {
+			case "level.yaml":
+				return bytes.Replace(data, []byte("  residential:"),
+					[]byte("  crossing: {lane: 4}\n  residential:"), 1)
+			case "features.geojson":
+				return bytes.Replace(data, []byte(`"features": [`), []byte(`"features": [
+{"type":"Feature","id":"way/90","properties":{"highway":"footway","footway":"crossing"},`+
+					`"geometry":{"type":"LineString","coordinates":[[100,286],[100,306]]}},`), 1)
+			}
+			return data
+		})
+	if n := len(worked.Roads.Crossings); n != 1 {
+		t.Fatalf("%d crossings of one drawn across a road: %+v", n, worked.Roads.Crossed)
+	}
+	cells := cellsKept(t, dir)
+	var found []int
+	for i := range cells {
+		if cells[i].Kind == uint8(site.Crossing) {
+			found = append(found, i)
+		}
+	}
+	if len(found) != 1 {
+		t.Fatalf("%d cells of a crossing's kind", len(found))
+	}
+	c := &cells[found[0]]
+	if d := c.Middle.Sub(geom.NewVec(100, 296)); f32.Hypot(d.X, d.Y) > 1 ||
+		c.Box.BottomRight.X-c.Box.TopLeft.X > 4.5 || c.Box.BottomRight.Y-c.Box.TopLeft.Y < 5.5 {
+		t.Fatalf("the crossing's cell lies about %v in %v", c.Middle, c.Box)
+	}
+	lanes, pavements := 0, 0
+	for _, nb := range c.Neighbours {
+		switch o := &cells[nb.ID]; {
+		case o.Kind == uint8(site.Lane) && o.Stretch == c.Stretch:
+			lanes++
+		case o.Kind == uint8(site.Pavement) && o.Stretch == c.Stretch:
+			pavements++
+		}
+	}
+	if lanes != 2 || pavements != 2 {
+		t.Fatalf("the crossing's cell has %d of its road's cells and %d of its pavements' "+
+			"its neighbours", lanes, pavements)
+	}
+	on := site.OnGround(worked.Roads, func(geom.Vec) float32 { return 0 }, nil)
+	for i := range on.Beds {
+		b := &on.Beds[i]
+		if len(b.Zebras) == 0 {
+			continue
+		}
+		z := b.Zebras[0]
+		stripes := 0
+		paintLines(b, func(_ Kind, p, q, _, s corner3) {
+			from, to := b.Sections[z.From].At[0].X, b.Sections[z.To].At[0].X
+			if min(p[0], q[0]) < min(from, to)-0.01 || max(p[0], q[0]) > max(from, to)+0.01 {
+				return
+			}
+			if wide := f32.Abs(s[1] - p[1]); f32.Abs(wide-0.5) > 0.01 {
+				t.Fatalf("a line %g m wide between the crossing's lines", wide)
+			}
+			stripes++
+		})
+		if pieces := z.To - z.From; stripes != 6*pieces {
+			t.Fatalf("%d stripes across a carriageway of 6 m, in %d pieces along", stripes,
+				pieces)
+		}
+		return
+	}
+	t.Fatal("no bed with a crossing on it")
+}
+
+func TestAFloorLiesUnderWhatStandsOnTheGroundUnderItsLowestBand(t *testing.T) {
+	at := func(x, y float32) geom.Vec { return geom.NewVec(x, y) }
+	on := &site.On{
+		Beds: []site.Bed{{
+			Bands: []site.Band{{Kind: site.Pavement, Lift: 0.12}, {Kind: site.Lane}},
+			Sections: []site.Section{
+				{At: []geom.Vec{at(0, 0), at(2, 0), at(8, 0)}, Height: 10},
+				{At: []geom.Vec{at(0, 20), at(2, 20), at(8, 20)}, Height: 12},
+			},
+		}},
+		Plazas: []site.Plaza{{
+			Outline: []geom.Vec{at(20, 0), at(30, 0), at(30, 10)},
+			Middle:  [][3]geom.Vec{{at(20, 0), at(30, 0), at(30, 10)}},
+			Highs:   [][3]float32{{5, 5, 6}},
+		}},
+	}
+	box := geom.NewAABB(at(-10, -10), at(40, 40))
+	floor := floored(on, box)
+	if len(floor) != 3*9 {
+		t.Fatalf("the floor has %d triangles, want two under the bed and the square's one",
+			len(floor)/9)
+	}
+	for v := range len(floor) / 3 {
+		x, y, z := floor[3*v], floor[3*v+1], floor[3*v+2]
+		want := 10 + y/10 - onUnder
+		if x >= 20 {
+			want = 5 + y/10 - onUnder
+		}
+		if (x != 0 && x != 8 && x < 20) || f32.Abs(z-want) > 1e-4 {
+			t.Errorf("a corner of the floor at %g, %g stands %g high, want %g at a side", x, y,
+				z, want)
+		}
+	}
+	if far := floored(on, geom.NewAABB(at(100, 100), at(200, 200))); len(far) != 0 {
+		t.Errorf("a box nothing stands in is floored with %d triangles", len(far)/9)
 	}
 }

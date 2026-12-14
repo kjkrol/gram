@@ -19,6 +19,9 @@ type Table struct {
 	Size geom.Vec
 	// KeepLeft has traffic keep to the left of the road as the map is read.
 	KeepLeft bool
+	// Banded says the roads lie as bands, a carriageway one strip of cells whatever its lanes:
+	// a crossing costs a board its own cell and the carriageway's cut, never too dear.
+	Banded bool
 }
 
 // TableOf is a level's own table.
@@ -127,6 +130,17 @@ func (a Across) Walk(side float32) float32 {
 		}
 	}
 	return 0
+}
+
+// Edge is how far from the line what is walked on a side reaches: its pavement's far edge, the
+// carriageway's where it has none.
+func (a Across) Edge(side float32) float32 {
+	for _, s := range a.Strips {
+		if s.Kind == Pavement && s.Offset*side > 0 {
+			return max(s.Offset, -s.Offset) + s.Width/2
+		}
+	}
+	return a.Half()
 }
 
 // Lanes is how many lanes the carriageway has, a track's ways among them.
@@ -356,6 +370,21 @@ func (t Table) footwayAcross(tags map[string]string, flight bool) (Across, bool)
 		{Kind: kind, Way: Both, Width: w},
 		{Kind: Verge, Width: s.Verge, Offset: (w + s.Verge) / 2},
 	}}, true
+}
+
+// Walk is what lies across a footway of the tags, or a flight of steps where flight; false
+// where the table has no section for it.
+func (t Table) Walk(tags map[string]string, flight bool) (Across, bool) {
+	return t.footwayAcross(tags, flight)
+}
+
+// CrossingWidth is how wide along its road a crossing of the tags lies; false where the table
+// lays no crossings.
+func (t Table) CrossingWidth(tags map[string]string) (float32, bool) {
+	if !t.laysCrossings() {
+		return 0, false
+	}
+	return float32(t.crossWidth(tags)), true
 }
 
 // metres is a width tag's number of metres, a unit of m allowed

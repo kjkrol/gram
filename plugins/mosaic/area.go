@@ -203,7 +203,7 @@ func (m Map) Retold(features []mapfile.Feature) (Map, error) {
 	}
 	bare, _ := m.unheld()
 	opens, features := m.roadsOf(l, features, bare)
-	n, err := networkOf(l, features)
+	n, err := networkOf(l, features, m.bands)
 	if err != nil {
 		return m, fmt.Errorf("mosaic: %w", err)
 	}

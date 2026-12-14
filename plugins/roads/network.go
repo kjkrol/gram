@@ -37,8 +37,10 @@ type network struct {
 	own      []mapfile.Feature
 	features []mapfile.Feature
 	roads    []mapfile.Road
-	size     geom.Vec
-	ground   func(geom.Vec) float32
+	// what is walked beside them: the footways, steps, crossings, squares and car parks
+	walks  []mapfile.Road
+	size   geom.Vec
+	ground func(geom.Vec) float32
 	// the outlines the roads lie in the world by, and how many edits they are of, -1 none yet
 	lots     []outline.Lot
 	outlined int
@@ -68,13 +70,32 @@ func (d *network) outline(w *outline.Register, edits int) {
 			Kind:  w.Named(Outline),
 		}))
 	}
+	for _, r := range d.walks {
+		ring := r.Path
+		switch {
+		case r.Highway == site.AsCrossing:
+			continue
+		case !outlined(r.Highway):
+			ring = outline.Band(r.Path, d.wide(r.Highway, r.Tags))
+		}
+		d.lots = append(d.lots, w.Lay(outline.Outline{
+			Ring:  ring,
+			Layer: uint8(cell.OnGround),
+			Kind:  w.Named(Outline),
+		}))
+	}
 }
 
 // over are the kinds of what a road laid along a line, half either side of it, would come to
 // lie over, the roads themselves left out
 func (d *network) over(r *outline.Read, line []geom.Vec, half float32) []string {
+	return d.overRing(r, outline.Band(line, half))
+}
+
+// overRing is over of what an outline would come to lie over
+func (d *network) overRing(r *outline.Read, ring []geom.Vec) []string {
 	var kinds []string
-	band := outline.Outline{Ring: outline.Band(line, half)}
+	band := outline.Outline{Ring: ring}
 	r.Meeting(band, func(l outline.Laid) bool {
 		if kind := r.Name(l.Kind); kind != Outline && !slices.Contains(kinds, kind) {
 			kinds = append(kinds, kind)
@@ -99,6 +120,12 @@ func newNetwork(t site.Table, own []mapfile.Feature, size geom.Vec,
 func (d *network) follow(edits []site.Edit) {
 	d.features = site.Edited(d.own, edits)
 	d.roads, _ = (&mapfile.File{Features: d.features}).Network()
+	d.walks = d.walks[:0]
+	for _, f := range d.features {
+		if w, ok := d.walkOf(f); ok {
+			d.walks = append(d.walks, w)
+		}
+	}
 }
 
 // bed is how a network's roads come to lie on a board: told the edits made, the edit a hand
@@ -111,8 +138,23 @@ type bed interface {
 }
 
 // wide is how far either side of its line a road is drawn, its verges and what it keeps beside
-// it too
+// it too; a footway and steps alike, a crossing as far as it lies along its road, an outline
+// as one in hand
 func (d *network) wide(highway string, tags map[string]string) float32 {
+	switch {
+	case outlined(highway):
+		return outlineHalf
+	case highway == site.AsCrossing:
+		if w, ok := d.table.CrossingWidth(tags); ok {
+			return w / 2
+		}
+		return 2
+	case walked(highway):
+		if a, ok := d.table.Walk(tags, highway == site.AsSteps); ok {
+			return a.Half() + max(a.Beyond(-1), a.Beyond(1))
+		}
+		return 1
+	}
 	a, err := d.table.Across(highway, tags)
 	if err != nil {
 		return 3
@@ -148,23 +190,6 @@ func (d *network) snapped(at geom.Vec) (geom.Vec, bool) {
 		}
 	}
 	return best, nearest < math.MaxFloat32
-}
-
-// roadAt is the road whose line runs nearest a point within its edge
-func (d *network) roadAt(at geom.Vec) (mapfile.Road, bool) {
-	best, nearest := -1, float32(math.MaxFloat32)
-	for i, r := range d.roads {
-		reach := d.wide(r.Highway, r.Tags) + snapEdge
-		for k := 0; k+1 < len(r.Path); k++ {
-			if l := dist(at, closest(at, r.Path[k], r.Path[k+1])); l < reach && l < nearest {
-				best, nearest = i, l
-			}
-		}
-	}
-	if best < 0 {
-		return mapfile.Road{}, false
-	}
-	return d.roads[best], true
 }
 
 // least is the least radius a road of a highway on a level bends round, metres: twice how far
