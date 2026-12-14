@@ -689,6 +689,7 @@ func meshesOver(s lib.Mesh, squares []geom.AABB, origin func(geom.AABB) geom.Vec
 					At: c.at, Height: c.height, Up: c.up, Kind: uint8(k),
 					Takes: uint8(taking(takes, k)), Shore: shore[c.at],
 					Under: plane.Origin(s.Tags[t])&laidUnder != 0,
+					Line:  plane.Origin(s.Tags[t])&laidLine != 0,
 				}, at, ms.Base, step)
 				if !ok {
 					return fmt.Errorf("mosaic: a vertex at %v, %g high, too far off the "+

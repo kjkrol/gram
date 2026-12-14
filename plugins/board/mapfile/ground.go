@@ -57,13 +57,18 @@ type GroundVertex struct {
 	Takes uint8
 	Shore bool
 	Under bool
+	// Line says the vertex stands on the edge of a line painted on a surface, Up its level way
+	// out across the line: a picture draws the edge so far out that the line is never lost
+	// between its pixels.
+	Line bool
 }
 
-// the bits of a vertex's shade byte telling it stands on the shore and that it lies under the
-// ground, ones a render.Taking leaves free
+// the bits of a vertex's shade byte telling it stands on the shore, that it lies under the
+// ground and that it stands on a painted line's edge, ones a render.Taking leaves free
 const (
 	shoreBit = 1 << 4
 	underBit = 1 << 5
+	lineBit  = 1 << 6
 )
 
 // VertexWords is how many 32-bit words a vertex of a mesh is.
@@ -102,6 +107,9 @@ func PackVertex(v GroundVertex, origin geom.Vec, base int32, step float32) ([Ver
 	if v.Under {
 		takes |= underBit
 	}
+	if v.Line {
+		takes |= lineBit
+	}
 	return [VertexWords]uint32{
 		uint32(int32(x))&0xffffff | uint32(v.Kind)<<24,
 		uint32(int32(y))&0xffffff | uint32(takes)<<24,
@@ -125,9 +133,10 @@ func (g *Ground) Vertex(m *GroundMesh, i int) GroundVertex {
 		Height: float32(float64(int64(m.Base)+int64(w[2]&0xffff)) * float64(g.Step)),
 		Up:     upFrom(uint8(w[2]>>16), uint8(w[2]>>24)),
 		Kind:   uint8(w[0] >> 24),
-		Takes:  uint8(w[1]>>24) &^ (shoreBit | underBit),
+		Takes:  uint8(w[1]>>24) &^ (shoreBit | underBit | lineBit),
 		Shore:  w[1]>>24&shoreBit != 0,
 		Under:  w[1]>>24&underBit != 0,
+		Line:   w[1]>>24&lineBit != 0,
 	}
 }
 
