@@ -8,6 +8,7 @@ import (
 	"github.com/kjkrol/goke/v3"
 	"github.com/kjkrol/gram/clock"
 	"github.com/kjkrol/gram/plugins/world"
+	"github.com/kjkrol/gram/plugins/world/sector"
 )
 
 var _ goke.Module = (*module)(nil)
@@ -15,6 +16,7 @@ var _ goke.Module = (*module)(nil)
 type module struct {
 	p      *Plugin
 	felled goke.Runnable
+	fell   *fellSystem
 	step   clock.Block
 	built  bool
 }
@@ -23,7 +25,8 @@ func (m *module) RegSystems(ecs *goke.ECS) {
 	if m.built {
 		return
 	}
-	m.felled = ecs.RegSys(&fellSystem{p: m.p})
+	m.fell = &fellSystem{p: m.p}
+	m.felled = ecs.RegSys(m.fell)
 	m.step = m.simulate
 	m.built = true
 }
@@ -47,7 +50,11 @@ type fellSystem struct {
 	roles goke.Comp[tag.Tags[cond.Roles]]
 	tree  tag.Tag[cond.Roles]
 	named bool
-	seen  uint64
+	// the outlines' changes as the trees were last asked about
+	seen sector.Seen
+	any  uint64
+	// how many trees were asked about, ever
+	asked uint64
 }
 
 func (s *fellSystem) Init(si *goke.SysInit) {
@@ -55,11 +62,11 @@ func (s *fellSystem) Init(si *goke.SysInit) {
 }
 
 func (s *fellSystem) Update(cb *goke.CmdBuf, _ time.Duration) {
-	now := s.p.worldPlugin.Read(0).Outlines().ChangedAnywhere()
-	if now == s.seen {
+	changes := s.p.worldPlugin.Read(0).Outlines().Changes()
+	if changes.Any() == s.any {
 		return
 	}
-	s.seen = now
+	s.any = changes.Any()
 	if !s.named {
 		s.tree, s.named = s.p.worldPlugin.Roles().Named(TreeRole).Tag(), true
 	}
@@ -69,9 +76,15 @@ func (s *fellSystem) Update(cb *goke.CmdBuf, _ time.Duration) {
 		for i, id := range cur.IDs {
 			box := bases[i].Pos.AABB
 			wide := box.BottomRight.X - box.TopLeft.X
-			if roles[i].Has(s.tree) && s.p.covered(bases[i].Pos.Center(), wide) {
+			at := bases[i].Pos.Center()
+			if !roles[i].Has(s.tree) || !s.seen.Moved(changes, crownBox(at, wide)) {
+				continue
+			}
+			s.asked++
+			if s.p.covered(at, wide) {
 				cb.RemoveOne(id)
 			}
 		}
 	}
+	s.seen.Take(changes)
 }

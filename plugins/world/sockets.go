@@ -24,8 +24,8 @@ type Socket struct {
 
 // Joint is how an entity's Socket stood as its rules were last told: joined to what fits it,
 // barred by what lies on its threshold or by the ground there, and one more than the count of
-// the outlines' changes round it (outline.Read.ChangedOver) it was asked at. The world's to
-// write.
+// the changes round it, the outlines' (outline.Read.ChangedOver) and the ground's, it was asked
+// at. The world's to write.
 type Joint struct {
 	Joined bool
 	Barred bool
@@ -190,7 +190,8 @@ func (s *sockets) Init(si *goke.SysInit) {
 
 func (s *sockets) Update(cb *goke.CmdBuf, d time.Duration) {
 	read := s.w.p.read.outlines
-	version := read.ChangedAnywhere() + 1
+	grounds := s.w.grounds
+	version := read.ChangedAnywhere() + grounds.Any() + 1
 	ask := s.again || s.at != version
 	s.again = false
 	for s.fresh.All(); s.fresh.Next(); {
@@ -216,7 +217,11 @@ func (s *sockets) Update(cb *goke.CmdBuf, d time.Duration) {
 		turned, barred := false, false
 		for i, id := range cur.IDs {
 			sock := socks[i].Socket
-			asked := read.ChangedOver(sock.Box()) + 1
+			box := sock.Box()
+			asked := read.ChangedOver(box) + 1
+			if socks[i].Step > 0 {
+				asked += grounds.Over(box)
+			}
 			if joints[i].Asked == asked && !every {
 				s.skip()
 				continue

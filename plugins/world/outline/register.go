@@ -24,14 +24,11 @@ type Register struct {
 	fits        []kindSet
 	// and the kinds of outlines barring it
 	bars []kindSet
-	// how many times what fits and what bars was said
-	said uint64
-	// the outlines of a sector, by their places in laid; how many times each sector's changed,
-	// and any
-	by      [][]uint32
-	changed []uint64
-	version uint64
-	parts   []sector.Part
+	// the outlines of a sector, by their places in laid, and the changes of what lies and of what
+	// fits and bars, the whole world's
+	by     [][]uint32
+	counts *sector.Counts
+	parts  []sector.Part
 }
 
 // kinds of outlines, a bit a kind
@@ -59,7 +56,7 @@ func NewRegister(grid *sector.Grid) *Register {
 		kinds:   map[string]Kind{},
 		sockets: map[string]SocketKind{},
 		by:      make([][]uint32, n),
-		changed: make([]uint64, n),
+		counts:  sector.NewCounts(grid),
 	}
 }
 
@@ -110,9 +107,8 @@ func (r *Register) Lay(o Outline) Lot {
 	r.parts = r.cover(e.box, r.parts[:0])
 	for _, part := range r.parts {
 		r.by[part.Sector] = append(r.by[part.Sector], i)
-		r.changed[part.Sector]++
 	}
-	r.version++
+	r.counts.Touch(e.box)
 	return r.lot(i)
 }
 
@@ -133,9 +129,8 @@ func (r *Register) Lift(l Lot) {
 				break
 			}
 		}
-		r.changed[part.Sector]++
 	}
-	r.version++
+	r.counts.Touch(e.box)
 	e.live, e.Ring = false, nil
 	r.free = append(r.free, i)
 }

@@ -8,6 +8,7 @@ import (
 
 	"github.com/kjkrol/aabbworld/geom"
 	"github.com/kjkrol/gram/camera"
+	"github.com/kjkrol/gram/lod"
 	"github.com/kjkrol/gram/plugins/board"
 	"github.com/kjkrol/gram/plugins/board/cell"
 	"github.com/kjkrol/gram/plugins/board/grid"
@@ -82,6 +83,14 @@ func houseDrawn(t *testing.T, cam camera.Camera, bared bool, settings Settings) 
 func drawn(t *testing.T, cam camera.Camera, spec Spec, at standing, level func(geom.Vec) float32,
 	h *house, bared bool, settings Settings) (*Plugin, []byte) {
 	t.Helper()
+	return drawnAs(t, cam, spec, at, level, h, bared, settings, wholeForm)
+}
+
+// drawnAs is drawn with the buildings shown in form at the standard scale
+func drawnAs(t *testing.T, cam camera.Camera, spec Spec, at standing,
+	level func(geom.Vec) float32, h *house, bared bool, settings Settings,
+	form uint8) (*Plugin, []byte) {
+	t.Helper()
 	w := world.NewPlugin(world.Config{
 		Space:    world.SpaceCfg{Width: 256, Height: 256},
 		Entities: world.EntitiesCfg{MaxCount: 8, MinSize: 1, MaxSize: 64},
@@ -89,6 +98,9 @@ func drawn(t *testing.T, cam camera.Camera, spec Spec, at standing, level func(g
 	})
 	brd := board.NewPlugin(grid.DefaultGrids{}.Square(8, 8, 32), &cell.MultipleOccupancy{}, w)
 	p := NewPlugin(w, brd)
+	if form != wholeForm {
+		p.shown = w.Feature(lod.Feature{Name: "as", Shows: lod.Shown(lod.UpTo(lod.L3, form))})
+	}
 	parts := map[int][]float32{0: lay(nil, spec, at, level, 0.5, true, h, 0, true)}
 	kept, ranges := render.PackInstances(solidFloats, parts, map[int][]float32{})
 	st := &stock{kept: kept, fine: ranges[0], coarse: ranges[1],
@@ -118,6 +130,49 @@ func drawn(t *testing.T, cam camera.Camera, spec Spec, at standing, level func(g
 	pix := make([]byte, 4*64*64)
 	screen.ReadPixels(pix)
 	return p, pix
+}
+
+func TestNear_AHouseSeenPlainlyHasItsWindowsPaintedAndNoRoomOrLeafDrawn(t *testing.T) {
+	gputest.Need(t)
+	spec := Spec{Storey: 12, Floors: 1, Walls: color.RGBA{R: 200, G: 200, B: 200, A: 255},
+		Tiles: blueTiles, Bay: 8, Door: cell.Gap{Width: 4, Height: 8},
+		Parts: []Part{{Roof: Hip, Pitch: 0.5}}}
+	at := spec.of(Row{Mid: [2]float32{128, 112}, Size: [2]float32{64, 32}})
+	h := house{spec: spec, at: at, floor: 10, doorAt: geom.NewVec(112, 128)}
+	level := func(geom.Vec) float32 { return 10 }
+	// the south wall three bays off the door, from outside
+	cam := slant(cameratest.NewFromSpace(64, 64, 0), [3]float32{136, 128, 16}, 0, -1, -0.3)
+	glass := func(form uint8, bared bool) (*Plugin, int) {
+		p, pix := drawnAs(t, cam, spec, at, level, &h, bared, Settings{Shut: true}, form)
+		n := 0
+		for i := 0; i < len(pix); i += 4 {
+			r, b := int(pix[i]), int(pix[i+2])
+			if pix[i+3] > 0 && 10*b > 13*r && 10*b < 22*r {
+				n++
+			}
+		}
+		return p, n
+	}
+	whole, open := glass(wholeForm, false)
+	plain, painted := glass(plainForm, false)
+	if painted < 100 || open > painted/4 {
+		t.Errorf("the wall shows %d pixels of glass seen plainly and %d whole, want its "+
+			"windows painted plainly and the room through them whole", painted, open)
+	}
+	if len(whole.near.cutIn) != 1 || len(plain.near.cutIn) != 0 || len(plain.near.leaves) != 0 ||
+		!slices.Equal(plain.near.cutPlain, []render.InstanceRange{{Count: 1}}) {
+		t.Errorf("plainly, the rooms drawn are %v, the leaves %d floats and the parts %v; want "+
+			"no room, no leaf and the house's one part", plain.near.cutIn,
+			len(plain.near.leaves), plain.near.cutPlain)
+	}
+	// an uncovered entity in its room, the house shut round it stands whole, its room in it
+	held, _ := glass(plainForm, true)
+	if !slices.Equal(held.near.whole, []render.InstanceRange{{Count: 1}}) ||
+		len(held.near.cutPlain) != 0 || len(held.near.cutIn) != 1 {
+		t.Errorf("plainly round an uncovered entity, the house is drawn whole %v and painted "+
+			"%v with the rooms %v; want it whole with its room", held.near.whole,
+			held.near.cutPlain, held.near.cutIn)
+	}
 }
 
 func blue(c color.RGBA) bool { return int(c.B) > int(c.R)+60 && int(c.B) > int(c.G)+60 }

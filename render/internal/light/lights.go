@@ -1,24 +1,34 @@
 package light
 
-// Lights are a scene's lights for a frame: the distant light, the lamps, how many lamps nearest a
-// camera cast shadows, whether the ground's shade is baked coarse, how a live shadow is cast by
-// its distance from the eye (nil: as declared), the blocks whose shadows the ground bakes in sets
-// by the part of the world they stand in, the ground they are baked over (one of under two
-// corners a side: none), and the height of the ground under a point (nil: level at 0, where the
-// lamps cast shadows too).
+import "github.com/kjkrol/gram/camera"
+
+// Lights are a scene's lights for a frame: the distant light, the lamps and those picked for
+// each camera, whether the ground's shade is baked coarse, the blocks whose shadows the ground
+// bakes in sets by the part of the world they stand in, the ground they are baked over (one of
+// under two corners a side: none), and the height of the ground under a point (nil: level at 0,
+// where the lamps cast shadows too).
 type Lights struct {
-	Sun         Distant
-	Lamps       []Lamp
-	LampShadows int
-	Coarse      bool
-	Policy      ShadowPolicy
-	Casts       []BlockSet
-	Ground      Lattice
-	GroundAt    func(x, y float32) float32
+	Sun   Distant
+	Lamps []Lamp
+	// Seen are the lamps picked for each camera; one with none picked is lit by every lamp,
+	// none casting a shadow.
+	Seen     []LampsSeen
+	Coarse   bool
+	Casts    []BlockSet
+	Ground   Lattice
+	GroundAt func(x, y float32) float32
 	// Shelters are the roofs over the world, a Shadowing's Shelter naming one; their Version is
 	// raised whenever they change.
 	Shelters        []Shelter
 	SheltersVersion uint64
+}
+
+// LampsSeen are the lamps shining before a camera and those of them casting shadows there, by
+// their places in Lights.Lamps, rising.
+type LampsSeen struct {
+	Camera camera.Camera
+	Shine  []uint32
+	Cast   []uint32
 }
 
 // BlockSet is the blocks standing in one part of the world, their joint rectangle Box (origin and

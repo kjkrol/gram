@@ -13,6 +13,7 @@ import (
 	"github.com/kjkrol/gram/plugins/board/ground"
 	"github.com/kjkrol/gram/plugins/board/mapfile"
 	"github.com/kjkrol/gram/plugins/underground/site"
+	"github.com/kjkrol/gram/plugins/world"
 )
 
 // how much ground a tube of a map's storeys keeps over its roof at the least where the ground
@@ -149,7 +150,7 @@ func (r *tubes) publishStoreys(m grid.Mapped, back int) {
 			f := &s.fits[k]
 			level := finest(read.LevelAt, c.seen)
 			switch {
-			case level > lod.L4:
+			case r.p.shown.Form(level) == 0:
 				f.level, f.again = level, 0
 				continue
 			case level != f.level:
@@ -368,11 +369,11 @@ type gathered struct {
 	taken     []bool
 	from      []float32
 	laid      *storeyed
-	take      func(i int, box geom.AABB, level lod.Level)
+	take      func(world.Showing)
 }
 
-// gather has the stretches of every complex with one in a sector cam's view draws at L4 or
-// finer gathered for cam, all of them in a world of no sectors; false where none are
+// gather has the stretches of every complex with one in a sector cam's view shows the tunnels
+// in gathered for cam, all of them in a world of no sectors; false where none are
 func (r *tubes) gather(cam camera.Camera) bool {
 	if r.gathers == nil {
 		r.gathers = map[camera.Camera]*gathered{}
@@ -393,17 +394,13 @@ func (r *tubes) gather(cam camera.Camera) bool {
 	}
 	g.taken = slices.Grow(g.taken[:0], len(laid.complexes))[:len(laid.complexes)]
 	clear(g.taken)
-	v.Sectors(g.take)
+	r.p.shown.Seen(v, g.take)
 	return len(g.instances) > 0
 }
 
-// sector takes the complexes with a stretch in the sector i, seen at level, where that is L4 or
-// finer
-func (g *gathered) sector(i int, _ geom.AABB, level lod.Level) {
-	if level > lod.L4 {
-		return
-	}
-	for _, k := range g.laid.sectors[i] {
+// sector takes the complexes with a stretch in a sector the tunnels are shown in
+func (g *gathered) sector(at world.Showing) {
+	for _, k := range g.laid.sectors[at.Sector] {
 		if g.taken[k] {
 			continue
 		}

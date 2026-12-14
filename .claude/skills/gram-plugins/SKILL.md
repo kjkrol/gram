@@ -366,9 +366,15 @@ Madeira at 100 m a cell, gram's own examples till v0.22.0.
 - A shelter with a lamp spills it by every opening that lets through (`shelter.go`, `spill`): a
   cone lamp of the open air in the opening, `AtDusk` whatever the shelter's `ByDay` (by day the
   sun drowns it), so the ground, the walls and the figures outside take it with no shader's
-  help. The way out is the right of A to B: an opening made with `Facing`. A lamp reaching
-  under a quarter of a grid's cell is left out of the grid, or a town's windows seen from far
-  up would fill it.
+  help. The way out is the right of A to B: an opening made with `Facing`.
+- Which lamps a camera is lit by and which cast is the ladder's (2026-12-12): the features
+  "Lamps" (shine to L3, cast to L2) and "Shadows" (a thing's own shape to L2, a patch to L5),
+  the level a lamp is shown at the finest its light falls at (its place and the corners of its
+  reach, so one just off the picture still lights it). `Publish` picks them for every view
+  (`render.Lights.Seen`, by `world.Read.Viewers`, since a view of a world of no sectors names no
+  camera); a camera that is no view of the world's is lit by every lamp, none casting. This is
+  what keeps a town's windows seen from far up out of the grid, where a rule of a reach under
+  a quarter of a cell did. The world caps a figure's cast by `Lighting.Casting(level)`.
 - "Shadows follow the frame budget" (`AdaptShadows`) makes the light a `cameras.Lever`: as the
   rate falls it drops the lamps' shadows first, then bakes coarse; back the other way.
 - The blocks go a set a sector (`Lights.Casts`, `d/shade`, 2026-11-07), each with a running hash
@@ -1546,7 +1552,13 @@ Madeira at 100 m a cell, gram's own examples till v0.22.0.
   pieces carry `world.Unseen`, the plugin drawing the room with its building.
 - **Near, the solids are drawn among the figures** (`near.go`, an `Overlying` source, so they
   give way: `world.Write.GivesWay`, asked `Read.GivesWayDrawn(cam)`); far, at the strategic
-  scale, with the ground as before. A house open before the camera (an uncovered entity in its
+  scale, with the ground as before. Three forms by the feature's table: whole to L2, plain at L3
+  (the user's word, 2026-12-12: L3 is the first simplification, still the solid, its door and
+  windows a texture: the same parts drawn with `SolidPainted`, no insides, no leaves, a house
+  round an uncovered entity whole all the same), the body under a lid from L4 (`SolidFar` the
+  lid, `SolidPainted` the painting, apart). A room's lamp rides in a part's floats over its
+  stone flag (`lampStep`), so its painted windows are lit as it burns.
+  A house open before the camera (an uncovered entity in its
   room, the settings saying so) is cut away as The Sims 1 cut a house (the user's word,
   2026-11-20): drawn apart (`cut` takes its parts and its inside out of the sectors' ranges,
   `SolidOpen` on), the walls showing the eye their outer faces a low wall where they stood

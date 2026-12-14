@@ -846,6 +846,7 @@ func (r seenReport) Report(line func(label, value string)) {
 	var n [lod.Levels]int
 	r.w.views[0].Sectors(func(_ int, _ geom.AABB, l lod.Level) { n[l]++ })
 	line("Sectors seen", levelsOf(n[:lod.Omitted]))
+	r.w.p.reportFeatures(r.w.views[0], line)
 }
 
 type sectorsReport struct{ w *module }

@@ -21,6 +21,10 @@
 //	L5 colour            blob, thinned; sheet in half colour             coarser, no water
 //	L6 nothing           nothing                      nothing            nothing
 //
+// A solid a plugin draws of its own (a building) keeps its shape through L3, the first
+// simplification of L2: what was cut into it or seen through it is painted on it there, its
+// strategic form from L4.
+//
 // A figure with a body (world.Body) stands whole in relief out to the level the world's bodies
 // reach, the close scale, L2 or L3, and as a card of its body beyond, down to L3.
 //
@@ -33,14 +37,23 @@
 // world.Slot.At. A sector at the close scale is the finest seen, so the standard one beside it
 // goes two levels coarser in every system's Paces.
 //
-// What stands on the board goes as a figure; clouds and shadows keep to no level yet, a later
-// stage. An aggregate (world.Aggregate) is its parts finer than [Strategic] and itself alone from
-// it, folding once its sector has lain there the ladder's Fold seconds, a field's
-// (world.Field) each sector apart; [Seed] is the number a place of it draws from, the same at
-// every unfold. A unit walks cells finer than [Strategic] and the abstract graph of the regions
-// from it (navigation). A descent realises the coarse state in fine terms as the fine processes
-// would have run it, an ascent sums the fine into the coarse, both from the same state and seed;
-// what the coarse level does not model the descent does not invent.
+// # Features
+//
+// What a plugin would hide or fade with distance it declares as a [Feature] in the world
+// (world.Plugin.Feature), which carries it out: Goes, the [Paces] of its systems; Shows, the
+// form it is drawn in at each level ([Forms], laid with [Shown] and [UpTo], [Always] for a mark
+// the player is never to lose), the numbers the plugin's own; Yields, how many levels coarser
+// the player's word and the cameras' frame budget may have it shown. No plugin keeps a threshold
+// or walks the sectors for itself.
+//
+// What stands on the board goes as a figure; the lamps and the live shadows go as the light's
+// features, the clouds keep to no level yet. An aggregate (world.Aggregate) is its parts finer than
+// [Strategic] and itself alone from it, folding once its sector has lain there the ladder's Fold
+// seconds, a field's (world.Field) each sector apart; [Seed] is the number a place of it draws
+// from, the same at every unfold. A unit walks cells finer than [Strategic] and the abstract graph
+// of the regions from it (navigation). A descent realises the coarse state in fine terms as the
+// fine processes would have run it, an ascent sums the fine into the coarse, both from the same
+// state and seed; what the coarse level does not model the descent does not invent.
 //
 // A world no camera observes is ticked at the ladder's Unobserved level ([Fallback]), L4 unless
 // set. A camera keeps the ladder's Keep share of a level's entities, the same ones every frame,

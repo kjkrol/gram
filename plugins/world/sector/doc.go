@@ -23,6 +23,14 @@
 // overlaps, a longer one in the lowest tier a cell of which holds it whole; its level is the
 // finest of the sectors under that cell ([Grid.Under]).
 //
+// # Counts
+//
+// [Counts] counts the changes of something lying in the world by the sectors they touch, so
+// whoever keeps what it worked out of a place works it out anew only as that place changes:
+// [Counts.Touch] a change under a box, [Counts.Over] and [Counts.Round] a number moving as a
+// box's or a sector's sectors change, [Seen] the counts as a reader last took them. The world
+// keeps the outlines' (outline.Read.Changes) and the ground's (world.Read.GroundChanges).
+//
 // # Paces
 //
 // A system goes at the levels as the plugin owning it says (lod.Paces); world.Plugin.Pace is the
