@@ -663,9 +663,10 @@ func meshesOver(s lib.Mesh, squares []geom.AABB, origin func(geom.AABB) geom.Vec
 			out[i] = ms
 			return nil
 		}
+		// the lowest of the corners as welded, which may lie a step under their triangles' own
 		low := float32(math.Inf(1))
 		for _, t := range by[i] {
-			low = min(low, s.Positions[9*t+2], s.Positions[9*t+5], s.Positions[9*t+8])
+			low = min(low, corners[3*t].height, corners[3*t+1].height, corners[3*t+2].height)
 		}
 		ms.Base = mapfile.StepOf(low, step)
 		at := origin(sq)
