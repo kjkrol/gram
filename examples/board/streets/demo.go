@@ -14,6 +14,7 @@ import (
 	"github.com/kjkrol/gram/plugins/board"
 	"github.com/kjkrol/gram/plugins/board/cell"
 	"github.com/kjkrol/gram/plugins/bridges"
+	"github.com/kjkrol/gram/plugins/buildings"
 	"github.com/kjkrol/gram/plugins/cameras"
 	"github.com/kjkrol/gram/plugins/collision"
 	"github.com/kjkrol/gram/plugins/driving"
@@ -62,6 +63,7 @@ type arena struct {
 	bridges    *bridges.Plugin
 	tunnels    *underground.Plugin
 	interiors  *interiors.Plugin
+	buildings  *buildings.Plugin
 	selection  *selection.Plugin
 	driving    *driving.Plugin
 	nav        *navigation.Plugin
@@ -96,7 +98,11 @@ func main() {
 			"sharp fork, a road climbing the hill in hairpins and a street lowered to pass " +
 			"under a road's bridge. A footway crosses the green, steps climb a slope, a " +
 			"street to walk opens onto a square, a car park lies by the street and " +
-			"crossings lead over it. The ground's own cells lie whole under the roads (F10 " +
+			"crossings lead over it. Houses stand in a row by the street, a path from " +
+			"each door to its pavement, a barn turned in the meadow behind them, a house cut " +
+			"into the hill's slope and a shed in a meadow, each as the level's map tells " +
+			"it: a walker sent into a house goes in by its door, one crossing the meadow " +
+			"goes round the walls. The ground's own cells lie whole under the roads (F10 " +
 			"shows the board's grid). A click selects a walker, a right click sends the " +
 			"selected, over the bridge and through the tunnel too; C follows one and V rides " +
 			"him, WSAD walking him then. Shift+R takes a road in hand: 1 to 0 or the window " +
@@ -171,6 +177,9 @@ func (a *arena) makePlugins(w *world.Plugin) {
 	a.bridges = bridges.NewPlugin(a.world, a.board, bridges.Config{})
 	a.tunnels = underground.NewPlugin(a.world, a.board, underground.Config{})
 	a.interiors = interiors.NewPlugin(a.world, a.board)
+	a.buildings = buildings.NewPlugin(a.world, a.board).
+		WithRooms(a.interiors).
+		WithCollision(a.collision)
 	a.selection = selection.NewPlugin(a.world)
 	a.driving = driving.NewPlugin(a.world, a.motion, a.selection).WithGround(a.board)
 	a.nav = navigation.NewPlugin(a.board, a.world, a.motion, a.selection, a.driving).
@@ -184,11 +193,12 @@ func (a *arena) makePlugins(w *world.Plugin) {
 		Cell:        8,
 		HeightUnit:  1,
 		Cage:        a.topography.Read(0),
+		Walls:       a.buildings.Read(0),
 		Arm:         cameras.Arm{Pitch: 20, Distance: 4, Aim: 1, Tilts: true, Zooms: true},
 	})
 	a.tele = telemetry.NewPlugin(a.world).With(a.topography.Read(0).Reporter())
 	a.players = players.NewPlugin(a.world, a.collision, a.cameras, a.board, a.selection,
-		a.nav, a.driving, a.topography, a.light, a.roads)
+		a.nav, a.driving, a.topography, a.light, a.roads, a.buildings)
 	a.light.WithDistant(sun)
 }
 
@@ -198,6 +208,7 @@ func (a *arena) defineFigures() {
 	a.board.Figures(walker{})
 	a.bridges.Figures(bridge{})
 	a.tunnels.Figures(tunnel{})
+	a.buildings.Figures(homes{})
 }
 
 func (a *arena) definePlayer() error {
@@ -265,6 +276,9 @@ func (a *arena) spawn() error {
 	if err := a.tunnels.Write().Spawn(level); err != nil {
 		return err
 	}
+	if err := a.buildings.Write().Spawn(level); err != nil {
+		return err
+	}
 	return board.Spawn[unitRow](level, board.Sides{
 		PlayerSide: {players.Give{To: a.player.ID}, selection.Allow{}},
 	})
@@ -278,6 +292,7 @@ func (a *arena) defineScenes() []game.Scene {
 }
 
 func (a *arena) update(ctx goke.RunCtx, d time.Duration) {
+	a.buildings.RunPlan(ctx, d)
 	a.bridges.RunPlan(ctx, d)
 	a.tunnels.RunPlan(ctx, d)
 	a.world.RunPlan(ctx, d)

@@ -947,6 +947,22 @@ Madeira at 100 m a cell, gram's own examples till v0.22.0.
 
 ## navigation
 
+- **Walled cells** (a map's buildings, 2026-12-13): the grid's walk goes round them by corners
+  `wallClear` (a metre) off: a body's box does not turn with a wall, so a walker a metre wide
+  needs 0.64 m from one turned 20 degrees, and its lookahead cuts a corner besides; at 0.75 m
+  it struck and slid. A way is barred by a wall it passes nearer than its ends stand, measured
+  from the wall's corners (`wall.bars`): by the walls' lines alone a walker past a corner was
+  sent straight along the next wall half a metre off. A door is crossed squarely, before,
+  sill, past (`tiling.door`), and `rejoin` stops at the sill: the goal within the house lay
+  nearer through the wall than the way round, and the walk was taken on from there. Near its
+  goal a unit goes straight at it only where no wall lies between (`walledOff`). A room on a
+  walled cell is walked as the cell's ground (`walkedOn`), never as a storey's way. The
+  finder's door step measures a body across the portal's normal. **A ground cell lies on
+  both sides of a road laid over it**, and a cell is one node priced from where it is first
+  come into: a route to a door may enter it across the road, so a unit on a road's cell over
+  the ground cell its step crosses keeps its route (`beside`), else it planned again from the
+  carriageway and turned back for ever. A ground cell takes 30 neighbours at the most
+  (`roadNears`): the bake links doors before the roads' sides.
 - **Over a map's own cells** (stage W6b, 2026-11-27) a route is walked into each cell in turn as
   `grid.Into` tells it from where the unit stands, never by a cell's middle, the walk to the
   goal's place by `grid.Through` the last (`traffic.walkInto`); a lattice keeps `ahead`, middle
@@ -1550,6 +1566,16 @@ Madeira at 100 m a cell, gram's own examples till v0.22.0.
   the first, the underground those between); the floor at the ground in the middle of the
   door, laid off a level's heights in the Spawn section, where the board has none yet. Its
   pieces carry `world.Unseen`, the plugin drawing the room with its building.
+- **On a board of a map's cells a house is its walled cell** (2026-12-13): the map maker bakes
+  one cell a building (`site.Building`, `grid.Mapped.Walled`), `houseOn` finds it under the
+  line's middle and takes its door from the stretch it shares with its one neighbour, the room
+  one `cell.Floor{Standing}` on it `mapfile.FloorOver` up; a footprint whose cell meets none
+  stands without a door (`footprints` drops it). The map's `entrance` width is the gap in the
+  walls, the kind's `Spec.Door` what is drawn and what limits a body. An open leaf swings out
+  and is a wall to bodies a door's width before the front: a walker passing close along a
+  row of fronts strikes it, so the demo's houses stand back with a path each. A building
+  gaining or losing its neighbour by a road built at its door keeps its door as laid till a
+  load.
 - **Near, the solids are drawn among the figures** (`near.go`, an `Overlying` source, so they
   give way: `world.Write.GivesWay`, asked `Read.GivesWayDrawn(cam)`); far, at the strategic
   scale, with the ground as before. Three forms by the feature's table: whole to L2, plain at L3

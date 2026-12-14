@@ -16,6 +16,13 @@ type mainScene struct {
 var (
 	skyColor   = color.RGBA{R: 150, G: 178, B: 204, A: 255}
 	panelColor = color.RGBA{R: 20, G: 24, B: 30, A: 200}
+	limeColor  = color.RGBA{R: 236, G: 230, B: 214, A: 255}
+	creamColor = color.RGBA{R: 240, G: 230, B: 196, A: 255}
+	ochreColor = color.RGBA{R: 232, G: 204, B: 148, A: 255}
+	stoneColor = color.RGBA{R: 88, G: 85, B: 81, A: 255}
+	tileColor  = color.RGBA{R: 172, G: 86, B: 62, A: 255}
+	plankColor = color.RGBA{R: 134, G: 104, B: 76, A: 255}
+	slateColor = color.RGBA{R: 82, G: 86, B: 94, A: 255}
 )
 
 // a green ground under grey roads: lanes of asphalt, a junction's middle and a roundabout's
@@ -43,6 +50,7 @@ var cellColors = map[string]color.RGBA{
 	CrossingCell:   {R: 206, G: 206, B: 200, A: 255},
 	StepsCell:      {R: 150, G: 140, B: 128, A: 255},
 	CarParkCell:    {R: 112, G: 112, B: 116, A: 255},
+	BuildingCell:   {R: 150, G: 132, B: 110, A: 255},
 }
 
 func (m *mainScene) screen() *ui.Element {

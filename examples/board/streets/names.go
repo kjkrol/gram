@@ -9,6 +9,9 @@ const (
 	WalkerKind = "walker"
 	BridgeKind = "bridge"
 	TunnelKind = "tunnel"
+	HouseKind  = "house"
+	BarnKind   = "barn"
+	ShedKind   = "shed"
 )
 
 const PlayerSide = "player"
@@ -44,6 +47,7 @@ const (
 	CrossingCell   = "crossing"
 	StepsCell      = "steps"
 	CarParkCell    = "car park"
+	BuildingCell   = "building"
 	GroundCell     = "ground"
 	SeaCell        = "sea"
 )

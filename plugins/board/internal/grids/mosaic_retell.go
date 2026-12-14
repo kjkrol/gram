@@ -58,8 +58,8 @@ func mosaicOf(all []*mapfile.Cell, width, height float32) (*Mosaic, error) {
 	return m, nil
 }
 
-// roadCell reports whether c is a road's
-func roadCell(c *mapfile.Cell) bool { return c.Stretch >= 0 || c.Junction >= 0 }
+// roadCell reports whether c is a road's or a building's: what lies over the ground's own
+func roadCell(c *mapfile.Cell) bool { return c.Stretch >= 0 || c.Junction >= 0 || c.Walled }
 
 // emptyCell is the number s kept free: no cell lies there
 func emptyCell(s int) *mapfile.Cell {
@@ -269,6 +269,17 @@ func (m *Mosaic) Storeys(c cell.ID) []mapfile.Storey {
 // bands of their own.
 func (m *Mosaic) Overlaid() bool {
 	return m.t.Load().Overlaid()
+}
+
+// Walled reports whether c is walled round, a building's.
+func (m *Mosaic) Walled(c cell.ID) bool {
+	return m.t.Load().Walled(c)
+}
+
+// Barred reports whether a walled cell stands in the straight way from p to q, neither
+// within it.
+func (m *Mosaic) Barred(p, q geom.Vec) bool {
+	return m.t.Load().Barred(p, q)
 }
 
 // Kerb is how much higher c's i-th neighbour stands than c at the stretch the two share,

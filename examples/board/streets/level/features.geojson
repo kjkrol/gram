@@ -2872,6 +2872,491 @@
      ]
     ]
    }
+  },
+  {
+   "type": "Feature",
+   "id": "building-0",
+   "properties": {
+    "building": "house"
+   },
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       100.0,
+       311.0
+      ],
+      [
+       110.0,
+       311.0
+      ],
+      [
+       110.0,
+       318.0
+      ],
+      [
+       100.0,
+       318.0
+      ],
+      [
+       100.0,
+       311.0
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "id": "entrance-0",
+   "properties": {
+    "entrance": "yes",
+    "width": "1.2"
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     105.0,
+     311.0
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "id": "building-1",
+   "properties": {
+    "building": "house",
+    "building:levels": "2"
+   },
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       114.0,
+       311.0
+      ],
+      [
+       124.0,
+       311.0
+      ],
+      [
+       124.0,
+       318.0
+      ],
+      [
+       114.0,
+       318.0
+      ],
+      [
+       114.0,
+       311.0
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "id": "entrance-1",
+   "properties": {
+    "entrance": "yes",
+    "width": "1.2"
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     119.0,
+     311.0
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "id": "building-2",
+   "properties": {
+    "building": "house"
+   },
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       128.0,
+       311.0
+      ],
+      [
+       138.0,
+       311.0
+      ],
+      [
+       138.0,
+       318.0
+      ],
+      [
+       128.0,
+       318.0
+      ],
+      [
+       128.0,
+       311.0
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "id": "entrance-2",
+   "properties": {
+    "entrance": "yes",
+    "width": "1.2"
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     133.0,
+     311.0
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "id": "building-3",
+   "properties": {
+    "building": "house",
+    "building:levels": "2"
+   },
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       142.0,
+       311.0
+      ],
+      [
+       152.0,
+       311.0
+      ],
+      [
+       152.0,
+       318.0
+      ],
+      [
+       142.0,
+       318.0
+      ],
+      [
+       142.0,
+       311.0
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "id": "entrance-3",
+   "properties": {
+    "entrance": "yes",
+    "width": "1.2"
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     147.0,
+     311.0
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "id": "building-4",
+   "properties": {
+    "building": "house"
+   },
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       156.0,
+       311.0
+      ],
+      [
+       166.0,
+       311.0
+      ],
+      [
+       166.0,
+       318.0
+      ],
+      [
+       156.0,
+       318.0
+      ],
+      [
+       156.0,
+       311.0
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "id": "entrance-4",
+   "properties": {
+    "entrance": "yes",
+    "width": "1.2"
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     161.0,
+     311.0
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "id": "building-5",
+   "properties": {
+    "building": "barn"
+   },
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       146.499,
+       340.001
+      ],
+      [
+       155.896,
+       343.421
+      ],
+      [
+       153.501,
+       349.999
+      ],
+      [
+       144.104,
+       346.579
+      ],
+      [
+       146.499,
+       340.001
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "id": "entrance-5",
+   "properties": {
+    "entrance": "yes",
+    "width": "2"
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     151.197,
+     341.711
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "id": "building-6",
+   "properties": {
+    "building": "house",
+    "building:levels": "2"
+   },
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       981.0,
+       884.0
+      ],
+      [
+       981.0,
+       894.0
+      ],
+      [
+       974.0,
+       894.0
+      ],
+      [
+       974.0,
+       884.0
+      ],
+      [
+       981.0,
+       884.0
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "id": "entrance-6",
+   "properties": {
+    "entrance": "yes",
+    "width": "1.2"
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     974.0,
+     889.0
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "id": "building-7",
+   "properties": {
+    "building": "shed"
+   },
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       378.652,
+       616.335
+      ],
+      [
+       383.848,
+       619.335
+      ],
+      [
+       381.348,
+       623.665
+      ],
+      [
+       376.152,
+       620.665
+      ],
+      [
+       378.652,
+       616.335
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "id": "path-0",
+   "properties": {
+    "highway": "footway",
+    "footway": "sidewalk"
+   },
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      105.0,
+      310.7
+     ],
+     [
+      105.0,
+      300.0
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "id": "path-1",
+   "properties": {
+    "highway": "footway",
+    "footway": "sidewalk"
+   },
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      119.0,
+      310.7
+     ],
+     [
+      119.0,
+      300.0
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "id": "path-2",
+   "properties": {
+    "highway": "footway",
+    "footway": "sidewalk"
+   },
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      133.0,
+      310.7
+     ],
+     [
+      133.0,
+      300.0
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "id": "path-3",
+   "properties": {
+    "highway": "footway",
+    "footway": "sidewalk"
+   },
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      147.0,
+      310.7
+     ],
+     [
+      147.0,
+      300.0
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "id": "path-4",
+   "properties": {
+    "highway": "footway",
+    "footway": "sidewalk"
+   },
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      161.0,
+      310.7
+     ],
+     [
+      161.0,
+      300.0
+     ]
+    ]
+   }
   }
  ]
 }

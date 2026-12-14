@@ -38,7 +38,8 @@ type Kind uint8
 
 // The kinds: a roadway and a pedestrian street are the roads of the Network; a pavement, a
 // crossing and steps are ways to walk, roads of none; a coast is the land within a coastline;
-// a stream is water running down its own bed, a channel water led along one dug for it.
+// a stream is water running down its own bed, a channel water led along one dug for it; a
+// building is its outline on the ground, an entrance a door on one's outline.
 const (
 	Other Kind = iota
 	Roadway
@@ -51,6 +52,8 @@ const (
 	Coast
 	Stream
 	Channel
+	Building
+	Entrance
 )
 
 var kindNames = [...]string{
@@ -65,6 +68,8 @@ var kindNames = [...]string{
 	"coast",
 	"stream",
 	"channel",
+	"building",
+	"entrance",
 }
 
 func (k Kind) String() string {
@@ -80,8 +85,11 @@ func (f Feature) Kind() Kind {
 	highway := f.Tags["highway"]
 	switch f.Shape {
 	case Point:
-		if highway == "crossing" {
+		switch {
+		case highway == "crossing":
 			return Crossing
+		case told(f.Tags["entrance"]):
+			return Entrance
 		}
 	case Line:
 		switch water := f.Tags["waterway"]; {
@@ -109,10 +117,15 @@ func (f Feature) Kind() Kind {
 			return Parking
 		case f.Tags["natural"] == "coastline":
 			return Coast
+		case told(f.Tags["building"]):
+			return Building
 		}
 	}
 	return Other
 }
+
+// told reports whether a tag says its feature is what it names: any value but no
+func told(v string) bool { return v != "" && v != "no" }
 
 // keys are the tags the board's rules read of a road, a way to walk and a car park
 var keys = []string{
@@ -156,13 +169,23 @@ var waterKeys = []string{
 	"location",
 }
 
+// buildingKeys are the tags the rules read of a building and of an entrance
+var buildingKeys = []string{
+	"building",
+	"building:levels",
+	"entrance",
+	"width",
+}
+
 // Keys are the tags a board's rules read of a feature of a kind other than Other: the closed
 // list a map of them is written with, the README's.
 func Keys() []string {
 	out := slices.Clone(keys)
-	for _, k := range waterKeys {
-		if !slices.Contains(out, k) {
-			out = append(out, k)
+	for _, more := range [][]string{waterKeys, buildingKeys} {
+		for _, k := range more {
+			if !slices.Contains(out, k) {
+				out = append(out, k)
+			}
 		}
 	}
 	return out
@@ -176,6 +199,8 @@ func (k Kind) Keys() []string {
 		return nil
 	case Stream, Channel:
 		return slices.Clone(waterKeys)
+	case Building, Entrance:
+		return slices.Clone(buildingKeys)
 	}
 	return slices.Clone(keys)
 }

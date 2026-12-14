@@ -84,6 +84,7 @@ func loaded(l *mapfile.File, name string) (Map, error) {
 	if err != nil {
 		return Map{}, err
 	}
+	m.buildings, m.built = mapfile.Footprints(features), true
 	m.opens, features = m.roadsOf(l, features, m.Ground)
 	if m.Roads, err = networkOf(l, features, m.bands); err != nil {
 		return Map{}, fmt.Errorf("mosaic: %w", err)
@@ -92,8 +93,8 @@ func loaded(l *mapfile.File, name string) (Map, error) {
 }
 
 // roadFeatures are the features a level's roads are laid by: all of them in a tier, and where
-// it is coarser than the level as it is alone, the ways to walk and the car parks that lie in
-// the level alone
+// it is coarser than the level as it is alone, the ways to walk, the car parks and the
+// buildings that lie in the level alone
 func roadFeatures(l *mapfile.File, tier int) ([]mapfile.Feature, error) {
 	all := geom.NewAABB(geom.NewVec(0, 0), geom.NewVec(l.Width, l.Height))
 	features, err := l.Within(all, tier)
@@ -109,14 +110,16 @@ func roadFeatures(l *mapfile.File, tier int) ([]mapfile.Feature, error) {
 		}
 		far := map[string]bool{}
 		for _, f := range features {
-			if f.Kind() == mapfile.Parking {
+			switch f.Kind() {
+			case mapfile.Parking, mapfile.Building, mapfile.Entrance:
 				far[f.ID] = true
 			}
 		}
 		for _, f := range fine {
 			switch k := f.Kind(); {
 			case k == mapfile.Pavement || k == mapfile.Crossing || k == mapfile.Steps,
-				k == mapfile.Parking && !far[f.ID]:
+				(k == mapfile.Parking || k == mapfile.Building || k == mapfile.Entrance) &&
+					!far[f.ID]:
 				features = append(features, f)
 			}
 		}

@@ -468,7 +468,7 @@ func (s *System) head(w *walker, changed bool, d time.Duration) stepped {
 		p.Length = 0
 	}
 	if !leg.Active && p.Index < p.Length && w.actual != order.At(p) && !s.onRoute(w) &&
-		!s.beside(w.actual, order.At(p), p.Steps[p.Index]) {
+		!s.beside(w.actual, w.base.Pos.Center(), order.At(p), p.Steps[p.Index]) {
 		p.Length = 0 // moved off its route by another, the board following it
 	}
 
@@ -511,7 +511,7 @@ func (s *System) head(w *walker, changed bool, d time.Duration) stepped {
 		p.Length = 0
 		st.RequestSpeed(0)
 	case leg.Active && !order.Covers(*leg, w.actual) && !s.onRoute(w) &&
-		!s.beside(w.actual, leg.From, leg.To):
+		!s.beside(w.actual, w.base.Pos.Center(), leg.From, leg.To):
 		s.releaseLeg(*leg, w.id)
 		s.occupancy.Enter(w.actual, w.on, w.id, w.domain)
 		s.moveTo(w, w.actual)
@@ -774,8 +774,9 @@ func (s *System) tail(w *walker, d time.Duration) {
 	}
 	watched := want
 	// near its goal's place a unit goes straight at it: the walk might lead it along a line
-	// away and back
-	if s.lattice == nil && dist > 0 && (!final || dist > 2*reach+aheadSlack) {
+	// away and back; never through a wall
+	if s.lattice == nil && dist > 0 &&
+		(!final || dist > 2*reach+aheadSlack || s.walledOff(w.actual, have, target, end)) {
 		o.Way = wayOf(have, route, reach)
 		watched = s.walkedTo(have, route, want)
 	}

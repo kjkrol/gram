@@ -94,6 +94,20 @@
   anew, `board.Write.Retell` takes them with the cells, and the bridges' and the tunnels'
   wholes follow (`board.Complexes`, `board.Relaid`, `StoreyKey`): one whose pieces stayed
   stands as it stood. `mapfile.StoreysAsKept` are storeys as a level's tiles keep them.
+- **A map's buildings stand on a board of its own cells** (`mosaic`, `mosaic/site`,
+  `board/mapfile`): an area tagged `building` with a point tagged `entrance` on its outline
+  (`mapfile.Footprints`) is baked over a level of bands as a walled cell (`site.Building`,
+  `grid.Mapped.Walled`) on ground laid level, as high as the ground before its door, meeting
+  one cell alone across its sill: the road's or the footway's lying there, else the ground's.
+- **A house on such a cell is walked into by its door** (`buildings`, `board`,
+  `navigation`): a level's line `{kind: house, footprints: house}` stands every building
+  tagged so as the kind (`buildings.Row.Footprints`), turned as it lies, its room on its one
+  cell, its floor level on a slope too; the board walls the cell along its outline but for
+  its door, a route steps in by a door its body fits, crossed squarely by the sill's middle,
+  and a walk across the ground goes round a building's corners a metre off its walls
+  (`grid.Mapped.Barred` asks whether one stands in a straight way).
+- `examples/board/streets`: a row of houses by a street, each with a path to its door, a barn
+  on the meadow, a house on a slope and a shed without a door.
 - `grid.Mapped.StoreyHead`: the head a leg between a cell's ground and a storey meets the
   ground at, and how far it runs on the ground.
 - `examples/board/streets`: Shift+B lays a bridge and Shift+T a tunnel, priced by the metre.
@@ -111,6 +125,9 @@
   stood within the house's length: the neighbour's outer wall, or the open, in its place.
 
 **Changed**
+- Breaking, `mosaic/site`: `Rules` is 17 and a building's cells take the number 17, the
+  ground's 18 and the sea's 19 in a level's `geography` tables; a level baked before is
+  refused and baked anew.
 - Breaking, `board`: `Write.Retell` and `grid.Mapped.Retell` take the storeys beside the
   cells; `bridges.Resources` and `underground.Resources` keep the kind a level lays its
   storeys as (`Storeys`). Over a board of a map's own cells the bridges' and the

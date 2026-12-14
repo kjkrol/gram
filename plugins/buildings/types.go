@@ -113,6 +113,9 @@ type Row struct {
 	// Door is where on its wall the building's door opens, world units: it stands square on whole
 	// cells, a room over them, entered there; zero, it has none.
 	Door [2]float32 `yaml:"door"`
+	// Footprints, on a board of a map's own cells, stands every building of the map tagged
+	// building=<it> as the row's kind, each as the map tells it; the row tells nothing else.
+	Footprints string `yaml:"footprints"`
 }
 
 // Types is the register of the kinds of buildings, defined on the Stage's kinds.
