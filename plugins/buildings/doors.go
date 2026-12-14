@@ -15,7 +15,7 @@ import (
 )
 
 // a door's place in its house and how it hangs: the room's cell it opens off by which of its
-// links, the jamb its leaf hangs on at its floor, the way the leaf runs shut and the way out,
+// links, the jamb its leaf hangs on at its floor, the way the leaf runs shut and the way it opens,
 // how wide and tall it is, how many seconds it swings, how far open it has swung, 0 shut to 1,
 // and whether nobody passes it, as it is under half open
 type hinge struct {
@@ -30,6 +30,16 @@ type hinge struct {
 	Swing float32
 	Turn  float32
 	Shut  bool
+}
+
+// hinged hangs the door of a building of the kind, its middle at on its wall's outer face over
+// floor and out the way out of it: opening out before its wall, or off the wall's inner face
+// into its room where the kind's doors swing inward
+func (s Spec) hinged(at, out geom.Vec, floor, wide, tall float32) hinge {
+	if !s.Inward {
+		return hingeOf(at, out, floor, wide, tall)
+	}
+	return hingeOf(at.Sub(scaled(out, s.wall())), scaled(out, -1), floor, wide, tall)
 }
 
 // hingeOf hangs a door wide by tall, its middle at over floor, opening the way out

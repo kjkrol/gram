@@ -234,3 +234,23 @@ func cellAt(brd *board.Plugin, x uint32) cell.ID {
 	g, _ := brd.Read(0).Board().Lattice()
 	return g.At(x, 3)
 }
+
+func TestDoor_SwingingInwardHangsOffItsWallsInnerFaceAndNeverStandsBeforeIt(t *testing.T) {
+	at, out := geom.NewVec(100, 128), geom.NewVec(0, 1)
+	// how far before its wall's outer face the leaf reaches at the most, as far open as turn
+	before := func(spec Spec, turn float32) float32 {
+		h := spec.hinged(at, out, 0, 4, 8)
+		h.Turn = turn
+		return max(h.Jamb.Y, h.Jamb.Add(scaled(h.swung(), h.Wide)).Y) - at.Y
+	}
+	inward, outward := Spec{Storey: 12, Wall: 1, Inward: true}, Spec{Storey: 12, Wall: 1}
+	for _, turn := range []float32{0, 0.5, 1} {
+		if got := before(inward, turn); got > -inward.wall() {
+			t.Fatalf("swung %v open, a door swinging inward reaches %v before its wall's "+
+				"outer face, want it behind the inner one, %v", turn, got, -inward.wall())
+		}
+	}
+	if got := before(outward, 1); got < 3.9 {
+		t.Fatalf("open, a door swinging out reaches %v before its wall, want its width", got)
+	}
+}
