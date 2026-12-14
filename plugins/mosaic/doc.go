@@ -64,22 +64,25 @@
 // the cell the head lies in; what does not fit is counted and told ([Storeyed]): the bake's last
 // step, and alone over a level baked before ([KeepStoreys]).
 //
-// A level whose manifest says so (mosaic: {roads: bands}) lays its roads of the ground as
-// bands of their own, no cell of the ground's moved by them: its board is the ground's alone,
-// and the bake lays each stretch's bed and each junction's ground (mosaic/site's
-// [site.OnGround]) into the surface in the ground's place, level across and their edges their
-// lines', a bank from a road's edge out to the ground, under it where it falls and a lip over
-// it where it rises, a wall where it meets none within 16 m; a deck is a bridge's then, on
-// piers, lying on the road's bank run on under it wherever the ground lies near under it, and
-// a road passing under it keeps its banks under its slab. Such roads have cells of their own,
-// numbered after the ground's and lying over them: a bed's carriageway and each side's
-// pavement cut along it, a junction's ground cut by its arms, each a neighbour of those along
-// and beside it and of the ground's own cells beside it, a road's end and a bridge's head of
-// the ground's past it. A tunnel of such a level is one where it is covered alone, by ground
-// standing as high over its floor as its portal or by a road passing over it: what of its
-// line runs before and after is a road in a cutting at the tube's floor, its banks ending on
-// a face either side of the portal. The lanes are lined where a line is seen, at the close and
-// standard scales, in the crossings' paint.
+// A level whose manifest says so (mosaic: {roads: bands}) lays its roads of the ground as bands of
+// their own, no cell of the ground's moved by them: its board is the ground's alone, and the bake
+// lays each stretch's bed and each junction's ground (mosaic/site's [site.OnGround]) into the
+// surface in the ground's place, level across and their edges their lines', a bank from a road's
+// edge out to the ground, under it where it falls and a lip over it where it rises, a wall where it
+// meets none within 16 m; a deck is a bridge's then, on piers, lying on the road's bank run on
+// under it wherever the ground lies near under it, and a road passing under it keeps its banks
+// under its slab. A footway, a flight of steps, a square and a car park are laid so too, a bank or
+// a verge of a road giving way under one, and a crossing is painted across its road's lanes; under
+// all of them lies a floor a quarter of a metre down, shown where two surfaces meet a hair apart.
+// Such roads have cells of their own, numbered after the ground's and lying over them: a bed's
+// carriageway and each side's pavement cut along it, a junction's ground cut by its arms, a
+// footway's way, a flight of steps, a square's ground, a car park's and a crossing's carriageway
+// cells of their kinds, each a neighbour of those along and beside it and of the ground's own cells
+// beside it, a road's end and a bridge's head of the ground's past it. A tunnel of such a level is
+// one where it is covered alone, by ground standing as high over its floor as its portal or by a
+// road passing over it: what of its line runs before and after is a road in a cutting at the tube's
+// floor, its banks ending on a face either side of the portal. The lanes are lined where a line is
+// seen, at the close and standard scales, in the crossings' paint.
 //
 // A level baked before is baked anew an area at a time ([BakeArea]) where the rules have moved
 // its heights and nothing else: the board of the windows the area reaches is laid again with

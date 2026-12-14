@@ -109,7 +109,7 @@ var bakedLevels = [][2]lod.Level{{lod.L4, lod.L4}, {lod.L2, lod.L3}}
 
 const (
 	// how many times at the most a mesh's triangles are mended where roads lie on the ground
-	mendings = 4
+	mendings = 8
 	// how far past its square a mesh's triangles reach: the band two squares drawn at levels
 	// apart overlap in, the depth deciding, metres
 	meshBand float32 = 16

@@ -45,6 +45,9 @@ type Estimate struct {
 	Highway string
 	Level   int
 	Razes   bool
+	// Area is the ground a square or a car park, Line its outline, covers, in world units
+	// squared.
+	Area float32
 }
 
 // Levels reports whether the plan moves any corner.

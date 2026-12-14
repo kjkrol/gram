@@ -1,6 +1,7 @@
 package roads_test
 
 import (
+	"bytes"
 	"fmt"
 	"math"
 	"os"
@@ -22,6 +23,7 @@ import (
 	msite "github.com/kjkrol/gram/plugins/mosaic/site"
 	"github.com/kjkrol/gram/plugins/motion"
 	"github.com/kjkrol/gram/plugins/roads"
+	"github.com/kjkrol/gram/plugins/roads/site"
 	"github.com/kjkrol/gram/plugins/topography"
 	"github.com/kjkrol/gram/plugins/world"
 )
@@ -34,6 +36,12 @@ const decksSide = 592
 // baked whole
 func bandsLevel(t *testing.T) string {
 	t.Helper()
+	return bandsLevelWith(t, "")
+}
+
+// bandsLevelWith is bandsLevel with more sections in its table of roads, each a line
+func bandsLevelWith(t *testing.T, sections string) string {
+	t.Helper()
 	src := t.TempDir()
 	for _, name := range []string{"level.yaml", "heights.png", "features.geojson"} {
 		data, err := os.ReadFile(filepath.Join("../mosaic/testdata/decks", name))
@@ -41,6 +49,8 @@ func bandsLevel(t *testing.T) string {
 			t.Fatal(err)
 		}
 		if name == "level.yaml" {
+			data = bytes.Replace(data, []byte("  residential:"),
+				[]byte(sections+"  residential:"), 1)
 			data = append(data, "\nmosaic:\n  roads: bands\n"...)
 		}
 		if err := os.WriteFile(filepath.Join(src, name), data, 0o644); err != nil {
@@ -193,6 +203,12 @@ func (f *field) kindAt(at geom.Vec) string {
 // carriagewayNear reports whether a tile's meshes of the standard scale lay a road's lanes
 // within 4 m of a point
 func carriagewayNear(g *mapfile.Ground, at geom.Vec) bool {
+	return kindNear(g, at, mosaic.Carriageway)
+}
+
+// kindNear reports whether a tile's meshes of the standard scale lay a surface of a kind
+// within 4 m of a point
+func kindNear(g *mapfile.Ground, at geom.Vec, kind mosaic.Kind) bool {
 	for i := range g.Meshes {
 		m := &g.Meshes[i]
 		if m.Finest > 3 {
@@ -201,7 +217,7 @@ func carriagewayNear(g *mapfile.Ground, at geom.Vec) bool {
 		for v := range len(m.Vertices) / mapfile.VertexWords {
 			gv := g.Vertex(m, v)
 			d := gv.At.Sub(at)
-			if gv.Kind == uint8(mosaic.Carriageway) && d.X*d.X+d.Y*d.Y < 16 {
+			if gv.Kind == uint8(kind) && d.X*d.X+d.Y*d.Y < 16 {
 				return true
 			}
 		}
@@ -465,4 +481,72 @@ func TestMapped_ARoadInHandIsBakedAheadAndDrawnOnlyOnceBuilt(t *testing.T) {
 		t.Errorf("the tile the second road runs in drawn %v, want its lanes laid", g)
 	}
 	f.celled(geom.NewVec(150, 220), "road")
+}
+
+// TestMapped_ASquareAndACrossingBuiltAreBakedIntoTheGroundAndRazedLeaveTheLevelsOwn lays a
+// square beside the level's road by its corners and a crossing on the road by one point: each
+// lies in the ground drawn once baked, the square's cells walked, and razed both leave every
+// tile the level's own.
+func TestMapped_ASquareAndACrossingBuiltAreBakedIntoTheGroundAndRazedLeaveTheLevelsOwn(
+	t *testing.T) {
+	dir := bandsLevelWith(t, "  pedestrian: {lanes: 1, lane: 5}\n  crossing: {lane: 4}\n")
+	f, rec := mappedField(t, dir)
+	f.start()
+	f.give(roads.Kind{Name: site.AsSquare})
+	// the road's pavement ends 5 m north of its line along y 296
+	for _, at := range []geom.Vec{geom.NewVec(80, 250), geom.NewVec(130, 250),
+		geom.NewVec(130, 290), geom.NewVec(80, 290)} {
+		f.give(roads.Mark{At: at})
+	}
+	f.give(roads.Done{})
+	e, _, ok := f.roads.Read(0).Estimate(1)
+	if ask, _, reason := f.roads.Says(); !ok || ask != "Build the square?" ||
+		e.Line[2] != geom.NewVec(130, 291) || e.Area != 50*41 {
+		t.Fatalf("the square planned %v of %g m², asked %q, the reason %q", e.Line, e.Area,
+			ask, reason)
+	}
+	f.give(roads.Build{})
+	f.ticks(2)
+	f.baked(rec, 0)
+	f.celled(geom.NewVec(105, 270), "road")
+	// a level square's ground has corners at its outline alone
+	if g := rec.tiles[[2]int{0, 1}]; g == nil || !kindNear(g, geom.NewVec(130, 259),
+		mosaic.Square) {
+		t.Errorf("the tile the square lies in is drawn with none of its ground, told anew %v",
+			g != nil)
+	}
+
+	calls := rec.calls
+	f.give(roads.Kind{Name: site.AsCrossing})
+	f.give(roads.Mark{At: geom.NewVec(100, 297)})
+	e, _, ok = f.roads.Read(0).Estimate(1)
+	if ask, _, reason := f.roads.Says(); !ok || ask != "Build the crossing?" ||
+		len(e.Line) != 2 || e.Line[0].X != 100 || e.Line[1].X != 100 {
+		t.Fatalf("the crossing planned %v, asked %q, the reason %q", e.Line, ask, reason)
+	}
+	f.give(roads.Build{})
+	f.ticks(2)
+	f.baked(rec, calls)
+	if g := rec.tiles[[2]int{0, 1}]; g == nil || !kindNear(g, geom.NewVec(100, 296),
+		mosaic.Crossing) {
+		t.Errorf("the tile the crossing lies in is drawn with none of its stripes, told "+
+			"anew %v", g != nil)
+	}
+
+	for _, at := range []geom.Vec{geom.NewVec(100, 296), geom.NewVec(105, 270)} {
+		calls = rec.calls
+		f.give(roads.Raze{At: at, Pick: true})
+		if e, _, ok := f.roads.Read(0).Estimate(1); !ok || !e.Razes {
+			t.Fatalf("nothing asked about to raze at %v: %v", at, e)
+		}
+		f.give(roads.Build{})
+		f.ticks(2)
+		f.baked(rec, calls)
+	}
+	for at, g := range rec.tiles {
+		if g != nil {
+			t.Errorf("the tile %v told anew once both are razed, want the level's own", at)
+		}
+	}
+	f.celled(geom.NewVec(105, 270), "ground")
 }

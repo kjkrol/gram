@@ -454,9 +454,21 @@ func (t text) Text(uid.UID64, bool) (string, bool) {
 	return "", false
 }
 
-func askText(h *hand) (string, bool) { return "Build the road?", h.asked && !h.razing }
+func (p *Plugin) askText(h *hand) (string, bool) {
+	return "Build the " + p.nounIn(h) + "?", h.asked && !h.razing
+}
 
-func razeText(h *hand) (string, bool) { return "Raze the road?", h.asked && h.razing }
+func (p *Plugin) razeText(h *hand) (string, bool) {
+	return "Raze the " + nounOf(h.razed.Highway) + "?", h.asked && h.razing
+}
+
+// nounIn is what a hand lays, in a word
+func (p *Plugin) nounIn(h *hand) string {
+	if p.net == nil {
+		return "road"
+	}
+	return nounOf(p.highwayOf(h))
+}
 
 func razedText(h *hand) (string, bool) { return h.says, h.asked && h.razing && h.planned }
 
@@ -465,7 +477,18 @@ func estimateText(h *hand) (string, bool) { return h.says, h.asked && !h.razing 
 // laidOut reports whether a hand lays a road whose ends are marked and is not asked about it
 func laidOut(h *hand) bool { return laying(h) && len(h.line) > 1 }
 
-func bendingText(h *hand) (string, bool) { return "The road laid out", laidOut(h) }
+func (p *Plugin) bendingText(h *hand) (string, bool) {
+	return "The " + p.nounIn(h) + " laid out", laidOut(h)
+}
+
+// bendingHint says what a click does to what a hand has laid out
+func (p *Plugin) bendingHint(h *hand) (string, bool) {
+	if p.net != nil && outlined(p.highwayOf(h)) {
+		return "A click adds a corner, a click on a corner takes it back.", laidOut(h)
+	}
+	return "A click bends it through the point clicked, a click on a point takes it back.",
+		laidOut(h)
+}
 
 func bentText(h *hand) (string, bool) { return h.says, laidOut(h) && h.planned }
 

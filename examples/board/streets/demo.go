@@ -94,16 +94,20 @@ func main() {
 			"valley under the bridge, an asphalt road with a narrow shoulder over the hill and " +
 			"one with none. Two roundabouts, roads meeting slantwise, one leaving another at a " +
 			"sharp fork, a road climbing the hill in hairpins and a street lowered to pass " +
-			"under a road's bridge. The ground's own cells lie whole under the roads (F10 " +
+			"under a road's bridge. A footway crosses the green, steps climb a slope, a " +
+			"street to walk opens onto a square, a car park lies by the street and " +
+			"crossings lead over it. The ground's own cells lie whole under the roads (F10 " +
 			"shows the board's grid). A click selects a walker, a right click sends the " +
 			"selected, over the bridge and through the tunnel too; C follows one and V rides " +
-			"him, WSAD walking him then. Shift+R takes a road in hand: 1 to 6 or the window " +
+			"him, WSAD walking him then. Shift+R takes a road in hand: 1 to 0 or the window " +
 			"choose its kind, a click marks its start and another its end, a road met joined, " +
 			"then every click a point it bends through, a click on a point taking it back; " +
+			"a square and a car park are laid corner by corner, a crossing by one click on " +
+			"a road; " +
 			"OK or Enter asks whether to build the road laid out, and Build lays it at once, " +
 			"its ground baked while it was in hand, the walkers sent finding their ways along " +
 			"it from then on, those under way too. " +
-			"Shift+X razes the road clicked. The " +
+			"Shift+X razes what is clicked. The " +
 			"cursor at an edge scrolls the camera, in a corner turns it, a right drag with " +
 			"nobody selected moves the map, = and - draw it in and out; ~ shows the sectors' " +
 			"levels.",
@@ -198,28 +202,30 @@ func (a *arena) definePlayer() error {
 	return a.player.Bind(a.players.Defaults()...)
 }
 
-// highways are the kinds of road the road tool lays, keys 1 to 6 in turn
+// highways are what the road tool lays, keys 1 to 9 and 0 in turn, the last two by the window
 var highways = []string{StreetHighway, AvenueHighway, DualHighway, TrackHighway, RoadHighway,
-	PlainHighway}
+	PlainHighway, WalkHighway, roadsite.AsFootway, roadsite.AsSteps, roadsite.AsSquare,
+	roadsite.AsParking, roadsite.AsCrossing}
 
-// tariff prices a road: its metres by how wide its kind runs, and the earth its bed moves; a
-// road razed for a fifth of that
+// tariff prices a road: its metres by how wide its kind runs, a square and a car park by the
+// ground they cover, and the earth its bed moves; what is razed for a fifth of that
 func tariff(e roadsite.Estimate) float32 {
 	perMetre := map[string]float32{StreetHighway: 12, AvenueHighway: 16, DualHighway: 20,
-		TrackHighway: 3, RoadHighway: 8, PlainHighway: 6}[e.Highway]
-	price := e.Length*perMetre + (e.Cut+e.Fill)/10
+		TrackHighway: 3, RoadHighway: 8, PlainHighway: 6, WalkHighway: 6,
+		roadsite.AsFootway: 2, roadsite.AsSteps: 4, roadsite.AsCrossing: 5}[e.Highway]
+	price := e.Length*perMetre + e.Area/2 + (e.Cut+e.Fill)/10
 	if e.Razes {
 		return price / 5
 	}
 	return price
 }
 
-// bindKeys binds the game's own keys: 1 to 6 choosing the kind of road in hand
+// bindKeys binds the game's own keys: 1 to 9 and 0 choosing what the road tool lays
 func (a *arena) bindKeys() error {
 	keys := []control.Key{control.Key1, control.Key2, control.Key3, control.Key4, control.Key5,
-		control.Key6}
+		control.Key6, control.Key7, control.Key8, control.Key9, control.Key0}
 	var bindings []control.Binding
-	for i, name := range highways {
+	for i, name := range highways[:len(keys)] {
 		bindings = append(bindings, control.Give(control.KeyPress{Key: keys[i]},
 			"Lay a "+name, roads.Kind{Name: name}).With(roads.Tool))
 	}

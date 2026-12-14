@@ -2132,6 +2132,23 @@ a level's board (`Map.Lay`), counts it (`CensusOf`) and bakes its ground into th
     point lying on the bridge's own line is no crossing (`meet` is strict): the demo's track
     bends 8 m off it.
   - `Entities.MinSize` is whole units: a walker of a level in metres is a metre across.
+  - **What is walked lies as bands too** (2026-12-13): a footway and a flight of steps a bed
+    each, a crossing on its stretch's bed, a square and a car park a `Plaza`. Their order is
+    the trap: an end stands on the edge of what was laid before it (`rims`: the roads' beds,
+    then the footways, those meeting a footway after it, then the plazas), and in the bake a
+    bank gives way under any other owner's surface and a verge under a footway's or a
+    plaza's (`yield`, rank 1 over the roads' 0), cut at its own plane's heights. A footway's
+    verges near a met end fall to its way's edges, the way alone lying onto what it meets.
+  - **A floor under them all** (`floored`, 2026-12-13): two surfaces cut one against the
+    other stand millimetres apart along the cut with the terrain under both cut away, so the
+    sky showed in pinholes. Tried and dropped, each closing one joint and opening another:
+    cut corners snapped to the cutter's height (slivers along the edges shared with uncut
+    neighbours), risers along the cut (a riser's sides make the cut edge not lone, so the
+    mend leaves its T unmended), the mend ignoring walls (broke edges along steep banks), and
+    the terrain itself kept sunk under the roads (twice the tiles, rows of pixels where its
+    cut pieces met a bank). The floor is of no surface's corners, two triangles a stretch of
+    a bed, 5 % of a level's tiles. A sky pixel left is a bank's foot or a flight's riser, the
+    count by eleven views of the demo 31 before and 16 after.
 
 ## roads, with site
 
@@ -2182,6 +2199,10 @@ a level's board (`Map.Lay`), counts it (`CensusOf`) and bakes its ground into th
   it draws the tiles baked (`adopts` over `ready`: the same edits, nothing of theirs waiting or
   baking) or the bake running of it as it ends (`adopting`), else a bake as before, after the
   bake running ends (a bake is never cut short: `Regrounding` is one goroutine's at a time).
+  What is walked is an `Edit` too (2026-12-13; `Edit.Walked`, `Outlined`): the hand's class
+  by its highway (`classOf`: a line, an outline closed by OK, a crossing one point asked at
+  once), a razed one picked by `lyingAt` (a crossing before the road under it). A build's
+  bake outlasts a short probe: some 6000 frames before a shot shows it.
   The tool (2026-12-06, the user): its ends first, then points it bends through, a centripetal
   Catmull–Rom through them (an interpolating curve: with no preview a corner's control point
   could not be aimed), asked about at OK (`Done`), never at the second click. A hand was kept by

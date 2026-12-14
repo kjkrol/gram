@@ -244,3 +244,149 @@ func TestAWideRoadRunningOnIntoANarrowOneKeepsItsKerbWithNoStep(t *testing.T) {
 		}
 	}
 }
+
+// a street's table with a section for the pavement lines a map draws and one for its steps
+var walked = roads.Table{Sections: map[string]mapfile.Section{
+	"residential": {Lanes: 2, Lane: 3, Walk: 2, Kerb: 0.12, Verge: 1.5},
+	"footway":     {Lane: 2, Kerb: 0.12, Verge: 0.5},
+	"steps":       {Lane: 2, Kerb: 0.12, Verge: 0.5},
+}, Corner: 5}
+
+// footBedOf is the bed of the one footway laid beside a street along y = 100
+func footBedOf(t *testing.T, ground func(geom.Vec) float32, tags map[string]string,
+	path ...geom.Vec) (*site.On, *site.Bed) {
+	t.Helper()
+	street := line{"residential", nil, []geom.Vec{geom.NewVec(100, 100), geom.NewVec(500, 100)}}
+	n, err := roads.NewNetwork([]mapfile.Feature{street.feature(),
+		{Tags: tags, Shape: mapfile.Line, Path: path}}, walked)
+	if err != nil {
+		t.Fatal(err)
+	}
+	on := site.OnGround(n, ground, nil)
+	for i := range on.Beds {
+		if on.Beds[i].Footway >= 0 {
+			return on, &on.Beds[i]
+		}
+	}
+	t.Fatalf("no footway among %d beds; the network walked %+v", len(on.Beds), n.Walked)
+	return nil, nil
+}
+
+func TestAFootwayLeavingAPavementIsABedLevelWithItThereAndOnTheGroundBeyond(t *testing.T) {
+	_, b := footBedOf(t, sloping, map[string]string{"highway": "footway", "footway": "sidewalk"},
+		geom.NewVec(300, 106), geom.NewVec(300, 200))
+	if b.Capped != [2]bool{false, true} || b.Banked != [2]bool{true, true} {
+		t.Fatalf("a footway from a pavement out to nothing: capped %v, banked %v", b.Capped,
+			b.Banked)
+	}
+	first, last := b.Sections[0], b.Sections[len(b.Sections)-1]
+	// the pavement's outer edge lies 5 m off the street's line, 12 cm over its lanes; the end
+	// lies 10 cm onto it
+	for j, at := range first.At {
+		if math.Abs(float64(at.Y-104.9)) > 0.01 {
+			t.Fatalf("edge %d of the footway's end stands at %v, the pavement's edge at y 105", j,
+				at)
+		}
+	}
+	pavement := sloping(geom.NewVec(300, 100)) + 0.12
+	for j := range b.Bands {
+		if got := first.Height + first.Lifts[j]; math.Abs(float64(got-pavement)) > 0.02 {
+			t.Fatalf("band %d of the footway's end stands %g high, the pavement %g", j, got,
+				pavement)
+		}
+	}
+	if len(last.Lifts) != 0 {
+		t.Fatalf("the footway's loose end keeps lifts of its own: %v", last.Lifts)
+	}
+	if want := sloping(geom.NewVec(300, 200)); math.Abs(float64(last.Height-want)) > 0.05 {
+		t.Fatalf("the footway's loose end stands %g high, the ground %g", last.Height, want)
+	}
+	for i := 1; i < len(b.Sections); i++ {
+		a, c := b.Sections[i-1], b.Sections[i]
+		run := math.Hypot(float64(c.At[1].X-a.At[1].X), float64(c.At[1].Y-a.At[1].Y))
+		if rise := math.Abs(float64(c.Height - a.Height)); rise > 0.2*run+0.13 {
+			t.Fatalf("the footway climbs %g m in %g m from its section %d", rise, run, i-1)
+		}
+	}
+}
+
+func TestAFlightOfStepsIsLevelTreadsWithARiserBetweenEachTwo(t *testing.T) {
+	steep := func(at geom.Vec) float32 { return 0.5 * at.Y }
+	_, b := footBedOf(t, steep, map[string]string{"highway": "steps"},
+		geom.NewVec(300, 106), geom.NewVec(300, 150))
+	if !b.Flight() {
+		t.Fatalf("a line of steps laid as a bed of %v", b.Bands)
+	}
+	treads, ramp := b.Treads()
+	if len(ramp) != len(treads) {
+		t.Fatalf("the ramp told at %d of the %d sections", len(ramp), len(treads))
+	}
+	if want := int(math.Round(45 / 0.32)); len(treads) != 2*want {
+		t.Fatalf("%d sections of a flight 45 m long, %d treads", len(treads), want)
+	}
+	if treads[0].Height != b.Sections[0].Height ||
+		treads[len(treads)-1].Height != b.Sections[len(b.Sections)-1].Height {
+		t.Fatalf("the flight's landings stand %g and %g high, its ramp's ends %g and %g",
+			treads[0].Height, treads[len(treads)-1].Height, b.Sections[0].Height,
+			b.Sections[len(b.Sections)-1].Height)
+	}
+	for k := 0; k+1 < len(treads); k += 2 {
+		from, to := treads[k], treads[k+1]
+		if from.Height != to.Height {
+			t.Fatalf("tread %d stands %g high at its riser and %g at the next", k/2, from.Height,
+				to.Height)
+		}
+		if k+2 == len(treads) {
+			break
+		}
+		next := treads[k+2]
+		if !slices.Equal(to.At, next.At) {
+			t.Fatalf("the riser past tread %d stands at %v and %v", k/2, to.At, next.At)
+		}
+		if rise := next.Height - to.Height; rise < 0 || rise > 0.75*0.32+0.01 {
+			t.Fatalf("the riser past tread %d is %g m high", k/2, rise)
+		}
+	}
+}
+
+func TestAFootwaysEndStandsAsHighAsTheEdgeItMeetsAtEachPlaceItsWayAloneThere(t *testing.T) {
+	climbing := func(at geom.Vec) float32 { return 0.06 * at.X }
+	_, b := footBedOf(t, climbing, map[string]string{"highway": "footway", "footway": "sidewalk"},
+		geom.NewVec(300, 106), geom.NewVec(300, 200))
+	first := &b.Sections[0]
+	for j, at := range first.At {
+		// the pavement stands 12 cm over the street's lanes, which climb as the ground does
+		want := climbing(at) + 0.12
+		if got := first.Height + first.Tilt(j) + first.Lifts[min(j, len(b.Bands)-1)]; math.Abs(
+			float64(got-want)) > 0.02 {
+			t.Fatalf("place %d of the footway's end, at %v, stands %g high, the pavement %g", j,
+				at, got, want)
+		}
+	}
+	if first.Tilt(0) == first.Tilt(len(first.At)-1) {
+		t.Fatalf("the footway's end lies level across on a street that climbs: %v", first.Tilts)
+	}
+	if first.At[0] != first.At[1] || first.At[2] != first.At[3] {
+		t.Fatalf("the footway's end is wider than its way: %v", first.At)
+	}
+	// as far as its way alone lies it climbs across as the edge does, no step down its side
+	alone := 0
+	for i := 1; i < len(b.Sections) && b.Sections[i].At[0] == b.Sections[i].At[1]; i++ {
+		sec := &b.Sections[i]
+		for j, at := range sec.At {
+			want := climbing(at) + 0.12
+			if got := sec.Height + sec.Tilt(j); math.Abs(float64(got-want)) > 0.02 {
+				t.Fatalf("place %d of the footway's way alone, at %v, stands %g high, the "+
+					"pavement's edge %g", j, at, got, want)
+			}
+		}
+		alone++
+	}
+	if alone == 0 {
+		t.Fatal("no section of the footway's way alone past its end")
+	}
+	last := &b.Sections[len(b.Sections)-1]
+	if last.Tilts != nil || last.At[0] == last.At[1] {
+		t.Fatalf("the footway's loose end tilts %v over places %v", last.Tilts, last.At)
+	}
+}

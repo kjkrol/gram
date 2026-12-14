@@ -26,6 +26,7 @@ func tiles() []board.Tile {
 		// what a road's cells are walked as: the board draws none of them, the roads do
 		tile{LaneCell, cell.Kind{Pace: 1, Allows: cell.Land}, laneColor, laneColor},
 		tile{TrackCell, cell.Kind{Pace: 0.8, Allows: cell.Land}, trackColor, trackColor},
+		tile{PavedCell, cell.Kind{Pace: 1, Allows: cell.Land}, pavedColor, pavedColor},
 	}
 }
 

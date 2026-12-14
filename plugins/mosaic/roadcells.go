@@ -106,6 +106,9 @@ func (k *baking) roadCells(ground []*baked, next uint32) []*baked {
 	for i := range on.Hubs {
 		r.hub(&on.Hubs[i])
 	}
+	for i := range on.Plazas {
+		r.plaza(&on.Plazas[i], i)
+	}
 	for i := range on.Beds {
 		r.bed(&on.Beds[i])
 	}
@@ -117,6 +120,15 @@ func (k *baking) roadCells(ground []*baked, next uint32) []*baked {
 		out[i] = c.b
 	}
 	return out
+}
+
+// footway is the stretch a footway's cells are told as: the network's footways numbered after
+// its stretches, so a cell of one is a road's as theirs are
+func (r *roading) footway(i int) int32 {
+	if r.k.n == nil {
+		return int32(i)
+	}
+	return int32(len(r.k.n.Stretches) + i)
 }
 
 // roadSquares are the squares a box reaches
@@ -297,14 +309,17 @@ func (r *roading) bed(b *site.Bed) {
 	over := func(kind site.Kind, j0, j1, w0, w1 int) roadStrip {
 		st := roadStrip{kind: kind, stretch: int32(b.Stretch), junction: int32(b.Junction),
 			band: int32(w0)}
-		if b.Junction >= 0 {
+		switch {
+		case b.Junction >= 0:
 			st.stretch, st.band = -1, -1
+		case b.Footway >= 0:
+			st.stretch = r.footway(b.Footway)
 		}
 		for i := range b.Sections {
 			sec := &b.Sections[i]
 			st.lo, st.hi = append(st.lo, sec.At[j0]), append(st.hi, sec.At[j1+1])
-			st.zlo = append(st.zlo, sec.Height+lift(sec, j0))
-			st.zhi = append(st.zhi, sec.Height+lift(sec, j1))
+			st.zlo = append(st.zlo, sec.Height+sec.Tilt(j0)+lift(sec, j0))
+			st.zhi = append(st.zhi, sec.Height+sec.Tilt(j1+1)+lift(sec, j1))
 			st.way = append(st.way, mul(sec.At[w0].Add(sec.At[w1+1]), 0.5))
 		}
 		return st
@@ -380,9 +395,23 @@ func (r *roading) bed(b *site.Bed) {
 			cuts = append(cuts, i)
 		}
 	}
+	// and at a crossing's two lines: its carriageway between them a cell of its own kind
+	for _, z := range b.Zebras {
+		cuts = append(cuts, z.From, z.To)
+	}
+	slices.Sort(cuts)
+	cuts = slices.Compact(cuts)
 	rows := make([][]*roadCell, len(strips))
 	for g := range strips {
 		rows[g] = r.cut(&strips[g], cuts)
+		if strips[g].kind == site.Pavement {
+			continue
+		}
+		for q, c := range rows[g] {
+			if _, ok := b.Zebra(cuts[q+1]); ok && c != nil {
+				c.b.cell.Kind = uint8(site.Crossing)
+			}
+		}
 	}
 	for g, row := range rows {
 		var last *roadCell
@@ -500,9 +529,56 @@ func (r *roading) kerbed(c *roadCell, junction int) {
 }
 
 // hub cuts a junction's ground into cells, one by each arm and more round a roundabout's
-// island, of the triangles nearest each; each a neighbour of those it shares an edge with
+// island
 func (r *roading) hub(h *site.Hub) {
-	if len(h.Middle) == 0 {
+	r.pieced(&groundOf{junction: int32(h.Junction), kind: site.Middle, middle: h.Middle,
+		lines: h.Lines, islands: h.Islands, height: h.Height})
+}
+
+// groundOf is a ground of a road's own to be cut into cells: a junction's between its arms, a
+// square's or a car park's
+type groundOf struct {
+	junction int32
+	kind     site.Kind
+	middle   [][3]geom.Vec
+	lines    [][2]geom.Vec
+	islands  [][]geom.Vec
+	seeds    []geom.Vec
+	height   func(geom.Vec) float32
+}
+
+// plazaSeeds is how far apart the middles of a plaza's cells lie, metres
+const plazaSeeds float32 = 32
+
+// plaza makes a square's or a car park's cells, the q-th of them all: told as a junction's,
+// numbered past the network's
+func (r *roading) plaza(p *site.Plaza, q int) {
+	junction := q
+	if r.k.n != nil {
+		junction += len(r.k.n.Junctions)
+	}
+	lo, hi := p.Outline[0], p.Outline[0]
+	for _, v := range p.Outline {
+		lo = geom.NewVec(min(lo.X, v.X), min(lo.Y, v.Y))
+		hi = geom.NewVec(max(hi.X, v.X), max(hi.Y, v.Y))
+	}
+	var seeds []geom.Vec
+	ring := [][]geom.Vec{p.Outline}
+	for x := lo.X + plazaSeeds/2; x < hi.X; x += plazaSeeds {
+		for y := lo.Y + plazaSeeds/2; y < hi.Y; y += plazaSeeds {
+			if at := geom.NewVec(x, y); inRings(ring, at) {
+				seeds = append(seeds, at)
+			}
+		}
+	}
+	r.pieced(&groundOf{junction: int32(junction), kind: p.Kind, middle: p.Middle, seeds: seeds,
+		height: p.Height})
+}
+
+// pieced cuts a ground into cells: its triangles by the nearest of its arms' ends and its
+// seeds, each run of them sharing edges a cell, a neighbour of those it shares an edge with
+func (r *roading) pieced(h *groundOf) {
+	if len(h.middle) == 0 {
 		return
 	}
 	type tri struct {
@@ -511,20 +587,20 @@ func (r *roading) hub(h *site.Hub) {
 		seed  int
 		piece int
 	}
-	tris := make([]tri, len(h.Middle))
-	for i, t := range h.Middle {
+	tris := make([]tri, len(h.middle))
+	for i, t := range h.middle {
 		at := t
 		if area2(at[:])*r.sign < 0 {
 			at[1], at[2] = at[2], at[1]
 		}
 		tris[i] = tri{at: at, mid: mul(at[0].Add(at[1]).Add(at[2]), 1.0/3), piece: -1}
 	}
-	var seeds []geom.Vec
-	for _, l := range h.Lines {
+	seeds := slices.Clone(h.seeds)
+	for _, l := range h.lines {
 		seeds = append(seeds, mul(l[0].Add(l[1]), 0.5))
 	}
-	if len(h.Islands) > 0 {
-		seeds = append(seeds, roundSpread(seeds, h.Islands, func(way float64, o geom.Vec) geom.Vec {
+	if len(h.islands) > 0 {
+		seeds = append(seeds, roundSpread(seeds, h.islands, func(way float64, o geom.Vec) geom.Vec {
 			best, near := geom.Vec{}, math.Inf(1)
 			for _, t := range tris {
 				a := math.Atan2(float64(t.mid.Y-o.Y), float64(t.mid.X-o.X))
@@ -582,7 +658,7 @@ func (r *roading) hub(h *site.Hub) {
 		pieces++
 	}
 	isle := map[geom.Vec]bool{}
-	for _, is := range h.Islands {
+	for _, is := range h.islands {
 		for _, p := range is {
 			isle[p] = true
 		}
@@ -661,7 +737,7 @@ func (r *roading) hub(h *site.Hub) {
 			if len(ring) >= 3 {
 				z := make([]float32, len(ring))
 				for q, v := range ring {
-					z[q] = h.Height(v)
+					z[q] = h.height(v)
 				}
 				rings, zs = append(rings, ring), append(zs, z)
 			}
@@ -678,14 +754,14 @@ func (r *roading) hub(h *site.Hub) {
 		}
 		rings[0], rings[big] = rings[big], rings[0]
 		zs[0], zs[big] = zs[big], zs[0]
-		c := r.add(mapfile.Cell{Kind: uint8(site.Middle), Stretch: -1, Strip: -1,
-			Junction: int32(h.Junction), Piece: int32(p), Anchor: best}, rings, zs, nil,
-			int32(h.Junction))
+		c := r.add(mapfile.Cell{Kind: uint8(h.kind), Stretch: -1, Strip: -1,
+			Junction: h.junction, Piece: int32(p), Anchor: best}, rings, zs, nil,
+			h.junction)
 		if c == nil {
 			continue
 		}
 		c.b.cell.Middle, c.b.cell.Anchor = best, best
-		c.b.cell.Height = h.Height(best)
+		c.b.cell.Height = h.height(best)
 		c.rim = rim
 		cells[p] = c
 	}
@@ -721,7 +797,7 @@ func (r *roading) hub(h *site.Hub) {
 		r.link(a.b, b.b, []geom.Vec{u, v})
 	}
 	// each arm's end line an end of the cell it lies along
-	for _, l := range h.Lines {
+	for _, l := range h.lines {
 		for _, i := range by[edgeOf(l[0], l[1])] {
 			if c := cells[tris[i].piece]; c != nil {
 				r.loose = append(r.loose, looseEnd{c, []geom.Vec{l[0], l[1]}})
@@ -805,6 +881,11 @@ func (r *roading) meet() {
 			continue
 		}
 		p := m.Add(mul(on, roadBeside/l))
+		// a footway's end stands on the edge of what it meets, no end of that
+		if o := r.at(p, e.c); o != nil {
+			r.link(e.c.b, o.b, e.run)
+			continue
+		}
 		if g := r.under(p); g != nil {
 			r.beside = append(r.beside, grounded{e.c.b, g, e.run})
 		}
