@@ -1179,16 +1179,19 @@ pixel, the photograph's shader split in two files.
 
 **A mesh that moves** (2026-12-15, `feat/model-animations`): a vertex nine words in place of
 seven, one hanging on joints put by its pose's rows in the vertex stage, a walker 360
-triangles on six joints. `main` and the tree alternately, 35 s a run, the medians past the
-first ten seconds:
+triangles on six joints. `main` and the tree alternately, 35 s a run, the bodies held whole
+(their following of the frame budget stilled, which else trims them to the budget's 60), the
+medians past the first ten seconds:
 
 | | `main` | the tree |
 |---|---|---|
-| 6 px a unit, a wood in view | 56, 59 | 56, 58 |
-| 3 px a unit, thirty villagers walking round the hero | 59, 58 | 60, 57 |
+| 6 px a unit, a wood in view | 58, 54 | 57, 55 |
+| 3 px a unit, thirty villagers walking round the hero | 57, 57 | 54, 56 |
 
-The difference is under what two runs of one tree differ by. The seven other demos drawing
-bodies show the same pictures as before, pixel by pixel.
+The wood, where the wider vertex is paid for every tree in view, shows no difference. The
+villagers' two pairs both fall on the tree's side by less than two runs of one tree differ by
+(4 FPS over the wood); the tree's demo also runs the rules that have a walker stand and look
+about. The seven other demos drawing bodies show the same pictures as before, pixel by pixel.
 
 ## What they say
 
