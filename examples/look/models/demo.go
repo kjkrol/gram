@@ -84,10 +84,10 @@ func main() {
 			"oaks and pines swaying in the wind. Each stands whole in relief near the " +
 			"camera, lit by the sun of a day three minutes long, shaded by the ground and " +
 			"the clouds, and is a photograph of itself beyond: its cards once the bodies " +
-			"are drawn in on the settings screen (F10), the world's sheets from afar. The " +
-			"hero walks on WSAD turned the way he heads, the villagers walk their rounds, " +
-			"the lanterns' glass shines and lights the path from dusk. = and - or the wheel " +
-			"zoom, the cursor in a corner turns the camera, V rides the hero.",
+			"are drawn in on the settings screen (F10). The hero walks on WSAD turned the " +
+			"way he heads, the villagers walk their rounds, the lanterns' glass shines and " +
+			"lights the path from dusk. = and - or the wheel zoom, the cursor in a corner " +
+			"turns the camera, V rides the hero.",
 		ScreenWidth: ScreenWidth, ScreenHeight: ScreenHeight, Resizable: true,
 		TargetTPS: TPS,
 	}
@@ -103,9 +103,9 @@ func main() {
 			Scale:   scale,
 			Sectors: world.SectorsCfg{Buckets: SectorBuckets},
 			LOD: lod.Ladder{
-				// a metre in 20 pixels is the standard scale, in 12 its coarse rung, under
-				// that the sheets: the camera drawn all the way out shows a metre in 10
-				Scales: [lod.Levels - 1]float32{0, 0, 2.5, 1.5, 0.1, 0},
+				// a metre in 20 pixels is the standard scale; the camera drawn all the way
+				// out shows one in 10, too near for the sheets, where a tree is a few pixels
+				Scales: [lod.Levels - 1]float32{0, 0, 2.5, 1, 0.1, 0},
 				Fold:   1,
 			},
 			Heights: true,
