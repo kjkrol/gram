@@ -212,10 +212,10 @@ func (r *Read) givesWay() (loose, riding bool) {
 	return !r.p.Res.Settings.Covers, r.p.Res.Settings.GivesWayRiding
 }
 
-// Bodied reports whether any kind of the world's looks has a body (Atlas.AddBody).
+// Bodied reports whether any kind of the world's looks has a body (Atlas.AddBody, AddMesh).
 func (r *Read) Bodied() bool {
 	wa, _ := r.p.renderer.atlas.(*Atlas)
-	return wa != nil && len(wa.bodies) > 0
+	return wa != nil && len(wa.bodied) > 0
 }
 
 // BodiesReach is the furthest level the kinds with a body stand whole at in relief, L1 to L3:

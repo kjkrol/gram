@@ -7,6 +7,7 @@ import (
 	"github.com/kjkrol/aabbworld/plane"
 	"github.com/kjkrol/gram/camera"
 	"github.com/kjkrol/gram/internal/f32"
+	"github.com/kjkrol/gram/model"
 	"github.com/kjkrol/gram/plugins/atmosphere/air"
 	"github.com/kjkrol/gram/plugins/board/cell"
 	"github.com/kjkrol/gram/plugins/board/ground"
@@ -15,12 +16,12 @@ import (
 )
 
 // ballOf is a ball 12 across in the colour of its paint
-func ballOf(p world.Paint) world.Body {
-	return world.Body{
+func ballOf(p model.Paint) model.Body {
+	return model.Body{
 		Wide:   12,
 		Tall:   12,
-		Parts:  []world.Part{{Shape: world.Spheroid, To: [3]float32{0, 0, 12}, Wide: 12}},
-		Paints: []world.Paint{p},
+		Parts:  []model.Part{{Shape: model.Spheroid, To: [3]float32{0, 0, 12}, Wide: 12}},
+		Paints: []model.Paint{p},
 	}
 }
 
@@ -97,8 +98,8 @@ func (g *lawn) ahead() geom.Vec {
 }
 
 func givingLawn(t *testing.T, eye bool) *lawn {
-	return newLawn(t, leftSun, air.Weather{}, eye, headedOf(world.Paint{Colour: headGreen}),
-		ballOf(world.Paint{Colour: markRed}))
+	return newLawn(t, leftSun, air.Weather{}, eye, headedOf(model.Paint{Colour: headGreen}),
+		ballOf(model.Paint{Colour: markRed}))
 }
 
 func TestBodies_OneGivingWayShowsWhatIsUncoveredBehindItAndNothingElse(t *testing.T) {

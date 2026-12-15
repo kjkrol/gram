@@ -5,6 +5,7 @@ import (
 
 	"github.com/kjkrol/ceremony/comp"
 	"github.com/kjkrol/gram/entity/kind"
+	"github.com/kjkrol/gram/model"
 	"github.com/kjkrol/gram/plugins/board"
 	"github.com/kjkrol/gram/plugins/board/cell"
 	"github.com/kjkrol/gram/plugins/light"
@@ -54,21 +55,21 @@ func (lantern) Define(b *board.Plugin) {
 
 func (lantern) Look(a *world.Atlas, w *world.Plugin) {
 	m := scale.Units
-	a.AddBody(kind.Named[lanternRow](w.Kinds(), LanternKind), 16, world.Body{
+	a.AddBody(kind.Named[lanternRow](w.Kinds(), LanternKind), 16, model.Body{
 		Wide: m(1.2),
 		Tall: m(lanternTall),
-		Parts: []world.Part{
-			{Shape: world.Box, To: [3]float32{0, 0, m(0.5)}, Wide: m(0.34), Tip: m(0.22)},
-			{Shape: world.Box, From: [3]float32{0, 0, m(0.5)}, To: [3]float32{0, 0, m(4.3)},
+		Parts: []model.Part{
+			{Shape: model.Box, To: [3]float32{0, 0, m(0.5)}, Wide: m(0.34), Tip: m(0.22)},
+			{Shape: model.Box, From: [3]float32{0, 0, m(0.5)}, To: [3]float32{0, 0, m(4.3)},
 				Wide: m(0.14), Tip: m(0.1)},
-			{Shape: world.Spheroid, From: [3]float32{0, 0, m(4.25)},
+			{Shape: model.Spheroid, From: [3]float32{0, 0, m(4.25)},
 				To: [3]float32{0, 0, m(4.65)}, Wide: m(0.5), Paint: 1},
-			{Shape: world.Cone, From: [3]float32{0, 0, m(4.5)}, To: [3]float32{0, 0, m(4.9)},
+			{Shape: model.Cone, From: [3]float32{0, 0, m(4.5)}, To: [3]float32{0, 0, m(4.9)},
 				Wide: m(1.1), Tip: m(0.12)},
-			{Shape: world.Spheroid, From: [3]float32{0, 0, m(4.88)}, To: [3]float32{0, 0, m(5)},
+			{Shape: model.Spheroid, From: [3]float32{0, 0, m(4.88)}, To: [3]float32{0, 0, m(5)},
 				Wide: m(0.14)},
 		},
-		Paints: []world.Paint{
+		Paints: []model.Paint{
 			{Colour: lanternIron},
 			{Colour: lanternGlow, Shines: true},
 		},

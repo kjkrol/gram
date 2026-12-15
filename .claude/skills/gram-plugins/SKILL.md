@@ -1478,7 +1478,7 @@ Madeira at 100 m a cell, gram's own examples till v0.22.0.
   `Top` at L3, `.Nothing(L4)` (an L3 look counts as declaring L4, so without it `stand()` would
   refuse the photograph; a tree draws nothing at L4 till its sector's photo is ready, and a world
   without sheets draws them far off itself, below); nil drawers are drawn of `Colours`.
-- `Spec.Parts` (`world.Part`s in the paints `forest.Leaves` and `forest.Wood`, 2026-11-18) gives
+- `Spec.Parts` (`model.Part`s in the paints `forest.Leaves` and `forest.Wood`, 2026-11-18) gives
   the kind a body (`world.Atlas.AddBody`; the rule is CLAUDE.md's, the seam `gram-render`'s): its
   sprite and, with no `Top` of the game's, its L3 look are the body photographed, so a game
   draws no picture of a bodied tree, and `Colours.Bears` dots its leaves. A part reaches no
@@ -1540,7 +1540,7 @@ Madeira at 100 m a cell, gram's own examples till v0.22.0.
   at the publish), or in bad weather they stand in the fog's colour on a clear ground.
   The buildings are lines kept by sector in `Res.Stood` (`Write.Spawn` off a level's file,
   `Write.Stand` from a game's code), saved with the game; `Restore` lays them anew.
-- A building is drawn by the plugin's own Direct (`renderer.go`, `shaders/solid.wgsl`: an
+- A building is drawn by the plugin's own Direct (`renderer.go`, `shaders/model.wgsl`: an
   instance a part, the vertices from `vertex_index`, five vec4, kept on the GPU a sector,
   `render.Instances`), at every level, from the lines, never from the entities, and is in no
   sheet (the user's word, 2026-11-12; CLAUDE.md). Its foot is the lowest ground under its
@@ -1624,7 +1624,7 @@ Madeira at 100 m a cell, gram's own examples till v0.22.0.
   both its parts and its room, so the cut sections of an open house match its walls.
 - **A house's walls are thick** (the user's word, 2026-11-20): `Spec.wall()` (a twelfth of a
   storey unless the kind says, thinner than half a walker, so a riding eye never stands in it) in
-  the room's instance; `solid.wgsl` draws the outer faces, `interior.wgsl` the inner a thickness
+  the room's instance; `model.wgsl` draws the outer faces, `interior.wgsl` the inner a thickness
   in and the reveals of the door and of the windows through it (four faces a bay, the most bays
   a wall of a room has, `innerVertices`). **Which windows a wall has is said in three places that
   must agree**: `paneOf` (the faces and the sun through them), the reveals and `openings` (the
@@ -1645,7 +1645,7 @@ Madeira at 100 m a cell, gram's own examples till v0.22.0.
   cameras `Res.Settings` say (`Shut`, `ShutBehind`; never inside a unit; 2026-11-19, the user's
   word: Madeira's tactical shut at the start, TPP open): cut away there (`opens` over the frame's
   settings), free to the cursor and the eye; a unit behind a building stays the world's switch. An
-  eye in a room: `interior.wgsl` draws its four walls and its ceiling, `solid.wgsl` leaves the
+  eye in a room: `interior.wgsl` draws its four walls and its ceiling, `model.wgsl` leaves the
   body out (`eyeIn`).
 
 ## mosaic

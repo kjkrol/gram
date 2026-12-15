@@ -9,6 +9,7 @@ import (
 	cgoke "github.com/kjkrol/ceremony/goke"
 	"github.com/kjkrol/ceremony/tag"
 	"github.com/kjkrol/gram/lod"
+	"github.com/kjkrol/gram/model"
 	"github.com/kjkrol/gram/render"
 )
 
@@ -34,7 +35,7 @@ type Atlas struct {
 	// the kinds with a body, by their own sprite, their bodies by row, the table of them, and
 	// the photographs of them yet to be taken with the depth they are taken against
 	bodied    map[render.SpriteID]*Bodied
-	bodies    []Body
+	bodies    []model.Body
 	table     *render.Image
 	shots     int
 	shotDepth *render.Depth

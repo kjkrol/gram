@@ -1,0 +1,441 @@
+# The demo's models, made in Blender and written beside this file, a Blender unit a metre, each
+# standing on the middle of its foot at the origin and looking out of the front view (-Y):
+#   blender -b --python examples/look/models/models/make.py
+import math
+import os
+import random
+
+import bmesh
+import bpy
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def linear(byte):
+    c = byte / 255
+    return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+
+
+def clear():
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+
+
+def export(name):
+    bpy.ops.export_scene.gltf(filepath=os.path.join(HERE, name + ".glb"), export_format="GLB",
+                              export_yup=True, export_vertex_color="ACTIVE")
+
+
+def paint(name, rgb, glows=False):
+    m = bpy.data.materials.new(name)
+    m.use_nodes = True
+    shader = m.node_tree.nodes["Principled BSDF"]
+    colour = (linear(rgb[0]), linear(rgb[1]), linear(rgb[2]), 1)
+    shader.inputs["Base Color"].default_value = colour
+    if glows:
+        shader.inputs["Emission Color"].default_value = colour
+        shader.inputs["Emission Strength"].default_value = 1.0
+    return m
+
+
+# a material painted from an image of rows of (r, g, b, a) bytes, the first row its top, read
+# by its nearest pixel; cut out where its alpha is clear if cut says
+def pictured(name, rows, cut=False):
+    h, w = len(rows), len(rows[0])
+    img = bpy.data.images.new(name, w, h, alpha=True)
+    flat = []
+    for row in reversed(rows):
+        for r, g, b, a in row:
+            flat += [r / 255, g / 255, b / 255, a / 255]
+    img.pixels = flat
+    img.file_format = "PNG"
+    img.pack()
+    m = bpy.data.materials.new(name)
+    m.use_nodes = True
+    shader = m.node_tree.nodes["Principled BSDF"]
+    tex = m.node_tree.nodes.new("ShaderNodeTexImage")
+    tex.image = img
+    tex.interpolation = "Closest"
+    m.node_tree.links.new(tex.outputs["Color"], shader.inputs["Base Color"])
+    if cut:
+        m.node_tree.links.new(tex.outputs["Alpha"], shader.inputs["Alpha"])
+    return m
+
+
+def done(mat, turn=None):
+    o = bpy.context.active_object
+    if turn:
+        o.rotation_euler = turn
+    o.data.materials.append(mat)
+    return o
+
+
+def box(at, size, mat, turn=None):
+    bpy.ops.mesh.primitive_cube_add(size=1, location=at)
+    bpy.context.active_object.scale = size
+    return done(mat, turn)
+
+
+# a round post from the height low to high about (x, y), its radius foot below and tip above
+def post(x, y, low, high, foot, tip, mat, sides=10):
+    bpy.ops.mesh.primitive_cone_add(vertices=sides, radius1=foot, radius2=tip,
+                                    depth=high - low, location=(x, y, (low + high) / 2))
+    return done(mat)
+
+
+# a round bar along a line, lying or leaning
+def bar(at, long, radius, mat, turn, sides=8, tip=None):
+    bpy.ops.mesh.primitive_cone_add(vertices=sides, radius1=radius,
+                                    radius2=radius if tip is None else tip, depth=long,
+                                    location=at)
+    return done(mat, turn)
+
+
+def ball(at, radius, mat, squash=(1, 1, 1), detail=2, smooth=True):
+    bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=detail, radius=radius, location=at)
+    o = done(mat)
+    o.scale = squash
+    if smooth:
+        bpy.ops.object.shade_smooth()
+    return o
+
+
+# every face of the box o painted from the whole of its image
+def faced(o):
+    corners = [(0, 0), (1, 0), (1, 1), (0, 1)]
+    uv = o.data.uv_layers.active.data
+    for poly in o.data.polygons:
+        for k, loop in enumerate(poly.loop_indices):
+            uv[loop].uv = corners[k % 4]
+    return o
+
+
+# o's points moved about by as much, the same every run
+def rough(o, by, seed):
+    rng = random.Random(seed)
+    for v in o.data.vertices:
+        v.co.x += rng.uniform(-by, by)
+        v.co.y += rng.uniform(-by, by)
+        v.co.z += rng.uniform(-by, by)
+    return o
+
+
+# o's corners shaded by tone(point, way out) of the point of o each is at, 0 dark to 1 its paint
+def toned(o, tone):
+    mesh = o.data
+    attr = mesh.color_attributes.new(name="Col", type="FLOAT_COLOR", domain="CORNER")
+    mesh.color_attributes.active_color = attr
+    for poly in mesh.polygons:
+        for loop in poly.loop_indices:
+            v = mesh.vertices[mesh.loops[loop].vertex_index]
+            t = max(0.0, min(1.0, tone(v.co, v.normal)))
+            attr.data[loop].color = (t, t, t, 1)
+    return o
+
+
+# a mesh of points and faces of its own
+def shaped(name, points, faces, mat, uvs=None):
+    mesh = bpy.data.meshes.new(name)
+    mesh.from_pydata(points, [], faces)
+    if uvs:
+        layer = mesh.uv_layers.new(name="UVMap")
+        for poly in mesh.polygons:
+            for k, loop in enumerate(poly.loop_indices):
+                layer.data[loop].uv = uvs[poly.index][k]
+    mesh.materials.append(mat)
+    o = bpy.data.objects.new(name, mesh)
+    bpy.context.scene.collection.objects.link(o)
+    bpy.context.view_layer.objects.active = o
+    return o
+
+
+QUARTER = math.pi / 2
+
+SKIN = (232, 190, 150)
+COAT = (196, 62, 54)
+TROUSERS = (58, 70, 110)
+LEATHER = (104, 72, 46)
+FELT = (70, 86, 60)
+IRON = (52, 56, 60)
+GLOW = (255, 226, 160)
+STONE = (150, 146, 138)
+WATER = (40, 70, 96)
+TIMBER = (132, 96, 62)
+DARK_TIMBER = (92, 66, 44)
+TILE = (170, 84, 60)
+HAY = (214, 186, 96)
+BARK = (96, 72, 50)
+OAK_LEAF = (92, 150, 62)
+PINE_BARK = (104, 72, 52)
+PINE_NEEDLE = (62, 122, 78)
+ROCK = (158, 156, 150)
+PAINTED = (226, 214, 180)
+
+
+# planks side by side with their joints, their grain and a nail at either end of each
+def planks(n=16, boards=4):
+    rng = random.Random(7)
+    rows = []
+    for y in range(n):
+        row = []
+        for x in range(n):
+            board = x * boards // n
+            r, g, b = TIMBER
+            k = 0.86 + 0.07 * (board % 2) + rng.uniform(-0.04, 0.04)
+            if x * boards % n < boards:
+                k = 0.55
+            if y in (1, n - 2) and x * boards % n >= n // 2 and x * boards % n < n // 2 + boards:
+                k = 0.4
+            row.append((int(r * k), int(g * k), int(b * k), 255))
+        rows.append(row)
+    return rows
+
+
+# leaves on their twigs over nothing
+def sprays(n=32):
+    rng = random.Random(11)
+    rows = [[(0, 0, 0, 0)] * n for _ in range(n)]
+    for _ in range(46):
+        cx = rng.uniform(2, n - 3)
+        top = rng.uniform(1, n - 6)
+        # no leaf hangs past the foot of the bush's middle, where its twigs meet
+        reach = abs(cx - n / 2) / (n / 2)
+        if top > n - 4 - reach * n * 0.55:
+            continue
+        r, g, b = rng.choice([(74, 132, 58), (96, 156, 66), (58, 112, 52), (120, 170, 78)])
+        size = rng.choice([2, 3, 3, 4])
+        for dy in range(size + 1):
+            wide = size - abs(dy - size // 2)
+            for dx in range(-wide // 2, wide // 2 + 1):
+                x, y = int(cx) + dx, int(top) + dy
+                if 0 <= x < n and 0 <= y < n:
+                    rows[y][x] = (r, g, b, 255)
+    for y in range(n * 2 // 3, n):
+        for x in (n // 2 - 1, n // 2):
+            rows[y][x] = (*DARK_TIMBER, 255)
+    return rows
+
+
+# a walker in a coat and a hat of those colours, a pack on its back if packed
+def person(name, coat, felt, trousers, packed):
+    clear()
+    coat, skin = paint("coat", coat), paint("skin", SKIN)
+    trousers, leather = paint("trousers", trousers), paint("leather", LEATHER)
+    felt = paint("felt", felt)
+    for x in (-0.12, 0.12):
+        box((x, -0.04, 0.06), (0.16, 0.28, 0.12), leather)
+        box((x, 0, 0.48), (0.15, 0.17, 0.72), trousers)
+        box((x * 2.55, 0, 1.2), (0.12, 0.15, 0.5), coat)
+        box((x * 2.55, -0.01, 0.9), (0.1, 0.12, 0.12), skin)
+    box((0, 0, 0.88), (0.44, 0.24, 0.08), leather)
+    box((0, 0, 1.2), (0.46, 0.26, 0.58), coat)
+    box((0, -0.135, 1.2), (0.05, 0.02, 0.5), leather)
+    box((0, 0, 1.5), (0.5, 0.3, 0.06), coat)
+    box((0, 0, 1.55), (0.14, 0.14, 0.08), skin)
+    ball((0, 0, 1.68), 0.14, skin)
+    box((0, -0.14, 1.67), (0.05, 0.06, 0.06), skin)
+    post(0, 0, 1.76, 1.79, 0.26, 0.26, felt, sides=12)
+    post(0, 0, 1.79, 1.9, 0.15, 0.12, felt, sides=12)
+    if packed:
+        box((0, 0.2, 1.22), (0.34, 0.16, 0.42), leather)
+        box((0, 0.24, 1.47), (0.3, 0.12, 0.1), paint("roll", HAY))
+    export(name)
+
+
+def hero():
+    person("hero", COAT, FELT, TROUSERS, True)
+
+
+def villager():
+    person("villager", (72, 110, 150), (150, 120, 70), (96, 84, 70), False)
+
+
+def lantern():
+    clear()
+    iron, glow = paint("iron", IRON), paint("glass", GLOW, glows=True)
+    post(0, 0, 0, 0.12, 0.2, 0.16, iron, sides=8)
+    post(0, 0, 0.12, 0.5, 0.09, 0.06, iron, sides=8)
+    post(0, 0, 0.5, 2.6, 0.05, 0.04, iron, sides=8)
+    post(0, 0, 2.6, 2.68, 0.06, 0.16, iron, sides=4)
+    box((0, 0, 2.86), (0.2, 0.2, 0.36), glow)
+    for x, y in ((-0.11, -0.11), (0.11, -0.11), (0.11, 0.11), (-0.11, 0.11)):
+        box((x, y, 2.86), (0.025, 0.025, 0.38), iron)
+    post(0, 0, 3.04, 3.24, 0.22, 0.04, iron, sides=4)
+    ball((0, 0, 3.27), 0.04, iron, detail=1)
+    export("lantern")
+
+
+def well():
+    clear()
+    stone, timber = paint("stone", STONE), paint("timber", DARK_TIMBER)
+    ring = post(0, 0, 0, 0.8, 0.95, 0.9, stone, sides=14)
+    rng = random.Random(3)
+    course = {}
+    toned(ring, lambda p, n: course.setdefault(
+        (round(p.z, 1), round(math.atan2(p.y, p.x), 1)), rng.uniform(0.72, 1.0)))
+    post(0, 0, 0.8, 0.84, 0.97, 0.97, paint("coping", (176, 172, 162)), sides=14)
+    post(0, 0, 0.84, 0.845, 0.72, 0.72, paint("water", WATER), sides=14)
+    for x in (-0.84, 0.84):
+        box((x, 0, 1.55), (0.12, 0.14, 1.5), timber)
+    bar((0, 0, 1.95), 1.6, 0.05, timber, (0, QUARTER, 0))
+    box((0.98, 0, 1.95), (0.04, 0.04, 0.3), paint("crank", IRON))
+    box((0, 0, 1.5), (0.03, 0.03, 0.9), paint("rope", HAY))
+    post(0, 0, 0.98, 1.24, 0.13, 0.17, paint("bucket", TIMBER), sides=8)
+    # a roof of two slopes, its ridge along the bar
+    roof = [(-1.15, -0.75, 2.25), (1.15, -0.75, 2.25), (1.15, 0.75, 2.25), (-1.15, 0.75, 2.25),
+            (-1.15, 0, 2.85), (1.15, 0, 2.85)]
+    shaped("roof", roof, [(0, 1, 5, 4), (2, 3, 4, 5), (3, 0, 4), (1, 2, 5), (3, 2, 1, 0)],
+           paint("tiles", TILE))
+    export("well")
+
+
+def cart():
+    clear()
+    boards = pictured("planks", planks())
+    timber, iron = paint("timber", DARK_TIMBER), paint("iron", IRON)
+    faced(box((0, 0, 0.72), (1.2, 2.2, 0.1), boards))
+    for x in (-0.6, 0.6):
+        faced(box((x, 0, 0.98), (0.06, 2.2, 0.42), boards))
+    for y in (-1.1, 1.1):
+        faced(box((0, y, 0.98), (1.26, 0.06, 0.42), boards))
+    for y in (-0.7, 0.7):
+        bar((0, y, 0.48), 1.6, 0.05, iron, (0, QUARTER, 0))
+        for x in (-0.74, 0.74):
+            bar((x, y, 0.48), 0.1, 0.48, timber, (0, QUARTER, 0), sides=14)
+            bar((x * 1.09, y, 0.48), 0.06, 0.1, iron, (0, QUARTER, 0))
+            for spoke in range(4):
+                box((x * 1.075, y, 0.48), (0.02, 0.07, 0.9), paint("spoke", TIMBER),
+                    (spoke * math.pi / 4, 0, 0))
+    for x in (-0.4, 0.4):
+        box((x, -1.75, 0.66), (0.07, 1.3, 0.07), timber)
+    box((0, -2.36, 0.66), (0.9, 0.07, 0.07), timber)
+    hay = ball((0, 0.05, 1.2), 0.6, paint("hay", HAY), squash=(0.92, 1.7, 0.62), smooth=False)
+    rough(hay, 0.05, 5)
+    export("cart")
+
+
+def crate():
+    clear()
+    faced(box((0, 0, 0.4), (0.8, 0.8, 0.8), pictured("planks", planks())))
+    dark = paint("batten", DARK_TIMBER)
+    for z in (0.06, 0.74):
+        box((0, 0, z), (0.84, 0.84, 0.08), dark)
+    export("crate")
+
+
+def barrel():
+    clear()
+    stave, hoop = paint("stave", TIMBER), paint("hoop", IRON)
+    post(0, 0, 0, 0.45, 0.3, 0.38, stave, sides=12)
+    post(0, 0, 0.45, 0.9, 0.38, 0.3, stave, sides=12)
+    post(0, 0, 0.9, 0.905, 0.27, 0.27, paint("lid", DARK_TIMBER), sides=12)
+    for low, wide in ((0.12, 0.335), (0.43, 0.39), (0.74, 0.335)):
+        post(0, 0, low, low + 0.05, wide, wide, hoop, sides=12)
+    export("barrel")
+
+
+def bench():
+    clear()
+    plank, leg = paint("plank", TIMBER), paint("leg", DARK_TIMBER)
+    for y in (-0.14, 0, 0.14):
+        box((0, y, 0.46), (1.6, 0.12, 0.05), plank)
+    for z in (0.72, 0.9):
+        box((0, 0.24, z), (1.6, 0.04, 0.14), plank)
+    for x in (-0.68, 0.68):
+        box((x, -0.16, 0.22), (0.07, 0.07, 0.44), leg)
+        box((x, 0.22, 0.5), (0.07, 0.07, 1.0), leg)
+        box((x, 0.03, 0.4), (0.06, 0.44, 0.06), leg)
+    export("bench")
+
+
+def sign():
+    clear()
+    timber, board = paint("post", DARK_TIMBER), paint("board", PAINTED)
+    box((0, 0, 1.2), (0.1, 0.1, 2.4), timber)
+    post(0, 0, 2.4, 2.5, 0.09, 0.01, timber, sides=4)
+    # two arms pointing two ways, each a board ending in a point
+    arm = lambda low, high, to: [(0, 0, low), (0.85 * to, 0, low), (1.05 * to, 0, (low + high) / 2),
+                                 (0.85 * to, 0, high), (0, 0, high)]
+    for k, (low, to, turn) in enumerate(((1.95, 1, 0.0), (1.55, -1, 1.2))):
+        pts = arm(low, low + 0.28, to)
+        front = [(x, -0.03, z) for x, _, z in pts]
+        back = [(x, 0.03, z) for x, _, z in pts]
+        faces = [(0, 1, 2, 3, 4), (9, 8, 7, 6, 5)]
+        faces += [(i, i + 5, (i + 1) % 5 + 5, (i + 1) % 5) for i in range(5)]
+        o = shaped("arm%d" % k, front + back, faces, board)
+        o.rotation_euler = (0, 0, turn)
+        box((0.3 * to * math.cos(turn), 0.3 * to * math.sin(turn) - 0.035 * math.cos(turn),
+             low + 0.14), (0.4, 0.012, 0.05), paint("letters%d" % k, IRON), (0, 0, turn))
+    export("sign")
+
+
+def rock():
+    clear()
+    o = ball((0, 0, 0.42), 0.8, paint("rock", ROCK), squash=(1.25, 0.95, 0.62), smooth=False)
+    rough(o, 0.12, 9)
+    toned(o, lambda p, n: 0.62 + 0.38 * max(n.z, 0) + 0.1 * math.sin(p.x * 9 + p.y * 7))
+    moss = ball((0.25, 0.1, 0.74), 0.42, paint("moss", (96, 132, 70)), squash=(1, 0.9, 0.3),
+                detail=1, smooth=False)
+    rough(moss, 0.04, 2)
+    export("rock")
+
+
+def bush():
+    clear()
+    leaves = pictured("sprays", sprays(), cut=True)
+    quad = [[(0, 0), (1, 0), (1, 1), (0, 1)]]
+    for k in range(3):
+        a = k * math.pi / 3 + 0.3
+        x, y = 0.75 * math.cos(a), 0.75 * math.sin(a)
+        shaped("spray%d" % k, [(-x, -y, 0), (x, y, 0), (x, y, 1.3), (-x, -y, 1.3)],
+               [(0, 1, 2, 3)], leaves, quad)
+    # its heart, which shows from above, where its sprays are seen edge on
+    heart = ball((0, 0, 0.62), 0.5, paint("heart", (78, 136, 60)), squash=(1, 1, 0.7),
+                 detail=1, smooth=False)
+    rough(heart, 0.07, 4)
+    toned(heart, lambda p, n: 0.7 + 0.3 * max(n.z, 0))
+    export("bush")
+
+
+def oak():
+    clear()
+    bark, leaf = paint("bark", BARK), paint("leaf", OAK_LEAF)
+    post(0, 0, 0, 0.5, 0.42, 0.3, bark, sides=8)
+    post(0, 0, 0.5, 5.2, 0.3, 0.2, bark, sides=8)
+    for turn, lean in ((0.4, 0.7), (2.5, 0.8), (4.4, 0.65)):
+        bar((0.75 * math.cos(turn), 0.75 * math.sin(turn), 5.0), 2.4, 0.13, bark,
+            (0, lean, turn), tip=0.07)
+    clumps = [(-1.25, -1.2, 5.0, 1.6), (1.3, -1.15, 5.1, 1.55), (1.2, 1.25, 4.9, 1.6),
+              (-1.3, 1.2, 5.2, 1.5), (0, -1.35, 6.4, 1.7), (1.2, 0.7, 6.5, 1.7),
+              (-1.2, 0.65, 6.6, 1.65), (0, 0, 7.3, 1.7)]
+    for k, (x, y, z, r) in enumerate(clumps):
+        c = ball((x, y, z), r, leaf, squash=(1, 1, 0.85), smooth=False)
+        rough(c, 0.16, 20 + k)
+        toned(c, lambda p, n: 0.55 + 0.25 * (p.z / 1.7 + 1) / 2 + 0.2 * max(n.z, 0))
+    export("oak")
+
+
+def pine():
+    clear()
+    bark, needle = paint("bark", PINE_BARK), paint("needle", PINE_NEEDLE)
+    post(0, 0, 0, 10.6, 0.22, 0.03, bark, sides=8)
+    tiers = 6
+    for k in range(tiers):
+        low = 1.6 + k * 1.5
+        wide = 2.2 * (1 - k / (tiers + 0.6))
+        tall = 2.3 if k < tiers - 1 else 11 - low
+        skirt = post(0, 0, low, low + tall, wide, 0.02, needle, sides=12)
+        skirt.rotation_euler = (0, 0, k * 0.5)
+        # every other point of its hem drawn in and up: boughs, not a cone
+        for v in skirt.data.vertices:
+            if v.co.z < 0 and v.index % 2 == 0:
+                v.co.x *= 0.72
+                v.co.y *= 0.72
+                v.co.z += 0.22 * tall
+        toned(skirt, lambda p, n, t=tall: 0.5 + 0.5 * math.hypot(p.x, p.y) / 2.2
+              + 0.25 * (p.z / t + 0.5))
+    export("pine")
+
+
+for make in (hero, villager, lantern, well, cart, crate, barrel, bench, sign, rock, bush, oak,
+             pine):
+    make()

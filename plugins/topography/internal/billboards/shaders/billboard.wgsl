@@ -144,7 +144,7 @@ fn upright(p: vec3<f32>, base: vec3<f32>) -> vec3<f32> {
 // fs_main is the sprite's texel in its light, turned to the Fog as hazed as it is; what is less
 // than half there is left out, the depth kept for what shows, and so is what gives way over
 // something uncovered. A body's card is its paint in the
-// tone of the way out of the body there (world's body.wgsl), as the body whole is lit, and no
+// tone of the way out of the body there (model's body.wgsl), as the body whole is lit, and no
 // darker than its paint where that shines.
 @fragment
 fn fs_main(b: Board) -> @location(0) vec4<f32> {

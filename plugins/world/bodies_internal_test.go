@@ -13,6 +13,7 @@ import (
 	"github.com/kjkrol/gram/camera"
 	"github.com/kjkrol/gram/control"
 	"github.com/kjkrol/gram/lod"
+	"github.com/kjkrol/gram/model"
 	"github.com/kjkrol/gram/plugins/cameras/cameratest"
 	ilook "github.com/kjkrol/gram/plugins/world/internal/look"
 	"github.com/kjkrol/gram/render"
@@ -22,23 +23,23 @@ import (
 var ballGreen = color.RGBA{R: 40, G: 160, B: 60, A: 255}
 
 // ball is a body 40 wide and tall holding one ball 2*r across, its middle off the body's by off
-func ball(r float32, off [2]float32) Body {
-	return Body{
+func ball(r float32, off [2]float32) model.Body {
+	return model.Body{
 		Wide: 40,
 		Tall: 40,
-		Parts: []Part{{
-			Shape: Spheroid,
+		Parts: []model.Part{{
+			Shape: model.Spheroid,
 			From:  [3]float32{off[0], off[1], 20 - r},
 			To:    [3]float32{off[0], off[1], 20 + r},
 			Wide:  2 * r,
 		}},
-		Paints: []Paint{{Colour: ballGreen}},
+		Paints: []model.Paint{{Colour: ballGreen}},
 	}
 }
 
 // shotOf is the world's sheet with body added as a kind's own, 32 a side, and seen from above
 // from L3, photographed: the pixel (x, y) of a sprite, and the kind's body
-func shotOf(t *testing.T, body Body) (at func(id render.SpriteID, x, y int) color.RGBA,
+func shotOf(t *testing.T, body model.Body) (at func(id render.SpriteID, x, y int) color.RGBA,
 	own, above render.SpriteID, b *Bodied) {
 	t.Helper()
 	gputest.Need(t)
@@ -233,11 +234,11 @@ func TestBodied_TheAngleItsSideIsPickedByStaysWithinATwoHundredthOfAnEighth(t *t
 }
 
 func TestBody_ItsCardStandsGrownTillTheOneFromAboveShowsItTruer(t *testing.T) {
-	post := Part{Shape: Cone, To: [3]float32{0, 0, 34}, Wide: 6, Tip: 4, Paint: 1}
-	paints := []Paint{{Colour: ballGreen}, {Colour: ballGreen}}
+	post := model.Part{Shape: model.Cone, To: [3]float32{0, 0, 34}, Wide: 6, Tip: 4, Paint: 1}
+	paints := []model.Paint{{Colour: ballGreen}, {Colour: ballGreen}}
 	// the degrees an eye looks down from for the card from above
-	from := func(b Body) float64 {
-		return math.Atan(math.Sqrt(float64(b.steep(bodyElevation)))) * 180 / math.Pi
+	from := func(b model.Body) float64 {
+		return math.Atan(math.Sqrt(float64(steep(b, bodyElevation)))) * 180 / math.Pi
 	}
 	// a ball is as tall on the screen from anywhere: its card grows up its plane as the plane
 	// turns on edge to the eye
@@ -245,30 +246,30 @@ func TestBody_ItsCardStandsGrownTillTheOneFromAboveShowsItTruer(t *testing.T) {
 	for _, deg := range []float64{30, 45, 60} {
 		e := deg * math.Pi / 180
 		want := math.Cos(bodyElevation) / math.Cos(e)
-		if got := round.grown(bodyElevation, e); math.Abs(got-want) > 1e-3 {
+		if got := grown(round, bodyElevation, e); math.Abs(got-want) > 1e-3 {
 			t.Errorf("from %v° a ball's card stands %.3f times as tall, want %.3f", deg, got, want)
 		}
 	}
-	if got := round.grown(bodyElevation, 0); got != 1 {
+	if got := grown(round, bodyElevation, 0); got != 1 {
 		t.Errorf("seen level a ball's card stands %.3f times as tall, want it as photographed",
 			got)
 	}
 	// a head on a post: grown, a standing card keeps the head's height, the one from above
 	// loses the post
-	headed := Body{Wide: 40, Tall: 60, Paints: paints, Parts: []Part{
+	headed := model.Body{Wide: 40, Tall: 60, Paints: paints, Parts: []model.Part{
 		post,
-		{Shape: Spheroid, From: [3]float32{0, 0, 30}, To: [3]float32{0, 0, 58}, Wide: 28},
+		{Shape: model.Spheroid, From: [3]float32{0, 0, 30}, To: [3]float32{0, 0, 58}, Wide: 28},
 	}}
 	if got := from(headed); got < 60 {
 		t.Errorf("the card from above of a head on a post takes over from %.0f°, want it "+
 			"standing well past the resting view's 35°, to 60° at the least", got)
 	}
 	// tiers one over another: from above they fall into one disc
-	tiered := Body{Wide: 30, Tall: 70, Paints: paints, Parts: []Part{
+	tiered := model.Body{Wide: 30, Tall: 70, Paints: paints, Parts: []model.Part{
 		post,
-		{Shape: Cone, From: [3]float32{0, 0, 12}, To: [3]float32{0, 0, 40}, Wide: 30, Tip: 6},
-		{Shape: Cone, From: [3]float32{0, 0, 30}, To: [3]float32{0, 0, 56}, Wide: 22, Tip: 4},
-		{Shape: Cone, From: [3]float32{0, 0, 48}, To: [3]float32{0, 0, 70}, Wide: 14},
+		{Shape: model.Cone, From: [3]float32{0, 0, 12}, To: [3]float32{0, 0, 40}, Wide: 30, Tip: 6},
+		{Shape: model.Cone, From: [3]float32{0, 0, 30}, To: [3]float32{0, 0, 56}, Wide: 22, Tip: 4},
+		{Shape: model.Cone, From: [3]float32{0, 0, 48}, To: [3]float32{0, 0, 70}, Wide: 14},
 	}}
 	if got, head := from(tiered), from(headed); got < head || got > 70.5 {
 		t.Errorf("the card from above of tiers on a post takes over from %.0f°, of a head on "+
@@ -276,10 +277,10 @@ func TestBody_ItsCardStandsGrownTillTheOneFromAboveShowsItTruer(t *testing.T) {
 	}
 	// low and wide, spheroids side by side, the ground hiding what of a standing card reaches
 	// under its foot: true in the resting view, the one from above truer soon after
-	low := Body{Wide: 40, Tall: 22, Paints: paints, Parts: []Part{
-		{Shape: Spheroid, From: [3]float32{-9, -4, 3}, To: [3]float32{-9, -4, 17}, Wide: 16},
-		{Shape: Spheroid, From: [3]float32{8, -6, 2}, To: [3]float32{8, -6, 16}, Wide: 18},
-		{Shape: Spheroid, From: [3]float32{0, 8, 4}, To: [3]float32{0, 8, 20}, Wide: 18},
+	low := model.Body{Wide: 40, Tall: 22, Paints: paints, Parts: []model.Part{
+		{Shape: model.Spheroid, From: [3]float32{-9, -4, 3}, To: [3]float32{-9, -4, 17}, Wide: 16},
+		{Shape: model.Spheroid, From: [3]float32{8, -6, 2}, To: [3]float32{8, -6, 16}, Wide: 18},
+		{Shape: model.Spheroid, From: [3]float32{0, 8, 4}, To: [3]float32{0, 8, 20}, Wide: 18},
 	}}
 	if got := from(low); got < 38 || got > 55 {
 		t.Errorf("a low body's card from above takes over from %.0f°, want it standing in the "+
@@ -311,79 +312,21 @@ func TestBody_AKindAddedAsOneIsACutoutAndFarOffItsPaintsMean(t *testing.T) {
 	}
 }
 
-func TestBody_OneThatDoesNotHoldTogetherPanics(t *testing.T) {
-	whole := ball(10, [2]float32{})
-	for name, spoil := range map[string]func(b *Body){
-		"with no part":            func(b *Body) { b.Parts = nil },
-		"with too many parts":     func(b *Body) { b.Parts = make([]Part, MaxParts+1) },
-		"with no paint":           func(b *Body) { b.Paints = nil },
-		"with a part in no paint": func(b *Body) { b.Parts[0].Paint = 1 },
-		"with a part of no width": func(b *Body) { b.Parts[0].Wide = 0 },
-		"past its width":          func(b *Body) { b.Parts[0].From[0] = 50 },
-		"over its height":         func(b *Body) { b.Parts[0].To[2] = 45 },
-		"of no size":              func(b *Body) { b.Wide = 0 },
-		"with a part of no shape": func(b *Body) { b.Parts[0].Shape = Box + 1 },
-		"with a box of no thickness": func(b *Body) {
-			b.Parts[0] = Part{Shape: Box, To: [3]float32{0, 0, 30}, Wide: 10}
-		},
-		"with a box's corner past its width": func(b *Body) {
-			b.Parts[0] = Part{Shape: Box, From: [3]float32{-15, 0, 5}, To: [3]float32{15, 0, 5},
-				Wide: 50, Tip: 4}
-		},
-	} {
-		body := whole
-		body.Parts = append([]Part(nil), whole.Parts...)
-		spoil(&body)
-		func() {
-			defer func() {
-				if recover() == nil {
-					t.Errorf("a body %s was taken, want a panic", name)
-				}
-			}()
-			body.Check("a test's")
-		}()
-	}
-}
-
-func TestBody_APartHoldsTogetherAsFarAsItReaches(t *testing.T) {
-	// each up to half the body's width off its middle across or deep, no further
-	for name, part := range map[string]Part{
-		"a box lying along x": {Shape: Box, From: [3]float32{-15, 0, 5},
-			To: [3]float32{15, 0, 5}, Wide: 12, Tip: 4},
-		"a box standing as wide and tall as the body": {Shape: Box, To: [3]float32{0, 0, 40},
-			Wide: 40, Tip: 40},
-		"a cylinder lying along x to its ends": {Shape: Cone, From: [3]float32{-20, 0, 10},
-			To: [3]float32{20, 0, 10}, Wide: 8, Tip: 8},
-		"a spheroid drawn out along y": {Shape: Spheroid, From: [3]float32{0, -20, 10},
-			To: [3]float32{0, 20, 10}, Wide: 10},
-	} {
-		body := ball(10, [2]float32{})
-		body.Parts = []Part{part}
-		func() {
-			defer func() {
-				if r := recover(); r != nil {
-					t.Errorf("%s panics: %v; want it taken", name, r)
-				}
-			}()
-			body.Check("a test's")
-		}()
-	}
-}
-
 // crate is a body 40 wide and tall holding a box in the paint given, 24 across x, 12 along y
 // and 30 tall
-func crate(paint Paint) Body {
-	return Body{
+func crate(paint model.Paint) model.Body {
+	return model.Body{
 		Wide: 40,
 		Tall: 40,
-		Parts: []Part{{Shape: Box, From: [3]float32{0, 0, 5}, To: [3]float32{0, 0, 35}, Wide: 24,
+		Parts: []model.Part{{Shape: model.Box, From: [3]float32{0, 0, 5},
+			To: [3]float32{0, 0, 35}, Wide: 24,
 			Tip: 12}},
-		Paints: []Paint{paint},
+		Paints: []model.Paint{paint},
 	}
 }
 
 func TestBody_ABoxShowsItsFacesFlatAndFromAboveAsWideAsItIs(t *testing.T) {
-	at, _, _, b := shotOf(t, crate(Paint{Colour: ballGreen}))
+	at, _, _, b := shotOf(t, crate(model.Paint{Colour: ballGreen}))
 	// from above 0.8 of a pixel a unit: 9.6 either way across x, 4.8 along y
 	for _, p := range [][2]int{{16, 16}, {24, 16}, {8, 16}, {16, 19}, {16, 13}} {
 		if c := at(b.Top, p[0], p[1]); c != ballGreen {
@@ -414,17 +357,17 @@ func TestBody_ABoxShowsItsFacesFlatAndFromAboveAsWideAsItIs(t *testing.T) {
 
 func TestBody_APaintThatShinesIsTakenAloneFromAboveWhereNothingHidesIt(t *testing.T) {
 	glass := color.RGBA{R: 250, G: 220, B: 120, A: 255}
-	lantern := Body{
+	lantern := model.Body{
 		Wide: 40,
 		Tall: 40,
-		Parts: []Part{
+		Parts: []model.Part{
 			// a ball of glass under a cap 10 a side
-			{Shape: Spheroid, From: [3]float32{0, 0, 10}, To: [3]float32{0, 0, 30}, Wide: 20,
+			{Shape: model.Spheroid, From: [3]float32{0, 0, 10}, To: [3]float32{0, 0, 30}, Wide: 20,
 				Paint: 1},
-			{Shape: Box, From: [3]float32{0, 0, 32}, To: [3]float32{0, 0, 34}, Wide: 10,
+			{Shape: model.Box, From: [3]float32{0, 0, 32}, To: [3]float32{0, 0, 34}, Wide: 10,
 				Tip: 10},
 		},
-		Paints: []Paint{{Colour: ballGreen}, {Colour: glass, Shines: true}},
+		Paints: []model.Paint{{Colour: ballGreen}, {Colour: glass, Shines: true}},
 	}
 	at, _, _, b := shotOf(t, lantern)
 	if !b.Shines {
@@ -451,27 +394,6 @@ func TestBody_APaintThatShinesIsTakenAloneFromAboveWhereNothingHidesIt(t *testin
 	}
 	if _, _, _, plain := shotOf(t, ball(10, [2]float32{})); plain.Shines {
 		t.Error("a body of plain paints says it shines")
-	}
-}
-
-func TestBody_FarOffIsItsPaintsByHowMuchOfItEachIs(t *testing.T) {
-	body := Body{
-		Wide: 40,
-		Tall: 40,
-		Parts: []Part{
-			{Shape: Spheroid, From: [3]float32{0, 0, 20}, To: [3]float32{0, 0, 40}, Wide: 20},
-			{Shape: Cone, To: [3]float32{0, 0, 20}, Wide: 2, Tip: 2, Paint: 1},
-		},
-		Paints: []Paint{{Colour: ballGreen}, {Colour: color.RGBA{R: 120, G: 80, B: 50, A: 255}}},
-	}
-	// the spheroid 20 by 20, the cone 20 by 2
-	if got := body.mean(); got.G < 150 || got.R > 50 || got.A != 255 {
-		t.Errorf("far off the body is %v, want nearly its spheroid's green", got)
-	}
-	// from above the spheroid covers nearly all that shows: its middle stands 30 high
-	if got := body.topAt(); got < 29 || got > 30 {
-		t.Errorf("the middle of what the body shows from above stands %v high, want nearly its "+
-			"spheroid's 30", got)
 	}
 }
 
