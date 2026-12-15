@@ -12,15 +12,16 @@ import (
 	"github.com/kjkrol/gram/plugins/board/ground"
 	"github.com/kjkrol/gram/plugins/world"
 	"github.com/kjkrol/gram/render"
+	"github.com/kjkrol/gram/solid"
 )
 
 // ballOf is a ball 12 across in the colour of its paint
-func ballOf(p world.Paint) world.Body {
-	return world.Body{
+func ballOf(p solid.Paint) solid.Body {
+	return solid.Body{
 		Wide:   12,
 		Tall:   12,
-		Parts:  []world.Part{{Shape: world.Spheroid, To: [3]float32{0, 0, 12}, Wide: 12}},
-		Paints: []world.Paint{p},
+		Parts:  []solid.Part{{Shape: solid.Spheroid, To: [3]float32{0, 0, 12}, Wide: 12}},
+		Paints: []solid.Paint{p},
 	}
 }
 
@@ -97,8 +98,8 @@ func (g *lawn) ahead() geom.Vec {
 }
 
 func givingLawn(t *testing.T, eye bool) *lawn {
-	return newLawn(t, leftSun, air.Weather{}, eye, headedOf(world.Paint{Colour: headGreen}),
-		ballOf(world.Paint{Colour: markRed}))
+	return newLawn(t, leftSun, air.Weather{}, eye, headedOf(solid.Paint{Colour: headGreen}),
+		ballOf(solid.Paint{Colour: markRed}))
 }
 
 func TestBodies_OneGivingWayShowsWhatIsUncoveredBehindItAndNothingElse(t *testing.T) {

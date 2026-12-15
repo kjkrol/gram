@@ -16,6 +16,7 @@ import (
 	"github.com/kjkrol/gram/plugins/light"
 	"github.com/kjkrol/gram/plugins/world"
 	"github.com/kjkrol/gram/render"
+	"github.com/kjkrol/gram/solid"
 )
 
 // Spec is what a kind of tree is: how tall it stands and how wide its crown, in world units, how
@@ -42,10 +43,13 @@ type Spec struct {
 	Body bool
 	// Sway is how much it bends in the wind, 0 not at all to 1 as far as the wind blows it.
 	Sway float32
-	// Parts are its body, each in the paint Leaves or Wood, world.MaxParts at most: whole in
+	// Parts are its body, each in the paint Leaves or Wood, solid.MaxParts at most: whole in
 	// relief near the camera, a card of it beyond, its Side photographed of it and its Top where
 	// that is nil (world.Atlas.AddBody); none, the billboards of its Side and its Top.
-	Parts []world.Part
+	Parts []solid.Part
+	// Model is its body read from a file (solid.Read) in place of Parts, stood as Parts
+	// are; its Height and its Crown are the model's own where they are zero.
+	Model solid.Model
 	// Roles are the game's roles it plays besides TreeRole.
 	Roles []string
 }
@@ -86,6 +90,18 @@ type Types struct {
 // Define registers the kind of tree named name, as spec says: a part of its forest standing for
 // good, playing TreeRole and spec's Roles.
 func (t *Types) Define(name string, spec Spec) {
+	modelled := spec.Model.Triangles() > 0
+	if modelled && len(spec.Parts) > 0 {
+		panic(fmt.Sprintf("forest: tree %q has Parts and a Model: its body is one of them", name))
+	}
+	if wide, tall := spec.Model.Size(); modelled {
+		if spec.Height == 0 {
+			spec.Height = tall
+		}
+		if spec.Crown == 0 {
+			spec.Crown = wide
+		}
+	}
 	if spec.Height <= 0 || spec.Crown <= 0 {
 		panic(fmt.Sprintf("forest: tree %q needs a Height and a Crown", name))
 	}
@@ -186,11 +202,15 @@ func (t Type) look(a *world.Atlas) {
 		side = standing(t.spec.Colours, t.spec.Trunk)
 	}
 	px := spritePx * min(max(int(t.spec.Height/t.spec.Crown), 1), tallSpritePx/spritePx)
-	bodied := len(t.spec.Parts) > 0
+	modelled := t.spec.Model.Triangles() > 0
+	bodied := modelled || len(t.spec.Parts) > 0
 	var s world.Slot
-	if bodied {
+	switch {
+	case modelled:
+		s = a.AddModel(t.kind, px, t.spec.Model)
+	case bodied:
 		s = a.AddBody(t.kind, px, t.spec.body())
-	} else {
+	default:
 		s = a.Add(t.kind, px, side)
 	}
 	s = s.GivesWay().Cutout()

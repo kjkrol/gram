@@ -177,13 +177,14 @@ CLAUDE.md's; what a frame costs is `gram-perf-picture`.
   middle read under 2 px, the distant light without lamps, no cast; overlay layers dropped; the
   haze and the clouds' shade on figures do not reach it). The ground's variants are the
   topography's (`gram-plugins`).
-- **A kind with a body** (`world.Body`, `Atlas.AddBody`, 2026-11-18; the rule is CLAUDE.md's): the
+- **A kind with a body** (`solid.Body`, `Atlas.AddBody`, 2026-11-18; the rule is CLAUDE.md's): the
   world's renderer hands it to `BodyLook.Body` in a view in relief, whole or as a card by the
   reach its publish took (`figures.reach`; a whole body is a cutout whatever its level), its turn
   the entity's heading or, standing, a hash of its place. The shapes, the paints, the dots and
-  the tones are one WGSL, the world's `body.wgsl` (prefix `shape`: the air's clouds own
-  `body*`), registered with `render` for every shader (`RegisterMaterials` with no entry, as
-  the air's wind is): the photograph's shader (`body_shot.wgsl`) and the look's (`billboards`'
+  the tones are one WGSL, `solid`'s `body.wgsl` (prefix `shape`: the air's clouds own
+  `body*`), which the world registers with `render` for every shader with its own `card.wgsl`
+  (how a card leans and what a photograph of the ways says; `RegisterMaterials` with no entry,
+  as the air's wind is): the photograph's shader (`body_shot.wgsl`) and the look's (`billboards`'
   `body.wgsl`, and `billboard.wgsl` for the cards' tones) call it. Handed over by a Go function
   of the world's, it was the one WGSL in gram passed from plugin to plugin (2026-11-18; the
   rule is CLAUDE.md's). A part is a card on its front, met in the pixel in the body's own
@@ -203,8 +204,8 @@ CLAUDE.md's; what a frame costs is `gram-perf-picture`.
   (2026-11-18). `Bodied.Card` picks the card: the side nearest the eye's way (its angle in
   eighths of a turn by a cheap arc tangent, `eighths`: the real one a card, thousands in view,
   was a fifth of the frame's composing), or `Top`/`TopWays`, the photograph from above, from
-  the steepness `Body.steep` works out a kind. A standing card follows the eye past the cards'
-  elevation (`shapeRow`): it leans back about `TopAt` over its foot (the instance's `light.w`)
+  the steepness the world's `steep` works out a kind. A standing card follows the eye past the
+  cards' elevation (`shapeRow`): it leans back about `TopAt` over its foot (the instance's `light.w`)
   by as much as the eye looks steeper, its rows spread as a ball's outline grows on an upright
   plane (`Body.grown`: a spheroid `Wide` across reaching `Tall - TopAt` over that height, exact
   for a ball), its depth still `upright`'s at its feet: what it holds there, a body's head,
@@ -231,6 +232,32 @@ CLAUDE.md's; what a frame costs is `gram-perf-picture`.
   parallel camera sorts nothing and the flat look draws, the renderer swaps in `Bodied.Above`,
   turned by the body's turn (an `Appearance.Angle` runs against the clock, a turn from x towards
   y: the negative); drawn as its own sprite there, a tree lay on its side (2026-11-18).
+- **A kind with a model** (`solid.Model`, `Atlas.AddModel`, 2026-12-15): a body whose shapes are
+  the triangles of a `.glb` file, read by `solid`'s own reader (`solid/internal/gltf`: no
+  module added; a file's frame, y up and its front along +z, is turned to the body's as it is
+  read, x the way it heads, and the world's y running south, `(z, -x, y)`). It is a `Bodied` with
+  a `Mesh` and no row of the bodies' table, so whatever reads a body's photographs (the cards,
+  the view from above, the sheets, the forest's far trees) takes a model unchanged; only the
+  photograph's shader (`model_shot.wgsl`, beside `body_shot.wgsl` over the shared `shot.wgsl`)
+  and the look's (`billboards`' `model.wgsl`, a draw a model, an instance an entity as a body
+  whole has) draw triangles. A vertex is seven words (`solid.VertexWords`): its place as three
+  floats, the way out of it folded into one (octahedral, 16 bits a half), its image's
+  coordinates, and its colour with its flags over it (shines, painted from the image, by the
+  nearest pixel, the alpha it is cut under); the words are read by `solid`'s `model.wgsl`,
+  registered with `render` by the world (prefix `model`). A triangle is drawn from either
+  side, its way out turned towards the eye in the pixel. A model's images lie on one sheet a model, each in a square of
+  its own with a margin: a triangle is read within its image's square (moved in whole where it
+  was painted from past it), and one spanning more than its image is refused as the file is
+  read. How it lies under an eye looking down (`TopAt`, `steep`) is told from a stand-in body
+  of boxes, one a level of the model (`Model.Boxes`). Its own shadow is its entity's: a model
+  wider one way than the other casts a baked block or a patch as wide as its widest
+  (`Model.Size`), so a thing that is no block is better given `light.Silhouette`.
+- **`solid` holds the description, the world the cards** (the user's word, 2026-12-15: the
+  modelling is no plugin's, it stands beside `lod`): `solid` is data and the WGSL reading it,
+  with no `render` and no GPU, so a plugin drawing its own solids (the buildings) or a tool can
+  take a model's `Mesh` without the world; what is the photographs' (the cards' elevation,
+  their leaning, `BodyViews`, `Bodied`) stays the world's, worked out from what `solid` tells
+  of a shape (`TopAt`, `Part.Reach`, `Model.Boxes`).
 - How things lie is a plugin's swappable `Look` (`world.Look`, the board's `look.Look`), flat
   from above by default, the topography setting both for relief; renderers keep their data and
   ask it for geometry alone. What a renderer draws is a look of an entity under a state (a

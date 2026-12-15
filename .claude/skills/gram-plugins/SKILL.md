@@ -1478,7 +1478,7 @@ Madeira at 100 m a cell, gram's own examples till v0.22.0.
   `Top` at L3, `.Nothing(L4)` (an L3 look counts as declaring L4, so without it `stand()` would
   refuse the photograph; a tree draws nothing at L4 till its sector's photo is ready, and a world
   without sheets draws them far off itself, below); nil drawers are drawn of `Colours`.
-- `Spec.Parts` (`world.Part`s in the paints `forest.Leaves` and `forest.Wood`, 2026-11-18) gives
+- `Spec.Parts` (`solid.Part`s in the paints `forest.Leaves` and `forest.Wood`, 2026-11-18) gives
   the kind a body (`world.Atlas.AddBody`; the rule is CLAUDE.md's, the seam `gram-render`'s): its
   sprite and, with no `Top` of the game's, its L3 look are the body photographed, so a game
   draws no picture of a bodied tree, and `Colours.Bears` dots its leaves. A part reaches no

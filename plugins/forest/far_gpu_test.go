@@ -10,9 +10,9 @@ import (
 	"github.com/kjkrol/gram/plugins/atmosphere/air"
 	"github.com/kjkrol/gram/plugins/cameras/cameratest"
 	"github.com/kjkrol/gram/plugins/forest"
-	"github.com/kjkrol/gram/plugins/world"
 	"github.com/kjkrol/gram/render"
 	"github.com/kjkrol/gram/render/gputest"
+	"github.com/kjkrol/gram/solid"
 )
 
 // a ground of nothing but its depth, for the trees to stand in
@@ -78,7 +78,7 @@ type hazed struct{}
 func (hazed) Hazes() bool { return true }
 
 // a ball of wood beside the trunk, on the body's y, under the crown of leaves
-var sided = append(append([]world.Part(nil), oakParts...), world.Part{Shape: world.Spheroid,
+var sided = append(append([]solid.Part(nil), oakParts...), solid.Part{Shape: solid.Spheroid,
 	From: [3]float32{0, 6, 10}, To: [3]float32{0, 6, 14}, Wide: 6, Paint: forest.Wood})
 
 // farShot is an oak with a body far off seen through cam, its foot at (1024, 512), unturned, in

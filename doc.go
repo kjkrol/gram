@@ -89,6 +89,7 @@
 // The packages form a strict acyclic graph; each imports only layers below it:
 //
 //	0  lod                  the ladder of levels of detail: Level, Ladder, Paces
+//	   solid                a shape in 3D: a Body of parts, a Model read from a glTF file
 //	   camera               a camera over a world: conversion, culling, move, zoom → lod
 //	   ceremony             how entities behave (github.com/kjkrol/ceremony): tag, comp,
 //	                        effect, fact, cond, act, plan, host, command, store, its root
