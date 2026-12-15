@@ -6,6 +6,7 @@ import (
 
 	"github.com/kjkrol/aabbworld/geom"
 	"github.com/kjkrol/gram/camera"
+	"github.com/kjkrol/gram/internal/f32"
 	"github.com/kjkrol/gram/render/internal/gfx"
 	"github.com/kjkrol/gram/render/internal/light"
 )
@@ -31,26 +32,31 @@ type lighting struct {
 
 	up light.Illumination // the distant light's on a surface facing up
 
-	casters []caster
-	casts   []float32
-	atlas   AtlasSource
-	baker   Baker
-	caster  Caster
+	casters  []caster
+	casts    []float32
+	rings    []float32 // the casters' outlines, a corner's x and y off its middle
+	outlines []float32 // the casts in an outline's shape, outlineFloats each
+	atlas    AtlasSource
+	baker    Baker
+	caster   Caster
 }
 
-// a thing casting a live shadow, as a source said (Frame.Cast)
+// a thing casting a live shadow, as a source said (Frame.Cast), over the outline of corners
+// corners from ring in the lighting's rings where it has one (Frame.CastOver)
 type caster struct {
-	box         geom.AABB
-	alt, height float32
-	cast        light.Casting
-	atlas       AtlasSource
-	sprite      SpriteID
+	box           geom.AABB
+	alt, height   float32
+	cast          light.Casting
+	atlas         AtlasSource
+	sprite        SpriteID
+	ring, corners int32
 }
 
 // begin readies the light for the frame f through cam, its ground's shade planned unless p is the
 // part over the ground
 func (l *lighting) begin(f *Frame, cam camera.Camera, p part) {
 	l.casters, l.casts, l.now = l.casters[:0], l.casts[:0], nil
+	l.rings, l.outlines = l.rings[:0], l.outlines[:0]
 	if l.lights != nil {
 		l.now = l.lights()
 	}
@@ -245,7 +251,7 @@ func (l *lighting) end(f *Frame) {
 	for i := range l.casters {
 		l.cast(&l.casters[i])
 	}
-	if len(l.casts) > 0 {
+	if len(l.casts) > 0 || len(l.outlines) > 0 {
 		f.ReadGround()
 		f.source = l.index
 		f.DrawAt(f.OnGround(castLift))
@@ -265,6 +271,7 @@ func (l *lighting) Draw(t Target, cam camera.Camera, u Uniforms) {
 		if l.now != nil {
 			lat := l.now.Ground
 			l.caster.Draw(t, cam, l.atlas, l.casts, lat.Low, lat.Low+lat.Span)
+			l.caster.DrawOutlines(t, cam, l.outlines, lat.Low, lat.Low+lat.Span)
 		}
 	}
 }
@@ -310,7 +317,11 @@ func (l *lighting) cast(c *caster) {
 	}
 	shape := c.cast == light.Silhouette
 	sun, groundAt := l.now.Sun, l.now.GroundAt
-	if u, ok := sun.ShadowOf(c.box, c.alt, c.height, groundAt); ok {
+	if c.corners > 0 {
+		if w, ok := sun.SweepOf(c.box, c.alt, c.height, groundAt); ok {
+			l.outline(w, c)
+		}
+	} else if u, ok := sun.ShadowOf(c.box, c.alt, c.height, groundAt); ok {
 		if shape {
 			u, _ = sun.SilhouetteOf(c.box, c.alt, c.height, groundAt)
 		}
@@ -324,7 +335,11 @@ func (l *lighting) cast(c *caster) {
 		if dx, dy := cx-lamp.X, cy-lamp.Y; dx*dx+dy*dy >= lamp.Reach*lamp.Reach {
 			continue
 		}
-		if u, ok := lamp.ShadowOf(c.box, c.alt, c.height, shape); ok {
+		if c.corners > 0 {
+			if w, ok := lamp.SweepOf(c.box, c.alt, c.height); ok {
+				l.outline(w, c)
+			}
+		} else if u, ok := lamp.ShadowOf(c.box, c.alt, c.height, shape); ok {
 			l.gather(u, c, shape)
 		}
 	}
@@ -345,6 +360,24 @@ func (l *lighting) gather(u light.Umbra, c *caster, shape bool) {
 	}
 	l.casts = append(l.casts, u.X, u.Y, u.UX, u.UY, u.Along, u.Wide, u.Fade, u.Veil,
 		u0, v0, u1, v1)
+}
+
+// outline adds the cast of c in its outline's shape, drawn out as w says: its middle and the way
+// away from the light, where it begins, how long it is, how far in it fades and how dark it is,
+// then its corners, the last told again past those it has
+func (l *lighting) outline(w light.Sweep, c *caster) {
+	cx, cy := (c.box.TopLeft.X+c.box.BottomRight.X)/2, (c.box.TopLeft.Y+c.box.BottomRight.Y)/2
+	ring := l.rings[c.ring : c.ring+2*c.corners]
+	var reach float32
+	for k := 0; k < len(ring); k += 2 {
+		reach = max(reach, f32.Hypot(ring[k], ring[k+1]))
+	}
+	l.outlines = append(l.outlines, cx, cy, w.UX, w.UY, w.Start, w.Length,
+		reach*outlineFade, w.Veil)
+	for k := range OutlineCorners {
+		at := 2 * min(int32(k), c.corners-1)
+		l.outlines = append(l.outlines, ring[at], ring[at+1])
+	}
 }
 
 // taken is the shade t takes: all for a zero one, none for Shines

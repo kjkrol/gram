@@ -7,6 +7,7 @@ import (
 
 	"github.com/kjkrol/aabbworld/geom"
 	"github.com/kjkrol/gram/camera"
+	"github.com/kjkrol/gram/internal/f32"
 	"github.com/kjkrol/gram/render/internal/gfx"
 	"github.com/kjkrol/gram/render/internal/light"
 	"github.com/kjkrol/gram/render/internal/wgsl"
@@ -119,6 +120,26 @@ func (f *Frame) Cast(box geom.AABB, alt, height float32, s light.Shadowing, atla
 	}
 	f.lighting.casters = append(f.lighting.casters, caster{box: box, alt: alt, height: height,
 		cast: s.Cast, atlas: atlas, sprite: sprite})
+}
+
+// CastOver is Cast for what stands over the outline foot: up to OutlineCorners corners off the
+// box's middle, round from x towards y, turned by turn radians. Its Patch has that shape, drawn
+// out away from the light, in place of its box's.
+func (f *Frame) CastOver(foot [][2]float32, turn float32, box geom.AABB, alt, height float32,
+	s light.Shadowing, atlas AtlasSource, sprite SpriteID) {
+	if f.lighting == nil || s.Cast == light.Baked || s.Cast == light.NoShadow {
+		return
+	}
+	c := caster{box: box, alt: alt, height: height, cast: s.Cast, atlas: atlas, sprite: sprite}
+	if n := len(foot); s.Cast == light.Patch && n >= 3 && n <= OutlineCorners {
+		l := f.lighting
+		c.ring, c.corners = int32(len(l.rings)), int32(n)
+		sin, cos := f32.Sincos(turn)
+		for _, p := range foot {
+			l.rings = append(l.rings, p[0]*cos-p[1]*sin, p[0]*sin+p[1]*cos)
+		}
+	}
+	f.lighting.casters = append(f.lighting.casters, c)
 }
 
 // DrawOpaque has the composing Direct draw in the opaque pass, the ground's: tested against the

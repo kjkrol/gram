@@ -97,6 +97,13 @@ CLAUDE.md's; what a frame costs is `gram-perf-picture`.
   the relief's, never at the map's lowest point. The distant light on a surface facing up and
   its share are worked out once a frame in `lighting.begin`, the lamps per sprite only within
   the box of their reach (2026-11-08).
+- **A patch over an outline** (`Frame.CastOver`, `cast_outline.wgsl`, 2026-12-15): the shape
+  is the outline's corners and the same drawn out along the light, so a pixel is in it where
+  it is within every side's line and the strip's two ends. The lines are worked out in the
+  vertex stage, once a cast (ten flat `vec3` varyings: the way out and the offset over the
+  fade), the fragment the least of ten dot products at the ground it reads: worked out a
+  pixel, the wood at L3 fell from 41 to 25 FPS. The least of lines is a convex shape alone,
+  which a footprint is (the support in eight ways); a ring with a dent would lose it.
 - Frame images (`render.RegisterImage`, `f.Image` in Compose) are read in WGSL by name through
   `linear` or `wrapped`; the light never binds `GroundShade` while it bakes into it. A new shader
   honours a drawn thing's `render.Taking` bits. Nine names, all in use (the ninth `Shelters`,

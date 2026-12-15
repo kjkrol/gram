@@ -30,6 +30,7 @@ type Plugin struct {
 	entities host.Rules[Struck]
 	field    Field
 	walls    []Walled
+	outlines *outlined
 	stats    *ContactStats
 	log      *log.Logger
 
@@ -70,6 +71,11 @@ func (p *Plugin) Install(ctx plugin.Installer) error {
 	p.module.fieldOf, p.module.clock = p.ground, p.worldPlugin.Write().Clock()
 	p.module.heights = p.worldPlugin.Read(0).HasHeights()
 	p.module.stats, p.module.log = p.stats, p.log
+	if p.outlines != nil {
+		p.outlines.heights = p.module.heights
+		p.outlines.restills = p.worldPlugin.Read(0).Restills
+		p.module.outlines = p.outlines
+	}
 	p.module.tick = p.worldPlugin.Read(0).Tick
 	// never slowed, a longer step carrying boxes through each other; none three levels coarser
 	// than the finest seen or more
@@ -104,6 +110,16 @@ func (p *Plugin) WithField(f Field) *Plugin {
 // before Use.
 func (p *Plugin) WithWalls(w Walled) *Plugin {
 	p.walls = append(p.walls, w)
+	return p
+}
+
+// WithOutlines has colliders pushed out of what stands for good with an Outline, by its ring as
+// by walls, a Contact with the ground whose Cell is its entity's id; call before Use.
+func (p *Plugin) WithOutlines() *Plugin {
+	if p.outlines == nil {
+		p.outlines = &outlined{}
+		p.walls = append(p.walls, p.outlines)
+	}
 	return p
 }
 

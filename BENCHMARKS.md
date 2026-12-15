@@ -1220,6 +1220,19 @@ tree and a copy of it folding nothing, alternately:
 A level goes coarser only under 0.9 of its threshold (`lod.Hysteresis`): with L3 from 2.5 px
 a unit, a camera drawn out to 2.4 still shows L2.
 
+**A patch in its caster's outline** (2026-12-15, `feat/model-outline`): from L3 a body's patch
+of a shadow has the shape of its outline seen from above in place of its box's rectangle
+(`render.Frame.CastOver`). The same wood at 1.6 px a unit, some 580 trees each casting one,
+the tree and a copy of the stage before, alternately:
+
+| the wood at L3 | patches of the boxes | patches of the outlines |
+|---|---|---|
+| the bodies whole | 42, 39 | 40, 40 |
+| the cards | 84, 80 | 85, 76 |
+
+Nothing to tell apart. The first cut worked the eight sides out at every pixel and took the
+bodies whole to 25 and the cards to 37: the sides are worked out a cast, in the vertex stage.
+
 ## What they say
 
 - **A tick is the plugins' RunPlan and nothing else.** The engine adds no work of its own per

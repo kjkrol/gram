@@ -30,10 +30,11 @@ const solverIterations = 16
 const sweptPen = 1e-3
 
 type collisionSystem struct {
-	space  *aabbworld.Space
-	engine collide.Engine
-	tickOf host.TickSource
-	pace   goke.Opt
+	space    *aabbworld.Space
+	engine   collide.Engine
+	outlines *outlined
+	tickOf   host.TickSource
+	pace     goke.Opt
 
 	walk         *goke.Query
 	base         goke.Comp[world.Base]
@@ -310,6 +311,9 @@ func (d *collisionSystem) Init(si *goke.SysInit) {
 	d.seekCols.Own(&d.lookupAbstract)
 	d.between.Bind(d.seekCols)
 	d.lookup = seek.Build()
+	if d.outlines != nil {
+		d.outlines.init(si)
+	}
 }
 
 func (d *collisionSystem) Update(cb *goke.CmdBuf, dt time.Duration) {
@@ -327,6 +331,9 @@ func (d *collisionSystem) Update(cb *goke.CmdBuf, dt time.Duration) {
 	d.lookupHot, d.stale, d.staleStill = false, false, false
 	d.ticks++
 	d.keeping = d.field.field != nil || d.sweeping
+	if d.outlines != nil {
+		d.outlines.refresh()
+	}
 	d.engine.Tick()
 	for _, l := range d.engine.Left() {
 		d.leave(cb, l.ID)
