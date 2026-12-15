@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.32.0 — 2026-12-15
 
 **Added**
 - **`model`, a shape in three dimensions described once** (a package of the root beside `lod`,
