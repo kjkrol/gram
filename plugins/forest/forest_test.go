@@ -644,8 +644,8 @@ func (s bodyStood) Sprite(_ *render.Frame, _ camera.Camera, _ plane.AABB, _ worl
 }
 
 func (s bodyStood) Body(_ *render.Frame, _ camera.Camera, _ plane.AABB, _ world.Z,
-	_ render.AtlasSource, b *world.Bodied, _ float32, whole bool, a render.Appearance,
-	_ render.Illumination) {
+	_ render.AtlasSource, b *world.Bodied, _ float32, _ world.Pose, whole bool,
+	a render.Appearance, _ render.Illumination) {
 	if whole {
 		s.whole[a.SpriteID] = b
 		return

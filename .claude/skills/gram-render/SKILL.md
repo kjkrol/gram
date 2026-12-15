@@ -240,10 +240,11 @@ CLAUDE.md's; what a frame costs is `gram-perf-picture`.
   the view from above, the sheets, the forest's far trees) takes a model unchanged; only the
   photograph's shader (`model_shot.wgsl`, beside `body_shot.wgsl` over the shared `shot.wgsl`)
   and the look's (`billboards`' `model.wgsl`, a draw a model, an instance an entity as a body
-  whole has) draw triangles. A vertex is seven words (`model.VertexWords`): its place as three
+  whole has) draw triangles. A vertex is nine words (`model.VertexWords`): its place as three
   floats, the way out of it folded into one (octahedral, 16 bits a half), its image's
-  coordinates, and its colour with its flags over it (shines, painted from the image, by the
-  nearest pixel, the alpha it is cut under); the words are read by `model`'s `model.wgsl`,
+  coordinates, its colour with its flags over it (shines, painted from the image, by the
+  nearest pixel, the alpha it is cut under), the joints it hangs on a byte each and their
+  weights in 255ths; the words are read by `model`'s `model.wgsl`,
   registered with `render` by the world (prefix `model`). A triangle is drawn from either
   side, its way out turned towards the eye in the pixel. A model's images lie on one sheet a model, each in a square of
   its own with a margin: a triangle is read within its image's square (moved in whole where it
@@ -252,6 +253,22 @@ CLAUDE.md's; what a frame costs is `gram-perf-picture`.
   of boxes, one a level of the model (`Mesh.Boxes`). Its own shadow is its entity's: a model
   wider one way than the other casts a baked block or a patch as wide as its widest
   (`Mesh.Size`), so a thing that is no block is better given `light.Silhouette`.
+- **A mesh that moves** (2026-12-15): a pose is told against the file as it is made, a joint
+  a 3×4 that takes a vertex from where it lies there to where the pose has it
+  (`G(t)·IB·(G·IB)⁻¹`), so a vertex keeps its place and its way out and one hanging on nothing
+  (weights 0) is skipped in the shader; exact where the file's own pose is its bind pose, as
+  Blender exports. A node a clip moves is a joint of what hangs on it, weight 1, with no skin.
+  The poses are an RGBA8 image, a row a pose (the first as made, then each clip `PoseRate` a
+  second), twelve texels a joint, a float32 whole in a texel; a draw binds it as its second
+  image, the instance carries a row with a part past the whole number and the vertex stage
+  mixes that row with the next. The world works the row out at the publish (`playing.pose`,
+  the layer's `pose`), never in Compose. A mesh moved (`Scaled`, `Footed`) has its poses told
+  in its own frame (`Mesh.frame`). Cards hold the clip a kind goes round in alone, in four
+  poses, with a sprite of its own a pose for the shadow; under an effect a card is as made.
+  Both shaders pass naga's MSL under Metal's policies, unrun on a Mac.
+  **Blender writes the scene as it stands into the file's own pose**: with clips in NLA
+  tracks that is the last track's first key, so a gate was made open; the tracks are muted and
+  the frame set before the export (`examples/look/models/models/make.py`).
 - **`model` holds the description, the world the cards** (the user's word, 2026-12-15: the
   modelling is no plugin's, it stands beside `lod`): `model` is data and the WGSL reading it,
   with no `render` and no GPU, so a plugin drawing its own solids (the buildings) or a tool can

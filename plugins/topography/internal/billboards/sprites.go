@@ -190,7 +190,7 @@ func (s *sprites) add(cam camera.Camera, box plane.AABB, z world.Z, atlas render
 // nearest the side the camera sees it from, or, seen from steeply above, the view from above
 // lying over its foot; turn is how the body is turned about its foot
 func (s *sprites) card(box plane.AABB, z world.Z, atlas render.AtlasSource, b *world.Bodied,
-	turn float32, lit render.Illumination, sway float32) {
+	turn float32, pace int, lit render.Illumination, sway float32) {
 	x0, y0 := box.TopLeft.X, box.TopLeft.Y
 	cx, cy := (x0+box.BottomRight.X)/2, (y0+box.BottomRight.Y)/2
 	tall, top := b.Tall, b.TopAt
@@ -201,7 +201,7 @@ func (s *sprites) card(box plane.AABB, z world.Z, atlas render.AtlasSource, b *w
 	if s.persp {
 		way = [3]float32{cx - s.eye[0], cy - s.eye[1], z.Altitude + top - s.eye[2]}
 	}
-	view, ways, lies := b.Card(way, turn)
+	view, ways, lies := b.Card(way, turn, pace)
 	u0, v0, u1, v1 := atlas.UV(view)
 	wu, wv, _, _ := atlas.UV(ways)
 	var lying float32
@@ -219,7 +219,7 @@ func (s *sprites) card(box plane.AABB, z world.Z, atlas render.AtlasSource, b *w
 }
 
 // body adds a kind's body standing whole, turned about its foot by turn
-func (s *sprites) body(box plane.AABB, z world.Z, b *world.Bodied, turn float32,
+func (s *sprites) body(box plane.AABB, z world.Z, b *world.Bodied, turn, pose float32,
 	lit render.Illumination, sway float32) {
 	cx := (box.TopLeft.X + box.BottomRight.X) / 2
 	cy := (box.TopLeft.Y + box.BottomRight.Y) / 2
@@ -229,12 +229,14 @@ func (s *sprites) body(box plane.AABB, z world.Z, b *world.Bodied, turn float32,
 	}
 	l := lit.Light
 	into := &s.bodies
+	// a body's row of the bodies' table, or the row of its own poses a mesh is in
+	row := float32(b.Row)
 	if b.Mesh != nil {
-		into = s.modelOf(b.Mesh)
+		into, row = s.modelOf(b.Mesh), pose
 	} else {
 		s.table = b.Table
 	}
-	*into = append(*into, cx, cy, z.Altitude, tall, b.Wide, float32(b.Row), turn,
+	*into = append(*into, cx, cy, z.Altitude, tall, b.Wide, row, turn,
 		float32(b.Parts), l[0], l[1], l[2], s.hazeAt(cx, cy, z.Altitude), s.up,
 		s.groundAt(cx, cy), s.taking(lit), sway)
 	s.bare(box, z.Altitude, tall)
@@ -422,9 +424,10 @@ func (s *sprites) draw(t render.Target, cam camera.Camera, u render.Uniforms) {
 				continue
 			}
 			s.opts.Images[0], s.opts.Instances, s.opts.Mesh = m.mesh.Image, m.inst, m.mesh.Vertices
+			s.opts.Images[1] = m.mesh.Poses
 			t.Screen.DrawMesh(m.mesh.Indices, models, &s.opts)
 		}
-		s.opts.Mesh = nil
+		s.opts.Mesh, s.opts.Images[1] = nil, nil
 	}
 	s.drawAll(t, boards, s.batches, cutting)
 }

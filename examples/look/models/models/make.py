@@ -20,9 +20,109 @@ def clear():
     bpy.ops.wm.read_factory_settings(use_empty=True)
 
 
+# the clips' tracks muted, so the file stands as it was modelled and not as its last clip starts
 def export(name):
+    for o in bpy.data.objects:
+        if o.animation_data:
+            for track in o.animation_data.nla_tracks:
+                track.mute = True
+    bpy.context.scene.frame_set(1)
     bpy.ops.export_scene.gltf(filepath=os.path.join(HERE, name + ".glb"), export_format="GLB",
-                              export_yup=True, export_vertex_color="ACTIVE")
+                              export_yup=True, export_vertex_color="ACTIVE",
+                              export_animation_mode="ACTIONS", export_frame_range=False)
+
+
+# the frames a second the clips are keyed at
+FPS = 24
+
+
+# what was made since the objects before hangs on the bone of that name, whole
+def hang(bone, before):
+    for o in bpy.data.objects:
+        if o.type == "MESH" and o not in before and not o.vertex_groups:
+            o.vertex_groups.new(name=bone).add(range(len(o.data.vertices)), 1.0, "REPLACE")
+
+
+# the scene's meshes joined into one on a skeleton of bones, each (name, head, tail, parent or
+# None), its bones' own x the world's or its other way, so a swing about it is a swing ahead
+def rigged(name, bones):
+    meshes = [o for o in bpy.data.objects if o.type == "MESH"]
+    for o in meshes:
+        o.select_set(True)
+    bpy.context.view_layer.objects.active = meshes[0]
+    bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+    bpy.ops.object.join()
+    body = bpy.context.active_object
+    body.name = name
+    bpy.ops.object.armature_add(location=(0, 0, 0))
+    arm = bpy.context.active_object
+    arm.name = name + " bones"
+    bpy.ops.object.mode_set(mode="EDIT")
+    made = arm.data.edit_bones
+    made.remove(made[0])
+    for bone, head, tail, parent in bones:
+        b = made.new(bone)
+        b.head, b.tail = head, tail
+        b.align_roll((0, -1, 0))
+        if parent:
+            b.parent = made[parent]
+    bpy.ops.object.mode_set(mode="OBJECT")
+    body.parent = arm
+    body.modifiers.new("bones", "ARMATURE").object = arm
+    for b in arm.pose.bones:
+        b.rotation_mode = "XYZ"
+    return arm
+
+
+# a clip of that name on the skeleton arm: keys of {bone: [(seconds, (x, y, z) degrees)]},
+# kept beside its other clips
+def clip(arm, name, keys):
+    if not arm.animation_data:
+        arm.animation_data_create()
+    action = bpy.data.actions.new(name)
+    arm.animation_data.action = action
+    for bone, turns in keys.items():
+        b = arm.pose.bones[bone] if arm.type == "ARMATURE" else arm
+        for at, turn in turns:
+            b.rotation_euler = [math.radians(t) for t in turn]
+            b.keyframe_insert("rotation_euler", frame=1 + round(at * FPS))
+    for curve in fcurves(action):
+        for k in curve.keyframe_points:
+            k.interpolation = "LINEAR"
+    track = arm.animation_data.nla_tracks.new()
+    track.name = name
+    track.strips.new(name, 1, action)
+    arm.animation_data.action = None
+    for bone in keys:
+        b = arm.pose.bones[bone] if arm.type == "ARMATURE" else arm
+        b.rotation_euler = (0, 0, 0)
+
+
+# what was made since the objects before, joined into one thing that turns about at
+def turning(name, before, at):
+    made = [o for o in bpy.data.objects if o.type == "MESH" and o not in before]
+    bpy.ops.object.select_all(action="DESELECT")
+    for o in made:
+        o.select_set(True)
+    bpy.context.view_layer.objects.active = made[0]
+    bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+    bpy.ops.object.join()
+    o = bpy.context.active_object
+    o.name = name
+    bpy.context.scene.cursor.location = at
+    bpy.ops.object.origin_set(type="ORIGIN_CURSOR")
+    return o
+
+
+def fcurves(action):
+    if hasattr(action, "fcurves") and len(action.fcurves):
+        return list(action.fcurves)
+    out = []
+    for layer in action.layers:
+        for strip in layer.strips:
+            for bag in strip.channelbags:
+                out += list(bag.fcurves)
+    return out
 
 
 def paint(name, rgb, glows=False):
@@ -216,28 +316,52 @@ def sprays(n=32):
 
 
 # a walker in a coat and a hat of those colours, a pack on its back if packed
+# on a skeleton: it walks (Walk), looks about (Look) and waves (Wave)
 def person(name, coat, felt, trousers, packed):
     clear()
     coat, skin = paint("coat", coat), paint("skin", SKIN)
     trousers, leather = paint("trousers", trousers), paint("leather", LEATHER)
     felt = paint("felt", felt)
-    for x in (-0.12, 0.12):
+    bones = [("body", (0, 0, 0.84), (0, 0, 1.5), None),
+             ("head", (0, 0, 1.52), (0, 0, 1.9), "body")]
+    for x, side in ((-0.12, "L"), (0.12, "R")):
+        before = set(bpy.data.objects)
         box((x, -0.04, 0.06), (0.16, 0.28, 0.12), leather)
         box((x, 0, 0.48), (0.15, 0.17, 0.72), trousers)
+        hang("leg." + side, before)
+        before = set(bpy.data.objects)
         box((x * 2.55, 0, 1.2), (0.12, 0.15, 0.5), coat)
         box((x * 2.55, -0.01, 0.9), (0.1, 0.12, 0.12), skin)
+        hang("arm." + side, before)
+        bones.append(("leg." + side, (x, 0, 0.84), (x, 0, 0), "body"))
+        bones.append(("arm." + side, (x * 2.55, 0, 1.44), (x * 2.55, 0, 0.84), "body"))
+    before = set(bpy.data.objects)
     box((0, 0, 0.88), (0.44, 0.24, 0.08), leather)
     box((0, 0, 1.2), (0.46, 0.26, 0.58), coat)
     box((0, -0.135, 1.2), (0.05, 0.02, 0.5), leather)
     box((0, 0, 1.5), (0.5, 0.3, 0.06), coat)
+    if packed:
+        box((0, 0.2, 1.22), (0.34, 0.16, 0.42), leather)
+        box((0, 0.24, 1.47), (0.3, 0.12, 0.1), paint("roll", HAY))
+    hang("body", before)
+    before = set(bpy.data.objects)
     box((0, 0, 1.55), (0.14, 0.14, 0.08), skin)
     ball((0, 0, 1.68), 0.14, skin)
     box((0, -0.14, 1.67), (0.05, 0.06, 0.06), skin)
     post(0, 0, 1.76, 1.79, 0.26, 0.26, felt, sides=12)
     post(0, 0, 1.79, 1.9, 0.15, 0.12, felt, sides=12)
-    if packed:
-        box((0, 0.2, 1.22), (0.34, 0.16, 0.42), leather)
-        box((0, 0.24, 1.47), (0.3, 0.12, 0.1), paint("roll", HAY))
+    hang("head", before)
+    arm = rigged(name, bones)
+    stride = [(0, (28, 0, 0)), (0.25, (0, 0, 0)), (0.5, (-28, 0, 0)), (0.75, (0, 0, 0)),
+              (1, (28, 0, 0))]
+    back = [(at, (-x, y, z)) for at, (x, y, z) in stride]
+    clip(arm, "Walk", {"leg.L": stride, "leg.R": back,
+                       "arm.L": [(at, (0.7 * x, y, z)) for at, (x, y, z) in back],
+                       "arm.R": [(at, (0.7 * x, y, z)) for at, (x, y, z) in stride]})
+    clip(arm, "Look", {"head": [(0, (0, 0, 0)), (0.6, (0, 50, 0)), (1.4, (0, 50, 0)),
+                                (2.2, (0, -50, 0)), (3, (0, -50, 0)), (3.6, (0, 0, 0))]})
+    clip(arm, "Wave", {"arm.R": [(0, (0, 0, 0)), (0.3, (0, 0, 150)), (0.5, (0, 0, 125)),
+                                 (0.7, (0, 0, 150)), (0.9, (0, 0, 125)), (1.2, (0, 0, 0))]})
     export(name)
 
 
@@ -247,6 +371,53 @@ def hero():
 
 def villager():
     person("villager", (72, 110, 150), (150, 120, 70), (96, 84, 70), False)
+
+
+# a post mill, its sails going round (Turn)
+def mill():
+    clear()
+    board, timber = paint("board", PAINTED), paint("timber", DARK_TIMBER)
+    post(0, 0, 0, 0.5, 1.7, 1.6, paint("stone", STONE), sides=8)
+    post(0, 0, 0.5, 4.6, 1.5, 1.05, board, sides=8)
+    post(0, 0, 4.6, 5.9, 1.3, 0.1, paint("tile", TILE), sides=8)
+    box((0, -1.42, 0.95), (0.7, 0.08, 1.5), timber)
+    box((0, -1.2, 3.0), (0.4, 0.08, 0.5), paint("pane", WATER))
+    bar((0, -0.9, 4.2), 1.5, 0.09, timber, (QUARTER, 0, 0))
+    before = set(bpy.data.objects)
+    hub = (0, -1.6, 4.2)
+    bar(hub, 0.2, 0.22, timber, (QUARTER, 0, 0), sides=10)
+    cloth = paint("cloth", HAY)
+    for k in range(4):
+        turn = k * QUARTER
+        out = (math.sin(turn), math.cos(turn))
+        box((1.5 * out[0], -1.6, 4.2 + 1.5 * out[1]), (0.08, 0.08, 3.0), timber, (0, turn, 0))
+        box((1.85 * out[0] + 0.26 * out[1], -1.63, 4.2 + 1.85 * out[1] - 0.26 * out[0]),
+            (0.5, 0.03, 2.1), cloth, (0, turn, 0))
+    sails = turning("sails", before, hub)
+    clip(sails, "Turn", {"": [(0, (0, 0, 0)), (2, (0, 90, 0)), (4, (0, 180, 0)),
+                              (6, (0, 270, 0)), (8, (0, 360, 0))]})
+    export("mill")
+
+
+# a field gate between its posts, its leaf swinging open (Open) and shut (Shut)
+def gate():
+    clear()
+    timber, iron = paint("timber", TIMBER), paint("iron", IRON)
+    for x in (-1.5, 1.5):
+        box((x, 0, 0.75), (0.16, 0.16, 1.5), paint("post", DARK_TIMBER))
+        post(x, 0, 1.5, 1.6, 0.11, 0.01, iron, sides=4)
+    before = set(bpy.data.objects)
+    for z in (0.3, 0.62, 0.94, 1.26):
+        box((0, 0, z), (2.76, 0.05, 0.1), timber)
+    for x in (-1.34, 0, 1.34):
+        box((x, 0, 0.78), (0.1, 0.06, 1.1), timber)
+    box((0, -0.01, 0.78), (2.9, 0.04, 0.08), timber, (0, -0.34, 0))
+    leaf = turning("leaf", before, (-1.42, 0, 0))
+    clip(leaf, "Open", {"": [(0, (0, 0, 0)), (0.25, (0, 0, -12)), (0.9, (0, 0, -98)),
+                             (1.2, (0, 0, -105))]})
+    clip(leaf, "Shut", {"": [(0, (0, 0, -105)), (0.3, (0, 0, -92)), (0.95, (0, 0, -6)),
+                             (1.2, (0, 0, 0))]})
+    export("gate")
 
 
 def lantern():
@@ -436,6 +607,6 @@ def pine():
     export("pine")
 
 
-for make in (hero, villager, lantern, well, cart, crate, barrel, bench, sign, rock, bush, oak,
-             pine):
+for make in (hero, villager, mill, gate, lantern, well, cart, crate, barrel, bench, sign, rock,
+             bush, oak, pine):
     make()

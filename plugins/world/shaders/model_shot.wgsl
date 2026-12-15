@@ -2,7 +2,8 @@
 // (body_shot.wgsl): its triangles thrown on the same picture, in its paint, lit in the bodies'
 // tones under the photograph's own light, or the ways out of it, its depth alone, or its
 // shining paints alone. A surface is seen from either side, the way out of it the one toward
-// the eye.
+// the eye. U.ShotPose holds in its x the row of the model's poses it is photographed in
+// (image1).
 
 struct ModelShot {
     @builtin(position) clip: vec4<f32>,
@@ -13,11 +14,13 @@ struct ModelShot {
 }
 
 @vertex
-fn vs_main(@location(0) a: vec4<u32>, @location(1) b: vec3<u32>) -> ModelShot {
+fn vs_main(@location(0) a: vec4<u32>, @location(1) b: vec4<u32>, @location(2) c: u32)
+    -> ModelShot {
     var m: ModelShot;
-    m.clip = shotClip(modelAt(a), shotView(), U.ShotBody.y, U.ShotBody.z);
-    m.out = modelOut(a.w);
-    m.uv = modelUV(b);
+    let posed = modelPosed(modelAt(a), modelOut(a.w), b.w, c, U.ShotPose.x);
+    m.clip = shotClip(posed.at, shotView(), U.ShotBody.y, U.ShotBody.z);
+    m.out = posed.out;
+    m.uv = modelUV(b.xyz);
     m.colour = modelColour(b.z);
     m.word = b.z;
     return m;

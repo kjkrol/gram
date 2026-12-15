@@ -1,5 +1,31 @@
 # Changelog
 
+## Unreleased
+
+**Added**
+- **A mesh that moves** (`model`): `model.Read` reads a file's skins and animations.
+  `Mesh.Clips` are its animations by the names they have there (Blender's actions); what hangs
+  on a skin's joints moves with them, by up to four weights a vertex, and what hangs on a node
+  a clip moves, turns or stretches moves with it without a skin (a mill's sails, a gate's
+  leaf). Tracks run evenly, in steps or along a cubic spline. `Buffers` hold the table of the
+  mesh's poses, `PoseRate` (30) a second of each clip (`Posed`, `PoseNumbers`), and
+  `Mesh.Size` holds it in every pose. Shapes blended (morph targets) are left unread.
+- **A kind posed by its clips** (`world`, `topography`): after `Atlas.AddMesh`, `Slot.Clip`
+  has the kind go round in a clip (`WhileMoving` after it: only while its entity moves),
+  `Slot.ClipUnder` round in another while under an effect, `Slot.ClipAlong` run one once along
+  an effect's course and `Slot.ClipHeld` stand in a clip's last pose. The mesh whole is posed
+  on the GPU between two rows of the table, where it is uncovered and gives way too; beyond
+  the bodies' reach its cards show the clip it goes round in in `ClipPaces` (4) poses from
+  each of the eight sides, and its shadow is cast in them. A clip plays at the tempo it was
+  made at; from above and in the sheets a mesh is as made.
+- **`examples/look/models`** moves: the hero and the villagers walk on a skeleton, look about
+  standing and the hero waves (G); a mill's sails go round; a gate swings open and shut (E).
+
+**Changed**
+- Breaking: a vertex of `model.Buffers` is nine words (`VertexWords`), the joints it hangs on
+  and their weights after its paint; `world.BodyLook.Body` takes the `world.Pose` a body
+  stands in and `Bodied.Card` the pace of its card.
+
 ## v0.32.0 — 2026-12-15
 
 **Added**
