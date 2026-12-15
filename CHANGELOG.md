@@ -1,5 +1,24 @@
 # Changelog
 
+## Unreleased
+
+**Added**
+- **A kind's body as a model from a file** (`world`): `world.ReadModel` (and `MustModel`) reads
+  a glTF 2.0 file kept whole in one `.glb`, as Blender exports it, into a `world.Model`: its
+  triangles through its nodes' places, its materials' colours and its vertices' own, its
+  images (PNG or JPEG, several laid on one sheet), an image's alpha cutting it out, what a
+  material emits shining; its front is the way the model heads, its origin the middle of its
+  foot, a metre a world unit (`Model.Scaled`, `Footed`, `Size`, `Triangles`). `Atlas.AddModel`
+  takes it on as `AddBody` takes a `Body`: whole in relief as far as the bodies reach, turned as
+  its entity heads, leant by the wind, shaded, giving way, a card of itself from eight sides
+  and from above beyond, in the world's sheets far off, photographed from above before a camera
+  looking straight down. A file's skins, animations, lights and cameras are left unread.
+- **A tree of a model** (`forest`): `forest.Spec.Model` in place of `Parts`, its `Height` and
+  `Crown` the model's own where they are zero.
+- **`examples/look/models`** (`make demo-look-models`): a meadow of models made in Blender by
+  the script beside them: a hero and villagers, lanterns, a well, a cart, crates, bushes cut
+  out of a picture, a wood of oaks and pines.
+
 ## v0.31.0 — 2026-12-15
 
 **Added**

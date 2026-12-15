@@ -29,14 +29,15 @@ const (
 var _ = render.RegisterMaterials(render.Files(shaders, "shaders/body.wgsl"), nil)
 
 var shotShader = render.NewMeshShaderWith("world's body shot",
-	render.Files(shaders, "shaders/body_shot.wgsl"), []render.Uniform{
+	render.Files(shaders, "shaders/shot.wgsl", "shaders/body_shot.wgsl"),
+	[]render.Uniform{
 		{Name: "ShotBody", Size: 4},
 		{Name: "ShotFrom", Size: 4},
 	})
 
 // Bodied is a kind's body as a Look stands it: its Row of the bodies' Table and how many Parts
-// it has, how Wide and Tall it is, its cards and Above, it seen from straight above in the
-// photograph's own light. A card (Card) is its paint with the ways out of it (body_shot.wgsl):
+// it has, or its Mesh, how Wide and Tall it is, its cards and Above, it seen from straight
+// above in the photograph's own light. A card (Card) is its paint with the ways out of it (body_shot.wgsl):
 // Views and Ways from BodyViews sides round it, the first looking along its x and each next an
 // eighth of a turn on towards its y, from Elevation over the level and reaching Margin under
 // its foot and over its top, leaning back about TopAt over its foot for an eye looking steeper
@@ -61,6 +62,9 @@ type Bodied struct {
 	// straight above, where nothing else of it hides them, to lay unlit over Above.
 	Shines bool
 	Glow   render.SpriteID
+	// Mesh is the body of a kind added as a Model, which stands whole as its triangles; nil,
+	// the Parts of its Row.
+	Mesh *Meshed
 	// how steeply an eye looks down for the card from above (Body.steep); 0 never
 	steep float32
 }
@@ -129,6 +133,19 @@ func (a *Atlas) AddBody(of render.Sprited, size int, body Body) Slot {
 	a.bodies = append(a.bodies, body)
 	a.bodied[id] = b
 	a.cutout[id] = true
+	for _, p := range body.Paints {
+		b.Shines = b.Shines || p.Shines
+	}
+	a.photographs(of, size, b)
+	// its sprite has no pixels before the GPU: far off it is a blob of its paints' mean
+	a.owns = append(a.owns, owned{id: id, size: size, draw: render.Diamond(body.mean())})
+	return Slot{a: a, id: id, size: size}
+}
+
+// photographs has the body b photographed into of's own sprite, size x size, from the side,
+// and into sprites of b's own: from above, its cards with the ways out of them, and what of it
+// shines
+func (a *Atlas) photographs(of render.Sprited, size int, b *Bodied) {
 	a.atlas.AddShot(of, size, a.shot(b, 0, 0, shotLit, false))
 	b.Above = a.p.Kinds().NewSprite()
 	b.Top = a.p.Kinds().NewSprite()
@@ -136,9 +153,6 @@ func (a *Atlas) AddBody(of render.Sprited, size int, body Body) Slot {
 	a.atlas.AddShot(b.Above, size, a.shot(b, 0, 0, shotLit, true))
 	a.atlas.AddShot(b.Top, size, a.shot(b, 0, 0, shotPaint, true))
 	a.atlas.AddShot(b.TopWays, size, a.shot(b, 0, 0, shotWays, true))
-	for _, p := range body.Paints {
-		b.Shines = b.Shines || p.Shines
-	}
 	if b.Shines {
 		b.Glow = a.p.Kinds().NewSprite()
 		depth, glow := a.shot(b, 0, 0, shotDepth, true), a.shot(b, 0, 0, shotGlow, true)
@@ -154,9 +168,6 @@ func (a *Atlas) AddBody(of render.Sprited, size int, body Body) Slot {
 		a.atlas.AddShot(ways, size, a.shot(b, heading, bodyElevation, shotWays, false))
 		b.Views[k], b.Ways[k] = view, ways
 	}
-	// its sprite has no pixels before the GPU: far off it is a blob of its paints' mean
-	a.owns = append(a.owns, owned{id: id, size: size, draw: render.Diamond(body.mean())})
-	return Slot{a: a, id: id, size: size}
 }
 
 // BodyOf is the body of's kind was added with, as a Look stands it; nil without one.
@@ -188,7 +199,6 @@ func (a *Atlas) shot(b *Bodied, heading, elevation float32, takes int,
 	a.shots++
 	return func(dst *render.Image) {
 		opts := render.DrawMeshOptions{
-			Vertices:   6 * MaxParts,
 			Depth:      a.shotDepth,
 			WriteDepth: true,
 			Uniforms: map[string]any{
@@ -204,8 +214,13 @@ func (a *Atlas) shot(b *Bodied, heading, elevation float32, takes int,
 			a.shotDepth = render.NewDepth()
 			opts.Depth, opts.ClearDepth = a.shotDepth, true
 		}
-		opts.Images[0] = a.bodyTable()
-		dst.DrawMesh(nil, shotShader, &opts)
+		if b.Mesh != nil {
+			opts.Mesh, opts.Images[0] = b.Mesh.Vertices, b.Mesh.Image
+			dst.DrawMesh(b.Mesh.Indices, modelShotShader, &opts)
+		} else {
+			opts.Vertices, opts.Images[0] = 6*MaxParts, a.bodyTable()
+			dst.DrawMesh(nil, shotShader, &opts)
+		}
 		if a.shots--; a.shots == 0 {
 			a.shotDepth.Release()
 			a.shotDepth = nil

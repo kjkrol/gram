@@ -231,6 +231,26 @@ CLAUDE.md's; what a frame costs is `gram-perf-picture`.
   parallel camera sorts nothing and the flat look draws, the renderer swaps in `Bodied.Above`,
   turned by the body's turn (an `Appearance.Angle` runs against the clock, a turn from x towards
   y: the negative); drawn as its own sprite there, a tree lay on its side (2026-11-18).
+- **A kind with a model** (`world.Model`, `Atlas.AddModel`, 2026-12-15): a body whose shapes are
+  the triangles of a `.glb` file, read by the world's own reader (`world/internal/gltf`: no
+  module added; a file's frame, y up and its front along +z, is turned to the body's as it is
+  read, x the way it heads, and the world's y running south, `(z, -x, y)`). It is a `Bodied` with
+  a `Mesh` and no row of the bodies' table, so whatever reads a body's photographs (the cards,
+  the view from above, the sheets, the forest's far trees) takes a model unchanged; only the
+  photograph's shader (`model_shot.wgsl`, beside `body_shot.wgsl` over the shared `shot.wgsl`)
+  and the look's (`billboards`' `model.wgsl`, a draw a model, an instance an entity as a body
+  whole has) draw triangles. A vertex is seven words (`world.ModelWords`): its place as three
+  floats, the way out of it folded into one (octahedral, 16 bits a half), its image's
+  coordinates, and its colour with its flags over it (shines, painted from the image, by the
+  nearest pixel, the alpha it is cut under); the words are read by `model.wgsl`, registered
+  with `render` (prefix `model`). A triangle is drawn from either side, its way out turned
+  towards the eye in the pixel. A model's images lie on one sheet a model, each in a square of
+  its own with a margin: a triangle is read within its image's square (moved in whole where it
+  was painted from past it), and one spanning more than its image is refused as the file is
+  read. How it lies under an eye looking down (`TopAt`, `steep`) is told from a stand-in body
+  of boxes, one a level of the model (`Model.stand`). Its own shadow is its entity's: a model
+  wider one way than the other casts a baked block or a patch as wide as its widest
+  (`Model.Size`), so a thing that is no block is better given `light.Silhouette`.
 - How things lie is a plugin's swappable `Look` (`world.Look`, the board's `look.Look`), flat
   from above by default, the topography setting both for relief; renderers keep their data and
   ask it for geometry alone. What a renderer draws is a look of an entity under a state (a

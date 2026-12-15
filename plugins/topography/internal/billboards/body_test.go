@@ -80,7 +80,7 @@ type placed struct {
 }
 
 // lawn is a level board in relief under a sun and a weather, seen by an isometric camera or an
-// eye, its atlas holding the bodies given as kinds
+// eye, its atlas holding the bodies and the models given as kinds
 type lawn struct {
 	t      *testing.T
 	w      *world.Plugin
@@ -95,8 +95,8 @@ type lawn struct {
 	air    air.Weather
 }
 
-func newLawn(t *testing.T, sun light.Distant, weather air.Weather, eye bool,
-	bodies ...world.Body) *lawn {
+func newLawn[B world.Body | world.Model](t *testing.T, sun light.Distant, weather air.Weather,
+	eye bool, bodies ...B) *lawn {
 	t.Helper()
 	gputest.Need(t)
 	g := &lawn{t: t, sun: sun, air: weather}
@@ -116,7 +116,12 @@ func newLawn(t *testing.T, sun light.Distant, weather air.Weather, eye bool,
 	kinds := make([]render.SpriteID, len(bodies))
 	for i, body := range bodies {
 		kinds[i] = g.w.Kinds().NewSprite()
-		g.atlas.AddBody(kinds[i], 64, body)
+		switch b := any(body).(type) {
+		case world.Body:
+			g.atlas.AddBody(kinds[i], 64, b)
+		case world.Model:
+			g.atlas.AddModel(kinds[i], 64, b)
+		}
 	}
 	g.atlas.Close()
 	for _, k := range kinds {
