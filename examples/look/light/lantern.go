@@ -7,6 +7,7 @@ import (
 	"github.com/kjkrol/gram/plugins/board/cell"
 	"github.com/kjkrol/gram/plugins/light"
 	"github.com/kjkrol/gram/plugins/world"
+	"github.com/kjkrol/gram/solid"
 )
 
 const (
@@ -31,20 +32,20 @@ func (lantern) Define(b *board.Plugin) {
 
 // a post on a foot under a globe of glass, which shines, and a cap over it
 func (lantern) Look(a *world.Atlas, w *world.Plugin) {
-	a.AddBody(kind.Named[standingRow](w.Kinds(), LanternKind), lanternPx, world.Body{
+	a.AddBody(kind.Named[standingRow](w.Kinds(), LanternKind), lanternPx, solid.Body{
 		Wide: lanternPx,
 		Tall: lanternHeight,
-		Parts: []world.Part{
-			{Shape: world.Box, To: [3]float32{0, 0, 2}, Wide: 5, Tip: 5},
-			{Shape: world.Box, To: [3]float32{0, 0, 14}, Wide: 2, Tip: 2},
-			{Shape: world.Spheroid, From: [3]float32{0, 0, 13}, To: [3]float32{0, 0, 21},
+		Parts: []solid.Part{
+			{Shape: solid.Box, To: [3]float32{0, 0, 2}, Wide: 5, Tip: 5},
+			{Shape: solid.Box, To: [3]float32{0, 0, 14}, Wide: 2, Tip: 2},
+			{Shape: solid.Spheroid, From: [3]float32{0, 0, 13}, To: [3]float32{0, 0, 21},
 				Wide: 13, Paint: 1},
-			{Shape: world.Cone, From: [3]float32{0, 0, 20}, To: [3]float32{0, 0, 23}, Wide: 8,
+			{Shape: solid.Cone, From: [3]float32{0, 0, 20}, To: [3]float32{0, 0, 23}, Wide: 8,
 				Tip: 1},
-			{Shape: world.Spheroid, From: [3]float32{0, 0, 22.5}, To: [3]float32{0, 0, 24},
+			{Shape: solid.Spheroid, From: [3]float32{0, 0, 22.5}, To: [3]float32{0, 0, 24},
 				Wide: 2},
 		},
-		Paints: []world.Paint{
+		Paints: []solid.Paint{
 			{Colour: towerColor},
 			{Colour: lanternGlow, Shines: true},
 		},

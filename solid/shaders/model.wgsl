@@ -1,10 +1,9 @@
-// The models of kinds (world.Model), registered for every shader: for what photographs them
-// (model_shot.wgsl) and for a Look standing them in relief. A vertex is seven words (world's
-// Model.words): where it lies in the model's own frame, x ahead, y deep and z up off the middle
-// of its foot, in world units; the way out of the surface there; where its paint is read on
-// the model's image (image0); and its colour with, in the byte over it, whether it shines,
-// whether it is painted from the image at all, from its nearest pixel or blended between its
-// pixels, and the alpha under which it is cut out.
+// A Model's vertices (solid.Model), for whatever draws models to register with its shaders. A
+// vertex is seven words (Model.Mesh): where it lies in the model's own frame, x ahead, y deep
+// and z up off the middle of its foot, in world units; the way out of the surface there; where
+// its paint is read on the model's image (image0); and its colour with, in the byte over it,
+// whether it shines, whether it is painted from the image at all, from its nearest pixel or
+// blended between its pixels, and the alpha under which it is cut out.
 
 const modelEmits: u32 = 1u;
 const modelTextured: u32 = 2u;

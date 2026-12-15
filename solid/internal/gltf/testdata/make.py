@@ -1,5 +1,5 @@
 # The test models of the glTF reader, made in Blender:
-#   blender -b --python plugins/world/internal/gltf/testdata/make.py
+#   blender -b --python solid/internal/gltf/testdata/make.py
 import os
 
 import bpy

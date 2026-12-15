@@ -1,27 +1,25 @@
 package world
 
 import (
-	"image"
 	"image/color"
 	"math"
 	"os"
-	"strings"
 	"testing"
 
 	"github.com/kjkrol/gram/lod"
-	"github.com/kjkrol/gram/plugins/world/internal/gltf"
 	"github.com/kjkrol/gram/render"
 	"github.com/kjkrol/gram/render/gputest"
+	"github.com/kjkrol/gram/solid"
 )
 
-// modelOf is the model of a file of the reader's, made in Blender
-func modelOf(t *testing.T, name string) Model {
+// modelOf is the model of a file made in Blender (testdata/make.py)
+func modelOf(t *testing.T, name string) solid.Model {
 	t.Helper()
-	data, err := os.ReadFile("internal/gltf/testdata/" + name)
+	data, err := os.ReadFile("testdata/" + name)
 	if err != nil {
 		t.Fatal(err)
 	}
-	m, err := ReadModel(data)
+	m, err := solid.Read(data)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -30,8 +28,8 @@ func modelOf(t *testing.T, name string) Model {
 
 // modelShot is the world's sheet with m added as a kind's own, size a side, photographed: the
 // pixel (x, y) of a sprite, and the kind's body
-func modelShot(t *testing.T, m Model, size int) (at func(id render.SpriteID, x, y int) color.RGBA,
-	own render.SpriteID, b *Bodied) {
+func modelShot(t *testing.T, m solid.Model, size int) (
+	at func(id render.SpriteID, x, y int) color.RGBA, own render.SpriteID, b *Bodied) {
 	t.Helper()
 	gputest.Need(t)
 	p := NewPlugin(Config{
@@ -75,34 +73,6 @@ func found(at func(id render.SpriteID, x, y int) color.RGBA, id render.SpriteID,
 
 func greenish(c color.RGBA) bool {
 	return c.A == 255 && int(c.G) > int(c.R)+60 && int(c.G) > int(c.B)+60
-}
-
-func TestModel_ReadFromBlenderHeadsTheWayItsFrontLooksOnItsFoot(t *testing.T) {
-	m := modelOf(t, "post.glb")
-	if wide, tall := m.Size(); math.Abs(float64(tall-2.2)) > 1e-3 || wide < 1.41 || wide > 1.42 {
-		t.Errorf("the post is %v wide and %v tall: 1.414 about its foot, its fruit's corners "+
-			"0.707 off it, and 2.2 it was made", wide, tall)
-	}
-	if m.Triangles() != 36 {
-		t.Errorf("%d triangles, three boxes are 36", m.Triangles())
-	}
-	for _, v := range m.mesh.Vertices {
-		if v.Colour == [4]float32{0, 1, 0, 1} && (v.At[0] < 0.49 || v.At[0] > 0.71 ||
-			math.Abs(float64(v.At[1])) > 0.11 || math.Abs(float64(v.At[2]-1)) > 0.11) {
-			t.Fatalf("the fruit, before the post in Blender, has a corner at %v: ahead along "+
-				"x, a metre up, it lies", v.At)
-		}
-	}
-	twice := m.Scaled(2)
-	if wide, tall := twice.Size(); math.Abs(float64(tall-4.4)) > 1e-3 || wide < 2.79 {
-		t.Errorf("twice as large it is %v wide and %v tall", wide, tall)
-	}
-	low, high := m.Footed().bounds()
-	if math.Abs(float64(low[2])) > 1e-5 || math.Abs(float64(low[0]+high[0])) > 1e-5 ||
-		math.Abs(float64(low[1]+high[1])) > 1e-5 {
-		t.Errorf("stood on its foot it lies from %v to %v: on the level, about its origin", low,
-			high)
-	}
 }
 
 func TestModel_ItsCardsShowItFromEightSidesAsABodysDo(t *testing.T) {
@@ -193,79 +163,28 @@ func TestModel_ItIsPaintedFromItsImage(t *testing.T) {
 	}
 }
 
-// flat is a model of the squares given, lying level a unit over the foot: each from its
-// corner, a unit a side, in the image of its number, painted from uv on
-func flat(images []image.Image, uv [][2]float32, corners ...[2]float32) Model {
-	var m Model
-	m.mesh.Images = images
-	for i, c := range corners {
-		first := uint32(len(m.mesh.Vertices))
-		for _, d := range [][2]float32{{0, 0}, {1, 0}, {1, 1}, {0, 1}} {
-			m.mesh.Vertices = append(m.mesh.Vertices, gltf.Vertex{
-				At:     [3]float32{c[0] + d[0], c[1] + d[1], 1},
-				Out:    [3]float32{0, 0, 1},
-				UV:     [2]float32{uv[i][0] + d[0]*0.5, uv[i][1] + d[1]*0.5},
-				Colour: [4]float32{1, 1, 1, 1},
-				Image:  i,
-			})
-		}
-		m.mesh.Indices = append(m.mesh.Indices, first, first+1, first+2, first, first+2, first+3)
-	}
-	return m
-}
-
-func plain(c color.NRGBA) image.Image {
-	img := image.NewNRGBA(image.Rect(0, 0, 4, 4))
-	for i := 0; i < len(img.Pix); i += 4 {
-		img.Pix[i], img.Pix[i+1], img.Pix[i+2], img.Pix[i+3] = c.R, c.G, c.B, c.A
-	}
-	return img
-}
-
-func TestModel_SeveralImagesLieOnOneSheetEachPaintingItsOwnTriangles(t *testing.T) {
+func TestModel_EachOfItsImagesPaintsItsOwnTriangles(t *testing.T) {
 	const size = 64
-	red, blue := plain(color.NRGBA{R: 255, A: 255}), plain(color.NRGBA{B: 255, A: 255})
-	// the second square is painted from three squares of its image on: moved in whole
-	m := flat([]image.Image{red, blue}, [][2]float32{{0.25, 0.25}, {3.25, -1.75}},
-		[2]float32{-1, -0.5}, [2]float32{0, -0.5})
-	at, _, b := modelShot(t, m, size)
+	// a red square behind the model's origin and a blue one before it
+	at, _, b := modelShot(t, modelOf(t, "two.glb"), size)
 	reds, _, nr := found(at, b.Top, size, func(c color.RGBA) bool { return c.R > 250 && c.B < 5 })
 	blues, _, nb := found(at, b.Top, size, func(c color.RGBA) bool { return c.B > 250 && c.R < 5 })
 	if nr == 0 || nb == 0 || reds > size/2 || blues < size/2 {
 		t.Errorf("from above %d pixels are red about column %.1f and %d blue about %.1f: the "+
-			"left square red and the right blue, each from its own image", nr, reds, nb, blues)
-	}
-	across := flat([]image.Image{red, blue}, [][2]float32{{0.25, 0.25}, {0.8, 0}},
-		[2]float32{-1, -0.5}, [2]float32{0, -0.5})
-	across.mesh.Vertices[5].UV[0] = 2.5
-	if _, err := across.meshed(); err == nil || !strings.Contains(err.Error(), "several images") {
-		t.Errorf("a triangle painted across more than its image was taken with %v", err)
+			"square behind red and the one ahead blue, each from its own image", nr, reds, nb,
+			blues)
 	}
 }
 
 func TestModel_AnImageCutOutLeavesItsClearPixelsOut(t *testing.T) {
 	const size = 64
-	half := image.NewNRGBA(image.Rect(0, 0, 4, 4))
-	for y := range 4 {
-		for x := range 4 {
-			c := color.NRGBA{G: 255, A: 255}
-			if x >= 2 {
-				c.A = 0
-			}
-			half.SetNRGBA(x, y, c)
-		}
-	}
-	m := flat([]image.Image{half}, [][2]float32{{0.125, 0.25}}, [2]float32{-0.5, -0.5})
-	for i := range m.mesh.Vertices {
-		m.mesh.Vertices[i].UV[0] = 0.125 + (m.mesh.Vertices[i].At[0]+0.5)*0.75
-		m.mesh.Vertices[i].Cut = 0.5
-	}
-	at, _, b := modelShot(t, m, size)
-	col, _, n := found(at, b.Top, size, greenish)
+	// a square green on the half to the model's left, which lies south of it, clear on the other
+	at, _, b := modelShot(t, modelOf(t, "cut.glb"), size)
+	_, row, n := found(at, b.Top, size, greenish)
 	_, _, all := found(at, b.Top, size, func(c color.RGBA) bool { return c.A != 0 })
-	if n == 0 || n != all || col > size/2 {
-		t.Errorf("from above %d pixels show, %d green about column %.1f: the left half alone, "+
-			"the clear half of the image cut out", all, n, col)
+	if n == 0 || n != all || row < size/2 {
+		t.Errorf("from above %d pixels show, %d green about row %.1f: the half to its left "+
+			"alone, the clear half of the image cut out", all, n, row)
 	}
 }
 
@@ -280,49 +199,5 @@ func TestModel_ItLiesUnderAnEyeLookingDownAsItsLevelsSay(t *testing.T) {
 	if post.TopAt < 0.9 || post.TopAt > 1.3 {
 		t.Errorf("the post shows from above about %v over its foot: about its middle, 1.1",
 			post.TopAt)
-	}
-}
-
-func TestModel_FarOffIsItsColoursByHowLargeEachIs(t *testing.T) {
-	if c := modelOf(t, "box.glb").mean(); c != (color.RGBA{R: 255, A: 255}) {
-		t.Errorf("the red box is %v far off", c)
-	}
-	// a file's half of the light is 188 of a picture's 255
-	post := modelOf(t, "post.glb").mean()
-	if post.R < 150 || post.R > 200 || post.B < 150 || post.G < post.B {
-		t.Errorf("the post is %v far off: mostly its grey, a little of its fruit and its cap",
-			post)
-	}
-}
-
-func TestModel_AWayOutFoldedIntoAWordIsReadBackWithinAThousandth(t *testing.T) {
-	back := func(word uint32) [3]float32 {
-		x := float32(word&0xffff)/65535*2 - 1
-		y := float32(word>>16)/65535*2 - 1
-		z := 1 - float32(math.Abs(float64(x))) - float32(math.Abs(float64(y)))
-		if t := max(-z, 0); t > 0 {
-			if x >= 0 {
-				x -= t
-			} else {
-				x += t
-			}
-			if y >= 0 {
-				y -= t
-			} else {
-				y += t
-			}
-		}
-		long := float32(math.Sqrt(float64(x*x + y*y + z*z)))
-		return [3]float32{x / long, y / long, z / long}
-	}
-	for _, n := range [][3]float32{{1, 0, 0}, {0, 1, 0}, {0, 0, 1}, {-1, 0, 0}, {0, -1, 0},
-		{0, 0, -1}, {0.6, 0, -0.8}, {-0.48, 0.6, -0.64}, {0.36, -0.48, 0.8}} {
-		got := back(folded(n))
-		for k := range 3 {
-			if math.Abs(float64(got[k]-n[k])) > 1e-3 {
-				t.Errorf("%v folded and read back is %v", n, got)
-				break
-			}
-		}
 	}
 }

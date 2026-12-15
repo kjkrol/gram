@@ -7,10 +7,14 @@ import (
 	"github.com/kjkrol/gram/internal/f32"
 	"github.com/kjkrol/gram/lod"
 	"github.com/kjkrol/gram/render"
+	"github.com/kjkrol/gram/solid"
 )
 
+// BodyViews is how many sides a kind's body is seen from as a card.
+const BodyViews = 8
+
 // bodyElevation is how high over the level a body's cards look down at it from, radians: the
-// 2:1 view's (body.wgsl's shapeElevation, the same).
+// 2:1 view's (card.wgsl's shapeElevation, the same).
 const bodyElevation = math.Pi / 6
 
 // what a photograph of a body takes (body_shot.wgsl): the body in its tones under the
@@ -24,9 +28,13 @@ const (
 	shotGlow
 )
 
-// the WGSL of the bodies' parts, paints and tones (body.wgsl), registered for every shader: the
-// photograph's calls it and so does a Look's that stands the bodies (BodyLook)
-var _ = render.RegisterMaterials(render.Files(shaders, "shaders/body.wgsl"), nil)
+// the WGSL of the bodies' parts, paints and tones and of the models' vertices (solid's), and
+// of their cards (card.wgsl), registered for every shader: the photograph's calls it and so
+// does a Look's that stands the bodies (BodyLook)
+var (
+	_ = render.RegisterMaterials(solid.WGSL(), nil)
+	_ = render.RegisterMaterials(render.Files(shaders, "shaders/card.wgsl"), nil)
+)
 
 var shotShader = render.NewMeshShaderWith("world's body shot",
 	render.Files(shaders, "shaders/shot.wgsl", "shaders/body_shot.wgsl"),
@@ -37,11 +45,12 @@ var shotShader = render.NewMeshShaderWith("world's body shot",
 
 // Bodied is a kind's body as a Look stands it: its Row of the bodies' Table and how many Parts
 // it has, or its Mesh, how Wide and Tall it is, its cards and Above, it seen from straight
-// above in the photograph's own light. A card (Card) is its paint with the ways out of it (body_shot.wgsl):
-// Views and Ways from BodyViews sides round it, the first looking along its x and each next an
-// eighth of a turn on towards its y, from Elevation over the level and reaching Margin under
-// its foot and over its top, leaning back about TopAt over its foot for an eye looking steeper
-// (body.wgsl's shapeRow); Top and TopWays from straight above, held to the eye there.
+// above in the photograph's own light. A card (Card) is its paint with the ways out of it
+// (body_shot.wgsl): Views and Ways from BodyViews sides round it, the first looking along its
+// x and each next an eighth of a turn on towards its y, from Elevation over the level and
+// reaching Margin under its foot and over its top, leaning back about TopAt over its foot for an
+// eye looking steeper (card.wgsl's shapeRow); Top and TopWays from straight above, held to the
+// eye there.
 type Bodied struct {
 	Table     *render.Image
 	Row       int
@@ -56,7 +65,7 @@ type Bodied struct {
 	Elevation float32
 	Margin    float32
 	TopAt     float32
-	// Stretched stands it as tall as its entity (Body.Stretched).
+	// Stretched stands it as tall as its entity (solid.Body.Stretched).
 	Stretched bool
 	// Shines says a paint of it shines, and Glow is then those paints alone photographed from
 	// straight above, where nothing else of it hides them, to lay unlit over Above.
@@ -65,7 +74,7 @@ type Bodied struct {
 	// Mesh is the body of a kind added as a Model, which stands whole as its triangles; nil,
 	// the Parts of its Row.
 	Mesh *Meshed
-	// how steeply an eye looks down for the card from above (Body.steep); 0 never
+	// how steeply an eye looks down for the card from above (steep); 0 never
 	steep float32
 }
 
@@ -112,11 +121,70 @@ func eighths(x, y float32) float32 {
 	return a
 }
 
+// steepest is how steeply an eye looks down at a body for its card to lie whatever it shows,
+// radians: a standing card follows the eye no further (card.wgsl's shapeSteepest, the slope).
+const steepest = 70 * math.Pi / 180
+
+// steep is how steeply an eye looks down at the body for its card from above to show it truer
+// than a standing one photographed from elevation (untrue), the drop of its way a step along
+// the level, squared; steepest at the most.
+func steep(b solid.Body, elevation float64) float32 {
+	const step = math.Pi / 180
+	e := elevation + step
+	for ; e < steepest; e += step {
+		if standing, lying := untrue(b, elevation, e); lying < standing {
+			break
+		}
+	}
+	slope := math.Tan(min(e, steepest))
+	return float32(slope * slope)
+}
+
+// untrue is how far off the body's own outline its cards show it to an eye looking down from
+// e: each part's reach up the picture against where the body itself shows it, by how wide the
+// part is, over the sides the standing cards are taken from. A standing card, photographed
+// from elevation, stands grown about its TopAt; the one from above is held up there, facing the
+// eye; neither shows what of it lies under the ground.
+func untrue(b solid.Body, elevation, e float64) (standing, lying float64) {
+	top := float64(b.TopAt())
+	stretch := grown(b, elevation, e)
+	s0, c0 := math.Sincos(elevation)
+	se, ce := math.Sincos(e)
+	stood := func(reach float64) float64 { return max(top+(reach/c0-top)*stretch, 0) * ce }
+	lain := func(reach float64) float64 { return max(top*ce+reach, -top*se*se/ce) }
+	for k := range BodyViews {
+		sh, ch := math.Sincos(float64(k) * 2 * math.Pi / BodyViews)
+		for _, p := range b.Parts {
+			from, to := p.Reach([3]float64{ch * se, sh * se, ce})
+			sfrom, sto := p.Reach([3]float64{ch * s0, sh * s0, c0})
+			lfrom, lto := p.Reach([3]float64{ch, sh, 0})
+			wide := float64(p.Wide)
+			if p.Shape != solid.Spheroid {
+				wide = float64(p.Wide+p.Tip) / 2
+			}
+			standing += wide * (math.Abs(stood(sfrom)-from) + math.Abs(stood(sto)-to))
+			lying += wide * (math.Abs(lain(lfrom)-from) + math.Abs(lain(lto)-to))
+		}
+	}
+	return standing, lying
+}
+
+// grown is how many times as tall a card of the body photographed from elevation shows on an
+// upright plane, about its TopAt, for an eye looking down from e (card.wgsl's shapeRow, the same).
+func grown(b solid.Body, elevation, e float64) float64 {
+	across := float64(b.Wide) * float64(b.Wide) / 4
+	half := float64(b.Tall) - float64(b.TopAt())
+	up := max(half*half, 1e-3)
+	was := math.Tan(elevation)
+	steep := math.Tan(min(max(e, elevation), steepest))
+	return math.Sqrt((up + across*steep*steep) / (up + across*was*was))
+}
+
 // AddBody takes body on as of's own and hands back a Slot to chain the rest of its look on: a
 // view in relief stands it whole near the camera and as a card of it beyond (BodyLook), a view
 // from above draws it photographed from above, turned as it stands. Its sprite, size x size, is
 // the body photographed from the side, and it is whole, a cutout (Slot.Cutout).
-func (a *Atlas) AddBody(of render.Sprited, size int, body Body) Slot {
+func (a *Atlas) AddBody(of render.Sprited, size int, body solid.Body) Slot {
 	id := of.SpriteID()
 	body.Check(fmt.Sprintf("sprite %d", id))
 	b := &Bodied{
@@ -126,9 +194,9 @@ func (a *Atlas) AddBody(of render.Sprited, size int, body Body) Slot {
 		Tall:      body.Tall,
 		Elevation: bodyElevation,
 		Margin:    body.Wide / 2 * float32(math.Tan(bodyElevation)),
-		TopAt:     body.topAt(),
+		TopAt:     body.TopAt(),
 		Stretched: body.Stretched,
-		steep:     body.steep(bodyElevation),
+		steep:     steep(body, bodyElevation),
 	}
 	a.bodies = append(a.bodies, body)
 	a.bodied[id] = b
@@ -138,7 +206,7 @@ func (a *Atlas) AddBody(of render.Sprited, size int, body Body) Slot {
 	}
 	a.photographs(of, size, b)
 	// its sprite has no pixels before the GPU: far off it is a blob of its paints' mean
-	a.owns = append(a.owns, owned{id: id, size: size, draw: render.Diamond(body.mean())})
+	a.owns = append(a.owns, owned{id: id, size: size, draw: render.Diamond(body.Mean())})
 	return Slot{a: a, id: id, size: size}
 }
 
@@ -218,7 +286,7 @@ func (a *Atlas) shot(b *Bodied, heading, elevation float32, takes int,
 			opts.Mesh, opts.Images[0] = b.Mesh.Vertices, b.Mesh.Image
 			dst.DrawMesh(b.Mesh.Indices, modelShotShader, &opts)
 		} else {
-			opts.Vertices, opts.Images[0] = 6*MaxParts, a.bodyTable()
+			opts.Vertices, opts.Images[0] = 6*solid.MaxParts, a.bodyTable()
 			dst.DrawMesh(nil, shotShader, &opts)
 		}
 		if a.shots--; a.shots == 0 {
@@ -228,15 +296,15 @@ func (a *Atlas) shot(b *Bodied, heading, elevation float32, takes int,
 	}
 }
 
-// bodyTable is the table the bodies' shaders read, a row a body (Body.row), made the first
+// bodyTable is the table the bodies' shaders read, a row a body (solid.Body.Row), made the first
 // time it is asked for
 func (a *Atlas) bodyTable() *render.Image {
 	if a.table == nil && len(a.bodies) > 0 {
-		pix := make([]byte, 0, 4*tableWide*len(a.bodies))
+		pix := make([]byte, 0, 4*solid.TableWide*len(a.bodies))
 		for _, b := range a.bodies {
-			pix = append(pix, b.row()...)
+			pix = append(pix, b.Row()...)
 		}
-		a.table = render.NewImage(tableWide, len(a.bodies))
+		a.table = render.NewImage(solid.TableWide, len(a.bodies))
 		a.table.WritePixels(pix)
 		for _, b := range a.bodied {
 			b.Table = a.table

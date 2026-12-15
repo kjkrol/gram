@@ -1,5 +1,5 @@
 // The world's models whole in relief (topography's sprites, world.BodyLook): a draw a model,
-// its vertices its own (world's model.wgsl) and an instance an entity, as a body whole has
+// its vertices its own (solid's model.wgsl) and an instance an entity, as a body whole has
 // (body.wgsl) — where its foot stands and how tall it is; how wide and how it is turned about
 // its foot, radians; the light it is drawn in and how hazed it is; how much of the light is
 // the sun's, the ground under its foot, the shade it takes (render.Taking) and how much it

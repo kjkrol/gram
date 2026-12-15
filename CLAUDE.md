@@ -393,16 +393,16 @@ Decisions the user has made; they are not up for revisiting in passing.
   parts from `lod.Seed` and the aggregate's state), an ascent sums the fine into the coarse, both
   deterministic from the same state and seed; what the coarse level does not model, the descent
   does not invent.
-- **One description in 3D a kind, drawn as its level says** (the user's word, 2026-11-18): a
-  kind with a body (`world.Body`, `Atlas.AddBody`) stands whole in relief as far as the bodies
-  reach, the close scale, L2 or L3, a setting and a lever of the cameras' frame budget (a matter
-  of the GPU's power); beyond, down to L3, as a card of the body seen from the side the camera
-  looks at it from, one of eight, or from above where the camera looks down steeply, lit by the
-  frame's light; far off in the sheets as ever. The
-  mechanism is the world's, a game arranges the parts: trees first, what stands (lanterns,
-  piers, a wagon) and people after them. **What is drawn is worked out on the GPU** (2026-11-08,
-  again 2026-11-18): a body's cards and sprites are photographs taken by the shader that draws
-  it, never a second copy of its shapes in Go.
+- **One description in 3D a kind, drawn as its level says** (the user's word, 2026-11-18): a kind
+  with a body (`solid.Body` or a `solid.Model` read from a glTF file, `Atlas.AddBody`, `AddModel`)
+  stands whole in relief as far as the bodies reach, the close scale, L2 or L3, a setting and a
+  lever of the cameras' frame budget (a matter of the GPU's power); beyond, down to L3, as a card of
+  the body seen from the side the camera looks at it from, one of eight, or from above where the
+  camera looks down steeply, lit by the frame's light; far off in the sheets as ever. The mechanism
+  is the world's, a game arranges the parts: trees first, what stands (lanterns, piers, a wagon) and
+  people after them. **What is drawn is worked out on the GPU** (2026-11-08, again 2026-11-18): a
+  body's cards and sprites are photographs taken by the shader that draws it, never a second copy of
+  its shapes in Go.
 - **Never make a unit see the others ahead**: it senses nothing of them and learns of them by
   striking (navigation); its order may be told by the group's plan (a field, a column's place
   and pace). Lanes were tried and dropped.
@@ -429,9 +429,9 @@ Decisions the user has made; they are not up for revisiting in passing.
   module of its own, holds no plugin's WGSL and names no plugin's notion (an entity, a kind, a
   level, a body). A plugin's WGSL is its own, kept by the plugin that knows what it draws:
   handed to `render` as a shader of its own (`NewMeshShaderWith`) or registered there where
-  other plugins' shaders call it (`RegisterMaterials`: the air's wind, the world's bodies),
-  never passed from plugin to plugin. A general plugin speaks no specific one's language
-  either: the world's bodies name no tree.
+  other plugins' shaders call it (`RegisterMaterials`: the air's wind, the world's cards and
+  `solid`'s shapes, which the world registers), never passed from plugin to plugin. A general
+  plugin speaks no specific one's language either: the world's bodies name no tree.
 - **What covers a unit gives way to it in the tactical view alone** (the user's word,
   2026-11-18): what a look declares to give way (`world.Slot.GivesWay`: a tree) is left out
   round what a game uncovers (`Slot.Uncovered`: its units), worked out on the GPU by `render`;
@@ -478,17 +478,18 @@ Decisions the user has made; they are not up for revisiting in passing.
 
 ## The map
 
-Dependency direction is one-way: `render` ← `plugin` ← `game` ← `internal/engine` ← `gram`.
-`render` draws with no knowledge of Stages, Scenes or plugins, its machinery in `render/internal`
-over the device (`render/internal/gpu`); `plugin` is the extension contract
+Dependency direction is one-way: `render` ← `plugin` ← `game` ← `internal/engine` ← `gram`. `render`
+draws with no knowledge of Stages, Scenes or plugins, its machinery in `render/internal` over the
+device (`render/internal/gpu`); `plugin` is the extension contract
 (`Plugin`/`Installer`/`Serializable`/`PostLoader`/`Populator`/`CommandHandler`/
 `KindTemplater`/`Tunable`/`Keep`/`Made`, `plugin/section`); `game` is what a Stage implements and
 receives; `internal/engine` the `Engine`. Built-in plugins (`plugins/*`) import `plugin`/`render`
 directly, as a third-party plugin would. gram's core beside them — `ceremony`, `entity` (with
-`entity/kind`), `clock`, `control`, `camera` — imports no plugin; the world makes and runs their
-systems. A plugin's root holds its entries, its public subpackages the vocabulary and contracts,
-`internal` the machinery (`gram-plugin`). **Layering: the world knows its entities and nothing
-else; the ground is the board's, the sky the atmosphere's, `render` generic.**
+`entity/kind`), `clock`, `control`, `camera`, `lod`, `solid` (a shape in 3D described once: a `Body`
+of parts, a `Model` read from a glTF file; data alone, no GPU) — imports no plugin; the world makes
+and runs their systems. A plugin's root holds its entries, its public subpackages the vocabulary and
+contracts, `internal` the machinery (`gram-plugin`). **Layering: the world knows its entities and
+nothing else; the ground is the board's, the sky the atmosphere's, `render` generic.**
 
 Built-in plugins (`gram-plugins`): `world` (the foundation: space, entities, the registers, the
 clock), `motion` (steering, movement and the leavers past an open edge, made first and run right

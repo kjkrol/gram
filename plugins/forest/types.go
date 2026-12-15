@@ -16,6 +16,7 @@ import (
 	"github.com/kjkrol/gram/plugins/light"
 	"github.com/kjkrol/gram/plugins/world"
 	"github.com/kjkrol/gram/render"
+	"github.com/kjkrol/gram/solid"
 )
 
 // Spec is what a kind of tree is: how tall it stands and how wide its crown, in world units, how
@@ -42,13 +43,13 @@ type Spec struct {
 	Body bool
 	// Sway is how much it bends in the wind, 0 not at all to 1 as far as the wind blows it.
 	Sway float32
-	// Parts are its body, each in the paint Leaves or Wood, world.MaxParts at most: whole in
+	// Parts are its body, each in the paint Leaves or Wood, solid.MaxParts at most: whole in
 	// relief near the camera, a card of it beyond, its Side photographed of it and its Top where
 	// that is nil (world.Atlas.AddBody); none, the billboards of its Side and its Top.
-	Parts []world.Part
-	// Model is its body read from a file (world.ReadModel) in place of Parts, stood as Parts
+	Parts []solid.Part
+	// Model is its body read from a file (solid.Read) in place of Parts, stood as Parts
 	// are; its Height and its Crown are the model's own where they are zero.
-	Model world.Model
+	Model solid.Model
 	// Roles are the game's roles it plays besides TreeRole.
 	Roles []string
 }

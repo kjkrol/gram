@@ -14,6 +14,7 @@ import (
 	"github.com/kjkrol/gram/plugins/topography/internal/relief"
 	"github.com/kjkrol/gram/plugins/world"
 	"github.com/kjkrol/gram/render"
+	"github.com/kjkrol/gram/solid"
 )
 
 var sight = []render.Uniform{
@@ -39,7 +40,7 @@ var wholes = render.NewMeshShaderWith("bodies",
 
 var models = render.NewMeshShaderWith("models",
 	render.Files(shaders, "shaders/sight.wgsl", "shaders/model.wgsl"), sight).
-	Vertexed(world.ModelWords).Instanced(4)
+	Vertexed(solid.VertexWords).Instanced(4)
 
 var uncovereds = render.NewMeshShaderWith("billboards uncovered",
 	render.Files(shaders, "shaders/sight.wgsl", "shaders/uncovered.wgsl"), sight).Instanced(1)
@@ -411,7 +412,7 @@ func (s *sprites) draw(t render.Target, cam camera.Camera, u render.Uniforms) {
 	if cutting && len(s.bodies) > 0 {
 		s.nearestFirst(vec.Unit(f.Dir))
 		s.opts.Images[0], s.opts.Instances = s.table, s.bodies
-		s.opts.Vertices = 6 * world.MaxParts
+		s.opts.Vertices = 6 * solid.MaxParts
 		t.Screen.DrawMesh(nil, wholes, &s.opts)
 		s.opts.Vertices = 6
 	}

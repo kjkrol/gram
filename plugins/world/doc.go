@@ -105,16 +105,10 @@
 // half its alpha and writing the depth, so what stands under it is hidden and the cutouts need no
 // order. Each is marked by the [Lighting], the light plugin's ([Write.SetLighting]), and lit as the
 // frame says (render.Frame.Lit) by the lights the picture is given ([Write.SetLights],
-// [Read.Lights]), in white light without them. A kind may be a [Body] in place of a drawn sprite
-// ([Atlas.AddBody]): parts, spheroids, cones and boxes, in paints, one that shines no darker than
-// itself whatever the light, the body as tall as its kind says or, Stretched, as its entity. Or
-// it is a [Model] ([Atlas.AddModel]): the triangles of a glTF 2.0 file kept whole in one .glb, as
-// Blender exports it ([ReadModel], [MustModel]: its front the way it heads, its origin the middle
-// of its foot, a metre a world unit till it is [Model.Scaled]; [Model.Footed] stands one whose
-// origin lies elsewhere), in its materials' colours, its vertices' own and its images, cut out
-// where an image's alpha says, what a material emits shining; a file's skins, animations and
-// lights are left unread, and a triangle is seen from either side. A model is stood, photographed
-// and drawn as a body is. A view
+// [Read.Lights]), in white light without them. A kind may be a solid (package solid) in place
+// of a drawn sprite: a solid.Body ([Atlas.AddBody]), parts in paints, as tall as its kind says
+// or, Stretched, as its entity; or a solid.Model ([Atlas.AddModel]), the triangles of a glTF
+// file, seen from either side. A model is stood, photographed and drawn as a body is. A view
 // in relief with a [BodyLook] stands it whole out to the level the bodies reach and as a card of it
 // beyond, down to L3, the side of it the camera sees or, looking down steeply, its top
 // ([Bodied.Card]), lit by the frame's light as the body whole is; a view from above draws it

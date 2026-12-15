@@ -7,6 +7,7 @@ import (
 	"github.com/kjkrol/gram/plugins/board"
 	"github.com/kjkrol/gram/plugins/board/cell"
 	"github.com/kjkrol/gram/plugins/world"
+	"github.com/kjkrol/gram/solid"
 )
 
 const (
@@ -33,23 +34,23 @@ func (tower) Define(b *board.Plugin) {
 
 // a shaft of stone under a cornice with a merlon on each corner, a storey over it
 func (tower) Look(a *world.Atlas, w *world.Plugin) {
-	parts := []world.Part{
-		{Shape: world.Box, To: [3]float32{0, 0, 50}, Wide: 22, Tip: 22},
-		{Shape: world.Box, From: [3]float32{0, 0, 50}, To: [3]float32{0, 0, 54}, Wide: 27,
+	parts := []solid.Part{
+		{Shape: solid.Box, To: [3]float32{0, 0, 50}, Wide: 22, Tip: 22},
+		{Shape: solid.Box, From: [3]float32{0, 0, 50}, To: [3]float32{0, 0, 54}, Wide: 27,
 			Tip: 27},
-		{Shape: world.Box, From: [3]float32{0, 0, 54}, To: [3]float32{0, 0, 64}, Wide: 15,
+		{Shape: solid.Box, From: [3]float32{0, 0, 54}, To: [3]float32{0, 0, 64}, Wide: 15,
 			Tip: 15, Paint: 1},
 	}
 	for _, corner := range [][2]float32{{-11, -11}, {11, -11}, {-11, 11}, {11, 11}} {
-		parts = append(parts, world.Part{Shape: world.Box,
+		parts = append(parts, solid.Part{Shape: solid.Box,
 			From: [3]float32{corner[0], corner[1], 54}, To: [3]float32{corner[0], corner[1], 58},
 			Wide: 5, Tip: 5})
 	}
-	a.AddBody(kind.Named[standingRow](w.Kinds(), TowerKind), towerPx, world.Body{
+	a.AddBody(kind.Named[standingRow](w.Kinds(), TowerKind), towerPx, solid.Body{
 		Wide:  towerPx,
 		Tall:  towerHeight,
 		Parts: parts,
-		Paints: []world.Paint{
+		Paints: []solid.Paint{
 			{Colour: towerColor, Dots: towerStoneColor},
 			{Colour: towerTopColor},
 		},

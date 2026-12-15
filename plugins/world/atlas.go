@@ -10,6 +10,7 @@ import (
 	"github.com/kjkrol/ceremony/tag"
 	"github.com/kjkrol/gram/lod"
 	"github.com/kjkrol/gram/render"
+	"github.com/kjkrol/gram/solid"
 )
 
 // Atlas is the world's sprite sheet under construction, where every kind's look is declared;
@@ -34,7 +35,7 @@ type Atlas struct {
 	// the kinds with a body, by their own sprite, their bodies by row, the table of them, and
 	// the photographs of them yet to be taken with the depth they are taken against
 	bodied    map[render.SpriteID]*Bodied
-	bodies    []Body
+	bodies    []solid.Body
 	table     *render.Image
 	shots     int
 	shotDepth *render.Depth

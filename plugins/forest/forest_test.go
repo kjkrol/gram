@@ -36,6 +36,7 @@ import (
 	"github.com/kjkrol/gram/plugins/world/outline"
 	"github.com/kjkrol/gram/plugins/world/sector"
 	"github.com/kjkrol/gram/render"
+	"github.com/kjkrol/gram/solid"
 	"github.com/kjkrol/uid"
 )
 
@@ -653,9 +654,9 @@ func (s bodyStood) Body(_ *render.Frame, _ camera.Camera, _ plane.AABB, _ world.
 }
 
 // a trunk under a ball of leaves, within an oak's crown and its height
-var oakParts = []world.Part{
-	{Shape: world.Cone, To: [3]float32{0, 0, 24}, Wide: 3, Tip: 2, Paint: forest.Wood},
-	{Shape: world.Spheroid, From: [3]float32{0, 0, 20}, To: [3]float32{0, 0, 40}, Wide: 20},
+var oakParts = []solid.Part{
+	{Shape: solid.Cone, To: [3]float32{0, 0, 24}, Wide: 3, Tip: 2, Paint: forest.Wood},
+	{Shape: solid.Spheroid, From: [3]float32{0, 0, 20}, To: [3]float32{0, 0, 40}, Wide: 20},
 }
 
 func TestTypes_ATreeWithPartsStandsAsItsBodyInReliefAndAsItsSpriteFromAbove(t *testing.T) {
@@ -714,13 +715,13 @@ func TestTypes_ATreeWithPartsStandsAsItsBodyInReliefAndAsItsSpriteFromAbove(t *t
 	}
 }
 
-func oakModel(t *testing.T) world.Model {
+func oakModel(t *testing.T) solid.Model {
 	t.Helper()
 	data, err := os.ReadFile("testdata/oak.glb")
 	if err != nil {
 		t.Fatal(err)
 	}
-	return world.MustModel(data)
+	return solid.Must(data)
 }
 
 func TestTypes_ATreeWithAModelStandsAsItInReliefAsTallAndWideAsItWasMade(t *testing.T) {
@@ -785,7 +786,7 @@ func TestTypes_ATreeWhosePartsStandPastItsCrownPanicsNamingIt(t *testing.T) {
 		}
 	}()
 	wide := oak
-	wide.Parts = []world.Part{{Shape: world.Spheroid, From: [3]float32{30, 0, 10},
+	wide.Parts = []solid.Part{{Shape: solid.Spheroid, From: [3]float32{30, 0, 10},
 		To: [3]float32{30, 0, 20}, Wide: 10}}
 	newGrove(t, planting(forest.Stand{Mix: []forest.Share{{Tree: "oak"}}}, tree{"oak", wide}),
 		func(*board.Plugin) {})

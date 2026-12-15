@@ -6,6 +6,7 @@ import (
 	"github.com/kjkrol/gram/plugins/bridges/site"
 	"github.com/kjkrol/gram/plugins/world"
 	"github.com/kjkrol/gram/render"
+	"github.com/kjkrol/gram/solid"
 )
 
 const (
@@ -45,17 +46,17 @@ func (bridge) Look(a *world.Atlas, p *bridges.Plugin) {
 
 // pier is of stone on a footing under a cap across the deck, its heights shares of how high it
 // stands from its foot to the deck
-var pier = world.Body{
+var pier = solid.Body{
 	Wide:      4,
 	Tall:      6,
 	Stretched: true,
-	Parts: []world.Part{
-		{Shape: world.Box, To: [3]float32{0, 0, 0.8}, Wide: 3, Tip: 3},
-		{Shape: world.Box, To: [3]float32{0, 0, 6}, Wide: pierWidth, Tip: pierWidth},
-		{Shape: world.Box, From: [3]float32{0, 0, 5.4}, To: [3]float32{0, 0, 6}, Wide: 2.6,
+	Parts: []solid.Part{
+		{Shape: solid.Box, To: [3]float32{0, 0, 0.8}, Wide: 3, Tip: 3},
+		{Shape: solid.Box, To: [3]float32{0, 0, 6}, Wide: pierWidth, Tip: pierWidth},
+		{Shape: solid.Box, From: [3]float32{0, 0, 5.4}, To: [3]float32{0, 0, 6}, Wide: 2.6,
 			Tip: 4},
 	},
-	Paints: []world.Paint{{Colour: pierColor, Dots: pierStoneColor}},
+	Paints: []solid.Paint{{Colour: pierColor, Dots: pierStoneColor}},
 }
 
 // authored running east

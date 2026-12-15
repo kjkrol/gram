@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/kjkrol/gram/plugins/world/internal/gltf"
+	"github.com/kjkrol/gram/solid/internal/gltf"
 )
 
 func read(t *testing.T, name string) *gltf.Mesh {
