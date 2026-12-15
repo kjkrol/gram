@@ -275,6 +275,16 @@ CLAUDE.md's; what a frame costs is `gram-perf-picture`.
   take a mesh's `Buffers` without the world; what is the photographs' (the cards' elevation,
   their leaning, `BodyViews`, `Bodied`) stays the world's, worked out from what `model` tells
   of a shape (`TopAt`, `Part.Reach`, `Mesh.Boxes`).
+- **A model's coarser mesh** (2026-12-15): `model.Mesh.Coarser` folds edges, never drops
+  triangles (the user's word: a simplification is the solid in fewer triangles, nothing with
+  holes), and its bound is world units, a shown pixel where L3 is nearest, never a share of
+  the model's size, which flattened a lantern's post and a figure's legs. What keeps a thin
+  part a solid are the hard refusals, not the quadrics, which weigh a small face little: a
+  vertex no further than the bound from every face it lay on, no face laid back to back on
+  another, a sharp edge and one between paints kept. A part hidden inside another shows
+  through once the outer one is folded (the fountain's water disc under its pool's): the
+  model's to leave out. The coarser mesh is L3's own form (`formAt`): the budget's shift of
+  the bodies' reach never draws it in to L2.
 - How things lie is a plugin's swappable `Look` (`world.Look`, the board's `look.Look`), flat
   from above by default, the topography setting both for relief; renderers keep their data and
   ask it for geometry alone. What a renderer draws is a look of an entity under a state (a

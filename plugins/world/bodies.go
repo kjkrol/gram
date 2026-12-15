@@ -74,6 +74,9 @@ type Bodied struct {
 	// Mesh is the body of a kind added as a model.Mesh, which stands whole as its triangles; nil,
 	// the Parts of its Row.
 	Mesh *Meshed
+	// Coarse is its Mesh in fewer triangles, which it stands whole as at L3 (BodyCoarse); nil
+	// of one too plain to have one.
+	Coarse *Meshed
 	// Paces are its cards in the poses of the clip it goes round in (Slot.Clip), none of a
 	// body that goes round in none.
 	Paces []Paced

@@ -132,13 +132,13 @@ func (l Look) Sprite(f *render.Frame, cam camera.Camera, box plane.AABB, z world
 // Body stands the kind's body in relief: whole, or as its card for the way the camera looks at
 // it, standing or, from steeply above, lying; from above, its sprite.
 func (l Look) Body(f *render.Frame, cam camera.Camera, box plane.AABB, z world.Z,
-	atlas render.AtlasSource, b *world.Bodied, turn float32, pose world.Pose, whole bool,
-	a render.Appearance, lit render.Illumination) {
+	atlas render.AtlasSource, b *world.Bodied, turn float32, pose world.Pose,
+	form world.BodyForm, a render.Appearance, lit render.Illumination) {
 	switch {
 	case !l.gpu.on:
 		l.Sprite(f, cam, box, z, atlas, a, lit)
-	case whole:
-		l.gpu.body(box, z, b, turn, pose.Row, lit, a.Sway)
+	case form != world.BodyCard:
+		l.gpu.body(box, z, b, turn, pose.Row, form == world.BodyCoarse, lit, a.Sway)
 	default:
 		l.gpu.card(box, z, atlas, b, turn, pose.Pace, lit, a.Sway)
 	}

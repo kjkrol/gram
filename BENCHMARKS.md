@@ -1193,6 +1193,33 @@ villagers' two pairs both fall on the tree's side by less than two runs of one t
 (4 FPS over the wood); the tree's demo also runs the rules that have a walker stand and look
 about. The seven other demos drawing bodies show the same pictures as before, pixel by pixel.
 
+**A model's coarser mesh** (2026-12-15, `feat/model-coarse`): at L3 a model stands whole in
+its mesh folded to within a shown pixel of where L3 is nearest (`model.Mesh.Coarser`). What
+it is worth is what there is to fold. A trial first, the wood at 1.6 px a unit, every other
+triangle left out (a picture with holes, for the numbers alone) or made of one point:
+
+| the wood at L3, the bodies whole | FPS |
+|---|---|
+| every triangle | 43, 42 |
+| every other of one point: half the pixels | 48, 47 |
+| every other left out: half the pixels, half the triangles | 56, 55 |
+| the cards | 90, 90 |
+
+So half the triangles at the same pixels are about 3 ms of the 23.5 ms frame, the rest of
+what the bodies cost over their cards their pixels. The demo's own models are sparse already
+(an oak 780 triangles to 750, a pine 292 to 160, the hero 360 to 284): the wood stays at 43,
+44 with the coarser meshes. A model of many faces is where they pay: a fountain of 6 704
+triangles stands in 778, and with thirty-six of them in the picture at 2.2 px a unit, the
+tree and a copy of it folding nothing, alternately:
+
+| thirty-six fountains at L3 | FPS |
+|---|---|
+| in their own meshes | 45, 43 |
+| in their coarser meshes | 56, 52 |
+
+A level goes coarser only under 0.9 of its threshold (`lod.Hysteresis`): with L3 from 2.5 px
+a unit, a camera drawn out to 2.4 still shows L2.
+
 ## What they say
 
 - **A tick is the plugins' RunPlan and nothing else.** The engine adds no work of its own per

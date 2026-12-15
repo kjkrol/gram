@@ -116,7 +116,9 @@
 // shadow show the clip it goes round in, in [ClipPaces] poses ([Paced], [Pose]); a clip under
 // an effect shows where it stands whole alone, and from above and in the sheets it is as made.
 // A view
-// in relief with a [BodyLook] stands it whole out to the level the bodies reach and as a card of it
+// in relief with a [BodyLook] stands it whole out to the level the bodies reach, a model at L3 in
+// its coarser mesh ([BodyForm], [Bodied.Coarse]: folded as it is added to within a shown pixel
+// of where L3 is nearest), and as a card of it
 // beyond, down to L3, the side of it the camera sees or, looking down steeply, its top
 // ([Bodied.Card]), lit by the frame's light as the body whole is; a view from above draws it
 // photographed from above, turned as it stands, its shining paints laid over it as they are, and

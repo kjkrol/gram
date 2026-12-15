@@ -218,9 +218,10 @@ func (s *sprites) card(box plane.AABB, z world.Z, atlas render.AtlasSource, b *w
 	s.bare(box, z.Altitude, tall)
 }
 
-// body adds a kind's body standing whole, turned about its foot by turn
+// body adds a kind's body standing whole, turned about its foot by turn, a model in its
+// coarser mesh where coarse
 func (s *sprites) body(box plane.AABB, z world.Z, b *world.Bodied, turn, pose float32,
-	lit render.Illumination, sway float32) {
+	coarse bool, lit render.Illumination, sway float32) {
 	cx := (box.TopLeft.X + box.BottomRight.X) / 2
 	cy := (box.TopLeft.Y + box.BottomRight.Y) / 2
 	tall := b.Tall
@@ -231,8 +232,11 @@ func (s *sprites) body(box plane.AABB, z world.Z, b *world.Bodied, turn, pose fl
 	into := &s.bodies
 	// a body's row of the bodies' table, or the row of its own poses a mesh is in
 	row := float32(b.Row)
-	if b.Mesh != nil {
-		into, row = s.modelOf(b.Mesh), pose
+	if mesh := b.Mesh; mesh != nil {
+		if coarse && b.Coarse != nil {
+			mesh = b.Coarse
+		}
+		into, row = s.modelOf(mesh), pose
 	} else {
 		s.table = b.Table
 	}
