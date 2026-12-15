@@ -76,3 +76,90 @@ m.node_tree.links.new(tex.outputs["Color"],
                       m.node_tree.nodes["Principled BSDF"].inputs["Base Color"])
 box("crate", (0, 0, 0.5), (1, 1, 1), m)
 export("textured.glb")
+
+
+# the first frame's pose is the file's, whatever a clip leaves the scene in
+def export_moving(name):
+    bpy.context.scene.frame_set(1)
+    bpy.ops.export_scene.gltf(filepath=os.path.join(HERE, name), export_format="GLB",
+                              export_yup=True, export_apply=False,
+                              export_animation_mode="ACTIONS", export_frame_range=False)
+
+
+# an arm two metres tall on two bones, a metre each, its middle ring hanging half on either;
+# Bend turns the upper one a quarter forward in a second, evenly, so its tip ends a metre
+# before the elbow, at Blender's (0, -1, 1)
+def arm(mat):
+    ring = [(-0.1, -0.1), (0.1, -0.1), (0.1, 0.1), (-0.1, 0.1)]
+    points = [(x, y, z) for z in (0, 1, 2) for x, y in ring]
+    faces = [(0, 3, 2, 1), (8, 9, 10, 11)]
+    for level in (0, 4):
+        for k in range(4):
+            n = (k + 1) % 4
+            faces.append((level + k, level + n, level + 4 + n, level + 4 + k))
+    mesh = bpy.data.meshes.new("arm")
+    mesh.from_pydata(points, [], faces)
+    body = bpy.data.objects.new("arm", mesh)
+    bpy.context.collection.objects.link(body)
+    mesh.materials.append(mat)
+    lower, upper = body.vertex_groups.new(name="lower"), body.vertex_groups.new(name="upper")
+    lower.add(range(0, 4), 1.0, "REPLACE")
+    lower.add(range(4, 8), 0.5, "REPLACE")
+    upper.add(range(4, 8), 0.5, "REPLACE")
+    upper.add(range(8, 12), 1.0, "REPLACE")
+    bpy.ops.object.armature_add(location=(0, 0, 0))
+    bones = bpy.context.active_object
+    bpy.ops.object.mode_set(mode="EDIT")
+    made = bones.data.edit_bones
+    made.remove(made[0])
+    parent = None
+    for name, low in (("lower", 0), ("upper", 1)):
+        b = made.new(name)
+        b.head, b.tail = (0, 0, low), (0, 0, low + 1)
+        # the bone's own x the world's, so a turn about it swings forward
+        b.align_roll((0, -1, 0))
+        b.parent = parent
+        parent = b
+    bpy.ops.object.mode_set(mode="OBJECT")
+    body.parent = bones
+    body.modifiers.new("bones", "ARMATURE").object = bones
+    bones.animation_data_create()
+    bones.animation_data.action = bpy.data.actions.new("Bend")
+    upper = bones.pose.bones["upper"]
+    upper.rotation_mode = "XYZ"
+    for frame, turn in ((1, 0), (25, 1.5707963267948966)):
+        upper.rotation_euler = (turn, 0, 0)
+        upper.keyframe_insert("rotation_euler", frame=frame)
+    linear(bones.animation_data.action)
+    return bones
+
+
+def linear(action):
+    for layer in action.layers:
+        for strip in layer.strips:
+            for bag in strip.channelbags:
+                for curve in bag.fcurves:
+                    for k in curve.keyframe_points:
+                        k.interpolation = "LINEAR"
+
+
+clear()
+arm(material("grey", (0.5, 0.5, 0.5, 1)))
+export_moving("arm.glb")
+
+# a red vane two metres long a metre up, with no bones, a green flag hanging on its end and a
+# grey base standing still; Turn turns the vane a quarter about the upright in a second, its
+# end at Blender's (1, 0, 1) going to (0, 1, 1)
+clear()
+box("base", (0, 0, 0.25), (0.5, 0.5, 0.5), material("grey", (0.5, 0.5, 0.5, 1)))
+vane = box("vane", (0, 0, 1), (2, 0.2, 0.2), material("red", (1, 0, 0, 1)))
+bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
+flag = box("flag", (0.9, 0, 0.3), (0.2, 0.2, 0.2), material("green", (0, 1, 0, 1)))
+flag.parent = vane
+vane.animation_data_create()
+vane.animation_data.action = bpy.data.actions.new("Turn")
+for frame, turn in ((1, 0), (25, 1.5707963267948966)):
+    vane.rotation_euler = (0, 0, turn)
+    vane.keyframe_insert("rotation_euler", frame=frame)
+linear(vane.animation_data.action)
+export_moving("vane.glb")

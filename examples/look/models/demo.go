@@ -6,6 +6,10 @@ import (
 	"slices"
 	"time"
 
+	"github.com/kjkrol/ceremony"
+	"github.com/kjkrol/ceremony/act"
+	"github.com/kjkrol/ceremony/cond"
+	"github.com/kjkrol/ceremony/effect"
 	"github.com/kjkrol/goke/v3"
 	"github.com/kjkrol/gram"
 	"github.com/kjkrol/gram/camera"
@@ -45,7 +49,9 @@ const (
 	ScreenWidth  = 1024
 	ScreenHeight = 640
 	MaxEntCount  = 2048
-	StartZoom    = 4
+	// how long the hero's wave lasts, its clip's length
+	waveLasts = 1250 * time.Millisecond
+	StartZoom = 4
 	// an oak's box, the largest, and a sector's side in the space's buckets
 	LargestBox    = 64
 	SectorBuckets = 4
@@ -85,9 +91,11 @@ func main() {
 			"camera, lit by the sun of a day three minutes long, shaded by the ground and " +
 			"the clouds, and is a photograph of itself beyond: its cards once the bodies " +
 			"are drawn in on the settings screen (F10). The hero walks on WSAD turned the " +
-			"way he heads, the villagers walk their rounds, the lanterns' glass shines and " +
-			"lights the path from dusk. = and - or the wheel zoom, the cursor in a corner " +
-			"turns the camera, V rides the hero.",
+			"way he heads, his legs and arms swinging as his file's skeleton says, looks " +
+			"about standing and waves on G; the villagers walk their rounds the same; a " +
+			"mill's sails go round and a gate swings open and shut on E. The lanterns' " +
+			"glass shines and lights the path from dusk. = and - or the wheel zoom, the " +
+			"cursor in a corner turns the camera, V rides the hero.",
 		ScreenWidth: ScreenWidth, ScreenHeight: ScreenHeight, Resizable: true,
 		TargetTPS: TPS,
 	}
@@ -113,6 +121,10 @@ func main() {
 		Plugins(a.makePlugins).
 		Figures(a.defineFigures).
 		Players(a.definePlayer).
+		Effects(a.defineEffects).
+		Rules(a.defineRules).
+		Commands(a.defineCommands).
+		Controls(a.bindKeys).
 		Spawn(a.spawn).
 		Scenes(a.defineScenes).
 		Shows(MainScene, telemetry.SceneName).
@@ -193,9 +205,61 @@ func (a *arena) defineFigures() {
 	a.board.Tiles(grass{}, path{}, stood{})
 	a.board.Surfaces(surface{})
 	a.forest.Figures(wood{})
-	a.board.Figures(hero{}, villager{}, lantern{},
-		prop{WellKind}, prop{CartKind}, prop{CrateKind}, prop{BarrelKind}, prop{BenchKind},
-		prop{SignKind}, prop{RockKind}, prop{BushKind})
+	a.board.Figures(hero{}, villager{}, lantern{}, gate{},
+		prop{kind: MillKind, turns: TurnClip},
+		prop{kind: WellKind},
+		prop{kind: CartKind},
+		prop{kind: CrateKind},
+		prop{kind: BarrelKind},
+		prop{kind: BenchKind},
+		prop{kind: SignKind},
+		prop{kind: RockKind},
+		prop{kind: BushKind})
+}
+
+// what the hero and the villagers share: standing still, and the hero's wave
+func (a *arena) defineEffects() {
+	fx := a.world.Write().Effects()
+	fx.Define(StillEf, effect.Spec{effect.Described("Standing still: looking about.")})
+	fx.Define(WavingEf, effect.Spec{
+		effect.Described("Waving: an arm raised for a moment."),
+		effect.Lasts(waveLasts),
+	})
+}
+
+// standing, a walker looks about; moving, he looks ahead
+func (a *arena) defineRules() {
+	fx := a.world.Write().Effects()
+	a.world.Roles().Define(WalkerRole,
+		act.Branch[motion.Moving]{
+			Name: "stands still",
+			When: cond.Self.If(motion.Still()).
+				And(cond.Self.If(cond.Not(fx.Named(StillEf)))),
+			Then: act.Self.Put(fx.Named(StillEf)),
+		},
+		act.Branch[motion.Moving]{
+			Name: "moves on",
+			When: cond.Self.If(cond.Not(motion.Still())),
+			Then: act.Self.Take(fx.Named(StillEf)),
+		},
+	)
+}
+
+func (a *arena) defineCommands() {
+	a.world.Commands().Define(WaveCmd,
+		ceremony.Put(a.world.Write().Effects().Named(WavingEf)).On(ceremony.Named(HeroName)))
+	a.world.Commands().Define(SwingGateCmd,
+		ceremony.Toggle(a.world.Write().Effects().Named(GateAjarEf)).
+			On(ceremony.Group(GateGroup)))
+}
+
+func (a *arena) bindKeys() error {
+	return a.player.Bind(
+		control.Give(control.KeyPress{Key: control.KeyG}, "Wave",
+			a.world.Commands().Named(WaveCmd)),
+		control.Give(control.KeyPress{Key: control.KeyE}, "Swing the gate: open, or shut",
+			a.world.Commands().Named(SwingGateCmd)),
+	)
 }
 
 func (a *arena) spawn() error {
@@ -207,6 +271,7 @@ func (a *arena) spawn() error {
 	return errors.Join(
 		board.Spawn[woodRow](level, nil),
 		board.Spawn[propRow](level, nil),
+		board.Spawn[gateRow](level, nil),
 		board.Spawn[lanternRow](level, nil),
 		board.Spawn[heroRow](level, board.Sides{
 			PlayerSide: {players.Give{To: a.player.ID}, selection.Allow{}},

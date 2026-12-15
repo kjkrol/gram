@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/kjkrol/aabbworld/geom"
+	"github.com/kjkrol/ceremony"
 	"github.com/kjkrol/ceremony/comp"
 	"github.com/kjkrol/ceremony/cond"
 	"github.com/kjkrol/ceremony/plan"
@@ -56,10 +57,13 @@ func (villager) Define(b *board.Plugin) {
 		return navigation.NewRound(u.Round[:]...)
 	})
 	units.Define(VillagerKind, unit.Mover{Domain: cell.Land}, profile, legs, round,
-		comp.Const(light.Shadow{Cast: light.Silhouette}))
+		comp.Const(light.Shadow{Cast: light.Silhouette}),
+		ceremony.Plays(b.Read(0).World().Roles().Named(WalkerRole)))
 }
 
 func (villager) Look(a *world.Atlas, w *world.Plugin) {
 	a.AddMesh(kind.Named[villagerRow](w.Kinds(), VillagerKind), modelPx, mesh(VillagerKind)).
+		Clip(WalkClip).WhileMoving().
+		ClipUnder(w.Write().Effects().Named(StillEf), LookClip).
 		Uncovered()
 }

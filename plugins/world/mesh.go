@@ -3,23 +3,192 @@ package world
 import (
 	"fmt"
 	"math"
+	"time"
 
+	"github.com/kjkrol/ceremony/effect"
+	cgoke "github.com/kjkrol/ceremony/goke"
 	"github.com/kjkrol/gram/model"
 	"github.com/kjkrol/gram/render"
 )
 
 // Meshed is a model as a Look stands it whole: its Vertices, model.VertexWords words each, the
-// Indices of its triangles and the Image they are painted from.
+// Indices of its triangles and the Image they are painted from; of a mesh that moves, the
+// table of its Poses (model.Buffers.Poses), a draw's second image.
 type Meshed struct {
 	Vertices *render.Vertices
 	Indices  *render.Indices
 	Image    *render.Image
+	Poses    *render.Image
+	clips    []model.Posed
+}
+
+// Pose is how a body that moves stands: the Row of its mesh's poses it is in, between that row
+// and the next by the part past a whole number, and which of its cards shows it (Bodied.Card),
+// one of its Paces counted from 1, 0 its card as it is made.
+type Pose struct {
+	Row  float32
+	Pace int
+}
+
+// ClipPaces is how many poses of the clip a kind goes round in (Slot.Clip) its cards show.
+const ClipPaces = 4
+
+// Paced is a body in one pose of the clip it goes round in: its cards, Views and Ways as a
+// Bodied's, and the sprite of its Own its shadow is cast in.
+type Paced struct {
+	Views [BodyViews]render.SpriteID
+	Ways  [BodyViews]render.SpriteID
+	Own   render.SpriteID
+}
+
+// the ways a clip is played under an effect: round and round, once along the effect's course,
+// or held in its last pose
+const (
+	clipRound = iota
+	clipAlong
+	clipHeld
+)
+
+// playing is how a kind's mesh is posed: the clip it goes round in, always or only while its
+// entity moves, and its clips under effects, the later declared holding first
+type playing struct {
+	round  *model.Posed
+	moving bool
+	under  []clipUnder
+}
+
+type clipUnder struct {
+	effect effect.Effect
+	clip   model.Posed
+	how    int
+	lasts  time.Duration
+}
+
+// lasting is what an entity is under: what is left of each effect on it
+type lasting interface {
+	Left(effect.Effect) (time.Duration, bool)
+}
+
+var _ lasting = (*cgoke.Active)(nil)
+
+// pose is the pose of an entity at the game's time now, moving or not, under the effects
+// under, nil for none
+func (p *playing) pose(now time.Duration, moving bool, under lasting) Pose {
+	if under != nil {
+		for k := len(p.under) - 1; k >= 0; k-- {
+			u := p.under[k]
+			left, on := under.Left(u.effect)
+			if !on {
+				continue
+			}
+			first, steps := float32(u.clip.First), float32(u.clip.Steps)
+			switch u.how {
+			case clipHeld:
+				return Pose{Row: first + steps}
+			case clipAlong:
+				share := 1 - float32(left)/float32(u.lasts)
+				return Pose{Row: first + steps*min(max(share, 0), 1)}
+			}
+			return Pose{Row: first + steps*round(now, u.clip.Lasts)}
+		}
+	}
+	if p.round == nil || p.moving && !moving {
+		return Pose{}
+	}
+	share := round(now, p.round.Lasts)
+	return Pose{
+		Row:  float32(p.round.First) + float32(p.round.Steps)*share,
+		Pace: 1 + int(share*ClipPaces+0.5)%ClipPaces,
+	}
+}
+
+// round is how far round a clip lasting lasts the time now is, 0 to 1
+func round(now, lasts time.Duration) float32 {
+	if lasts <= 0 {
+		return 0
+	}
+	return float32(now%lasts) / float32(lasts)
+}
+
+// clip is the clip of that name of the mesh the slot's kind was added with; it panics for a
+// kind without a mesh or a mesh without the clip.
+func (s Slot) clip(name string) (*Bodied, model.Posed) {
+	b := s.a.bodied[s.id]
+	if b == nil || b.Mesh == nil {
+		panic(fmt.Sprintf("world: sprite %d plays the clip %q with no mesh: AddMesh comes first",
+			s.id, name))
+	}
+	for _, c := range b.Mesh.clips {
+		if c.Name == name {
+			if b.plays == nil {
+				b.plays = &playing{}
+			}
+			return b, c
+		}
+	}
+	names := make([]string, len(b.Mesh.clips))
+	for i, c := range b.Mesh.clips {
+		names[i] = c.Name
+	}
+	panic(fmt.Sprintf("world: sprite %d plays the clip %q, its mesh has %q", s.id, name, names))
+}
+
+// Clip has the kind's mesh go round and round in the clip of that name of its file, by the
+// game's clock: WhileMoving after it, only while its entity moves. Beyond where it stands
+// whole its cards show it in ClipPaces poses of the clip, and its shadow is cast in them.
+func (s Slot) Clip(name string) Slot {
+	b, c := s.clip(name)
+	if b.plays.round != nil {
+		panic(fmt.Sprintf("world: sprite %d goes round in two clips, %q and %q", s.id,
+			b.plays.round.Name, name))
+	}
+	b.plays.round = &c
+	b.Paces = make([]Paced, ClipPaces)
+	for p := range b.Paces {
+		row := float32(c.First) + float32(c.Steps)*float32(p)/ClipPaces
+		s.a.cards(b, s.size, row, &b.Paces[p].Views, &b.Paces[p].Ways)
+		b.Paces[p].Own = s.a.p.Kinds().NewSprite()
+		s.a.atlas.AddShot(b.Paces[p].Own, s.size, s.a.shotIn(b, 0, 0, shotLit, false, row))
+	}
+	return s
+}
+
+// ClipUnder has the kind's mesh go round in the clip of that name while the effect e is on
+// its entity, in place of the clip it goes round in. Under two effects at once the clip of
+// the effect declared later holds.
+func (s Slot) ClipUnder(e effect.Effect, name string) Slot {
+	b, c := s.clip(name)
+	b.plays.under = append(b.plays.under, clipUnder{effect: e, clip: c, how: clipRound})
+	return s
+}
+
+// ClipAlong has the kind's mesh run the clip of that name once along the course of the effect
+// e, which must Last.
+func (s Slot) ClipAlong(e effect.Effect, name string) Slot {
+	b, c := s.clip(name)
+	lasts := s.a.p.write.Effects().Lasts(e)
+	if lasts == effect.Forever {
+		panic(fmt.Sprintf("world: sprite %d runs the clip %q along effect %d, which never "+
+			"runs out", s.id, name, e.Mark()))
+	}
+	b.plays.under = append(b.plays.under,
+		clipUnder{effect: e, clip: c, how: clipAlong, lasts: lasts})
+	return s
+}
+
+// ClipHeld has the kind's mesh stand in the last pose of the clip of that name while the
+// effect e is on its entity: as ClipAlong left it.
+func (s Slot) ClipHeld(e effect.Effect, name string) Slot {
+	b, c := s.clip(name)
+	b.plays.under = append(b.plays.under, clipUnder{effect: e, clip: c, how: clipHeld})
+	return s
 }
 
 var modelShotShader = render.NewMeshShaderWith("world's model shot",
 	render.Files(shaders, "shaders/shot.wgsl", "shaders/model_shot.wgsl"), []render.Uniform{
 		{Name: "ShotBody", Size: 4},
 		{Name: "ShotFrom", Size: 4},
+		{Name: "ShotPose", Size: 4},
 	}).Vertexed(model.VertexWords)
 
 // AddMesh takes m on as of's own, as AddBody takes a model.Body: a view in relief stands it
@@ -37,6 +206,11 @@ func (a *Atlas) AddMesh(of render.Sprited, size int, m model.Mesh) Slot {
 	}
 	img := render.NewImage(mesh.Width, mesh.Height)
 	img.WritePixels(mesh.Pixels)
+	var poses *render.Image
+	if mesh.Rows > 0 {
+		poses = render.NewImage(model.PoseNumbers*mesh.Joints, mesh.Rows)
+		poses.WritePixels(mesh.Poses)
+	}
 	// what tells how the model lies under an eye looking down, as a body's parts tell of it
 	stand := m.Boxes()
 	b := &Bodied{
@@ -51,6 +225,8 @@ func (a *Atlas) AddMesh(of render.Sprited, size int, m model.Mesh) Slot {
 			Vertices: render.NewVertices(mesh.Vertices),
 			Indices:  render.NewIndices(mesh.Indices),
 			Image:    img,
+			Poses:    poses,
+			clips:    mesh.Clips,
 		},
 		steep: steep(stand, bodyElevation),
 	}

@@ -76,12 +76,14 @@ type placed struct {
 	turn    float32
 	whole   bool
 	sway    float32
+	pose    world.Pose
 	tall    float32
 	inLight bool
 }
 
 // lawn is a level board in relief under a sun and a weather, seen by an isometric camera or an
-// eye, its atlas holding the bodies and the models given as kinds
+// eye, its atlas holding the bodies and the models given as kinds, a model that moves going
+// round in its first clip
 type lawn struct {
 	t      *testing.T
 	w      *world.Plugin
@@ -121,7 +123,10 @@ func newLawn[B model.Body | model.Mesh](t *testing.T, sun light.Distant, weather
 		case model.Body:
 			g.atlas.AddBody(kinds[i], 64, b)
 		case model.Mesh:
-			g.atlas.AddMesh(kinds[i], 64, b)
+			slot := g.atlas.AddMesh(kinds[i], 64, b)
+			if clips := b.Clips(); len(clips) > 0 {
+				slot.Clip(clips[0].Name)
+			}
 		}
 	}
 	g.atlas.Close()
@@ -182,7 +187,7 @@ func (s *bodiesStanding) Compose(f *render.Frame, cam camera.Camera) {
 			lit = f.Lit(tr.at.X, tr.at.Y, 0, 0)
 		}
 		look.(world.BodyLook).Body(f, cam, box, world.Z{Height: tall}, s.g.atlas, b, tr.turn,
-			tr.whole, render.Appearance{Sway: tr.sway}, lit)
+			tr.pose, tr.whole, render.Appearance{Sway: tr.sway}, lit)
 	}
 	cut.Cutout(false)
 	f.DrawCutout()
