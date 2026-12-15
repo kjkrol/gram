@@ -263,6 +263,17 @@ func (s *renderer) of(id render.SpriteID) spriteFlag {
 	return 0
 }
 
+// formAt is the form a body stands in at level, the bodies standing whole out to reach
+func formAt(level, reach lod.Level) BodyForm {
+	switch {
+	case level > reach:
+		return BodyCard
+	case level >= lod.L3:
+		return BodyCoarse
+	}
+	return BodyWhole
+}
+
 // paced is the sprite the kind own, drawn as id, casts its shadow in at the pace of its clip
 // counted from 1: its own in that pose, where it is drawn as itself and goes round in one
 func (s *renderer) paced(own, id render.SpriteID, pace int) render.SpriteID {
@@ -465,7 +476,7 @@ func (s *renderer) Compose(f *render.Frame, cam camera.Camera) {
 			}
 			if bodied && fl&flagBodied != 0 {
 				bodies.Body(f, cam, box, z, s.atlas, s.bodyOf[id], TurnOf(e.dir, mid), l.pose,
-					level <= figs.reach, a, lit)
+					formAt(level, figs.reach), a, lit)
 				continue
 			}
 			// from above a body is seen from above, turned as it stands: an Angle runs

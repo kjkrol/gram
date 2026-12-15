@@ -18,13 +18,24 @@
   the bodies' reach its cards show the clip it goes round in in `ClipPaces` (4) poses from
   each of the eight sides, and its shadow is cast in them. A clip plays at the tempo it was
   made at; from above and in the sheets a mesh is as made.
+- **A model's coarser mesh** (`model`, `world`, `topography`): `Mesh.Coarser(share, within)`
+  is the mesh in fewer triangles, its edges folded one into an end at a time where the shape
+  changes least and no vertex leaves its faces by more than `within`: every part stays a
+  solid, its sharp edges, its open ones and those between its paints stay edges, its joints
+  and weights are kept. `Atlas.AddMesh` folds a model to within a shown pixel of where L3 is
+  nearest (`Bodied.Coarse`, none of a model too plain to fold), and a view in relief stands it
+  whole in that mesh at L3 (`world.BodyForm`: `BodyCard`, `BodyWhole`, `BodyCoarse`), in its
+  own nearer; the frame budget never brings the coarser mesh nearer. `Meshed.Triangles`
+  counts a mesh's.
 - **`examples/look/models`** moves: the hero and the villagers walk on a skeleton, look about
   standing and the hero waves (G); a mill's sails go round; a gate swings open and shut (E).
+  A fountain of 6 704 triangles stands in 778 at L3.
 
 **Changed**
 - Breaking: a vertex of `model.Buffers` is nine words (`VertexWords`), the joints it hangs on
   and their weights after its paint; `world.BodyLook.Body` takes the `world.Pose` a body
-  stands in and `Bodied.Card` the pace of its card.
+  stands in and the `world.BodyForm` it stands in, in place of whether it stands whole, and
+  `Bodied.Card` the pace of its card.
 
 ## v0.32.0 — 2026-12-15
 

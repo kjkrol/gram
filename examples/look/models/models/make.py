@@ -199,6 +199,26 @@ def ball(at, radius, mat, squash=(1, 1, 1), detail=2, smooth=True):
     return o
 
 
+# a globe of many faces, smooth, where a ball is a few
+def globe(at, radius, mat, squash=(1, 1, 1), segments=48, rings=24):
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=segments, ring_count=rings, radius=radius,
+                                         location=at)
+    o = done(mat)
+    o.scale = squash
+    bpy.ops.object.shade_smooth()
+    return o
+
+
+# a ring lying level about (0, 0) at the height z, round in its section, smooth
+def ring(z, radius, thick, mat, segments=64, sides=16):
+    bpy.ops.mesh.primitive_torus_add(major_radius=radius, minor_radius=thick,
+                                     major_segments=segments, minor_segments=sides,
+                                     location=(0, 0, z))
+    o = done(mat)
+    bpy.ops.object.shade_smooth()
+    return o
+
+
 # every face of the box o painted from the whole of its image
 def faced(o):
     corners = [(0, 0), (1, 0), (1, 1), (0, 1)]
@@ -459,6 +479,22 @@ def well():
     export("well")
 
 
+# a fountain turned of stone, round in many faces: what a coarser mesh is made of
+def fountain():
+    clear()
+    stone, pale = paint("stone", STONE), paint("coping", (176, 172, 162))
+    water = paint("water", WATER)
+    post(0, 0, 0, 0.5, 1.6, 1.55, stone, sides=64)
+    ring(0.5, 1.5, 0.12, pale)
+    post(0, 0, 0.5, 0.505, 1.4, 1.4, water, sides=64)
+    post(0, 0, 0.5, 1.7, 0.24, 0.16, stone, sides=32)
+    ring(0.62, 0.26, 0.07, pale, segments=32, sides=12)
+    globe((0, 0, 1.78), 0.62, pale, squash=(1, 1, 0.3))
+    post(0, 0, 1.8, 2.2, 0.09, 0.06, stone, sides=24)
+    globe((0, 0, 2.3), 0.17, pale, segments=32, rings=16)
+    export("fountain")
+
+
 def cart():
     clear()
     boards = pictured("planks", planks())
@@ -607,6 +643,6 @@ def pine():
     export("pine")
 
 
-for make in (hero, villager, mill, gate, lantern, well, cart, crate, barrel, bench, sign, rock,
-             bush, oak, pine):
+for make in (hero, villager, mill, gate, lantern, well, fountain, cart, crate, barrel, bench,
+             sign, rock, bush, oak, pine):
     make()

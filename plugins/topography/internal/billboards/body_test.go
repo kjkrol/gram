@@ -75,6 +75,7 @@ type placed struct {
 	kind    int
 	turn    float32
 	whole   bool
+	coarse  bool
 	sway    float32
 	pose    world.Pose
 	tall    float32
@@ -186,8 +187,15 @@ func (s *bodiesStanding) Compose(f *render.Frame, cam camera.Camera) {
 		if tr.inLight {
 			lit = f.Lit(tr.at.X, tr.at.Y, 0, 0)
 		}
+		form := world.BodyCard
+		switch {
+		case tr.coarse:
+			form = world.BodyCoarse
+		case tr.whole:
+			form = world.BodyWhole
+		}
 		look.(world.BodyLook).Body(f, cam, box, world.Z{Height: tall}, s.g.atlas, b, tr.turn,
-			tr.pose, tr.whole, render.Appearance{Sway: tr.sway}, lit)
+			tr.pose, form, render.Appearance{Sway: tr.sway}, lit)
 	}
 	cut.Cutout(false)
 	f.DrawCutout()

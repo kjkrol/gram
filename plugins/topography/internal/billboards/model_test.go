@@ -9,6 +9,7 @@ import (
 	"github.com/kjkrol/gram/model"
 	"github.com/kjkrol/gram/plugins/atmosphere/air"
 	"github.com/kjkrol/gram/plugins/world"
+	"github.com/kjkrol/gram/render"
 )
 
 // modelOf is the model of a file made in Blender (testdata/make.py): a head on a post, 60
@@ -215,5 +216,55 @@ func TestModels_AModelStandsInAPoseOfItsClipWholeAndAsACard(t *testing.T) {
 	if d := card.redRow - whole.redRow; d < -3 || d > 3 {
 		t.Errorf("the card's mark stands about row %.1f, the whole arm's about %.1f; want them "+
 			"as high", card.redRow, whole.redRow)
+	}
+}
+
+func TestModels_AModelStandsInItsCoarserMeshAsItDoesInItsOwn(t *testing.T) {
+	globe := modelOf(t, "globe.glb")
+	g := newLawn(t, leftSun, air.Weather{}, false, globe)
+	whole := g.seen(placed{at: middle, whole: true})
+	// the lawn's world has no ladder to fold it by: a pixel of this camera, by hand
+	folded := globe.Coarser(0, 1)
+	mesh, err := folded.Buffers()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if folded.Triangles()*2 > globe.Triangles() {
+		t.Fatalf("%d of the globe's %d triangles are left; want under a half",
+			folded.Triangles(), globe.Triangles())
+	}
+	b := g.bodies[0]
+	b.Coarse = &world.Meshed{
+		Vertices:  render.NewVertices(mesh.Vertices),
+		Indices:   render.NewIndices(mesh.Indices),
+		Triangles: folded.Triangles(),
+		Image:     b.Mesh.Image,
+		Poses:     b.Mesh.Poses,
+	}
+	coarse := g.seen(placed{at: middle, coarse: true})
+	if whole.greens == 0 || coarse.greens == 0 {
+		t.Fatalf("the globe's greens show in %d pixels whole and %d coarser; want both",
+			whole.greens, coarse.greens)
+	}
+	if lo, hi := whole.greens*93/100, whole.greens; coarse.greens < lo || coarse.greens > hi {
+		t.Errorf("coarser, the greens cover %d pixels, whole %d; want a few fewer",
+			coarse.greens, whole.greens)
+	}
+	if d := coarse.greensAt - whole.greensAt; d < -1 || d > 1 {
+		t.Errorf("coarser, the greens stand about column %.1f, whole about %.1f; want them "+
+			"in one place", coarse.greensAt, whole.greensAt)
+	}
+	if d := coarse.greensRow - whole.greensRow; d < -1 || d > 1 {
+		t.Errorf("coarser, the greens stand about row %.1f, whole about %.1f; want them as "+
+			"high", coarse.greensRow, whole.greensRow)
+	}
+	if d := coarse.green / whole.green; d < 0.95 || d > 1.05 {
+		t.Errorf("coarser, the greens are %.0f green, whole %.0f; want them lit alike",
+			coarse.green, whole.green)
+	}
+	b.Coarse = nil
+	if same := g.seen(placed{at: middle, coarse: true}); same.greens != whole.greens {
+		t.Errorf("a model of no coarser mesh shows %d greens told to stand in it, whole %d",
+			same.greens, whole.greens)
 	}
 }

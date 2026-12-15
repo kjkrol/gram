@@ -161,3 +161,10 @@ arm(material("grey", (0.5, 0.5, 0.5, 1)), material("green", (0, 1, 0, 1)))
 bpy.ops.export_scene.gltf(filepath=os.path.join(HERE, "arm.glb"), export_format="GLB",
                           export_yup=True, export_apply=False,
                           export_animation_mode="ACTIONS", export_frame_range=False)
+
+# a green globe of many faces, a metre about, standing on the level
+clear()
+bpy.ops.mesh.primitive_uv_sphere_add(segments=32, ring_count=16, radius=1, location=(0, 0, 1))
+bpy.context.active_object.data.materials.append(material("green", (0, 1, 0, 1)))
+bpy.ops.object.shade_smooth()
+export("globe.glb")
