@@ -1157,6 +1157,26 @@ road's ground is baked in about 0.3 s and its lines from afar told in 0.3 s for 
 the overview (a road of 3.8 km razed). The demo holds 190 MB at rest and 320 MB with the windows
 that road reaches stood, 520 MB at the most while they are.
 
+## Models in view (2026-12-15, `feat/models`)
+
+`examples/look/models`: thirteen models made in Blender, 26 to 780 triangles each (a crate 36,
+a hero 360, a pine 292, an oak 780), 60 things about a yard and 578 trees in five woods; a
+window of 1024×640 before a virtual compositor, unpaced, the level shift stilled, each view two
+runs of 18 s, alternately; medians of the frames a second, Intel UHD 620.
+
+| | the models whole | as cards (the bodies drawn in two levels) |
+|---|---|---|
+| 4 px a unit (L2), the yard | 79, 79 | 114, 114 |
+| 1.6 px (L3), every wood in view | 53, 53 | 118, 118 |
+
+A model whole is its triangles drawn once an entity, each pixel lit, shaded and tested for what
+gives way; a card is two triangles of its photograph. The woods whole are some 350 000
+triangles a frame and half the frame rate of their cards, which is what the bodies' feature
+yields to the frame budget (`world.BodiesFeature`, two levels) and the settings screen sets.
+The demos drawing bodies (look/light, board/buildings, board/roads, board/streets,
+board/forest-army, navigation/square and hex) show the same pictures as before, pixel by
+pixel, the photograph's shader split in two files.
+
 ## What they say
 
 - **A tick is the plugins' RunPlan and nothing else.** The engine adds no work of its own per

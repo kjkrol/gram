@@ -108,7 +108,7 @@
 // with an eye, riding or free in the perspective, sees no sheet, a photograph from above where what
 // stands hangs as discs in the air from the side: the world draws what stands there as points for
 // it. The world's entities stand on the relief as billboards, upright or lying; a kind with a body
-// (world.Body) stands whole, each part met in the pixel, as far as the world's bodies reach and as
+// (world.Body, or a world.Model, its triangles drawn) stands whole, each part met in the pixel, as far as the world's bodies reach and as
 // a card of it beyond, both in the frame's light and leant with the wind's gusts. What a look has
 // uncovered (world.Slot.Uncovered) shows through what gives way before it (world.Slot.GivesWay), a
 // billboard, a card, a body or what lies, left out in part round it, unless the ground hides it.
