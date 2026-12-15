@@ -172,7 +172,7 @@ Protokół i pułapki pomiaru: `gram-perf`; jak się rysuje: `gram-render`. Licz
   (1,2 ms przy 26 tys. drzew; warstwa nieruchoma nie zmienia się, ale `Z` ustawiany po spawnie i bez
   wersji nie daje bramki).
 
-- **Żywa bryła (`solid.Body`) kosztuje w pikselach kart swoich części, nie w wierzchołkach**
+- **Żywa bryła (`model.Body`) kosztuje w pikselach kart swoich części, nie w wierzchołkach**
   (`BENCHMARKS.md`, „The bodies in view"): ok. 30% klatek wszędzie, gdzie bryły wypełniają obraz,
   niezależnie od zbliżenia (las pokrywa ekran w każdej skali: drzewo większe, ale ich mniej).
   Stąd reguła: bryła żywa sięga tylko do poziomu z ustawienia, które jest dźwignią budżetu

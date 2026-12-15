@@ -394,7 +394,7 @@ Decisions the user has made; they are not up for revisiting in passing.
   deterministic from the same state and seed; what the coarse level does not model, the descent
   does not invent.
 - **One description in 3D a kind, drawn as its level says** (the user's word, 2026-11-18): a kind
-  with a body (`solid.Body` or a `solid.Model` read from a glTF file, `Atlas.AddBody`, `AddModel`)
+  with a body (`model.Body` or a `model.Mesh` read from a glTF file, `Atlas.AddBody`, `AddMesh`)
   stands whole in relief as far as the bodies reach, the close scale, L2 or L3, a setting and a
   lever of the cameras' frame budget (a matter of the GPU's power); beyond, down to L3, as a card of
   the body seen from the side the camera looks at it from, one of eight, or from above where the
@@ -430,7 +430,7 @@ Decisions the user has made; they are not up for revisiting in passing.
   level, a body). A plugin's WGSL is its own, kept by the plugin that knows what it draws:
   handed to `render` as a shader of its own (`NewMeshShaderWith`) or registered there where
   other plugins' shaders call it (`RegisterMaterials`: the air's wind, the world's cards and
-  `solid`'s shapes, which the world registers), never passed from plugin to plugin. A general
+  `model`'s shapes, which the world registers), never passed from plugin to plugin. A general
   plugin speaks no specific one's language either: the world's bodies name no tree.
 - **What covers a unit gives way to it in the tactical view alone** (the user's word,
   2026-11-18): what a look declares to give way (`world.Slot.GivesWay`: a tree) is left out
@@ -485,8 +485,8 @@ device (`render/internal/gpu`); `plugin` is the extension contract
 `KindTemplater`/`Tunable`/`Keep`/`Made`, `plugin/section`); `game` is what a Stage implements and
 receives; `internal/engine` the `Engine`. Built-in plugins (`plugins/*`) import `plugin`/`render`
 directly, as a third-party plugin would. gram's core beside them — `ceremony`, `entity` (with
-`entity/kind`), `clock`, `control`, `camera`, `lod`, `solid` (a shape in 3D described once: a `Body`
-of parts, a `Model` read from a glTF file; data alone, no GPU) — imports no plugin; the world makes
+`entity/kind`), `clock`, `control`, `camera`, `lod`, `model` (a shape in 3D described once: a `Body`
+of parts, a `Mesh` read from a glTF file; data alone, no GPU) — imports no plugin; the world makes
 and runs their systems. A plugin's root holds its entries, its public subpackages the vocabulary and
 contracts, `internal` the machinery (`gram-plugin`). **Layering: the world knows its entities and
 nothing else; the ground is the board's, the sky the atmosphere's, `render` generic.**

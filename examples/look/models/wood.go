@@ -45,8 +45,8 @@ func (wood) Rules(p *forest.Plugin) {
 
 func (wood) Define(p *forest.Plugin) {
 	shape := light.Shadow{Cast: light.Silhouette}
-	p.Types().Define(OakKind, forest.Spec{Model: model(OakKind), Sway: 0.35, Shadow: shape})
-	p.Types().Define(PineKind, forest.Spec{Model: model(PineKind), Sway: 0.3, Shadow: shape})
+	p.Types().Define(OakKind, forest.Spec{Mesh: mesh(OakKind), Sway: 0.35, Shadow: shape})
+	p.Types().Define(PineKind, forest.Spec{Mesh: mesh(PineKind), Sway: 0.3, Shadow: shape})
 	w := p.World()
 	corners := func(r woodRow) (geom.Vec, geom.Vec) {
 		bd := p.Board().Read(0).Board()

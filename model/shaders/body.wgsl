@@ -1,4 +1,4 @@
-// A Body's parts (solid.Body), for whatever draws bodies to register with its shaders. A part
+// A Body's parts (model.Body), for whatever draws bodies to register with its shaders. A part
 // of a body, read off its body's row of a table of bodies (image0, a row a Body.Row), is a card
 // of six vertices across the line of sight on the part's front; in the pixel the line of sight
 // is met with the part itself, a spheroid (a ball squashed or drawn out along its line), a cone

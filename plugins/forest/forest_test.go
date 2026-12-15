@@ -24,6 +24,7 @@ import (
 	"github.com/kjkrol/gram/internal/engine"
 	"github.com/kjkrol/gram/internal/f32"
 	"github.com/kjkrol/gram/lod"
+	"github.com/kjkrol/gram/model"
 	"github.com/kjkrol/gram/plugins/board"
 	"github.com/kjkrol/gram/plugins/board/cell"
 	"github.com/kjkrol/gram/plugins/board/grid"
@@ -36,7 +37,6 @@ import (
 	"github.com/kjkrol/gram/plugins/world/outline"
 	"github.com/kjkrol/gram/plugins/world/sector"
 	"github.com/kjkrol/gram/render"
-	"github.com/kjkrol/gram/solid"
 	"github.com/kjkrol/uid"
 )
 
@@ -654,9 +654,9 @@ func (s bodyStood) Body(_ *render.Frame, _ camera.Camera, _ plane.AABB, _ world.
 }
 
 // a trunk under a ball of leaves, within an oak's crown and its height
-var oakParts = []solid.Part{
-	{Shape: solid.Cone, To: [3]float32{0, 0, 24}, Wide: 3, Tip: 2, Paint: forest.Wood},
-	{Shape: solid.Spheroid, From: [3]float32{0, 0, 20}, To: [3]float32{0, 0, 40}, Wide: 20},
+var oakParts = []model.Part{
+	{Shape: model.Cone, To: [3]float32{0, 0, 24}, Wide: 3, Tip: 2, Paint: forest.Wood},
+	{Shape: model.Spheroid, From: [3]float32{0, 0, 20}, To: [3]float32{0, 0, 40}, Wide: 20},
 }
 
 func TestTypes_ATreeWithPartsStandsAsItsBodyInReliefAndAsItsSpriteFromAbove(t *testing.T) {
@@ -715,18 +715,18 @@ func TestTypes_ATreeWithPartsStandsAsItsBodyInReliefAndAsItsSpriteFromAbove(t *t
 	}
 }
 
-func oakModel(t *testing.T) solid.Model {
+func oakModel(t *testing.T) model.Mesh {
 	t.Helper()
 	data, err := os.ReadFile("testdata/oak.glb")
 	if err != nil {
 		t.Fatal(err)
 	}
-	return solid.Must(data)
+	return model.Must(data)
 }
 
-func TestTypes_ATreeWithAModelStandsAsItInReliefAsTallAndWideAsItWasMade(t *testing.T) {
+func TestTypes_ATreeWithAMeshStandsAsItInReliefAsTallAndWideAsItWasMade(t *testing.T) {
 	modelled := oak
-	modelled.Height, modelled.Crown, modelled.Model = 0, 0, oakModel(t)
+	modelled.Height, modelled.Crown, modelled.Mesh = 0, 0, oakModel(t)
 	g := newGrove(t, planting(forest.Stand{Mix: []forest.Share{{Tree: "oak"}}},
 		tree{"oak", modelled}), func(b *board.Plugin) {
 		b.WithMap(bare{ramp{b.Read(0).Board().Grid.(grid.Lattice)}})
@@ -755,24 +755,24 @@ func TestTypes_ATreeWithAModelStandsAsItInReliefAsTallAndWideAsItWasMade(t *test
 	g.w.Read(0).Picture().DrawWorld(nil, relief)
 	b := look.whole[oaks]
 	if b == nil || b.Mesh == nil || f32.Abs(b.Tall-40) > 0.1 || f32.Abs(b.Wide-20) > 0.1 {
-		t.Fatalf("in relief an oak with a Model stood whole as %+v, want its model's mesh, 20 "+
+		t.Fatalf("in relief an oak with a Mesh stood whole as %+v, want its model's mesh, 20 "+
 			"wide and 40 tall", b)
 	}
 	if look.sprites[oaks] {
-		t.Error("in relief the oak with a Model was drawn as a sprite too, want its body alone")
+		t.Error("in relief the oak with a Mesh was drawn as a sprite too, want its body alone")
 	}
 }
 
-func TestTypes_ATreeWithPartsAndAModelPanicsNamingIt(t *testing.T) {
+func TestTypes_ATreeWithPartsAndAMeshPanicsNamingIt(t *testing.T) {
 	defer func() {
 		msg, _ := recover().(string)
-		if !strings.Contains(msg, `"oak"`) || !strings.Contains(msg, "Model") {
-			t.Errorf("a tree with Parts and a Model was taken with %q, want a panic naming "+
-				"it and its Model", msg)
+		if !strings.Contains(msg, `"oak"`) || !strings.Contains(msg, "Mesh") {
+			t.Errorf("a tree with Parts and a Mesh was taken with %q, want a panic naming "+
+				"it and its Mesh", msg)
 		}
 	}()
 	both := oak
-	both.Parts, both.Model = oakParts, oakModel(t)
+	both.Parts, both.Mesh = oakParts, oakModel(t)
 	newGrove(t, planting(forest.Stand{Mix: []forest.Share{{Tree: "oak"}}}, tree{"oak", both}),
 		func(*board.Plugin) {})
 }
@@ -786,7 +786,7 @@ func TestTypes_ATreeWhosePartsStandPastItsCrownPanicsNamingIt(t *testing.T) {
 		}
 	}()
 	wide := oak
-	wide.Parts = []solid.Part{{Shape: solid.Spheroid, From: [3]float32{30, 0, 10},
+	wide.Parts = []model.Part{{Shape: model.Spheroid, From: [3]float32{30, 0, 10},
 		To: [3]float32{30, 0, 20}, Wide: 10}}
 	newGrove(t, planting(forest.Stand{Mix: []forest.Share{{Tree: "oak"}}}, tree{"oak", wide}),
 		func(*board.Plugin) {})

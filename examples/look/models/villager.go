@@ -31,7 +31,7 @@ type villager struct{}
 var _ board.Figure = villager{}
 
 func (villager) Define(b *board.Plugin) {
-	wide, tall := model(VillagerKind).Size()
+	wide, tall := mesh(VillagerKind).Size()
 	units := board.NewUnits[villagerRow](b, board.Shape{Size: wide, Height: tall},
 		func(u villagerRow) geom.Vec { return b.Read(0).Board().CellCenter(u.Start) })
 	speed := scale.Units(villagerSpeed)
@@ -60,6 +60,6 @@ func (villager) Define(b *board.Plugin) {
 }
 
 func (villager) Look(a *world.Atlas, w *world.Plugin) {
-	a.AddModel(kind.Named[villagerRow](w.Kinds(), VillagerKind), modelPx, model(VillagerKind)).
+	a.AddMesh(kind.Named[villagerRow](w.Kinds(), VillagerKind), modelPx, mesh(VillagerKind)).
 		Uncovered()
 }

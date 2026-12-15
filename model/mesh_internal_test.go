@@ -1,4 +1,4 @@
-package solid
+package model
 
 import (
 	"image"
@@ -8,11 +8,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/kjkrol/gram/solid/internal/gltf"
+	"github.com/kjkrol/gram/model/internal/gltf"
 )
 
 // modelOf is the model of a file of the reader's, made in Blender
-func modelOf(t *testing.T, name string) Model {
+func modelOf(t *testing.T, name string) Mesh {
 	t.Helper()
 	data, err := os.ReadFile("internal/gltf/testdata/" + name)
 	if err != nil {
@@ -25,7 +25,7 @@ func modelOf(t *testing.T, name string) Model {
 	return m
 }
 
-func TestModel_ReadFromBlenderHeadsTheWayItsFrontLooksOnItsFoot(t *testing.T) {
+func TestMesh_ReadFromBlenderHeadsTheWayItsFrontLooksOnItsFoot(t *testing.T) {
 	m := modelOf(t, "post.glb")
 	if wide, tall := m.Size(); math.Abs(float64(tall-2.2)) > 1e-3 || wide < 1.41 || wide > 1.42 {
 		t.Errorf("the post is %v wide and %v tall: 1.414 about its foot, its fruit's corners "+
@@ -55,8 +55,8 @@ func TestModel_ReadFromBlenderHeadsTheWayItsFrontLooksOnItsFoot(t *testing.T) {
 
 // flat is a model of the squares given, lying level a unit over the foot: each from its
 // corner, a unit a side, in the image of its number, painted from uv on
-func flat(images []image.Image, uv [][2]float32, corners ...[2]float32) Model {
-	var m Model
+func flat(images []image.Image, uv [][2]float32, corners ...[2]float32) Mesh {
+	var m Mesh
 	m.mesh.Images = images
 	for i, c := range corners {
 		first := uint32(len(m.mesh.Vertices))
@@ -83,7 +83,7 @@ func plain(c color.NRGBA) image.Image {
 }
 
 // painted is the pixel of the mesh's image each of its triangles is painted from at its middle
-func painted(m Mesh) []color.NRGBA {
+func painted(m Buffers) []color.NRGBA {
 	var out []color.NRGBA
 	for t := 0; t+2 < len(m.Indices); t += 3 {
 		var u, v float32
@@ -100,12 +100,12 @@ func painted(m Mesh) []color.NRGBA {
 	return out
 }
 
-func TestModel_SeveralImagesLieOnOneSheetEachPaintingItsOwnTriangles(t *testing.T) {
+func TestMesh_SeveralImagesLieOnOneSheetEachPaintingItsOwnTriangles(t *testing.T) {
 	red, blue := color.NRGBA{R: 255, A: 255}, color.NRGBA{B: 255, A: 255}
 	// the second square is painted from three squares of its image on: moved in whole
 	m := flat([]image.Image{plain(red), plain(blue)}, [][2]float32{{0.25, 0.25}, {3.25, -1.75}},
 		[2]float32{-1, -0.5}, [2]float32{0, -0.5})
-	mesh, err := m.Mesh()
+	mesh, err := m.Buffers()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,18 +117,18 @@ func TestModel_SeveralImagesLieOnOneSheetEachPaintingItsOwnTriangles(t *testing.
 	across := flat([]image.Image{plain(red), plain(blue)}, [][2]float32{{0.25, 0.25}, {0.8, 0}},
 		[2]float32{-1, -0.5}, [2]float32{0, -0.5})
 	across.mesh.Vertices[5].UV[0] = 2.5
-	if _, err := across.Mesh(); err == nil || !strings.Contains(err.Error(), "several images") {
+	if _, err := across.Buffers(); err == nil || !strings.Contains(err.Error(), "several images") {
 		t.Errorf("a triangle painted across more than its image was taken with %v", err)
 	}
 }
 
-func TestModel_AVertexSaysTheAlphaItsImageIsCutOutUnder(t *testing.T) {
+func TestMesh_AVertexSaysTheAlphaItsImageIsCutOutUnder(t *testing.T) {
 	m := flat([]image.Image{plain(color.NRGBA{G: 255, A: 255})}, [][2]float32{{0.25, 0.25}},
 		[2]float32{-0.5, -0.5})
 	for i := range m.mesh.Vertices {
 		m.mesh.Vertices[i].Cut = 0.5
 	}
-	mesh, err := m.Mesh()
+	mesh, err := m.Buffers()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,7 +141,7 @@ func TestModel_AVertexSaysTheAlphaItsImageIsCutOutUnder(t *testing.T) {
 	}
 }
 
-func TestModel_ToldInBoxesItStandsALevelABoxWithinItsSize(t *testing.T) {
+func TestMesh_ToldInBoxesItStandsALevelABoxWithinItsSize(t *testing.T) {
 	boxes := modelOf(t, "box.glb").Boxes()
 	if len(boxes.Parts) != modelSlabs || boxes.Tall != 1 ||
 		math.Abs(float64(boxes.TopAt()-0.5)) > 1e-3 {
@@ -156,7 +156,7 @@ func TestModel_ToldInBoxesItStandsALevelABoxWithinItsSize(t *testing.T) {
 	}
 }
 
-func TestModel_FarOffIsItsColoursByHowLargeEachIs(t *testing.T) {
+func TestMesh_FarOffIsItsColoursByHowLargeEachIs(t *testing.T) {
 	if c := modelOf(t, "box.glb").Mean(); c != (color.RGBA{R: 255, A: 255}) {
 		t.Errorf("the red box is %v far off", c)
 	}
@@ -168,7 +168,7 @@ func TestModel_FarOffIsItsColoursByHowLargeEachIs(t *testing.T) {
 	}
 }
 
-func TestModel_AWayOutFoldedIntoAWordIsReadBackWithinAThousandth(t *testing.T) {
+func TestMesh_AWayOutFoldedIntoAWordIsReadBackWithinAThousandth(t *testing.T) {
 	back := func(word uint32) [3]float32 {
 		x := float32(word&0xffff)/65535*2 - 1
 		y := float32(word>>16)/65535*2 - 1

@@ -7,19 +7,19 @@ import (
 	"testing"
 
 	"github.com/kjkrol/gram/lod"
+	"github.com/kjkrol/gram/model"
 	"github.com/kjkrol/gram/render"
 	"github.com/kjkrol/gram/render/gputest"
-	"github.com/kjkrol/gram/solid"
 )
 
 // modelOf is the model of a file made in Blender (testdata/make.py)
-func modelOf(t *testing.T, name string) solid.Model {
+func modelOf(t *testing.T, name string) model.Mesh {
 	t.Helper()
 	data, err := os.ReadFile("testdata/" + name)
 	if err != nil {
 		t.Fatal(err)
 	}
-	m, err := solid.Read(data)
+	m, err := model.Read(data)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -28,7 +28,7 @@ func modelOf(t *testing.T, name string) solid.Model {
 
 // modelShot is the world's sheet with m added as a kind's own, size a side, photographed: the
 // pixel (x, y) of a sprite, and the kind's body
-func modelShot(t *testing.T, m solid.Model, size int) (
+func modelShot(t *testing.T, m model.Mesh, size int) (
 	at func(id render.SpriteID, x, y int) color.RGBA, own render.SpriteID, b *Bodied) {
 	t.Helper()
 	gputest.Need(t)
@@ -38,7 +38,7 @@ func modelShot(t *testing.T, m solid.Model, size int) (
 	})
 	a := p.NewAtlas()
 	own = p.Kinds().NewSprite()
-	a.AddModel(own, size, m).Above(lod.L3)
+	a.AddMesh(own, size, m).Above(lod.L3)
 	a.Close()
 	if err := render.Prepare(); err != nil {
 		t.Fatal(err)
@@ -75,7 +75,7 @@ func greenish(c color.RGBA) bool {
 	return c.A == 255 && int(c.G) > int(c.R)+60 && int(c.G) > int(c.B)+60
 }
 
-func TestModel_ItsCardsShowItFromEightSidesAsABodysDo(t *testing.T) {
+func TestMesh_ItsCardsShowItFromEightSidesAsABodysDo(t *testing.T) {
 	const size = 64
 	at, own, b := modelShot(t, modelOf(t, "post.glb"), size)
 	if b.Mesh == nil || !b.Shines {
@@ -112,7 +112,7 @@ func TestModel_ItsCardsShowItFromEightSidesAsABodysDo(t *testing.T) {
 	}
 }
 
-func TestModel_ItsCardsHoldTheWaysOutOfItsFaces(t *testing.T) {
+func TestMesh_ItsCardsHoldTheWaysOutOfItsFaces(t *testing.T) {
 	const size = 64
 	at, _, b := modelShot(t, modelOf(t, "box.glb"), size)
 	// looking along the box's x from the cards' elevation: its side faces the eye, half down
@@ -136,7 +136,7 @@ func TestModel_ItsCardsHoldTheWaysOutOfItsFaces(t *testing.T) {
 	}
 }
 
-func TestModel_ItIsPaintedFromItsImage(t *testing.T) {
+func TestMesh_ItIsPaintedFromItsImage(t *testing.T) {
 	const size = 64
 	at, _, b := modelShot(t, modelOf(t, "textured.glb"), size)
 	seen := map[string]bool{}
@@ -163,7 +163,7 @@ func TestModel_ItIsPaintedFromItsImage(t *testing.T) {
 	}
 }
 
-func TestModel_EachOfItsImagesPaintsItsOwnTriangles(t *testing.T) {
+func TestMesh_EachOfItsImagesPaintsItsOwnTriangles(t *testing.T) {
 	const size = 64
 	// a red square behind the model's origin and a blue one before it
 	at, _, b := modelShot(t, modelOf(t, "two.glb"), size)
@@ -176,7 +176,7 @@ func TestModel_EachOfItsImagesPaintsItsOwnTriangles(t *testing.T) {
 	}
 }
 
-func TestModel_AnImageCutOutLeavesItsClearPixelsOut(t *testing.T) {
+func TestMesh_AnImageCutOutLeavesItsClearPixelsOut(t *testing.T) {
 	const size = 64
 	// a square green on the half to the model's left, which lies south of it, clear on the other
 	at, _, b := modelShot(t, modelOf(t, "cut.glb"), size)
@@ -188,7 +188,7 @@ func TestModel_AnImageCutOutLeavesItsClearPixelsOut(t *testing.T) {
 	}
 }
 
-func TestModel_ItLiesUnderAnEyeLookingDownAsItsLevelsSay(t *testing.T) {
+func TestMesh_ItLiesUnderAnEyeLookingDownAsItsLevelsSay(t *testing.T) {
 	_, _, box := modelShot(t, modelOf(t, "box.glb"), 32)
 	if math.Abs(float64(box.TopAt-0.5)) > 1e-3 || box.Steep() <= 0 {
 		t.Errorf("the box shows from above about %v over its foot and its card lies from the "+

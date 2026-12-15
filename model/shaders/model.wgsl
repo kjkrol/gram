@@ -1,5 +1,5 @@
-// A Model's vertices (solid.Model), for whatever draws models to register with its shaders. A
-// vertex is seven words (Model.Mesh): where it lies in the model's own frame, x ahead, y deep
+// A Mesh's vertices (model.Mesh), for whatever draws meshes to register with its shaders. A
+// vertex is seven words (Mesh.Buffers): where it lies in the model's own frame, x ahead, y deep
 // and z up off the middle of its foot, in world units; the way out of the surface there; where
 // its paint is read on the model's image (image0); and its colour with, in the byte over it,
 // whether it shines, whether it is painted from the image at all, from its nearest pixel or

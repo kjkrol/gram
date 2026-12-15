@@ -28,7 +28,7 @@ type prop struct {
 var _ board.Figure = prop{}
 
 func (p prop) Define(b *board.Plugin) {
-	wide, tall := model(p.kind).Size()
+	wide, tall := mesh(p.kind).Size()
 	props := board.NewEntities(b, board.Shape{Size: wide, Height: tall},
 		func(r propRow) cell.ID { return r.At })
 	props.Define(p.kind,
@@ -42,5 +42,5 @@ func (p prop) Define(b *board.Plugin) {
 }
 
 func (p prop) Look(a *world.Atlas, w *world.Plugin) {
-	a.AddModel(kind.Named[propRow](w.Kinds(), p.kind), modelPx, model(p.kind))
+	a.AddMesh(kind.Named[propRow](w.Kinds(), p.kind), modelPx, mesh(p.kind))
 }

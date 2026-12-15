@@ -105,10 +105,10 @@
 // half its alpha and writing the depth, so what stands under it is hidden and the cutouts need no
 // order. Each is marked by the [Lighting], the light plugin's ([Write.SetLighting]), and lit as the
 // frame says (render.Frame.Lit) by the lights the picture is given ([Write.SetLights],
-// [Read.Lights]), in white light without them. A kind may be a solid (package solid) in place
-// of a drawn sprite: a solid.Body ([Atlas.AddBody]), parts in paints, as tall as its kind says
-// or, Stretched, as its entity; or a solid.Model ([Atlas.AddModel]), the triangles of a glTF
-// file, seen from either side. A model is stood, photographed and drawn as a body is. A view
+// [Read.Lights]), in white light without them. A kind may be a model (package model) in place
+// of a drawn sprite: a model.Body ([Atlas.AddBody]), parts in paints, as tall as its kind says
+// or, Stretched, as its entity; or a model.Mesh ([Atlas.AddMesh]), the triangles of a glTF
+// file, seen from either side. A mesh is stood, photographed and drawn as a body is. A view
 // in relief with a [BodyLook] stands it whole out to the level the bodies reach and as a card of it
 // beyond, down to L3, the side of it the camera sees or, looking down steeply, its top
 // ([Bodied.Card]), lit by the frame's light as the body whole is; a view from above draws it

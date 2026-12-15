@@ -1,4 +1,4 @@
-package solid
+package model
 
 import (
 	"cmp"
@@ -82,12 +82,12 @@ const TableWide = rowTexels + partTexels*MaxParts
 func (b Body) Check(of string) {
 	switch {
 	case b.Wide <= 0 || b.Tall <= 0:
-		panic(fmt.Sprintf("solid: the body of %s needs a Wide and a Tall", of))
+		panic(fmt.Sprintf("model: the body of %s needs a Wide and a Tall", of))
 	case len(b.Parts) == 0 || len(b.Parts) > MaxParts:
-		panic(fmt.Sprintf("solid: the body of %s has %d parts, 1 to %d it may", of,
+		panic(fmt.Sprintf("model: the body of %s has %d parts, 1 to %d it may", of,
 			len(b.Parts), MaxParts))
 	case len(b.Paints) == 0 || len(b.Paints) > MaxPaints:
-		panic(fmt.Sprintf("solid: the body of %s has %d paints, 1 to %d it may", of,
+		panic(fmt.Sprintf("model: the body of %s has %d paints, 1 to %d it may", of,
 			len(b.Paints), MaxPaints))
 	}
 	// within a float's last bits: the shares of a height seldom sum to it whole
@@ -95,11 +95,11 @@ func (b Body) Check(of string) {
 	for i, p := range b.Parts {
 		if p.Shape < Spheroid || p.Shape > Box || p.Wide <= 0 || p.Tip < 0 ||
 			p.Shape == Box && p.Tip == 0 {
-			panic(fmt.Sprintf("solid: the body of %s: part %d is no spheroid, cone nor box as "+
+			panic(fmt.Sprintf("model: the body of %s: part %d is no spheroid, cone nor box as "+
 				"wide and thick as anything", of, i))
 		}
 		if p.Paint < 0 || p.Paint >= len(b.Paints) {
-			panic(fmt.Sprintf("solid: the body of %s: part %d is in paint %d of %d", of, i,
+			panic(fmt.Sprintf("model: the body of %s: part %d is in paint %d of %d", of, i,
 				p.Paint, len(b.Paints)))
 		}
 		// across and deep as far as the part reaches, up as far as its ends stand, a box's
@@ -114,7 +114,7 @@ func (b Body) Check(of string) {
 		for _, at := range ends {
 			if float32(max(-lowX, highX, -lowY, highY)) > half || at[2] < b.Tall-high ||
 				at[2] > high {
-				panic(fmt.Sprintf("solid: the body of %s: part %d, from %v to %v, reaches past "+
+				panic(fmt.Sprintf("model: the body of %s: part %d, from %v to %v, reaches past "+
 					"half its width %v either way or its height %v", of, i, p.From, p.To,
 					b.Wide, b.Tall))
 			}

@@ -3,7 +3,7 @@
 // bodies' table (image0), how it is turned about its foot, radians, and how many parts it has;
 // the light it is drawn in and how hazed it is; how much of the light is the sun's, the ground
 // under its foot, the shade it takes (render.Taking) and how much it sways in the wind. Each
-// part is a card met in the pixel (solid's body.wgsl), leant with the wind's gusts as high as
+// part is a card met in the pixel (model's body.wgsl), leant with the wind's gusts as high as
 // it stands, lying as deep as where it is met and never nearer than its card; one giving way
 // (givenWay) is left out where it is met nearer than something uncovered.
 

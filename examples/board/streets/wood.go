@@ -9,9 +9,9 @@ import (
 	"github.com/kjkrol/ceremony/comp"
 	"github.com/kjkrol/gram/entity/kind"
 	"github.com/kjkrol/gram/lod"
+	"github.com/kjkrol/gram/model"
 	"github.com/kjkrol/gram/plugins/forest"
 	"github.com/kjkrol/gram/plugins/world"
-	"github.com/kjkrol/gram/solid"
 )
 
 // wood stands over a field of the meadow behind the houses: each sector of it come down to L3
@@ -69,14 +69,14 @@ func (wood) Look(a *world.Atlas, p *forest.Plugin) {
 // for a crown so wide
 type body struct {
 	crown float32
-	parts []solid.Part
+	parts []model.Part
 }
 
 // clump adds a clump of leaves r round at (x, y) off the trunk and z up
 func (b *body) clump(x, y, z, r float32) {
 	c := b.crown
-	b.parts = append(b.parts, solid.Part{
-		Shape: solid.Spheroid,
+	b.parts = append(b.parts, model.Part{
+		Shape: model.Spheroid,
 		From:  [3]float32{x * c, y * c, (z - r) * c},
 		To:    [3]float32{x * c, y * c, (z + r) * c},
 		Wide:  2 * r * c,
@@ -87,8 +87,8 @@ func (b *body) clump(x, y, z, r float32) {
 // limb adds a limb of wood from one point to another, wide at its foot and tip at its end
 func (b *body) limb(from, to [3]float32, wide, tip float32) {
 	c := b.crown
-	b.parts = append(b.parts, solid.Part{
-		Shape: solid.Cone,
+	b.parts = append(b.parts, model.Part{
+		Shape: model.Cone,
 		From:  [3]float32{from[0] * c, from[1] * c, from[2] * c},
 		To:    [3]float32{to[0] * c, to[1] * c, to[2] * c},
 		Wide:  wide * c,
@@ -100,8 +100,8 @@ func (b *body) limb(from, to [3]float32, wide, tip float32) {
 // tier adds a tier of boughs, a cone half wide to either side at base, its tip up at tip
 func (b *body) tier(base, tip, half float32) {
 	c := b.crown
-	b.parts = append(b.parts, solid.Part{
-		Shape: solid.Cone,
+	b.parts = append(b.parts, model.Part{
+		Shape: model.Cone,
 		From:  [3]float32{0, 0, base * c},
 		To:    [3]float32{0, 0, tip * c},
 		Wide:  2 * half * c,

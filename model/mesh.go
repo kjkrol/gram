@@ -1,4 +1,4 @@
-package solid
+package model
 
 import (
 	"errors"
@@ -8,19 +8,19 @@ import (
 	"math"
 
 	"github.com/kjkrol/gram/internal/f32"
-	"github.com/kjkrol/gram/solid/internal/gltf"
+	"github.com/kjkrol/gram/model/internal/gltf"
 )
 
-// Model is a shape as a mesh read from a glTF file (Read), in world units off the middle of its
-// foot: X the way it heads, Y deep and Z up.
-type Model struct {
+// Mesh is a shape as the triangles read from a glTF file (Read), in world units off the middle
+// of its foot: X the way it heads, Y deep and Z up.
+type Mesh struct {
 	mesh gltf.Mesh
 }
 
-// Mesh is a Model as a GPU keeps it: its Vertices, VertexWords words each as its WGSL reads
+// Buffers is a Mesh as a GPU keeps it: its Vertices, VertexWords words each as its WGSL reads
 // them (WGSL), its triangles' Indices into them and the Pixels of the image they are painted
 // from, Width by Height of four bytes, the alpha apart from the colours.
-type Mesh struct {
+type Buffers struct {
 	Vertices []uint32
 	Indices  []uint32
 	Pixels   []byte
@@ -28,11 +28,11 @@ type Mesh struct {
 	Height   int
 }
 
-// VertexWords is how many 32-bit words a vertex of a Mesh is.
+// VertexWords is how many 32-bit words a vertex of a Buffers is.
 const VertexWords = 7
 
-// modelImage is the most pixels a side an image a model is painted from keeps; modelSlabs the
-// levels a model is told in to say how it lies under an eye looking down
+// modelImage is the most pixels a side an image a mesh is painted from keeps; modelSlabs the
+// levels a mesh is told in to say how it lies under an eye looking down
 const (
 	modelImage = 1024
 	modelSlabs = 8
@@ -48,13 +48,13 @@ const (
 	modelCuts     = 31
 )
 
-// Read is the model of a glTF 2.0 file kept whole in one .glb, as Blender exports it: a metre
+// Read is the mesh of a glTF 2.0 file kept whole in one .glb, as Blender exports it: a metre
 // of the file a world unit, its front, which looks out of Blender's front view, the way the
 // model heads, its up up, and its origin the middle of its foot.
-func Read(glb []byte) (Model, error) {
+func Read(glb []byte) (Mesh, error) {
 	mesh, err := gltf.Read(glb)
 	if err != nil {
-		return Model{}, err
+		return Mesh{}, err
 	}
 	// the file's y is up and its z its front; the world's y runs south, so its frame is the
 	// other hand's
@@ -62,11 +62,11 @@ func Read(glb []byte) (Model, error) {
 	for i, v := range mesh.Vertices {
 		mesh.Vertices[i].At, mesh.Vertices[i].Out = turned(v.At), turned(v.Out)
 	}
-	return Model{mesh: *mesh}, nil
+	return Mesh{mesh: *mesh}, nil
 }
 
 // Must is Read for a file a game ships: it panics where the file is not read.
-func Must(glb []byte) Model {
+func Must(glb []byte) Mesh {
 	m, err := Read(glb)
 	if err != nil {
 		panic(err)
@@ -74,25 +74,25 @@ func Must(glb []byte) Model {
 	return m
 }
 
-// Scaled is the model by times as large: a game's world units a metre.
-func (m Model) Scaled(by float32) Model {
+// Scaled is the mesh by times as large: a game's world units a metre.
+func (m Mesh) Scaled(by float32) Mesh {
 	return m.moved(func(at [3]float32) [3]float32 {
 		return [3]float32{at[0] * by, at[1] * by, at[2] * by}
 	})
 }
 
-// Footed is the model stood on the middle of its foot: its lowest point on the level, the
-// middle of what it covers at its origin. For a model whose maker put its origin elsewhere.
-func (m Model) Footed() Model {
+// Footed is the mesh stood on the middle of its foot: its lowest point on the level, the
+// middle of what it covers at its origin. For a mesh whose maker put its origin elsewhere.
+func (m Mesh) Footed() Mesh {
 	low, high := m.bounds()
 	return m.moved(func(at [3]float32) [3]float32 {
 		return [3]float32{at[0] - (low[0]+high[0])/2, at[1] - (low[1]+high[1])/2, at[2] - low[2]}
 	})
 }
 
-// Size is how wide a box about the model's foot holds it turned any way, and how tall it
+// Size is how wide a box about the mesh's foot holds it turned any way, and how tall it
 // stands over its foot.
-func (m Model) Size() (wide, tall float32) {
+func (m Mesh) Size() (wide, tall float32) {
 	for _, v := range m.mesh.Vertices {
 		wide = max(wide, 2*f32.Hypot(v.At[0], v.At[1]))
 		tall = max(tall, v.At[2])
@@ -100,11 +100,11 @@ func (m Model) Size() (wide, tall float32) {
 	return wide, tall
 }
 
-// Triangles is how many triangles the model is drawn in, whole.
-func (m Model) Triangles() int { return len(m.mesh.Indices) / 3 }
+// Triangles is how many triangles the mesh is drawn in, whole.
+func (m Mesh) Triangles() int { return len(m.mesh.Indices) / 3 }
 
-// Shines says something of the model shines: a material of its file emits light.
-func (m Model) Shines() bool {
+// Shines says something of the mesh shines: a material of its file emits light.
+func (m Mesh) Shines() bool {
 	for _, i := range m.mesh.Indices {
 		if m.mesh.Vertices[i].Emits {
 			return true
@@ -113,8 +113,8 @@ func (m Model) Shines() bool {
 	return false
 }
 
-func (m Model) moved(to func([3]float32) [3]float32) Model {
-	out := Model{mesh: gltf.Mesh{
+func (m Mesh) moved(to func([3]float32) [3]float32) Mesh {
+	out := Mesh{mesh: gltf.Mesh{
 		Vertices: make([]gltf.Vertex, len(m.mesh.Vertices)),
 		Indices:  m.mesh.Indices,
 		Images:   m.mesh.Images,
@@ -126,7 +126,7 @@ func (m Model) moved(to func([3]float32) [3]float32) Model {
 	return out
 }
 
-func (m Model) bounds() (low, high [3]float32) {
+func (m Mesh) bounds() (low, high [3]float32) {
 	low = [3]float32{math.MaxFloat32, math.MaxFloat32, math.MaxFloat32}
 	high = [3]float32{-math.MaxFloat32, -math.MaxFloat32, -math.MaxFloat32}
 	for _, v := range m.mesh.Vertices {
@@ -137,9 +137,9 @@ func (m Model) bounds() (low, high [3]float32) {
 	return low, high
 }
 
-// Boxes is the model told coarsely: a Body of boxes in no paint standing where it does, a box a
-// level of it. What asks how a body lies asks it of a model so.
-func (m Model) Boxes() Body {
+// Boxes is the mesh told coarsely: a Body of boxes in no paint standing where it does, a box a
+// level of it. What asks how a body lies asks it of a mesh so.
+func (m Mesh) Boxes() Body {
 	wide, tall := m.Size()
 	type slab struct {
 		low, high [2]float32
@@ -188,9 +188,9 @@ func (m Model) Boxes() Body {
 	return out
 }
 
-// Mean is the colour the model is far off: its triangles' colours, each by how large it is and
+// Mean is the colour the mesh is far off: its triangles' colours, each by how large it is and
 // by what its image holds.
-func (m Model) Mean() color.RGBA {
+func (m Mesh) Mean() color.RGBA {
 	tints := make([][3]float64, len(m.mesh.Images))
 	for i, img := range m.mesh.Images {
 		pix := straight(img, modelImage)
@@ -287,10 +287,10 @@ func straight(img image.Image, most int) *image.NRGBA {
 // model's sheet, so none is blended into its neighbour
 const modelPad = 2
 
-// sheet is the one image the model is painted from, its alpha apart from its colours, w by h,
+// sheet is the one image the mesh is painted from, its alpha apart from its colours, w by h,
 // and where each of its images lies on it, in shares of it: origin and size. One image is the
 // sheet whole; several lie side by side in rows.
-func (m Model) sheet() (pix []byte, w, h int, at [][4]float32) {
+func (m Mesh) sheet() (pix []byte, w, h int, at [][4]float32) {
 	switch len(m.mesh.Images) {
 	case 0:
 		return []byte{255, 255, 255, 255}, 1, 1, nil
@@ -335,22 +335,22 @@ func (m Model) sheet() (pix []byte, w, h int, at [][4]float32) {
 	return sheet.Pix, w, h, at
 }
 
-// Mesh is the model as a GPU keeps it; an error where a triangle of a model of several images
-// is painted across more than its image whole, or nothing of it shows.
-func (m Model) Mesh() (Mesh, error) {
+// Buffers is the mesh as a GPU keeps it; an error where a triangle of a mesh of several
+// images is painted across more than its image whole, or nothing of it shows.
+func (m Mesh) Buffers() (Buffers, error) {
 	pix, w, h, at := m.sheet()
 	words, indices, err := m.words(at)
 	if err != nil {
-		return Mesh{}, err
+		return Buffers{}, err
 	}
-	return Mesh{Vertices: words, Indices: indices, Pixels: pix, Width: w, Height: h}, nil
+	return Buffers{Vertices: words, Indices: indices, Pixels: pix, Width: w, Height: h}, nil
 }
 
-// words are the model's vertices as its shaders read them and its triangles' indices into
+// words are the mesh's vertices as its shaders read them and its triangles' indices into
 // them, its images lying on its sheet as at says. On a sheet of several images a triangle is
 // read within its image's own square: one painted from past it is moved in whole, and a
 // vertex two triangles read a square apart is told twice.
-func (m Model) words(at [][4]float32) ([]uint32, []uint32, error) {
+func (m Mesh) words(at [][4]float32) ([]uint32, []uint32, error) {
 	type told struct {
 		vertex uint32
 		shift  [2]float32

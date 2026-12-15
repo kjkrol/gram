@@ -1,4 +1,4 @@
-package solid
+package model
 
 import (
 	"image/color"

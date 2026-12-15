@@ -25,7 +25,7 @@ type hero struct{}
 var _ board.Figure = hero{}
 
 func (hero) Define(b *board.Plugin) {
-	wide, tall := model(HeroKind).Size()
+	wide, tall := mesh(HeroKind).Size()
 	units := board.NewUnits[heroRow](b, board.Shape{Size: wide, Height: tall},
 		func(u heroRow) geom.Vec { return b.Read(0).Board().CellCenter(u.Start) })
 	speed := scale.Units(heroSpeed)
@@ -40,5 +40,5 @@ func (hero) Define(b *board.Plugin) {
 }
 
 func (hero) Look(a *world.Atlas, w *world.Plugin) {
-	a.AddModel(kind.Named[heroRow](w.Kinds(), HeroKind), modelPx, model(HeroKind)).Uncovered()
+	a.AddMesh(kind.Named[heroRow](w.Kinds(), HeroKind), modelPx, mesh(HeroKind)).Uncovered()
 }

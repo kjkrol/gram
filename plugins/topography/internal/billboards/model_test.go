@@ -6,19 +6,19 @@ import (
 	"testing"
 
 	"github.com/kjkrol/aabbworld/geom"
+	"github.com/kjkrol/gram/model"
 	"github.com/kjkrol/gram/plugins/atmosphere/air"
-	"github.com/kjkrol/gram/solid"
 )
 
 // modelOf is the model of a file made in Blender (testdata/make.py): a head on a post, 60
 // tall, as the tests' bodies are
-func modelOf(t *testing.T, name string) solid.Model {
+func modelOf(t *testing.T, name string) model.Mesh {
 	t.Helper()
 	data, err := os.ReadFile("testdata/" + name)
 	if err != nil {
 		t.Fatal(err)
 	}
-	m, err := solid.Read(data)
+	m, err := model.Read(data)
 	if err != nil {
 		t.Fatal(err)
 	}

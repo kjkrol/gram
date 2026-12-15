@@ -28,7 +28,7 @@ type lantern struct{}
 var _ board.Figure = lantern{}
 
 func (lantern) Define(b *board.Plugin) {
-	wide, tall := model(LanternKind).Size()
+	wide, tall := mesh(LanternKind).Size()
 	lanterns := board.NewEntities(b, board.Shape{Size: wide, Height: tall},
 		func(r lanternRow) cell.ID { return r.At })
 	lanterns.Define(LanternKind,
@@ -43,5 +43,5 @@ func (lantern) Define(b *board.Plugin) {
 }
 
 func (lantern) Look(a *world.Atlas, w *world.Plugin) {
-	a.AddModel(kind.Named[lanternRow](w.Kinds(), LanternKind), modelPx, model(LanternKind))
+	a.AddMesh(kind.Named[lanternRow](w.Kinds(), LanternKind), modelPx, mesh(LanternKind))
 }
