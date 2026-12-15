@@ -16,7 +16,9 @@
 // as planted, or, where they lie nowhere, the plugin draws it far off. A look left out is drawn of
 // its [Colours]. A Spec with Parts is a tree with a body (world.Body), its parts in the paints
 // [Leaves] and [Wood]: it stands whole in relief as far as the world's bodies reach and as a card
-// of itself beyond, its Side and its Top photographed of it.
+// of itself beyond, its Side and its Top photographed of it. A Spec with a Model
+// (world.ReadModel) is a tree with that body in place of Parts, as tall and as wide as the model
+// was made where its Height and its Crown are left zero.
 // Its looks are whole, drawn in render's cutout pass (world.Slot.Cutout), and give way
 // (world.Slot.GivesWay): what a game's look has uncovered (world.Slot.Uncovered) shows through
 // the tree before it or over it, which is left out in part round it, before the cameras the

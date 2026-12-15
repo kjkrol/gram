@@ -37,6 +37,10 @@ var lyings = render.NewMeshShaderWith("lying",
 var wholes = render.NewMeshShaderWith("bodies",
 	render.Files(shaders, "shaders/sight.wgsl", "shaders/body.wgsl"), sight).Instanced(4)
 
+var models = render.NewMeshShaderWith("models",
+	render.Files(shaders, "shaders/sight.wgsl", "shaders/model.wgsl"), sight).
+	Vertexed(world.ModelWords).Instanced(4)
+
 var uncovereds = render.NewMeshShaderWith("billboards uncovered",
 	render.Files(shaders, "shaders/sight.wgsl", "shaders/uncovered.wgsl"), sight).Instanced(1)
 
@@ -73,8 +77,10 @@ type sprites struct {
 	lain    []spriteBatch
 	// the bodies standing whole, bodyFloats each, their kinds' table, and how deep each lies
 	// along the way the camera looks; ordered, once they are laid from the nearest
-	bodies  []float32
-	table   *render.Image
+	bodies []float32
+	table  *render.Image
+	// the models standing whole, a batch a model: bodyFloats an instance, as a body's
+	models  []modelBatch
 	depths  []float32
 	ordered bool
 	scratch []float32
@@ -94,6 +100,11 @@ type sprites struct {
 	anyGives bool
 	opts     render.DrawMeshOptions
 	own      map[string]any
+}
+
+type modelBatch struct {
+	mesh *world.Meshed
+	inst []float32
 }
 
 type spriteBatch struct {
@@ -116,6 +127,9 @@ func (s *sprites) begin(cam camera.Camera) {
 		s.lain[i].inst = s.lain[i].inst[:0]
 	}
 	s.bodies, s.ordered = s.bodies[:0], false
+	for i := range s.models {
+		s.models[i].inst = s.models[i].inst[:0]
+	}
 	s.uncover, s.gives, s.discs, s.anyGives = false, false, s.discs[:0], false
 	r, rays := cam.(camera.Rays)
 	s.on = rays && inRelief(cam)
@@ -213,11 +227,27 @@ func (s *sprites) body(box plane.AABB, z world.Z, b *world.Bodied, turn float32,
 		tall = z.Height
 	}
 	l := lit.Light
-	s.table = b.Table
-	s.bodies = append(s.bodies, cx, cy, z.Altitude, tall, b.Wide, float32(b.Row), turn,
+	into := &s.bodies
+	if b.Mesh != nil {
+		into = s.modelOf(b.Mesh)
+	} else {
+		s.table = b.Table
+	}
+	*into = append(*into, cx, cy, z.Altitude, tall, b.Wide, float32(b.Row), turn,
 		float32(b.Parts), l[0], l[1], l[2], s.hazeAt(cx, cy, z.Altitude), s.up,
 		s.groundAt(cx, cy), s.taking(lit), sway)
 	s.bare(box, z.Altitude, tall)
+}
+
+// modelOf is the instances of the model mesh standing whole this frame
+func (s *sprites) modelOf(mesh *world.Meshed) *[]float32 {
+	for i := range s.models {
+		if s.models[i].mesh == mesh {
+			return &s.models[i].inst
+		}
+	}
+	s.models = append(s.models, modelBatch{mesh: mesh})
+	return &s.models[len(s.models)-1].inst
 }
 
 // nearestFirst lays the bodies from the nearest along the way the camera looks, counted into
@@ -384,6 +414,16 @@ func (s *sprites) draw(t render.Target, cam camera.Camera, u render.Uniforms) {
 		s.opts.Vertices = 6 * world.MaxParts
 		t.Screen.DrawMesh(nil, wholes, &s.opts)
 		s.opts.Vertices = 6
+	}
+	if cutting {
+		for _, m := range s.models {
+			if len(m.inst) == 0 {
+				continue
+			}
+			s.opts.Images[0], s.opts.Instances, s.opts.Mesh = m.mesh.Image, m.inst, m.mesh.Vertices
+			t.Screen.DrawMesh(m.mesh.Indices, models, &s.opts)
+		}
+		s.opts.Mesh = nil
 	}
 	s.drawAll(t, boards, s.batches, cutting)
 }
