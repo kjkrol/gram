@@ -1177,6 +1177,19 @@ The demos drawing bodies (look/light, board/buildings, board/roads, board/street
 board/forest-army, navigation/square and hex) show the same pictures as before, pixel by
 pixel, the photograph's shader split in two files.
 
+**A mesh that moves** (2026-12-15, `feat/model-animations`): a vertex nine words in place of
+seven, one hanging on joints put by its pose's rows in the vertex stage, a walker 360
+triangles on six joints. `main` and the tree alternately, 35 s a run, the medians past the
+first ten seconds:
+
+| | `main` | the tree |
+|---|---|---|
+| 6 px a unit, a wood in view | 56, 59 | 56, 58 |
+| 3 px a unit, thirty villagers walking round the hero | 59, 58 | 60, 57 |
+
+The difference is under what two runs of one tree differ by. The seven other demos drawing
+bodies show the same pictures as before, pixel by pixel.
+
 ## What they say
 
 - **A tick is the plugins' RunPlan and nothing else.** The engine adds no work of its own per

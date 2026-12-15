@@ -514,11 +514,16 @@ func drawFrame[D frameDrawer](draw D, angle float64, frame int) render.SpriteDra
 	panic(fmt.Sprintf("world: a frame drawn by %T", draw))
 }
 
-// WhileMoving has the sprite's Animated frames go only while its entity moves; standing it is
-// drawn as it faces. Animated comes first.
+// WhileMoving has the sprite's Animated frames, or the clip its mesh goes round in (Clip), go
+// only while its entity moves; standing it is drawn as it faces, or as its mesh is made.
+// Animated or Clip comes first.
 func (s Slot) WhileMoving() Slot {
 	on := append([]render.SpriteID{s.id}, s.a.faced[s.id]...)
 	marked := false
+	if b := s.a.bodied[s.id]; b != nil && b.plays != nil && b.plays.round != nil {
+		b.plays.moving = true
+		marked = true
+	}
 	for _, id := range on {
 		if _, ok := s.a.animated[id]; ok {
 			s.a.moving[id] = true
@@ -526,8 +531,8 @@ func (s Slot) WhileMoving() Slot {
 		}
 	}
 	if !marked {
-		panic(fmt.Sprintf("world: sprite %d moves while animated by nothing: Animated comes first",
-			s.id))
+		panic(fmt.Sprintf("world: sprite %d moves while animated by nothing: Animated or Clip "+
+			"comes first", s.id))
 	}
 	return s
 }

@@ -1,11 +1,15 @@
 package world
 
 import (
+	"fmt"
 	"image/color"
 	"math"
 	"os"
+	"strings"
 	"testing"
+	"time"
 
+	"github.com/kjkrol/ceremony/effect"
 	"github.com/kjkrol/gram/lod"
 	"github.com/kjkrol/gram/model"
 	"github.com/kjkrol/gram/render"
@@ -31,6 +35,13 @@ func modelOf(t *testing.T, name string) model.Mesh {
 func modelShot(t *testing.T, m model.Mesh, size int) (
 	at func(id render.SpriteID, x, y int) color.RGBA, own render.SpriteID, b *Bodied) {
 	t.Helper()
+	return modelShotAs(t, m, size, func(s Slot) {})
+}
+
+// modelShotAs is modelShot of a kind declared further as dress says
+func modelShotAs(t *testing.T, m model.Mesh, size int, dress func(Slot)) (
+	at func(id render.SpriteID, x, y int) color.RGBA, own render.SpriteID, b *Bodied) {
+	t.Helper()
 	gputest.Need(t)
 	p := NewPlugin(Config{
 		Space:    SpaceCfg{Width: 1024, Height: 1000},
@@ -38,7 +49,7 @@ func modelShot(t *testing.T, m model.Mesh, size int) (
 	})
 	a := p.NewAtlas()
 	own = p.Kinds().NewSprite()
-	a.AddMesh(own, size, m).Above(lod.L3)
+	dress(a.AddMesh(own, size, m).Above(lod.L3))
 	a.Close()
 	if err := render.Prepare(); err != nil {
 		t.Fatal(err)
@@ -199,5 +210,151 @@ func TestMesh_ItLiesUnderAnEyeLookingDownAsItsLevelsSay(t *testing.T) {
 	if post.TopAt < 0.9 || post.TopAt > 1.3 {
 		t.Errorf("the post shows from above about %v over its foot: about its middle, 1.1",
 			post.TopAt)
+	}
+}
+
+func TestMesh_AKindGoingRoundInAClipHasCardsInPosesOfIt(t *testing.T) {
+	const size = 64
+	m := modelOf(t, "arm.glb")
+	at, own, b := modelShotAs(t, m, size, func(s Slot) { s.Clip("Bend") })
+	if len(b.Paces) != ClipPaces {
+		t.Fatalf("%d paces of cards: ClipPaces of them", len(b.Paces))
+	}
+	wide, _ := m.Size()
+	// looking along y what is ahead along x shows to the left; the arm's tip, straight up as
+	// it is made, goes a quarter of a turn forward and down over the clip
+	if col, _, n := found(at, b.Views[2], size, greenish); n == 0 ||
+		math.Abs(float64(col-size/2)) > 1 {
+		t.Errorf("as made its card shows the mark in %d pixels about column %.1f: over its foot",
+			n, col)
+	}
+	above := float32(-1)
+	for p, paced := range b.Paces {
+		turned := float64(p) / ClipPaces * math.Pi / 2
+		want := (0.5 - float32(math.Sin(turned))/wide) * size
+		col, row, n := found(at, paced.Views[2], size, greenish)
+		if n == 0 || math.Abs(float64(col-want)) > 1.5 || row <= above {
+			t.Errorf("the pace %d shows the mark in %d pixels about (%.1f, %.1f): about column "+
+				"%.1f, lower than the pace before at row %.1f", p+1, n, col, row, want, above)
+		}
+		above = row
+		view, ways, lies := b.Card([3]float32{0, 1, 0}, 0, p+1)
+		if view != paced.Views[2] || ways != paced.Ways[2] || lies || ways == b.Ways[2] {
+			t.Errorf("the card of the pace %d looking along y is %d by %d: its own view %d by "+
+				"its own ways %d", p+1, view, ways, paced.Views[2], paced.Ways[2])
+		}
+	}
+	r := &renderer{bodyOf: make([]*Bodied, int(own)+1)}
+	r.bodyOf[own] = b
+	top := b.Above
+	for name, c := range map[string][4]render.SpriteID{
+		"standing":          {own, own, 0, own},
+		"at its third pace": {own, own, 3, b.Paces[2].Own},
+		"drawn from above":  {own, top, 3, top},
+		"past its paces":    {own, own, ClipPaces + 1, own},
+		"another kind's":    {own + 1, own + 1, 3, own + 1},
+	} {
+		if got := r.paced(c[0], c[1], int(c[2])); got != c[3] {
+			t.Errorf("%s its shadow is cast in the sprite %d: in %d", name, got, c[3])
+		}
+	}
+	// its own sprite looks along its x, the way the arm bends: the mark stays over the foot
+	// and comes down
+	_, rest, _ := found(at, own, size, greenish)
+	if col, row, n := found(at, b.Paces[2].Own, size, greenish); n == 0 || row < rest+size/16 ||
+		math.Abs(float64(col-size/2)) > 1 {
+		t.Errorf("the third pace's own sprite shows the mark in %d pixels about (%.1f, %.1f), "+
+			"as made at the row %.1f: lower, over its foot", n, col, row, rest)
+	}
+	if view, _, _ := b.Card([3]float32{0, 1, 0}, 0, 0); view != b.Views[2] {
+		t.Errorf("the card of no pace is %d: the body as made, %d", view, b.Views[2])
+	}
+}
+
+type left map[effect.Effect]time.Duration
+
+func (l left) Left(e effect.Effect) (time.Duration, bool) {
+	d, ok := l[e]
+	return d, ok
+}
+
+func TestPlaying_AnEntityIsPosedByItsClipsAsItMovesAndWhatItIsUnder(t *testing.T) {
+	p := NewPlugin(Config{
+		Space:    SpaceCfg{Width: 100, Height: 100},
+		Entities: EntitiesCfg{MaxCount: 1, MinSize: 1, MaxSize: 10},
+	})
+	fx := p.write.Effects()
+	fx.Define("still", effect.Spec{})
+	fx.Define("waving", effect.Spec{effect.Lasts(2 * time.Second)})
+	fx.Define("open", effect.Spec{})
+	still, waving, open := fx.Named("still"), fx.Named("waving"), fx.Named("open")
+	clip := func(name string, first int) model.Posed {
+		return model.Posed{Clip: model.Clip{Name: name, Lasts: time.Second}, First: first,
+			Steps: 30}
+	}
+	walk := clip("Walk", 1)
+	walker := &playing{round: &walk, moving: true, under: []clipUnder{
+		{effect: still, clip: clip("Look", 40), how: clipRound},
+		{effect: waving, clip: clip("Wave", 80), how: clipAlong, lasts: 2 * time.Second},
+		{effect: open, clip: clip("Open", 120), how: clipHeld},
+	}}
+	mill := &playing{round: &walk}
+	ms := time.Millisecond
+	cases := []struct {
+		name   string
+		plays  *playing
+		now    time.Duration
+		moving bool
+		under  lasting
+		want   Pose
+	}{
+		{"standing, a walker stands as made", walker, 250 * ms, false, nil, Pose{}},
+		{"walking, a quarter round its clip", walker, 3250 * ms, true, nil, Pose{Row: 8.5, Pace: 2}},
+		{"walking, nearly round, the card of the first pace again", walker, 900 * ms, true, nil,
+			Pose{Row: 28, Pace: 1}},
+		{"what turns by itself goes round standing", mill, 500 * ms, false, nil, Pose{Row: 16, Pace: 3}},
+		{"under an effect, round its clip, its card as made", walker, 500 * ms, true,
+			left{still: effect.Forever}, Pose{Row: 55, Pace: 0}},
+		{"along an effect a quarter run", walker, 0, false,
+			left{waving: 1500 * ms}, Pose{Row: 87.5, Pace: 0}},
+		{"under two effects, the later declared", walker, 500 * ms, false,
+			left{still: effect.Forever, waving: 1000 * ms}, Pose{Row: 95, Pace: 0}},
+		{"held in a clip's last pose", walker, 500 * ms, false,
+			left{open: effect.Forever}, Pose{Row: 150, Pace: 0}},
+	}
+	for _, c := range cases {
+		if got := c.plays.pose(c.now, c.moving, c.under); got != c.want {
+			t.Errorf("%s: posed %+v, want %+v", c.name, got, c.want)
+		}
+	}
+}
+
+func TestSlot_AClipItsKindCannotPlayPanics(t *testing.T) {
+	gputest.Need(t)
+	p := NewPlugin(Config{
+		Space:    SpaceCfg{Width: 100, Height: 100},
+		Entities: EntitiesCfg{MaxCount: 1, MinSize: 1, MaxSize: 10},
+	})
+	p.write.Effects().Define("open", effect.Spec{})
+	open := p.write.Effects().Named("open")
+	a := p.NewAtlas()
+	plain, arm := p.Kinds().NewSprite(), p.Kinds().NewSprite()
+	a.Add(plain, 8, render.Solid(color.RGBA{}))
+	a.AddMesh(arm, 16, modelOf(t, "arm.glb")).Clip("Bend")
+	cases := map[string]func(){
+		"with no mesh":   func() { Slot{a: a, id: plain, size: 8}.Clip("Bend") },
+		"its mesh has":   func() { Slot{a: a, id: arm, size: 16}.ClipUnder(open, "Wave") },
+		"in two clips":   func() { Slot{a: a, id: arm, size: 16}.Clip("Bend") },
+		"never runs out": func() { Slot{a: a, id: arm, size: 16}.ClipAlong(open, "Bend") },
+	}
+	for want, declare := range cases {
+		func() {
+			defer func() {
+				if r := recover(); r == nil || !strings.Contains(fmt.Sprint(r), want) {
+					t.Errorf("declared, it panicked with %v: saying %q", r, want)
+				}
+			}()
+			declare()
+		}()
 	}
 }

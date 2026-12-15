@@ -1,35 +1,177 @@
 package model
 
 import (
+	"encoding/binary"
 	"errors"
 	"image"
 	"image/color"
 	"image/draw"
 	"math"
+	"time"
 
 	"github.com/kjkrol/gram/internal/f32"
 	"github.com/kjkrol/gram/model/internal/gltf"
 )
 
 // Mesh is a shape as the triangles read from a glTF file (Read), in world units off the middle
-// of its foot: X the way it heads, Y deep and Z up.
+// of its foot: X the way it heads, Y deep and Z up. A file's skins and animations move it (Clips).
 type Mesh struct {
 	mesh gltf.Mesh
+	// what takes a place in the file's frame to the mesh's
+	frame frame
+}
+
+// Clip is an animation of a mesh's file: its Name there and how long it Lasts.
+type Clip struct {
+	Name  string
+	Lasts time.Duration
+}
+
+// Posed is where a clip's poses lie in a Buffers' Poses: Steps+1 rows from First, evenly from
+// its start to its end.
+type Posed struct {
+	Clip
+	First int
+	Steps int
 }
 
 // Buffers is a Mesh as a GPU keeps it: its Vertices, VertexWords words each as its WGSL reads
 // them (WGSL), its triangles' Indices into them and the Pixels of the image they are painted
-// from, Width by Height of four bytes, the alpha apart from the colours.
+// from, Width by Height of four bytes, the alpha apart from the colours. Of a mesh that moves,
+// Poses is the table it is posed by, a row a pose and PoseNumbers float32 a joint, each in four
+// bytes, PoseNumbers*Joints wide and Rows tall: the first row the mesh as it is made, then
+// its Clips'.
 type Buffers struct {
 	Vertices []uint32
 	Indices  []uint32
 	Pixels   []byte
 	Width    int
 	Height   int
+	Poses    []byte
+	Joints   int
+	Rows     int
+	Clips    []Posed
 }
 
-// VertexWords is how many 32-bit words a vertex of a Buffers is.
-const VertexWords = 7
+// VertexWords is how many 32-bit words a vertex of a Buffers is; PoseNumbers how many numbers
+// a joint is put by in a pose, and PoseRate how many poses a second a clip is told in.
+const (
+	VertexWords = 9
+	PoseNumbers = 12
+	PoseRate    = 30
+)
+
+// frame takes a place to lin of it and off on
+type frame struct {
+	lin [3][3]float32
+	off [3]float32
+}
+
+func (f frame) point(p [3]float32) [3]float32 {
+	var out [3]float32
+	for r := range 3 {
+		out[r] = f.lin[r][0]*p[0] + f.lin[r][1]*p[1] + f.lin[r][2]*p[2] + f.off[r]
+	}
+	return out
+}
+
+// then is f and then g
+func (f frame) then(g frame) frame {
+	var out frame
+	for r := range 3 {
+		for c := range 3 {
+			for k := range 3 {
+				out.lin[r][c] += g.lin[r][k] * f.lin[k][c]
+			}
+		}
+	}
+	out.off = g.point(f.off)
+	return out
+}
+
+// undone is what takes back what f takes, a frame that turns and scales evenly
+func (f frame) undone() frame {
+	var scale float32
+	for c := range 3 {
+		scale += f.lin[0][c] * f.lin[0][c]
+	}
+	var out frame
+	for r := range 3 {
+		for c := range 3 {
+			out.lin[r][c] = f.lin[c][r] / scale
+		}
+	}
+	for r := range 3 {
+		out.off[r] = -(out.lin[r][0]*f.off[0] + out.lin[r][1]*f.off[1] + out.lin[r][2]*f.off[2])
+	}
+	return out
+}
+
+// pose is where a pose puts what hangs on each joint, in the mesh's frame
+type pose []frame
+
+// put is where the pose puts the vertex v
+func (p pose) put(v gltf.Vertex) [3]float32 {
+	if v.Weights == [4]float32{} {
+		return v.At
+	}
+	var out [3]float32
+	for k, w := range v.Weights {
+		if w == 0 {
+			continue
+		}
+		at := p[v.Joints[k]].point(v.At)
+		for c := range 3 {
+			out[c] += w * at[c]
+		}
+	}
+	return out
+}
+
+// Clips are the animations of the mesh's file, in its order; none of a file that moves nothing.
+func (m Mesh) Clips() []Clip {
+	in := m.mesh.Clips()
+	out := make([]Clip, len(in))
+	for i, c := range in {
+		out[i] = Clip{Name: c.Name, Lasts: time.Duration(c.Lasts * float64(time.Second))}
+	}
+	return out
+}
+
+// poses are the poses a mesh that moves is told in, the first as it is made, then each clip's
+// from its start to its end, PoseRate a second, and where each clip's lie among them
+func (m Mesh) poses() ([]pose, []Posed) {
+	joints := m.mesh.Joints()
+	if joints == 0 {
+		return nil, nil
+	}
+	back := m.frame.undone()
+	in := func(clip int, at float64) pose {
+		out := make(pose, joints)
+		for j, p := range m.mesh.Pose(clip, at) {
+			f := frame{off: [3]float32{p[3], p[7], p[11]}}
+			for r := range 3 {
+				copy(f.lin[r][:], p[4*r:4*r+3])
+			}
+			out[j] = back.then(f).then(m.frame)
+		}
+		return out
+	}
+	rows := []pose{in(-1, 0)}
+	var clips []Posed
+	for i, c := range m.mesh.Clips() {
+		steps := max(int(math.Ceil(c.Lasts*PoseRate)), 1)
+		clips = append(clips, Posed{
+			Clip:  Clip{Name: c.Name, Lasts: time.Duration(c.Lasts * float64(time.Second))},
+			First: len(rows),
+			Steps: steps,
+		})
+		for s := 0; s <= steps; s++ {
+			rows = append(rows, in(i, c.Lasts*float64(s)/float64(steps)))
+		}
+	}
+	return rows, clips
+}
 
 // modelImage is the most pixels a side an image a mesh is painted from keeps; modelSlabs the
 // levels a mesh is told in to say how it lies under an eye looking down
@@ -58,11 +200,11 @@ func Read(glb []byte) (Mesh, error) {
 	}
 	// the file's y is up and its z its front; the world's y runs south, so its frame is the
 	// other hand's
-	turned := func(v [3]float32) [3]float32 { return [3]float32{v[2], -v[0], v[1]} }
+	turned := frame{lin: [3][3]float32{{0, 0, 1}, {-1, 0, 0}, {0, 1, 0}}}
 	for i, v := range mesh.Vertices {
-		mesh.Vertices[i].At, mesh.Vertices[i].Out = turned(v.At), turned(v.Out)
+		mesh.Vertices[i].At, mesh.Vertices[i].Out = turned.point(v.At), turned.point(v.Out)
 	}
-	return Mesh{mesh: *mesh}, nil
+	return Mesh{mesh: *mesh, frame: turned}, nil
 }
 
 // Must is Read for a file a game ships: it panics where the file is not read.
@@ -76,26 +218,34 @@ func Must(glb []byte) Mesh {
 
 // Scaled is the mesh by times as large: a game's world units a metre.
 func (m Mesh) Scaled(by float32) Mesh {
-	return m.moved(func(at [3]float32) [3]float32 {
-		return [3]float32{at[0] * by, at[1] * by, at[2] * by}
-	})
+	return m.moved(frame{lin: [3][3]float32{{by, 0, 0}, {0, by, 0}, {0, 0, by}}})
 }
 
 // Footed is the mesh stood on the middle of its foot: its lowest point on the level, the
 // middle of what it covers at its origin. For a mesh whose maker put its origin elsewhere.
 func (m Mesh) Footed() Mesh {
 	low, high := m.bounds()
-	return m.moved(func(at [3]float32) [3]float32 {
-		return [3]float32{at[0] - (low[0]+high[0])/2, at[1] - (low[1]+high[1])/2, at[2] - low[2]}
+	return m.moved(frame{
+		lin: [3][3]float32{{1, 0, 0}, {0, 1, 0}, {0, 0, 1}},
+		off: [3]float32{-(low[0] + high[0]) / 2, -(low[1] + high[1]) / 2, -low[2]},
 	})
 }
 
 // Size is how wide a box about the mesh's foot holds it turned any way, and how tall it
-// stands over its foot.
+// stands over its foot, in every pose of its clips.
 func (m Mesh) Size() (wide, tall float32) {
+	rows, _ := m.poses()
 	for _, v := range m.mesh.Vertices {
 		wide = max(wide, 2*f32.Hypot(v.At[0], v.At[1]))
 		tall = max(tall, v.At[2])
+		if v.Weights == [4]float32{} {
+			continue
+		}
+		for _, p := range rows[1:] {
+			at := p.put(v)
+			wide = max(wide, 2*f32.Hypot(at[0], at[1]))
+			tall = max(tall, at[2])
+		}
 	}
 	return wide, tall
 }
@@ -113,14 +263,12 @@ func (m Mesh) Shines() bool {
 	return false
 }
 
-func (m Mesh) moved(to func([3]float32) [3]float32) Mesh {
-	out := Mesh{mesh: gltf.Mesh{
-		Vertices: make([]gltf.Vertex, len(m.mesh.Vertices)),
-		Indices:  m.mesh.Indices,
-		Images:   m.mesh.Images,
-	}}
+func (m Mesh) moved(to frame) Mesh {
+	out := m
+	out.frame = m.frame.then(to)
+	out.mesh.Vertices = make([]gltf.Vertex, len(m.mesh.Vertices))
 	for i, v := range m.mesh.Vertices {
-		v.At = to(v.At)
+		v.At = to.point(v.At)
 		out.mesh.Vertices[i] = v
 	}
 	return out
@@ -343,7 +491,23 @@ func (m Mesh) Buffers() (Buffers, error) {
 	if err != nil {
 		return Buffers{}, err
 	}
-	return Buffers{Vertices: words, Indices: indices, Pixels: pix, Width: w, Height: h}, nil
+	out := Buffers{Vertices: words, Indices: indices, Pixels: pix, Width: w, Height: h}
+	rows, clips := m.poses()
+	if len(rows) == 0 {
+		return out, nil
+	}
+	out.Joints, out.Rows, out.Clips = len(rows[0]), len(rows), clips
+	out.Poses = make([]byte, 0, 4*PoseNumbers*out.Joints*out.Rows)
+	for _, row := range rows {
+		for _, j := range row {
+			for r := range 3 {
+				for _, v := range [4]float32{j.lin[r][0], j.lin[r][1], j.lin[r][2], j.off[r]} {
+					out.Poses = binary.LittleEndian.AppendUint32(out.Poses, math.Float32bits(v))
+				}
+			}
+		}
+	}
+	return out, nil
 }
 
 // words are the mesh's vertices as its shaders read them and its triangles' indices into
@@ -383,12 +547,14 @@ func (m Mesh) words(at [][4]float32) ([]uint32, []uint32, error) {
 			}
 		}
 		n := uint32(len(words) / VertexWords)
+		joints, weights := hung(v)
 		words = append(words,
 			math.Float32bits(v.At[0]), math.Float32bits(v.At[1]), math.Float32bits(v.At[2]),
 			folded(v.Out),
 			math.Float32bits(uv[0]), math.Float32bits(uv[1]),
 			uint32(encoded(v.Colour[0]))|uint32(encoded(v.Colour[1]))<<8|
-				uint32(encoded(v.Colour[2]))<<16|flags<<24)
+				uint32(encoded(v.Colour[2]))<<16|flags<<24,
+			joints, weights)
 		kept[key] = n
 		return n
 	}
@@ -422,6 +588,31 @@ func (m Mesh) words(at [][4]float32) ([]uint32, []uint32, error) {
 		return nil, nil, errors.New("nothing of it shows")
 	}
 	return words, indices, nil
+}
+
+// hung is the joints a vertex hangs on in a word, a byte each, and in another their weights in
+// 255ths, summing to 255: both zero for one that hangs on none (model.wgsl's modelPosed)
+func hung(v gltf.Vertex) (joints, weights uint32) {
+	if v.Weights == [4]float32{} {
+		return 0, 0
+	}
+	var parts [4]int
+	left, most := 255, 0
+	for k, w := range v.Weights {
+		parts[k] = int(w * 255)
+		left -= parts[k]
+		if v.Weights[k] > v.Weights[most] {
+			most = k
+		}
+	}
+	parts[most] += left
+	for k := range 4 {
+		if parts[k] > 0 {
+			joints |= uint32(v.Joints[k]) << (8 * k)
+			weights |= uint32(parts[k]) << (8 * k)
+		}
+	}
+	return joints, weights
 }
 
 // folded is the way out of a surface in a word (model.wgsl's modelOut): a point of an

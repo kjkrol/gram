@@ -7,6 +7,8 @@ const (
 
 	HeroKind     = "hero"
 	VillagerKind = "villager"
+	MillKind     = "mill"
+	GateKind     = "gate"
 	LanternKind  = "lantern"
 	WellKind     = "well"
 	CartKind     = "cart"
@@ -20,11 +22,31 @@ const (
 	PineKind     = "pine"
 	WoodKind     = "wood"
 
-	WoodRole = "wood"
+	WoodRole   = "wood"
+	WalkerRole = "walker"
 
-	RoundPlan = "round"
+	RoundPlan  = "round"
+	SwingsPlan = "swings"
+
+	StillEf        = "still"
+	WavingEf       = "waving"
+	GateAjarEf     = "gate ajar"
+	GateOpeningEf  = "gate opening"
+	GateOpenEf     = "gate open"
+	GateShuttingEf = "gate shutting"
+
+	WaveCmd      = "wave"
+	SwingGateCmd = "swing the gate"
+
+	WalkClip = "Walk"
+	LookClip = "Look"
+	WaveClip = "Wave"
+	TurnClip = "Turn"
+	OpenClip = "Open"
+	ShutClip = "Shut"
 
 	HeroName        = "hero"
+	GateGroup       = "gate"
 	PlayerSide      = "player"
 	VillageSide     = "village"
 	MainScene       = "main"

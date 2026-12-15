@@ -8,6 +8,7 @@ import (
 	"github.com/kjkrol/aabbworld/geom"
 	"github.com/kjkrol/gram/model"
 	"github.com/kjkrol/gram/plugins/atmosphere/air"
+	"github.com/kjkrol/gram/plugins/world"
 )
 
 // modelOf is the model of a file made in Blender (testdata/make.py): a head on a post, 60
@@ -178,5 +179,41 @@ func TestModels_OneGivingWayShowsWhatIsUncoveredBehindIt(t *testing.T) {
 	if greens, red := g.covered(behind); red != 0 || greens != hidden {
 		t.Errorf("a model not giving way shows %d pixels and the thing behind it %d; want "+
 			"the model whole, %d, and none", greens, red, hidden)
+	}
+}
+
+func TestModels_AModelStandsInAPoseOfItsClipWholeAndAsACard(t *testing.T) {
+	// two metres of an arm made the 60 the tests' bodies are tall
+	m := modelOf(t, "arm.glb").Scaled(30)
+	buffers, err := m.Buffers()
+	if err != nil {
+		t.Fatal(err)
+	}
+	bend := buffers.Clips[0]
+	half := world.Pose{
+		Row:  float32(bend.First) + float32(bend.Steps)/2,
+		Pace: 1 + world.ClipPaces/2,
+	}
+	g := newLawn(t, leftSun, air.Weather{}, false, m)
+	made := g.seen(placed{at: middle, turn: markRight, whole: true})
+	whole := g.seen(placed{at: middle, turn: markRight, whole: true, pose: half})
+	card := g.seen(placed{at: middle, turn: markRight, pose: half})
+	if made.red == 0 || whole.red == 0 || card.red == 0 {
+		t.Fatalf("the mark at the arm's tip shows in %d pixels as made, %d bent whole and %d "+
+			"bent as a card; want all", made.red, whole.red, card.red)
+	}
+	// half way along its clip the arm's tip is an eighth of a turn forward: 21 ahead, to the
+	// right as it is turned, and 9 lower
+	if right, lower := whole.redAt-made.redAt, whole.redRow-made.redRow; right < 30 || lower < 8 {
+		t.Errorf("bent, the whole arm's mark stands %.1f columns to the right of where it was "+
+			"made and %.1f rows lower; want it forward and down", right, lower)
+	}
+	if d := card.redAt - whole.redAt; d < -2 || d > 2 {
+		t.Errorf("the card's mark stands about column %.1f, the whole arm's about %.1f; want "+
+			"them in one place", card.redAt, whole.redAt)
+	}
+	if d := card.redRow - whole.redRow; d < -3 || d > 3 {
+		t.Errorf("the card's mark stands about row %.1f, the whole arm's about %.1f; want them "+
+			"as high", card.redRow, whole.redRow)
 	}
 }

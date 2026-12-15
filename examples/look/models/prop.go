@@ -20,9 +20,10 @@ type propRow struct {
 
 // prop is a kind of thing standing on the meadow that is nothing but its model: a well, a
 // cart, a crate, as large as it was made and turned as its line of the map says, its shadow
-// its own shape.
+// its own shape; one that turns goes round in that clip of its file.
 type prop struct {
-	kind string
+	kind  string
+	turns string
 }
 
 var _ board.Figure = prop{}
@@ -42,5 +43,8 @@ func (p prop) Define(b *board.Plugin) {
 }
 
 func (p prop) Look(a *world.Atlas, w *world.Plugin) {
-	a.AddMesh(kind.Named[propRow](w.Kinds(), p.kind), modelPx, mesh(p.kind))
+	s := a.AddMesh(kind.Named[propRow](w.Kinds(), p.kind), modelPx, mesh(p.kind))
+	if p.turns != "" {
+		s.Clip(p.turns)
+	}
 }

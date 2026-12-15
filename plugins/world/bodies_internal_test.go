@@ -199,14 +199,14 @@ func TestBodied_ItsCardIsItsSideNearestTheEyesWayOrFromSteeplyAboveTheOneThatLie
 		// from under it, however steeply, it stands
 		{way: [3]float32{0.1, 0, 5}, view: 10},
 	} {
-		view, ways, lies := b.Card(c.way, c.turn)
+		view, ways, lies := b.Card(c.way, c.turn, 0)
 		if view != c.view || ways != c.view+10 && !lies || lies != (c.view == b.Top) ||
 			lies && ways != b.TopWays {
 			t.Errorf("looked at along %v, turned %v, its card is the sprite %d with the ways "+
 				"%d, lying %v; want the sprite %d", c.way, c.turn, view, ways, lies, c.view)
 		}
 	}
-	if _, _, lies := (&Bodied{}).Card([3]float32{0, 0, -1}, 0); lies {
+	if _, _, lies := (&Bodied{}).Card([3]float32{0, 0, -1}, 0, 0); lies {
 		t.Error("a body told no steepness lies, seen from above; want it to stand")
 	}
 }
@@ -404,7 +404,7 @@ type bodyCounting struct {
 }
 
 func (c *bodyCounting) Body(_ *render.Frame, _ camera.Camera, _ plane.AABB, _ Z,
-	_ render.AtlasSource, b *Bodied, turn float32, whole bool, _ render.Appearance,
+	_ render.AtlasSource, b *Bodied, turn float32, _ Pose, whole bool, _ render.Appearance,
 	_ render.Illumination) {
 	c.turns = append(c.turns, turn)
 	if whole {

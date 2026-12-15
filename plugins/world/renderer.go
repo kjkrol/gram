@@ -69,6 +69,9 @@ type renderer struct {
 	thinned bool
 	// nil, the composer's own
 	clock func() time.Duration
+	// the game's time this publish, and whether any body is posed by it
+	now   time.Duration
+	posed bool
 
 	figures render.Buffered[figures]
 
@@ -233,9 +236,11 @@ func (s *renderer) table() {
 		s.flag(id, flagSways)
 		s.swayOf[id] = amount
 	}
+	s.posed = false
 	for id, b := range s.bodied {
 		s.flag(id, flagBodied)
 		s.bodyOf[id] = b
+		s.posed = s.posed || b.plays != nil
 	}
 }
 
@@ -256,6 +261,18 @@ func (s *renderer) of(id render.SpriteID) spriteFlag {
 		return s.flags[id]
 	}
 	return 0
+}
+
+// paced is the sprite the kind own, drawn as id, casts its shadow in at the pace of its clip
+// counted from 1: its own in that pose, where it is drawn as itself and goes round in one
+func (s *renderer) paced(own, id render.SpriteID, pace int) render.SpriteID {
+	if pace == 0 || id != own || int(own) >= len(s.bodyOf) {
+		return id
+	}
+	if b := s.bodyOf[own]; b != nil && pace <= len(b.Paces) {
+		return b.Paces[pace-1].Own
+	}
+	return id
 }
 
 // TurnOf is how a body is turned about its foot, radians: the way dir its entity is headed, or,
@@ -389,6 +406,7 @@ func (s *renderer) Compose(f *render.Frame, cam camera.Camera) {
 		}
 		pointing := drawnAsPoint(wa, layers[0].SpriteID, level)
 		if id, ok := levels.at(layers[0].SpriteID, level); ok && !pointing && !wide {
+			id = s.paced(layers[0].SpriteID, id, layers[0].pose.Pace)
 			f.Cast(box.AABB, z.Altitude, z.Height, cast(e.shadow, casts[level]), s.atlas, id)
 		}
 		if inside && e.id == rider {
@@ -446,7 +464,7 @@ func (s *renderer) Compose(f *render.Frame, cam camera.Camera) {
 				}
 			}
 			if bodied && fl&flagBodied != 0 {
-				bodies.Body(f, cam, box, z, s.atlas, s.bodyOf[id], TurnOf(e.dir, mid),
+				bodies.Body(f, cam, box, z, s.atlas, s.bodyOf[id], TurnOf(e.dir, mid), l.pose,
 					level <= figs.reach, a, lit)
 				continue
 			}

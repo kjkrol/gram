@@ -76,10 +76,12 @@ type home struct {
 	slot  int32
 }
 
-// layer is a sprite an entity is drawn with and how far the effect its material is under has run
+// layer is a sprite an entity is drawn with, how far the effect its material is under has run
+// and the pose its body is in
 type layer struct {
 	render.Appearance
 	progress float32
+	pose     Pose
 }
 
 func (s *renderer) Init(si *goke.SysInit) {
@@ -121,6 +123,7 @@ func (s *renderer) Publish() {
 	if s.clock != nil {
 		b.shown = s.clock()
 	}
+	s.now = b.shown
 	s.seeing = s.seeing[:0]
 	if b.views == nil {
 		b.views = map[camera.Camera]*view.View{}
@@ -321,13 +324,11 @@ func (s *renderer) publish(b *figures, cur *goke.Cursor, fields []Field, fixed b
 		e.from = int32(len(b.layers))
 		if !ruled {
 			e.n = 1
-			b.layers = append(b.layers, layer{Appearance: appearances[i],
-				progress: s.progress(appearances[i].SpriteID, i)})
+			b.layers = append(b.layers, s.layerOf(appearances[i], i, e.speed))
 		} else {
 			e.n = uint16(len(s.layers[i]))
 			for _, l := range s.layers[i] {
-				b.layers = append(b.layers,
-					layer{Appearance: l, progress: s.progress(l.SpriteID, i)})
+				b.layers = append(b.layers, s.layerOf(l, i, e.speed))
 			}
 		}
 		if fields != nil {
@@ -459,13 +460,11 @@ func (s *renderer) publishStandIns(b *figures, cur *goke.Cursor, fixed, keen boo
 		e.from = int32(len(b.layers))
 		if !ruled {
 			e.n = 1
-			b.layers = append(b.layers, layer{Appearance: appearances[i],
-				progress: s.progress(appearances[i].SpriteID, i)})
+			b.layers = append(b.layers, s.layerOf(appearances[i], i, e.speed))
 		} else {
 			e.n = uint16(len(s.layers[i]))
 			for _, l := range s.layers[i] {
-				b.layers = append(b.layers,
-					layer{Appearance: l, progress: s.progress(l.SpriteID, i)})
+				b.layers = append(b.layers, s.layerOf(l, i, e.speed))
 			}
 		}
 	}
@@ -895,6 +894,21 @@ func (s *renderer) sees(id uid.UID64) bool {
 		}
 	}
 	return false
+}
+
+// the layer of the sprite of a, the entity i of the chunk's, going at speed
+func (s *renderer) layerOf(a render.Appearance, i int, speed float32) layer {
+	l := layer{Appearance: a, progress: s.progress(a.SpriteID, i)}
+	if s.posed && int(a.SpriteID) < len(s.bodyOf) {
+		if b := s.bodyOf[a.SpriteID]; b != nil && b.plays != nil {
+			var under lasting
+			if s.actives != nil {
+				under = &s.actives[i]
+			}
+			l.pose = b.plays.pose(s.now, speed != 0, under)
+		}
+	}
+	return l
 }
 
 // how far the effect a material is under has run on the entity i of the chunk, 0 for none
