@@ -947,6 +947,14 @@ Madeira at 100 m a cell, gram's own examples till v0.22.0.
   constant from its physics (`CanCollide|Static`, `CanCollide|Sensor` for a sensor), never
   changed in place; the first tick after a `Fixed` collider spawns, and when a `Collider` is
   removed, the system calls `Write.Restill()` (`CountRestills` in `export_test.go`).
+- **Outlines** (`Outline`, `WithOutlines`, 2026-12-15): collision's own `Walled` beside the
+  game's, a wall a side of each ring, gathered anew only as a chunk of outlines changes or the
+  world's Restills move (what carries one stands for good), bucketed by the widest ring, a
+  ring told once a query. A wall has two sides: a body wholly within a ring is not thrown
+  out, one over a side goes to the nearer side of it. Routes know nothing of an outline, and
+  a `Solid` cell under it stops a body at the cell's edge before the ring is met: the models
+  demo's `stood` cell admits a domain of the hero's own alone, so WSAD walks up to the
+  outline and no villager is sent there.
 
 ## navigation
 

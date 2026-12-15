@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/kjkrol/ceremony/effect"
+	"github.com/kjkrol/gram/internal/f32"
 	"github.com/kjkrol/gram/lod"
 	"github.com/kjkrol/gram/model"
 	"github.com/kjkrol/gram/render"
@@ -394,5 +395,23 @@ func TestAtlas_AModelOfManyFacesHasACoarserMeshWhereTheLadderHasAnL3(t *testing.
 	if b := added(flat, "globe.glb"); b.Coarse != nil {
 		t.Errorf("in a world of no ladder the globe has a coarser mesh of %d triangles",
 			b.Coarse.Triangles)
+	}
+}
+
+func TestAtlas_ABodyAndAModelKeepTheirOutlineSeenFromAbove(t *testing.T) {
+	a := NewPlugin(Config{
+		Space:    SpaceCfg{Width: 1024, Height: 1000},
+		Entities: EntitiesCfg{MaxCount: 100, MinSize: 1, MaxSize: 100},
+	}).NewAtlas()
+	box, post := a.p.Kinds().NewSprite(), a.p.Kinds().NewSprite()
+	a.AddMesh(box, 32, modelOf(t, "box.glb").Scaled(8))
+	a.AddBody(post, 32, ball(10, [2]float32{}))
+	// a metre a side, eight units a metre
+	if foot := a.bodied[box].Foot; len(foot) != 4 || f32.Abs(f32.Abs(foot[0][0])-4) > 0.01 ||
+		f32.Abs(f32.Abs(foot[0][1])-4) > 0.01 {
+		t.Errorf("a box 8 a side has the outline %v, want its four corners", foot)
+	}
+	if foot := a.bodied[post].Foot; len(foot) != model.FootSides {
+		t.Errorf("a ball's outline is %v, want %d corners round it", foot, model.FootSides)
 	}
 }

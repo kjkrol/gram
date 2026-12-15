@@ -41,30 +41,42 @@ func (l Lamp) Light(x, y, z float32) (Light, bool) {
 	return Light{l.Color[0] * k, l.Color[1] * k, l.Color[2] * k}, true
 }
 
-// ShadowOf is the shadow the lamp casts of what stands in box from alt up height on level ground:
-// away from the lamp, the longer the nearer the lamp and the higher it stands against it; a
-// patch, or its own shape where shape says. It is false where the lamp's light does not reach it.
-func (l Lamp) ShadowOf(box geom.AABB, alt, height float32, shape bool) (Umbra, bool) {
+// SweepOf is how the shadow the lamp casts of what stands in box from alt up height is drawn out
+// on level ground: away from the lamp, the longer the nearer the lamp and the higher it stands
+// against it. It is false where the lamp's light does not reach it.
+func (l Lamp) SweepOf(box geom.AABB, alt, height float32) (Sweep, bool) {
 	cx, cy := (box.TopLeft.X+box.BottomRight.X)/2, (box.TopLeft.Y+box.BottomRight.Y)/2
 	low, top := alt, alt+height
 	c, ok := l.Light(cx, cy, low)
 	veil := float32(uint8(shadowVeil*min(max(c[0], c[1], c[2])/shadowFull, 1))) / 255
 	if !ok || veil <= 0 || low >= l.Z {
-		return Umbra{}, false
+		return Sweep{}, false
 	}
 	dx, dy := cx-l.X, cy-l.Y
 	d := f32.Hypot(dx, dy)
-	ux, uy := float32(1), float32(0)
+	w := Sweep{UX: 1, Veil: veil}
 	if d > 0 {
-		ux, uy = dx/d, dy/d
+		w.UX, w.UY = dx/d, dy/d
 	}
 	// a point h high at d from the lamp's foot shadows the ground at d·L/(L−h) from it
-	start := d * low / (l.Z - low)
-	most := height * ShadowReach
-	length := most
+	w.Start = d * low / (l.Z - low)
+	w.Length = height * ShadowReach
 	if top < l.Z {
-		length = min(d*top/(l.Z-top)-start, most)
+		w.Length = min(d*top/(l.Z-top)-w.Start, w.Length)
 	}
+	return w, true
+}
+
+// ShadowOf is the shadow the lamp casts of what stands in box from alt up height on level ground,
+// drawn out as SweepOf says: a patch, or its own shape where shape says. It is false where the
+// lamp's light does not reach it.
+func (l Lamp) ShadowOf(box geom.AABB, alt, height float32, shape bool) (Umbra, bool) {
+	w, ok := l.SweepOf(box, alt, height)
+	if !ok {
+		return Umbra{}, false
+	}
+	cx, cy := (box.TopLeft.X+box.BottomRight.X)/2, (box.TopLeft.Y+box.BottomRight.Y)/2
+	ux, uy, start, length, veil := w.UX, w.UY, w.Start, w.Length, w.Veil
 	half := max(box.BottomRight.X-box.TopLeft.X, box.BottomRight.Y-box.TopLeft.Y) / 2
 	u := Umbra{UX: ux, UY: uy, Along: length/2 + half, Wide: half, Fade: half / 2, Veil: veil}
 	if shape {

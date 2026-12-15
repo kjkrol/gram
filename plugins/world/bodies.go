@@ -77,6 +77,9 @@ type Bodied struct {
 	// Coarse is its Mesh in fewer triangles, which it stands whole as at L3 (BodyCoarse); nil
 	// of one too plain to have one.
 	Coarse *Meshed
+	// Foot is its outline seen from above (model.Mesh.Footprint), which its patch of a shadow
+	// has the shape of.
+	Foot [][2]float32
 	// Paces are its cards in the poses of the clip it goes round in (Slot.Clip), none of a
 	// body that goes round in none.
 	Paces []Paced
@@ -207,6 +210,7 @@ func (a *Atlas) AddBody(of render.Sprited, size int, body model.Body) Slot {
 		Margin:    body.Wide / 2 * float32(math.Tan(bodyElevation)),
 		TopAt:     body.TopAt(),
 		Stretched: body.Stretched,
+		Foot:      body.Footprint(),
 		steep:     steep(body, bodyElevation),
 	}
 	a.bodies = append(a.bodies, body)
