@@ -1,11 +1,10 @@
-// The bodies of kinds (world.Body), registered for every shader: for what photographs them
-// (body_shot.wgsl) and for a Look standing them in relief. A part of a body, read off its kind's
-// row of the bodies' table (image0, world's Body.row), is a card of six vertices across the line
-// of sight on the part's front; in the pixel the line of sight is met with the part itself, a
-// spheroid (a ball squashed or drawn out along its line), a cone (cut short) or a box, all in the
-// body's own frame, x across, y deep and z up off the middle of its foot. A part is painted in
-// its paint, dotted with the paint's lit specks and its dots, and lit in tones (shapeTone), no
-// darker than its paint where that shines.
+// A Body's parts (model.Body), for whatever draws bodies to register with its shaders. A part
+// of a body, read off its body's row of a table of bodies (image0, a row a Body.Row), is a card
+// of six vertices across the line of sight on the part's front; in the pixel the line of sight
+// is met with the part itself, a spheroid (a ball squashed or drawn out along its line), a cone
+// (cut short) or a box, all in the body's own frame, x across, y deep and z up off the middle of
+// its foot. A part is painted in its paint, dotted with the paint's lit specks and its dots,
+// and lit in tones (shapeTone), no darker than its paint where that shines.
 
 struct ShapeCard {
     @builtin(position) clip: vec4<f32>,
@@ -43,8 +42,8 @@ struct ShapeMet {
     up: f32,
 }
 
-// a paint's texels in the table and a part's, and those before a row's parts (world's body.go,
-// the same); how much wider than the part its card is
+// a paint's texels in the table and a part's, and those before a row's parts (body.go, the
+// same); how much wider than the part its card is
 const shapePaintTexels: f32 = 3.0;
 const shapePartTexels: f32 = 3.0;
 const shapeRowTexels: f32 = 13.0;
@@ -70,45 +69,6 @@ const shapeUnder: f32 = 0.6;
 const shapeDot: f32 = 0.07;
 const shapeLitDots: f32 = 0.14;
 const shapeOtherDots: f32 = 0.05;
-
-// how high over the level a card's views look down from, radians: the 2:1 view's (world's
-// bodyElevation, the same)
-const shapeElevation: f32 = 0.5235988;
-
-// shapeSteepest is the steepest slope a standing card follows the eye to (shapeRow), 70° down:
-// past it a card lies (world's steepest, the same).
-const shapeSteepest: f32 = 2.7474774;
-
-// shapeMargin is how far a body's card reaches under its foot and over its top: what the
-// cards' eye climbs over half the body's width.
-fn shapeMargin(wide: f32) -> f32 {
-    return 0.5 * wide * tan(shapeElevation);
-}
-
-// shapeRow is where a step up the picture of a body's card goes, for an eye looking along d:
-// how far back on the level, off the eye, and how far up. Seen no steeper than the cards'
-// elevation it goes straight up; steeper, the card leans back by as much, the eye where its
-// picture was taken from, and its rows spread as the outline of a ball squashed, wide across
-// and reaching half over the height the card leans about, grows on an upright plane (Body.grown,
-// the same): on the screen what the card holds there as tall as ever, what stands under it going
-// under the ground.
-fn shapeRow(d: vec3<f32>, wide: f32, half: f32) -> vec2<f32> {
-    let was = tan(shapeElevation);
-    let slope = min(abs(d.z) / max(length(d.xy), 1e-3), shapeSteepest);
-    if slope <= was {
-        return vec2<f32>(0.0, 1.0);
-    }
-    let across = 0.25 * wide * wide;
-    let up = max(half * half, 1e-3);
-    let grown = sqrt((up + across * slope * slope) / (up + across * was * was));
-    // the eye's elevation e and the cards' own: the card leans back by e less theirs, its
-    // rows as long as show grown times as tall on the upright plane
-    let e = vec2<f32>(1.0, slope) / sqrt(1.0 + slope * slope);
-    let own = vec2<f32>(cos(shapeElevation), sin(shapeElevation));
-    let back = e.y * own.x - e.x * own.y;
-    let on = e.x * own.x + e.y * own.y;
-    return vec2<f32>(back * sign(-d.z), on) * (grown * e.x / own.x);
-}
 
 fn shapeTexel(col: f32, row: f32) -> vec4<f32> {
     return imageSrc0At(imageSrc0Origin() + vec2<f32>(col + 0.5, row + 0.5));
@@ -258,22 +218,6 @@ fn shapeShines(c: ShapeCard) -> bool {
     return c.ray.w > 3.5;
 }
 
-// shapeWaysBlue is the blue of a photograph of the ways out of a body: how far up a cone in
-// its lower half, a paint that shines whole (shapeWaysUp, shapeWaysShine).
-fn shapeWaysBlue(up: f32, shines: bool) -> f32 {
-    return select(0.5 * up, 1.0, shines);
-}
-
-// shapeWaysUp is how far up a cone the blue of a photograph of the ways says.
-fn shapeWaysUp(blue: f32) -> f32 {
-    return min(2.0 * blue, 1.0);
-}
-
-// shapeWaysShine is whether the blue of a photograph of the ways says its paint shines.
-fn shapeWaysShine(blue: f32) -> bool {
-    return blue > 0.75;
-}
-
 // shapeColour is what the part is painted in where met: its paint, or the dot of the cell there.
 fn shapeColour(c: ShapeCard, m: ShapeMet) -> vec3<f32> {
     if c.paint.w > 0.0 {
@@ -393,7 +337,7 @@ fn shapeConeMet(from: vec3<f32>, way: vec3<f32>, line: vec3<f32>, ra: f32, rb: f
 }
 
 // shapeBoxFrame is a box's ways in the body's frame, its columns: across its line level (x
-// where it stands straight up), the third way and along it (world's Part.frame, the same).
+// where it stands straight up), the third way and along it (Part.frame, the same).
 fn shapeBoxFrame(line: vec3<f32>) -> mat3x3<f32> {
     var along = vec3<f32>(0.0, 0.0, 1.0);
     let long = length(line);

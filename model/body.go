@@ -1,4 +1,4 @@
-package world
+package model
 
 import (
 	"cmp"
@@ -26,16 +26,15 @@ const (
 	Box
 )
 
-// Body is a kind's shape: its Parts in world units off the middle of its foot, X across, Y
-// deep and Z up, within a box Wide a side and Tall high, each in one of its Paints. A view in
-// relief stands it whole near the camera and as a card of it further off (Atlas.AddBody).
+// Body is a shape told in Parts, in world units off the middle of its foot, X across, Y deep
+// and Z up, within a box Wide a side and Tall high, each in one of its Paints.
 type Body struct {
 	Wide   float32
 	Tall   float32
 	Parts  []Part
 	Paints []Paint
-	// Stretched stands the body as tall as its entity (world.Z) in place of Tall, its parts'
-	// heights shares of it: a pier from its footing up to its deck.
+	// Stretched stands the body as tall as what it is the shape of in place of Tall, its
+	// parts' heights shares of it: a pier from its footing up to its deck.
 	Stretched bool
 }
 
@@ -60,21 +59,22 @@ type Paint struct {
 	Shines bool
 }
 
-// The most Parts and Paints a Body holds, and how many sides it is seen from as a card.
+// The most Parts and Paints a Body holds.
 const (
 	MaxParts  = 12
 	MaxPaints = 4
-	BodyViews = 8
 )
 
-// a paint's texels in the bodies' table and a part's, and those before a row's parts: the
-// row's own and its paints'
+// a paint's texels in a body's row and a part's, and those before a row's parts: the row's
+// own and its paints'
 const (
 	paintTexels = 3
 	partTexels  = 3
 	rowTexels   = 1 + paintTexels*MaxPaints
-	tableWide   = rowTexels + partTexels*MaxParts
 )
+
+// TableWide is how many texels a Body's Row is.
+const TableWide = rowTexels + partTexels*MaxParts
 
 // Check panics where the body, of's, does not hold together: no part, too many, a part of no
 // shape or width, a box of no thickness, in no paint, or reaching past the body's box, which its
@@ -82,12 +82,12 @@ const (
 func (b Body) Check(of string) {
 	switch {
 	case b.Wide <= 0 || b.Tall <= 0:
-		panic(fmt.Sprintf("world: the body of %s needs a Wide and a Tall", of))
+		panic(fmt.Sprintf("model: the body of %s needs a Wide and a Tall", of))
 	case len(b.Parts) == 0 || len(b.Parts) > MaxParts:
-		panic(fmt.Sprintf("world: the body of %s has %d parts, 1 to %d it may", of,
+		panic(fmt.Sprintf("model: the body of %s has %d parts, 1 to %d it may", of,
 			len(b.Parts), MaxParts))
 	case len(b.Paints) == 0 || len(b.Paints) > MaxPaints:
-		panic(fmt.Sprintf("world: the body of %s has %d paints, 1 to %d it may", of,
+		panic(fmt.Sprintf("model: the body of %s has %d paints, 1 to %d it may", of,
 			len(b.Paints), MaxPaints))
 	}
 	// within a float's last bits: the shares of a height seldom sum to it whole
@@ -95,17 +95,17 @@ func (b Body) Check(of string) {
 	for i, p := range b.Parts {
 		if p.Shape < Spheroid || p.Shape > Box || p.Wide <= 0 || p.Tip < 0 ||
 			p.Shape == Box && p.Tip == 0 {
-			panic(fmt.Sprintf("world: the body of %s: part %d is no spheroid, cone nor box as "+
+			panic(fmt.Sprintf("model: the body of %s: part %d is no spheroid, cone nor box as "+
 				"wide and thick as anything", of, i))
 		}
 		if p.Paint < 0 || p.Paint >= len(b.Paints) {
-			panic(fmt.Sprintf("world: the body of %s: part %d is in paint %d of %d", of, i,
+			panic(fmt.Sprintf("model: the body of %s: part %d is in paint %d of %d", of, i,
 				p.Paint, len(b.Paints)))
 		}
 		// across and deep as far as the part reaches, up as far as its ends stand, a box's
 		// corners
-		lowX, highX := p.reach([3]float64{1, 0, 0})
-		lowY, highY := p.reach([3]float64{0, 1, 0})
+		lowX, highX := p.Reach([3]float64{1, 0, 0})
+		lowY, highY := p.Reach([3]float64{0, 1, 0})
 		ends := [][3]float32{p.From, p.To}
 		if p.Shape == Box {
 			corners := p.corners()
@@ -114,7 +114,7 @@ func (b Body) Check(of string) {
 		for _, at := range ends {
 			if float32(max(-lowX, highX, -lowY, highY)) > half || at[2] < b.Tall-high ||
 				at[2] > high {
-				panic(fmt.Sprintf("world: the body of %s: part %d, from %v to %v, reaches past "+
+				panic(fmt.Sprintf("model: the body of %s: part %d, from %v to %v, reaches past "+
 					"half its width %v either way or its height %v", of, i, p.From, p.To,
 					b.Wide, b.Tall))
 			}
@@ -132,15 +132,15 @@ func topFirst(parts []Part) []Part {
 	return out
 }
 
-// row is the body's row of the table its shaders read (body.wgsl), tableWide texels: how many
-// parts it has; each paint in three texels, its colour, its lit dots' and its other dots', the
-// last two clear where it has none; then each part in three, from the highest down: where its
-// From stands and how wide half of it is there, the same of its To, its shape, its paint and
-// whether that shines.
-// Across and deep count in the body's widths, -1 to 1, up in its heights, 0 to 1, a half width
-// in its widths.
-func (b Body) row() []byte {
-	out := make([]byte, 4*tableWide)
+// Row is the body as its WGSL reads it (WGSL), TableWide texels of four bytes: a row of the
+// table, an image, a game's bodies are kept in.
+func (b Body) Row() []byte {
+	// how many parts it has; each paint in three texels, its colour, its lit dots' and its
+	// other dots', the last two clear where it has none; then each part in three, from the
+	// highest down: where its From stands and how wide half of it is there, the same of its
+	// To, its shape, its paint and whether that shines. Across and deep count in the body's
+	// widths, -1 to 1, up in its heights, 0 to 1, a half width in its widths.
+	out := make([]byte, 4*TableWide)
 	put := func(texel int, v ...float32) {
 		for k, f := range v {
 			out[4*texel+k] = byte(min(max(f, 0), 1)*255 + 0.5)
@@ -176,9 +176,9 @@ func (b Body) row() []byte {
 	return out
 }
 
-// topAt is how high over its foot the middle of what the body shows from above stands: its
-// parts' middles, each by how much of the level it covers
-func (b Body) topAt() float32 {
+// TopAt is how high over its foot the middle of what the body shows from above stands: its
+// parts' middles, each by how much of the level it covers.
+func (b Body) TopAt() float32 {
 	var high, all float32
 	for _, p := range b.Parts {
 		tip := p.Tip
@@ -196,8 +196,8 @@ func (b Body) topAt() float32 {
 	return high / all
 }
 
-// reach is how far the part reaches along the unit vector u, from and to
-func (p Part) reach(u [3]float64) (from, to float64) {
+// Reach is how far the part reaches along the unit vector u, from and to.
+func (p Part) Reach(u [3]float64) (from, to float64) {
 	var a, b, long float64
 	for k := range 3 {
 		a += float64(p.From[k]) * u[k]
@@ -270,67 +270,8 @@ func (p Part) corners() [8][3]float32 {
 	return out
 }
 
-// steepest is how steeply an eye looks down at a body for its card to lie whatever it shows,
-// radians: a standing card follows the eye no further (body.wgsl's shapeSteepest, the slope).
-const steepest = 70 * math.Pi / 180
-
-// steep is how steeply an eye looks down at the body for its card from above to show it truer
-// than a standing one photographed from elevation (untrue), the drop of its way a step along
-// the level, squared; steepest at the most.
-func (b Body) steep(elevation float64) float32 {
-	const step = math.Pi / 180
-	e := elevation + step
-	for ; e < steepest; e += step {
-		if standing, lying := b.untrue(elevation, e); lying < standing {
-			break
-		}
-	}
-	slope := math.Tan(min(e, steepest))
-	return float32(slope * slope)
-}
-
-// untrue is how far off the body's own outline its cards show it to an eye looking down from
-// e: each part's reach up the picture against where the body itself shows it, by how wide the
-// part is, over the sides the standing cards are taken from. A standing card, photographed
-// from elevation, stands grown about topAt; the one from above is held up there, facing the
-// eye; neither shows what of it lies under the ground.
-func (b Body) untrue(elevation, e float64) (standing, lying float64) {
-	top := float64(b.topAt())
-	grown := b.grown(elevation, e)
-	s0, c0 := math.Sincos(elevation)
-	se, ce := math.Sincos(e)
-	stood := func(reach float64) float64 { return max(top+(reach/c0-top)*grown, 0) * ce }
-	lain := func(reach float64) float64 { return max(top*ce+reach, -top*se*se/ce) }
-	for k := range BodyViews {
-		sh, ch := math.Sincos(float64(k) * 2 * math.Pi / BodyViews)
-		for _, p := range b.Parts {
-			from, to := p.reach([3]float64{ch * se, sh * se, ce})
-			sfrom, sto := p.reach([3]float64{ch * s0, sh * s0, c0})
-			lfrom, lto := p.reach([3]float64{ch, sh, 0})
-			wide := float64(p.Wide)
-			if p.Shape != Spheroid {
-				wide = float64(p.Wide+p.Tip) / 2
-			}
-			standing += wide * (math.Abs(stood(sfrom)-from) + math.Abs(stood(sto)-to))
-			lying += wide * (math.Abs(lain(lfrom)-from) + math.Abs(lain(lto)-to))
-		}
-	}
-	return standing, lying
-}
-
-// grown is how many times as tall a card of the body photographed from elevation shows on an
-// upright plane, about topAt, for an eye looking down from e (body.wgsl's shapeRow, the same).
-func (b Body) grown(elevation, e float64) float64 {
-	across := float64(b.Wide) * float64(b.Wide) / 4
-	half := float64(b.Tall) - float64(b.topAt())
-	up := max(half*half, 1e-3)
-	was := math.Tan(elevation)
-	steep := math.Tan(min(max(e, elevation), steepest))
-	return math.Sqrt((up + across*steep*steep) / (up + across*was*was))
-}
-
-// mean is the colour the body is far off, its parts' paints by how much of it each is
-func (b Body) mean() color.RGBA {
+// Mean is the colour the body is far off, its parts' paints by how much of it each is.
+func (b Body) Mean() color.RGBA {
 	var red, green, blue, all float32
 	for _, p := range b.Parts {
 		long := f32.Hypot(f32.Hypot(p.To[0]-p.From[0], p.To[1]-p.From[1]), p.To[2]-p.From[2])

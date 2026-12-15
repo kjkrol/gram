@@ -1,5 +1,35 @@
 # Changelog
 
+## Unreleased
+
+**Added**
+- **`model`, a shape in three dimensions described once** (a package of the root beside `lod`,
+  data alone, importing no plugin and no GPU): a `model.Body` of parts, or a `model.Mesh`
+  read from a file, with the WGSL that reads them (`model.WGSL`) for whatever draws them.
+- **A mesh from a file** (`model`): `model.Read` (and `Must`) reads a glTF 2.0 file kept
+  whole in one `.glb`, as Blender exports it, into a `model.Mesh`: its triangles through its
+  nodes' places, its materials' colours and its vertices' own, its images (PNG or JPEG,
+  several laid on one sheet), an image's alpha cutting it out, what a material emits shining;
+  its front is the way the model heads, its origin the middle of its foot, a metre a world
+  unit (`Mesh.Scaled`, `Footed`, `Size`, `Triangles`, `Buffers`). A file's skins, animations,
+  lights and cameras are left unread.
+- **A mesh as a kind's body** (`world`, `topography`): `Atlas.AddMesh` takes a mesh on as
+  `AddBody` takes a body: whole in relief as far as the bodies reach, turned as its entity
+  heads, leant by the wind, shaded, giving way, a card of itself from eight sides and from
+  above beyond, in the world's sheets far off, photographed from above before a camera looking
+  straight down.
+- **A tree of a mesh** (`forest`): `forest.Spec.Mesh` in place of `Parts`, its `Height` and
+  `Crown` the model's own where they are zero.
+- **`examples/look/models`** (`make demo-look-models`): a meadow of models made in Blender by
+  the script beside them: a hero and villagers, lanterns, a well, a cart, crates, bushes cut
+  out of a picture, a wood of oaks and pines.
+
+**Changed**
+- Breaking: a body's description is `model`'s: `world.Body`, `Part`, `Paint`, `Shape`,
+  `Spheroid`, `Cone`, `Box`, `MaxParts` and `MaxPaints` are `model.Body` and so on, and
+  `forest.Spec.Parts` are `model.Part`s. `world.Atlas.AddBody`, `world.Bodied`, `BodyViews` and
+  `BodiesFeature` stay the world's.
+
 ## v0.31.0 — 2026-12-15
 
 **Added**
@@ -933,7 +963,7 @@ banner, a point whole at its parts' middle** (2026-11-08, branch `feat/madeira-a
   so Madeira's trees are billboards and the forest-army's bodies), a billboard of its crown at L3,
   in the sheet from L4; `Stands.Felled` tells a forest folding short of its trees. Madeira's forests
   are laurel up to 800 m, pine from 600 m and tree heather from 1300 m; the forest-army's forest is
-  on the plugin, its trees solid.
+  on the plugin, its trees model.
 - Changed: what stands for good (`Fixed`) lives in the still layer of aabbworld's space
   (v1.21.0, `Space.RebuildStill`, sparse cells): the world indexes it once and keeps it across
   the moving runs' rebuilds, motion steps and moves none of it, the collision rebuilds the moving

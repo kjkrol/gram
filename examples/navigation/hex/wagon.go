@@ -3,6 +3,7 @@ package main
 import (
 	"github.com/kjkrol/aabbworld/geom"
 	"github.com/kjkrol/gram/entity/kind"
+	"github.com/kjkrol/gram/model"
 	"github.com/kjkrol/gram/plugins/board"
 	"github.com/kjkrol/gram/plugins/board/cell"
 	"github.com/kjkrol/gram/plugins/board/unit"
@@ -49,29 +50,29 @@ const wagonTall = 0.58
 
 // wagonBody is a bed on four wheels under the arch of a canvas cover, its pole ahead, running
 // along x, in shares of its length
-func wagonBody() world.Body {
+func wagonBody() model.Body {
 	at := func(x, y, z float32) [3]float32 {
 		return [3]float32{x * wagonPx, y * wagonPx, z * wagonPx}
 	}
-	parts := []world.Part{
-		{Shape: world.Box, From: at(-0.43, 0, 0.22), To: at(0.43, 0, 0.22), Wide: 0.54 * wagonPx,
+	parts := []model.Part{
+		{Shape: model.Box, From: at(-0.43, 0, 0.22), To: at(0.43, 0, 0.22), Wide: 0.54 * wagonPx,
 			Tip: 0.18 * wagonPx},
-		{Shape: world.Cone, From: at(-0.36, 0, 0.31), To: at(0.36, 0, 0.31),
+		{Shape: model.Cone, From: at(-0.36, 0, 0.31), To: at(0.36, 0, 0.31),
 			Wide: 0.46 * wagonPx, Tip: 0.46 * wagonPx, Paint: 1},
-		{Shape: world.Box, From: at(0.43, 0, 0.18), To: at(0.49, 0, 0.16), Wide: 0.04 * wagonPx,
+		{Shape: model.Box, From: at(0.43, 0, 0.18), To: at(0.49, 0, 0.16), Wide: 0.04 * wagonPx,
 			Tip: 0.04 * wagonPx},
 	}
 	for _, x := range []float32{-0.29, 0.29} {
 		for _, y := range []float32{-1, 1} {
-			parts = append(parts, world.Part{Shape: world.Cone, From: at(x, 0.27*y, 0.14),
+			parts = append(parts, model.Part{Shape: model.Cone, From: at(x, 0.27*y, 0.14),
 				To: at(x, 0.36*y, 0.14), Wide: 0.28 * wagonPx, Tip: 0.28 * wagonPx, Paint: 2})
 		}
 	}
-	return world.Body{
+	return model.Body{
 		Wide:  wagonPx,
 		Tall:  wagonTall * wagonPx,
 		Parts: parts,
-		Paints: []world.Paint{
+		Paints: []model.Paint{
 			{Colour: wagonColor, Dots: wagonGrainColor},
 			{Colour: canvasColor},
 			{Colour: wheelColor},

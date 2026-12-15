@@ -25,7 +25,7 @@
 // simplification of L2: what was cut into it or seen through it is painted on it there, its
 // strategic form from L4.
 //
-// A figure with a body (world.Body) stands whole in relief out to the level the world's bodies
+// A figure with a body (model.Body) stands whole in relief out to the level the world's bodies
 // reach, the close scale, L2 or L3, and as a card of its body beyond, down to L3.
 //
 // The levels are three scales of two rungs each, exact and coarse, and the omission: the close

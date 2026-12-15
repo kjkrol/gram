@@ -8,6 +8,7 @@ import (
 	"github.com/kjkrol/aabbworld/geom"
 	"github.com/kjkrol/aabbworld/plane"
 	"github.com/kjkrol/gram/camera"
+	"github.com/kjkrol/gram/model"
 	"github.com/kjkrol/gram/plugins/atmosphere/air"
 	"github.com/kjkrol/gram/plugins/board"
 	"github.com/kjkrol/gram/plugins/board/cell"
@@ -30,39 +31,39 @@ var (
 )
 
 // headedOf is a body 60 tall and 40 wide: a post under a ball in the paint given
-func headedOf(head world.Paint) world.Body {
-	return world.Body{
+func headedOf(head model.Paint) model.Body {
+	return model.Body{
 		Wide: 40,
 		Tall: 60,
-		Parts: []world.Part{
-			{Shape: world.Cone, To: [3]float32{0, 0, 34}, Wide: 6, Tip: 4, Paint: 1},
-			{Shape: world.Spheroid, From: [3]float32{0, 0, 30}, To: [3]float32{0, 0, 58}, Wide: 28},
+		Parts: []model.Part{
+			{Shape: model.Cone, To: [3]float32{0, 0, 34}, Wide: 6, Tip: 4, Paint: 1},
+			{Shape: model.Spheroid, From: [3]float32{0, 0, 30}, To: [3]float32{0, 0, 58}, Wide: 28},
 		},
-		Paints: []world.Paint{head, {Colour: postBrown}},
+		Paints: []model.Paint{head, {Colour: postBrown}},
 	}
 }
 
 // marked is a green head on a post with a red ball on the side its x runs to
-func marked() world.Body {
-	b := headedOf(world.Paint{Colour: headGreen})
-	b.Parts = append(b.Parts, world.Part{Shape: world.Spheroid, From: [3]float32{14, 0, 38},
+func marked() model.Body {
+	b := headedOf(model.Paint{Colour: headGreen})
+	b.Parts = append(b.Parts, model.Part{Shape: model.Spheroid, From: [3]float32{14, 0, 38},
 		To: [3]float32{14, 0, 50}, Wide: 12, Paint: 2})
-	b.Paints = append(b.Paints, world.Paint{Colour: markRed})
+	b.Paints = append(b.Paints, model.Paint{Colour: markRed})
 	return b
 }
 
 // lowBody is three spheroids side by side, 40 wide and 22 tall: lower than it is wide
-func lowBody() world.Body {
-	const s = world.Spheroid
-	return world.Body{
+func lowBody() model.Body {
+	const s = model.Spheroid
+	return model.Body{
 		Wide: 40,
 		Tall: 22,
-		Parts: []world.Part{
+		Parts: []model.Part{
 			{Shape: s, From: [3]float32{-9, -4, 3}, To: [3]float32{-9, -4, 17}, Wide: 16},
 			{Shape: s, From: [3]float32{8, -6, 2}, To: [3]float32{8, -6, 16}, Wide: 18},
 			{Shape: s, From: [3]float32{0, 8, 4}, To: [3]float32{0, 8, 20}, Wide: 18},
 		},
-		Paints: []world.Paint{{Colour: headGreen}},
+		Paints: []model.Paint{{Colour: headGreen}},
 	}
 }
 
@@ -80,7 +81,7 @@ type placed struct {
 }
 
 // lawn is a level board in relief under a sun and a weather, seen by an isometric camera or an
-// eye, its atlas holding the bodies given as kinds
+// eye, its atlas holding the bodies and the models given as kinds
 type lawn struct {
 	t      *testing.T
 	w      *world.Plugin
@@ -95,8 +96,8 @@ type lawn struct {
 	air    air.Weather
 }
 
-func newLawn(t *testing.T, sun light.Distant, weather air.Weather, eye bool,
-	bodies ...world.Body) *lawn {
+func newLawn[B model.Body | model.Mesh](t *testing.T, sun light.Distant, weather air.Weather,
+	eye bool, bodies ...B) *lawn {
 	t.Helper()
 	gputest.Need(t)
 	g := &lawn{t: t, sun: sun, air: weather}
@@ -116,7 +117,12 @@ func newLawn(t *testing.T, sun light.Distant, weather air.Weather, eye bool,
 	kinds := make([]render.SpriteID, len(bodies))
 	for i, body := range bodies {
 		kinds[i] = g.w.Kinds().NewSprite()
-		g.atlas.AddBody(kinds[i], 64, body)
+		switch b := any(body).(type) {
+		case model.Body:
+			g.atlas.AddBody(kinds[i], 64, b)
+		case model.Mesh:
+			g.atlas.AddMesh(kinds[i], 64, b)
+		}
 	}
 	g.atlas.Close()
 	for _, k := range kinds {
@@ -283,14 +289,14 @@ var (
 var night = light.Distant{Dir: [3]float32{-0.354, 0.354, 0.866}, Strength: 0.02, Ambient: 0.05}
 
 // pillar is a green box 16 a side as tall as a body 40 wide and 30 tall, stretched or not
-func pillar(stretched bool) world.Body {
-	return world.Body{
+func pillar(stretched bool) model.Body {
+	return model.Body{
 		Wide:      40,
 		Tall:      30,
 		Stretched: stretched,
-		Parts: []world.Part{{Shape: world.Box, To: [3]float32{0, 0, 30}, Wide: 16,
+		Parts: []model.Part{{Shape: model.Box, To: [3]float32{0, 0, 30}, Wide: 16,
 			Tip: 16}},
-		Paints: []world.Paint{{Colour: headGreen}},
+		Paints: []model.Paint{{Colour: headGreen}},
 	}
 }
 
@@ -361,8 +367,8 @@ func TestBodies_ShowTheSideTheCameraSeesThemFromAsTheyAreTurned(t *testing.T) {
 }
 
 func TestBodies_TheNearerHidesTheOneBehindItWholeAndAsCards(t *testing.T) {
-	g := newLawn(t, leftSun, air.Weather{}, false, headedOf(world.Paint{Colour: headGreen}),
-		headedOf(world.Paint{Colour: markRed}))
+	g := newLawn(t, leftSun, air.Weather{}, false, headedOf(model.Paint{Colour: headGreen}),
+		headedOf(model.Paint{Colour: markRed}))
 	// the eye looks from the south-east: what stands south-east stands before
 	before, behind := geom.NewVec(138, 138), geom.NewVec(118, 118)
 	for _, whole := range []bool{true, false} {
@@ -381,8 +387,8 @@ func TestBodies_TheNearerHidesTheOneBehindItWholeAndAsCards(t *testing.T) {
 
 func TestBodies_LeanTheirTopsWithTheWindAsFarAsTheySwayWholeAndAsCards(t *testing.T) {
 	east := air.Weather{Wind: [2]float32{60, 0}}
-	calm := newLawn(t, leftSun, air.Weather{}, false, headedOf(world.Paint{Colour: headGreen}))
-	blown := newLawn(t, leftSun, east, false, headedOf(world.Paint{Colour: headGreen}))
+	calm := newLawn(t, leftSun, air.Weather{}, false, headedOf(model.Paint{Colour: headGreen}))
+	blown := newLawn(t, leftSun, east, false, headedOf(model.Paint{Colour: headGreen}))
 	for _, whole := range []bool{true, false} {
 		still := calm.seen(placed{at: middle, whole: whole, sway: 1})
 		stiff := blown.seen(placed{at: middle, whole: whole})
@@ -421,8 +427,8 @@ func TestBodies_ThroughAnEyeAWholeBodyStandsWhereItsCardDoes(t *testing.T) {
 
 func TestBodies_AreDottedWithWhatTheirPaintSaysWholeAndAsCards(t *testing.T) {
 	g := newLawn(t, leftSun, air.Weather{}, false,
-		headedOf(world.Paint{Colour: headGreen, Dots: dotPink}),
-		headedOf(world.Paint{Colour: headGreen}))
+		headedOf(model.Paint{Colour: headGreen, Dots: dotPink}),
+		headedOf(model.Paint{Colour: headGreen}))
 	for _, whole := range []bool{true, false} {
 		in := g.seen(placed{at: middle, kind: 0, whole: whole})
 		if in.pinks < 10 || in.pinks > in.greens {
@@ -481,7 +487,7 @@ func TestBodies_SeenFromSteeplyAboveAreLitFromTheSideTheSunStandsOn(t *testing.T
 }
 
 func TestBodies_SeenFromSteeplyAboveACardLeansWithTheWindAndHidesTheOneBehindIt(t *testing.T) {
-	green, red := headedOf(world.Paint{Colour: headGreen}), headedOf(world.Paint{Colour: markRed})
+	green, red := headedOf(model.Paint{Colour: headGreen}), headedOf(model.Paint{Colour: markRed})
 	east := air.Weather{Wind: [2]float32{60, 0}}
 	calm := newLawn(t, leftSun, air.Weather{}, false, green, red).steeply()
 	blown := newLawn(t, leftSun, east, false, green, red).steeply()
@@ -564,16 +570,16 @@ func TestBodies_ThroughAnEyeLookingSteeplyDownACardLiesWhereItsBodyStands(t *tes
 }
 
 func TestBodies_ABoxStandsWholeAsItsCardDoesInTheSameLight(t *testing.T) {
-	crate := world.Body{
+	crate := model.Body{
 		Wide: 40,
 		Tall: 60,
-		Parts: []world.Part{
-			{Shape: world.Box, To: [3]float32{0, 0, 50}, Wide: 24, Tip: 16},
+		Parts: []model.Part{
+			{Shape: model.Box, To: [3]float32{0, 0, 50}, Wide: 24, Tip: 16},
 			// lying along x on its top: a box across the other
-			{Shape: world.Box, From: [3]float32{-14, 0, 54}, To: [3]float32{14, 0, 54},
+			{Shape: model.Box, From: [3]float32{-14, 0, 54}, To: [3]float32{14, 0, 54},
 				Wide: 10, Tip: 8},
 		},
-		Paints: []world.Paint{{Colour: headGreen}},
+		Paints: []model.Paint{{Colour: headGreen}},
 	}
 	g := newLawn(t, leftSun, air.Weather{}, false, crate)
 	// unturned, its south side shows on the screen's left, under the sun, its east side on the
@@ -603,8 +609,8 @@ func TestBodies_ABoxStandsWholeAsItsCardDoesInTheSameLight(t *testing.T) {
 }
 
 func TestBodies_APaintThatShinesKeepsItsColourByNightWholeAndAsCards(t *testing.T) {
-	g := newLawn(t, night, air.Weather{}, false, headedOf(world.Paint{Colour: headGreen}),
-		headedOf(world.Paint{Colour: headGreen, Shines: true}))
+	g := newLawn(t, night, air.Weather{}, false, headedOf(model.Paint{Colour: headGreen}),
+		headedOf(model.Paint{Colour: headGreen, Shines: true}))
 	for _, whole := range []bool{true, false} {
 		plain := g.seen(placed{at: middle, whole: whole, inLight: true})
 		shining := g.seen(placed{at: middle, kind: 1, whole: whole, inLight: true})
