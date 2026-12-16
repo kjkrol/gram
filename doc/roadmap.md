@@ -21,7 +21,8 @@ What is left to do. Take an item out when it lands.
   ground under it; a building of a model with a room; a bridge's deck of a model (it lies
   along a slope, a model stands), and the piers and railings of a road's bridge baked into a
   level's tiles (`plugins/mosaic`) as models; a model's baked shadow soft at its edge as a
-  block's is; normal maps, roughness and a file in several parts.
+  block's is; a metal throwing back the sky and the ground, and a gleam on a model's cards;
+  meshes packed (Draco, meshopt).
   Of a model that moves: a clip's tempo following its entity's speed, its shadow and its look
   from above in the pose of a clip under an effect, shapes blended (morph targets).
 - **The minimap, further** — marks picked by what a player's units see (`vision.Seen`), the

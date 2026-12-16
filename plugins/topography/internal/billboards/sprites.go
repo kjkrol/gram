@@ -430,12 +430,11 @@ func (s *sprites) draw(t render.Target, cam camera.Camera, u render.Uniforms) {
 			if len(m.inst) == 0 {
 				continue
 			}
-			s.opts.Images[0], s.opts.Instances, s.opts.Mesh = m.mesh.Image, m.inst, m.mesh.Vertices
-			s.opts.Images[1] = m.mesh.Poses
+			s.opts.Images, s.opts.Instances, s.opts.Mesh = m.mesh.Images(), m.inst, m.mesh.Vertices
 			s.set("ModelTall", m.mesh.Tall)
 			t.Screen.DrawMesh(m.mesh.Indices, models, &s.opts)
 		}
-		s.opts.Mesh, s.opts.Images[1] = nil, nil
+		s.opts.Mesh, s.opts.Images = nil, [4]*render.Image{}
 	}
 	s.drawAll(t, boards, s.batches, cutting)
 }

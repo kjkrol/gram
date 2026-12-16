@@ -20,14 +20,16 @@ def clear():
     bpy.ops.wm.read_factory_settings(use_empty=True)
 
 
-# the clips' tracks muted, so the file stands as it was modelled and not as its last clip starts
-def export(name):
+# the clips' tracks muted, so the file stands as it was modelled and not as its last clip starts;
+# in parts, a .gltf with its data and its images beside it, where parts says
+def export(name, parts=False):
     for o in bpy.data.objects:
         if o.animation_data:
             for track in o.animation_data.nla_tracks:
                 track.mute = True
     bpy.context.scene.frame_set(1)
-    bpy.ops.export_scene.gltf(filepath=os.path.join(HERE, name + ".glb"), export_format="GLB",
+    bpy.ops.export_scene.gltf(filepath=os.path.join(HERE, name + (".gltf" if parts else ".glb")),
+                              export_format="GLTF_SEPARATE" if parts else "GLB",
                               export_yup=True, export_vertex_color="ACTIVE",
                               export_animation_mode="ACTIONS", export_frame_range=False)
 
@@ -125,40 +127,84 @@ def fcurves(action):
     return out
 
 
-def paint(name, rgb, glows=False):
+# a paint of one colour: as rough as that, 1 matt, and of metal by that share
+def paint(name, rgb, glows=False, rough=0.5, metal=0.0):
     m = bpy.data.materials.new(name)
     m.use_nodes = True
     shader = m.node_tree.nodes["Principled BSDF"]
     colour = (linear(rgb[0]), linear(rgb[1]), linear(rgb[2]), 1)
     shader.inputs["Base Color"].default_value = colour
+    shader.inputs["Roughness"].default_value = rough
+    shader.inputs["Metallic"].default_value = metal
     if glows:
         shader.inputs["Emission Color"].default_value = colour
         shader.inputs["Emission Strength"].default_value = 1.0
     return m
 
 
-# a material painted from an image of rows of (r, g, b, a) bytes, the first row its top, read
-# by its nearest pixel; cut out where its alpha is clear if cut says
-def pictured(name, rows, cut=False):
+# an image of rows of (r, g, b, a) bytes, the first row its top, kept in the file
+def image(name, rows, data=False):
     h, w = len(rows), len(rows[0])
     img = bpy.data.images.new(name, w, h, alpha=True)
     flat = []
     for row in reversed(rows):
         for r, g, b, a in row:
             flat += [r / 255, g / 255, b / 255, a / 255]
+    if data:
+        img.colorspace_settings.name = "Non-Color"
     img.pixels = flat
     img.file_format = "PNG"
     img.pack()
+    return img
+
+
+# a material painted from an image of rows of (r, g, b, a) bytes, the first row its top, read
+# by its nearest pixel; cut out where its alpha is clear if cut says. Its ways out are bent by
+# the normal map bumps, rows alike; it glows with its image if glows says; rough as paint's
+def pictured(name, rows, cut=False, bumps=None, glows=False, rough=0.5):
     m = bpy.data.materials.new(name)
     m.use_nodes = True
-    shader = m.node_tree.nodes["Principled BSDF"]
-    tex = m.node_tree.nodes.new("ShaderNodeTexImage")
-    tex.image = img
+    nodes, links = m.node_tree.nodes, m.node_tree.links
+    shader = nodes["Principled BSDF"]
+    shader.inputs["Roughness"].default_value = rough
+    tex = nodes.new("ShaderNodeTexImage")
+    tex.image = image(name, rows)
     tex.interpolation = "Closest"
-    m.node_tree.links.new(tex.outputs["Color"], shader.inputs["Base Color"])
+    links.new(tex.outputs["Color"], shader.inputs["Base Color"])
     if cut:
-        m.node_tree.links.new(tex.outputs["Alpha"], shader.inputs["Alpha"])
+        links.new(tex.outputs["Alpha"], shader.inputs["Alpha"])
+    if glows:
+        links.new(tex.outputs["Color"], shader.inputs["Emission Color"])
+        shader.inputs["Emission Strength"].default_value = 1.0
+    if bumps:
+        bent = nodes.new("ShaderNodeTexImage")
+        bent.image = image(name + "-bumps", bumps, data=True)
+        bent.interpolation = "Closest"
+        normal = nodes.new("ShaderNodeNormalMap")
+        links.new(bent.outputs["Color"], normal.inputs["Color"])
+        links.new(normal.outputs["Normal"], shader.inputs["Normal"])
     return m
+
+
+# o painted round: its image so many turns about its own upright and so many rises from its
+# foot to its top, a face over the seam laid out past it
+def wrapped(o, turns=1, rises=1):
+    mesh = o.data
+    layer = mesh.uv_layers.active or mesh.uv_layers.new(name="UVMap")
+    low = min(v.co.z for v in mesh.vertices)
+    high = max(v.co.z for v in mesh.vertices)
+    for poly in mesh.polygons:
+        us = []
+        for loop in poly.loop_indices:
+            v = mesh.vertices[mesh.loops[loop].vertex_index].co
+            us.append(math.atan2(v.y, v.x) / (2 * math.pi) + 0.5)
+        over = max(us) - min(us) > 0.5
+        for loop, u in zip(poly.loop_indices, us):
+            v = mesh.vertices[mesh.loops[loop].vertex_index].co
+            if over and u < 0.5:
+                u += 1
+            layer.data[loop].uv = (u * turns, (v.z - low) / max(high - low, 1e-6) * rises)
+    return o
 
 
 def done(mat, turn=None):
@@ -289,6 +335,59 @@ PINE_BARK = (104, 72, 52)
 PINE_NEEDLE = (62, 122, 78)
 ROCK = (158, 156, 150)
 PAINTED = (226, 214, 180)
+BRONZE = (176, 124, 62)
+
+
+# dressed stones in courses with mortar between them, meeting side to side: their picture and
+# the normal map of their faces standing out of their joints
+def masonry(n=64, courses=4):
+    rng = random.Random(5)
+    tall = n // courses
+    high = [[0.0] * n for _ in range(n)]
+    tone = [[0.5] * n for _ in range(n)]
+    for c in range(courses):
+        x = rng.randrange(tall)
+        start = x
+        while x < start + n:
+            wide = min(rng.choice([tall, tall * 5 // 4, tall * 3 // 2]), start + n - x)
+            if start + n - x - wide < tall // 2:
+                wide = start + n - x
+            shade = rng.uniform(0.74, 1.0)
+            lean = rng.uniform(-0.15, 0.15)
+            for dy in range(1, tall):
+                for dx in range(1, wide):
+                    edge = min(dx, wide - dx, dy, tall - dy)
+                    px, py = (x + dx) % n, c * tall + dy
+                    high[py][px] = min(1.0, edge / 2.5) + lean * (dx / wide - 0.5)
+                    tone[py][px] = shade * rng.uniform(0.94, 1.04)
+            x += wide
+    picture, bumps = [], []
+    for y in range(n):
+        row, bent = [], []
+        for x in range(n):
+            row.append((*[min(int(v * tone[y][x]), 255) for v in STONE], 255))
+            # up its image a normal map's green; the stones stand 2 pixels out
+            across = (high[y][(x + 1) % n] - high[y][(x - 1) % n]) * 1.0
+            up = (high[(y - 1) % n][x] - high[(y + 1) % n][x]) * 1.0
+            long = math.sqrt(across * across + up * up + 1)
+            bent.append((int(128 - 127 * across / long), int(128 - 127 * up / long),
+                         int(128 + 127 / long), 255))
+        picture.append(row)
+        bumps.append(bent)
+    return picture, bumps
+
+
+# a flame behind glass: bright at its heart, dim by the frame
+def flame(n=16):
+    rows = []
+    for y in range(n):
+        row = []
+        for x in range(n):
+            off = math.hypot((x + 0.5) / n - 0.5, ((y + 0.5) / n - 0.6) * 0.8) * 2
+            k = max(0.28, min(1.0, 1.25 - off * 1.1))
+            row.append((int(GLOW[0] * k), int(GLOW[1] * k * k), int(GLOW[2] * k * k * k), 255))
+        rows.append(row)
+    return rows
 
 
 # planks side by side with their joints, their grain and a nail at either end of each
@@ -440,29 +539,31 @@ def gate():
     export("gate")
 
 
+# a lantern of wrought iron, a metal that gleams, its glass glowing with its flame's picture;
+# written in parts, a .gltf with its data and its picture beside it
 def lantern():
     clear()
-    iron, glow = paint("iron", IRON), paint("glass", GLOW, glows=True)
+    iron = paint("iron", IRON, rough=0.5, metal=1.0)
+    glow = pictured("lantern-flame", flame(), glows=True)
     post(0, 0, 0, 0.12, 0.2, 0.16, iron, sides=8)
     post(0, 0, 0.12, 0.5, 0.09, 0.06, iron, sides=8)
     post(0, 0, 0.5, 2.6, 0.05, 0.04, iron, sides=8)
     post(0, 0, 2.6, 2.68, 0.06, 0.16, iron, sides=4)
-    box((0, 0, 2.86), (0.2, 0.2, 0.36), glow)
+    faced(box((0, 0, 2.86), (0.2, 0.2, 0.36), glow))
     for x, y in ((-0.11, -0.11), (0.11, -0.11), (0.11, 0.11), (-0.11, 0.11)):
         box((x, y, 2.86), (0.025, 0.025, 0.38), iron)
     post(0, 0, 3.04, 3.24, 0.22, 0.04, iron, sides=4)
     ball((0, 0, 3.27), 0.04, iron, detail=1)
-    export("lantern")
+    export("lantern", parts=True)
 
 
 def well():
     clear()
-    stone, timber = paint("stone", STONE), paint("timber", DARK_TIMBER)
-    ring = post(0, 0, 0, 0.8, 0.95, 0.9, stone, sides=14)
-    rng = random.Random(3)
-    course = {}
-    toned(ring, lambda p, n: course.setdefault(
-        (round(p.z, 1), round(math.atan2(p.y, p.x), 1)), rng.uniform(0.72, 1.0)))
+    timber = paint("timber", DARK_TIMBER)
+    # stones in courses, their faces standing out of their joints by a normal map
+    picture, bumps = masonry()
+    stone = pictured("stone", picture, bumps=bumps, rough=0.9)
+    wrapped(post(0, 0, 0, 0.8, 0.95, 0.9, stone, sides=14), turns=3, rises=0.5)
     post(0, 0, 0.8, 0.84, 0.97, 0.97, paint("coping", (176, 172, 162)), sides=14)
     post(0, 0, 0.84, 0.845, 0.72, 0.72, paint("water", WATER), sides=14)
     for x in (-0.84, 0.84):
@@ -479,11 +580,12 @@ def well():
     export("well")
 
 
-# a fountain turned of stone, round in many faces: what a coarser mesh is made of
+# a fountain turned of stone, round in many faces: what a coarser mesh is made of; a ball of
+# bronze on it
 def fountain():
     clear()
     stone, pale = paint("stone", STONE), paint("coping", (176, 172, 162))
-    water = paint("water", WATER)
+    water = paint("water", WATER, rough=0.2)
     post(0, 0, 0, 0.5, 1.6, 1.55, stone, sides=64)
     ring(0.5, 1.5, 0.12, pale)
     post(0, 0, 0.5, 0.505, 1.4, 1.4, water, sides=64)
@@ -491,7 +593,9 @@ def fountain():
     ring(0.62, 0.26, 0.07, pale, segments=32, sides=12)
     globe((0, 0, 1.78), 0.62, pale, squash=(1, 1, 0.3))
     post(0, 0, 1.8, 2.2, 0.09, 0.06, stone, sides=24)
-    globe((0, 0, 2.3), 0.17, pale, segments=32, rings=16)
+    # a ball of bronze, a metal that gleams where it throws the sun at the eye
+    globe((0, 0, 2.3), 0.17, paint("bronze", BRONZE, rough=0.4, metal=1.0), segments=32,
+          rings=16)
     export("fountain")
 
 

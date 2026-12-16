@@ -13,17 +13,19 @@ import (
 )
 
 // Meshed is a model as a Look stands it whole: its Vertices, model.VertexWords words each, the
-// Indices of its Triangles and the Image they are painted from; of a mesh that moves, the
-// table of its Poses (model.Buffers.Poses), a draw's second image.
+// Indices of its Triangles and the Image they are painted from; a draw's other images are the
+// table of its Poses, its Surface and its Glow (model.Buffers), nil what its file has none of.
 type Meshed struct {
 	Vertices  *render.Vertices
 	Indices   *render.Indices
 	Triangles int
 	// Tall is how tall the model stands, as its file tells it.
-	Tall  float32
-	Image *render.Image
-	Poses *render.Image
-	clips []model.Posed
+	Tall    float32
+	Image   *render.Image
+	Poses   *render.Image
+	Surface *render.Image
+	Glow    *render.Image
+	clips   []model.Posed
 }
 
 // Clip is the clip of that name of the model's file as its poses hold it (model.Posed), for
@@ -258,6 +260,8 @@ func (a *Atlas) coarse(m model.Mesh, whole *Meshed) *Meshed {
 		Tall:      whole.Tall,
 		Image:     whole.Image,
 		Poses:     whole.Poses,
+		Surface:   whole.Surface,
+		Glow:      whole.Glow,
 	}
 }
 
@@ -281,10 +285,27 @@ func (a *Atlas) Mesh(m model.Mesh) (whole, coarse *Meshed, err error) {
 		Triangles: len(mesh.Indices) / 3,
 		Image:     img,
 		Poses:     poses,
+		Surface:   sheetOf(mesh.Surface, mesh.Width, mesh.Height),
+		Glow:      sheetOf(mesh.Glow, mesh.Width, mesh.Height),
 		clips:     mesh.Clips,
 	}
 	_, whole.Tall = m.Size()
 	return whole, a.coarse(m, whole), nil
+}
+
+// sheetOf is an image of the pixels pix, nil of none
+func sheetOf(pix []byte, w, h int) *render.Image {
+	if pix == nil {
+		return nil
+	}
+	img := render.NewImage(w, h)
+	img.WritePixels(pix)
+	return img
+}
+
+// Images are the model's images as a draw takes them, in the places model's WGSL reads them at.
+func (m *Meshed) Images() [4]*render.Image {
+	return [4]*render.Image{m.Image, m.Poses, m.Surface, m.Glow}
 }
 
 // AddMesh takes m on as of's own, as AddBody takes a model.Body: a view in relief stands it

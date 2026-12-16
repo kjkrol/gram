@@ -310,8 +310,7 @@ func (a *Atlas) shotIn(b *Bodied, heading, elevation float32, takes int, above b
 			opts.Depth, opts.ClearDepth = a.shotDepth, true
 		}
 		if b.Mesh != nil {
-			opts.Mesh, opts.Images[0] = b.Mesh.Vertices, b.Mesh.Image
-			opts.Images[1] = b.Mesh.Poses
+			opts.Mesh, opts.Images = b.Mesh.Vertices, b.Mesh.Images()
 			opts.Uniforms["ShotPose"] = []float32{pose, 0, 0, 0}
 			dst.DrawMesh(b.Mesh.Indices, modelShotShader, &opts)
 		} else {

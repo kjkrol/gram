@@ -55,6 +55,19 @@
 - **A model as tall as its entity** (`world`, `topography`): `Slot.Stretched` after
   `Atlas.AddMesh` stands a kind's model as tall as its entity, whole and as a card, as a
   `model.Body`'s `Stretched` does a body: a pier under a deck.
+- **A model's surface** (`model`, `world`, `topography`, `buildings`): a file's materials are
+  read whole. A normal map bends the ways out of a surface, so it is lit as its relief says,
+  whole and on its cards; its roughness and its metal, by their numbers and their image, have
+  it gleam where it throws the sun at the eye, a metal's gleam its paint's colour, the rougher
+  the broader and the fainter and none of a matt one; an emissive image shines where and as
+  it says (`KHR_materials_emissive_strength` to the full); a material's images lie over it as
+  the file places them (`KHR_texture_transform`). `Buffers.Surface` and `Buffers.Glow` are the
+  images beside `Pixels`, `world.Meshed.Surface`, `Glow` and `Images` what a draw takes.
+- **A file in parts** (`model`): `ReadFS` and `MustFS` read a .glb or a .gltf with the buffers
+  and the images it keeps beside itself, from an `fs.FS` (an `embed.FS`).
+- **`examples/look/models`**: the well's stones stand out of their joints by a normal map, the
+  fountain carries a ball of bronze, the lanterns are read from a .gltf in parts and shine with
+  their flame's picture.
 - **`examples/board/buildings`** stands a mill, its sails going round, a well and a fountain as
   buildings of models made in Blender; **`examples/board/roads`**' bridge stands on piers of
   a model of dressed stone, its picture its own.
@@ -69,10 +82,13 @@
   standing is pushed out of the ring whole, the shortest way.
 
 **Changed**
-- Breaking: a vertex of `model.Buffers` is nine words (`VertexWords`), the joints it hangs on
-  and their weights after its paint; `world.BodyLook.Body` takes the `world.Pose` a body
-  stands in and the `world.BodyForm` it stands in, in place of whether it stands whole, and
-  `Bodied.Card` the pace of its card.
+- Breaking: a vertex of `model.Buffers` is ten words (`VertexWords`), the joints it hangs on
+  and their weights after its paint, then its gloss and its metal; `world.BodyLook.Body`
+  takes the `world.Pose` a body stands in and the `world.BodyForm` it stands in, in place of
+  whether it stands whole, and `Bodied.Card` the pace of its card.
+- A model's paint is as glossy as its file says: Blender's own roughness of 0.5 gives a
+  faint gleam where the surface throws the sun at the eye; a roughness of 1 is matt, as
+  every model was drawn.
 
 ## v0.32.0 — 2026-12-15
 

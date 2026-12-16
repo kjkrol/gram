@@ -1233,6 +1233,18 @@ the tree and a copy of the stage before, alternately:
 Nothing to tell apart. The first cut worked the eight sides out at every pixel and took the
 bodies whole to 25 and the cards to 37: the sides are worked out a cast, in the vertex stage.
 
+**A model's surface** (2026-12-16, `feat/model-materials`): a vertex ten words in place of
+nine, and a pixel of a model whole asked how the screen runs over it, its gleam worked out, its
+surface's and its glow's images read where its file has them. The tree and a copy of the stage
+before, alternately, 30 s a run, the medians past the first ten seconds:
+
+| | the stage before | the tree |
+|---|---|---|
+| 6 px a unit, a wood in view | 56, 56 | 55, 56 |
+| 4 px a unit, the yard: the well, the fountain, the lanterns | 60, 60 | 60, 60 |
+
+Nothing to tell apart; the yard stands at the frame budget's 60 in both.
+
 ## What they say
 
 - **A tick is the plugins' RunPlan and nothing else.** The engine adds no work of its own per
