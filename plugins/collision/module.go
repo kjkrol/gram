@@ -22,16 +22,18 @@ type module struct {
 
 	system  goke.Runnable
 	fieldOf func() Field
-	heights bool
-	stats   *ContactStats
-	log     *log.Logger
-	clock   *clock.Clock
-	step    clock.Block // bound once, so a tick allocates no method value
-	tick    host.TickSource
-	pace    goke.Opt
-	leave   func(cb *goke.CmdBuf, id uid.UID64)
-	restill func()
-	built   bool
+	// the rings of what stands with an Outline, nil unless the game asked (Plugin.WithOutlines)
+	outlines *outlined
+	heights  bool
+	stats    *ContactStats
+	log      *log.Logger
+	clock    *clock.Clock
+	step     clock.Block // bound once, so a tick allocates no method value
+	tick     host.TickSource
+	pace     goke.Opt
+	leave    func(cb *goke.CmdBuf, id uid.UID64)
+	restill  func()
+	built    bool
 }
 
 func newModule(
@@ -67,12 +69,14 @@ func (m *module) LoadComps() []goke.CompToken {
 		goke.LoadComp[Collider](),
 		goke.LoadComp[Physics](),
 		goke.LoadComp[Sweep](),
+		goke.LoadComp[Outline](),
 	}
 }
 
 func (m *module) build() {
 	s := newCollisionSystem(m.space, m.pairs, m.entities, m.fieldOf)
 	s.stats, s.log, s.heights = m.stats, m.log, m.heights
+	s.outlines = m.outlines
 	s.tickOf, s.pace = m.tick, m.pace
 	s.leave, s.restill = m.leave, m.restill
 	m.system = m.ecs.RegSys(s)

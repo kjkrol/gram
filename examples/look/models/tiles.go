@@ -40,13 +40,14 @@ func (path) Look(a *board.Atlas, _ *board.Plugin) {
 	})
 }
 
-// stood is the grass something heavy stands on: nobody enters it
+// stood is the grass something heavy stands on: no villager is sent over it, and the hero
+// walking onto it is stopped by what stands there, at its outline
 type stood struct{}
 
 var _ board.Tile = stood{}
 
 func (stood) Define(b *board.Plugin) {
-	b.Read(0).CellKinds().Define(StoodCell, cell.Kind{Solid: true})
+	b.Read(0).CellKinds().Define(StoodCell, cell.Kind{Pace: 1, Allows: upClose})
 }
 
 func (stood) Look(a *board.Atlas, _ *board.Plugin) { a.Add(StoodCell, turf) }

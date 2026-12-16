@@ -22,6 +22,24 @@ var castShading = gfx.NewMeshShaderWith("casts", shaderFiles("cast.wgsl"),
 // shape it has, all 0 for a patch's own
 const castFloats = 12
 
+var outlineShading = gfx.NewMeshShaderWith("outlines' casts", shaderFiles("cast_outline.wgsl"),
+	[]gfx.Uniform{
+		{Name: "Unproject", Size: 16},
+		{Name: "ViewSize", Size: 2},
+		{Name: "ViewAt", Size: 2},
+	}).Instanced(7)
+
+// OutlineCorners is how many corners the outline a thing casts its patch over has at the most
+// (Frame.CastOver).
+const OutlineCorners = 8
+
+// a cast in an outline's shape as Caster.DrawOutlines takes it: its middle and its light.Sweep,
+// how far in it fades, then its corners
+const outlineFloats = 8 + 2*OutlineCorners
+
+// the share of an outline's reach off its middle its cast fades in over from its edge
+const outlineFade = 0.25
+
 // world units over the ground's highest a shadow may lie, on what stands there
 const castHeadroom = 64
 
@@ -30,6 +48,76 @@ type Caster struct {
 	opts      gfx.DrawMeshOptions
 	own       map[string]any
 	instances []float32
+	outlined  []float32
+}
+
+// DrawOutlines lays the casts in outlines' shapes, outlineFloats each, as Draw lays the others.
+func (c *Caster) DrawOutlines(t Target, cam camera.Camera, casts []float32, low, high float32) {
+	if t.Screen == nil || t.Ground == nil || len(casts) == 0 {
+		return
+	}
+	tr, unproject, w, h, ok := unprojecting(cam)
+	if !ok {
+		return
+	}
+	c.outlined = c.outlined[:0]
+	for k := 0; k+outlineFloats <= len(casts); k += outlineFloats {
+		in := casts[k : k+outlineFloats]
+		var reach float32
+		for p := 8; p < outlineFloats; p += 2 {
+			reach = max(reach, float32(math.Hypot(float64(in[p]), float64(in[p+1]))))
+		}
+		mid := in[4] + in[5]/2
+		rect, ok := castCovers(tr, in[0]+in[2]*mid, in[1]+in[3]*mid, in[2], in[3],
+			in[5]/2+reach, reach, low, high+castHeadroom, w, h)
+		if !ok {
+			continue
+		}
+		c.outlined = append(c.outlined, in[:8]...)
+		c.outlined = append(c.outlined, rect[0], rect[1], rect[2], rect[3])
+		c.outlined = append(c.outlined, in[8:]...)
+	}
+	if len(c.outlined) == 0 {
+		return
+	}
+	c.ready(t, unproject, w, h)
+	c.opts.Instances = c.outlined
+	c.opts.Images = [4]*Image{}
+	t.Screen.DrawMesh(nil, outlineShading, &c.opts)
+}
+
+// unprojecting is cam's transform, what takes a pixel of its viewport back to the world and the
+// viewport's size; false of a camera that tells no rays
+func unprojecting(cam camera.Camera) (tr camera.Transform, back [16]float32, w, h float32,
+	ok bool) {
+	rays, ok := cam.(camera.Rays)
+	if !ok {
+		return tr, back, 0, 0, false
+	}
+	f, ok := rays.Rays()
+	if !ok {
+		return tr, back, 0, 0, false
+	}
+	w, h = cam.Viewport()
+	if tr, ok = camera.SceneTransform(f, w, h); !ok {
+		return tr, back, 0, 0, false
+	}
+	back, ok = tr.Unproject()
+	return tr, back, w, h, ok
+}
+
+// ready sets the draw of the instances gathered up: the uniforms, the six vertices an instance
+// and the depths
+func (c *Caster) ready(t Target, unproject [16]float32, w, h float32) {
+	if c.own == nil {
+		c.own, c.opts.Uniforms = map[string]any{}, map[string]any{}
+	}
+	at := t.Screen.Bounds().Min
+	c.set("Unproject", unproject[:]...)
+	c.set("ViewSize", w, h)
+	c.set("ViewAt", float32(at.X), float32(at.Y))
+	c.opts.Vertices, c.opts.Instances = 6, c.instances
+	c.opts.Depth, c.opts.ReadDepth = t.Depth, t.Ground
 }
 
 // Draw lays casts, castFloats each, the sprites' shapes from atlas, on the ground drawn through cam
@@ -41,20 +129,7 @@ func (c *Caster) Draw(
 	if t.Screen == nil || t.Ground == nil || len(casts) == 0 {
 		return
 	}
-	rays, ok := cam.(camera.Rays)
-	if !ok {
-		return
-	}
-	f, ok := rays.Rays()
-	if !ok {
-		return
-	}
-	w, h := cam.Viewport()
-	tr, ok := camera.SceneTransform(f, w, h)
-	if !ok {
-		return
-	}
-	unproject, ok := tr.Unproject()
+	tr, unproject, w, h, ok := unprojecting(cam)
 	if !ok {
 		return
 	}
@@ -83,15 +158,7 @@ func (c *Caster) Draw(
 	if len(c.instances) == 0 {
 		return
 	}
-	if c.own == nil {
-		c.own, c.opts.Uniforms = map[string]any{}, map[string]any{}
-	}
-	at := t.Screen.Bounds().Min
-	c.set("Unproject", unproject[:]...)
-	c.set("ViewSize", w, h)
-	c.set("ViewAt", float32(at.X), float32(at.Y))
-	c.opts.Vertices, c.opts.Instances = 6, c.instances
-	c.opts.Depth, c.opts.ReadDepth = t.Depth, t.Ground
+	c.ready(t, unproject, w, h)
 	c.opts.Images = [4]*Image{}
 	if atlas != nil {
 		c.opts.Images[0] = atlas.Atlas()

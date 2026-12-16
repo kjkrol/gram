@@ -40,7 +40,8 @@
 // frame drew, read off its depth: the distant light's everywhere, and on level ground the lamps'
 // too ([LampShadows]). The ladder shows both, as every camera sees them (the features "Lamps"
 // and "Shadows"): a lamp shines where its light falls no coarser than L3 and casts shadows to
-// L2, a thing casts its own shape to L2 and a patch beyond. Every
+// L2, a thing casts its own shape to L2 and a patch beyond, a rectangle or, of what a source
+// casts over an outline (render.Frame.CastOver: the world's bodies), that outline's shape. Every
 // shadow, live or baked, the sun's or a lamp's, reaches at most render.ShadowReach times its
 // caster's height: a light on the horizon would cast a shadow for ever.
 //

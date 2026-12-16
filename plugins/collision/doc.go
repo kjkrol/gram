@@ -33,7 +33,10 @@
 //
 // A game's other plugins may give walls besides the field's, standing or moving, asked anew each
 // step ([Plugin.WithWalls], a [Walled]): a door's leaf pushes whoever stands in its swing out of
-// its way.
+// its way. Collision gives walls of its own where the game asks ([Plugin.WithOutlines]): what
+// stands for good with an [Outline] ([OutlineOf] a model's footprint) stops others by that ring,
+// turned as it is headed, whatever its box, and needs no Collider for it. Routes know nothing of
+// it: the ground under it is the game's to close to whoever is sent.
 //
 // # Heights
 //

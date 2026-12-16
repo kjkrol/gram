@@ -90,8 +90,11 @@ func main() {
 			"a wood of oaks and pines swaying in the wind. Each stands whole in relief near the " +
 			"camera, lit by the sun of a day three minutes long, shaded by the ground and " +
 			"the clouds, and is a photograph of itself beyond: its cards once the bodies " +
-			"are drawn in on the settings screen (F10). The hero walks on WSAD turned the " +
-			"way he heads, his legs and arms swinging as his file's skeleton says, looks " +
+			"are drawn in on the settings screen (F10), its shadow its own shape near and " +
+			"a patch in its outline's shape beyond. The well, the fountain, the carts, the " +
+			"crates and the rocks stop the hero by their outlines, turned as they stand, " +
+			"and no villager is sent over the ground under them. The hero walks on WSAD " +
+			"turned the way he heads, his legs and arms swinging as his file's skeleton says, looks " +
 			"about standing and waves on G; the villagers walk their rounds the same; a " +
 			"mill's sails go round and a gate swings open and shut on E. The lanterns' " +
 			"glass shines and lights the path from dusk. = and - or the wheel zoom, the " +
@@ -136,7 +139,7 @@ func (a *arena) makePlugins(w *world.Plugin) {
 	a.world = w
 	a.motion = motion.NewPlugin(a.world)
 	a.light = light.NewPlugin(a.world, light.Config{})
-	a.collision = collision.NewPlugin(a.world, a.motion)
+	a.collision = collision.NewPlugin(a.world, a.motion).WithOutlines()
 	grid := grid.DefaultGrids{}.Square(GridWidth, GridHeight, CellSize)
 	a.board = board.NewPlugin(grid, &cell.SingleOccupancy{}, a.world).
 		WithMotion(a.motion, cell.DefaultHiking).
@@ -206,15 +209,15 @@ func (a *arena) defineFigures() {
 	a.board.Surfaces(surface{})
 	a.forest.Figures(wood{})
 	a.board.Figures(hero{}, villager{}, lantern{}, gate{},
-		prop{kind: MillKind, turns: TurnClip},
-		prop{kind: WellKind},
-		prop{kind: FountainKind},
-		prop{kind: CartKind},
-		prop{kind: CrateKind},
-		prop{kind: BarrelKind},
+		prop{kind: MillKind, turns: TurnClip, stops: true},
+		prop{kind: WellKind, stops: true},
+		prop{kind: FountainKind, stops: true},
+		prop{kind: CartKind, stops: true},
+		prop{kind: CrateKind, stops: true},
+		prop{kind: BarrelKind, stops: true},
 		prop{kind: BenchKind},
-		prop{kind: SignKind},
-		prop{kind: RockKind},
+		prop{kind: SignKind, stops: true},
+		prop{kind: RockKind, stops: true},
 		prop{kind: BushKind})
 }
 

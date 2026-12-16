@@ -266,6 +266,7 @@ func (a *Atlas) AddMesh(of render.Sprited, size int, m model.Mesh) Slot {
 		Margin:    wide / 2 * float32(math.Tan(bodyElevation)),
 		TopAt:     stand.TopAt(),
 		Shines:    m.Shines(),
+		Foot:      m.Footprint(),
 		Mesh: &Meshed{
 			Vertices:  render.NewVertices(mesh.Vertices),
 			Indices:   render.NewIndices(mesh.Indices),

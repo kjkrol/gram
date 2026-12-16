@@ -88,39 +88,59 @@ const (
 // each side it fades (Fade) and how dark it is (Veil, 0 to 1).
 type Umbra struct{ X, Y, UX, UY, Along, Wide, Fade, Veil float32 }
 
-// ShadowOf is the shadow of what stands in box from alt up height, on the ground groundAt gives
-// (nil: level at 0). It is false with the light below the horizon or too faint.
-func (s Distant) ShadowOf(box geom.AABB, alt, height float32,
-	groundAt func(x, y float32) float32) (Umbra, bool) {
+// Sweep is how a shadow is drawn out over the ground from what casts it, in world units: the
+// way away from the light (UX, UY), how far off the thing it begins (Start), how long it is
+// (Length) and how dark (Veil, 0 to 1).
+type Sweep struct{ UX, UY, Start, Length, Veil float32 }
+
+// SweepOf is how the shadow of what stands in box from alt up height is drawn out on the ground
+// groundAt gives (nil: level at 0). It is false with the light below the horizon or too faint.
+func (s Distant) SweepOf(box geom.AABB, alt, height float32,
+	groundAt func(x, y float32) float32) (Sweep, bool) {
 	sx, sy, sz := s.Dir[0], s.Dir[1], s.Dir[2]
 	veil := float32(uint8(shadowVeil*min(s.Strength/shadowFull, 1))) / 255
 	if sz <= 0 || s.Strength <= 0 || veil <= 0 {
-		return Umbra{}, false
+		return Sweep{}, false
 	}
 	ground := float32(0)
-	cx, cy := (box.TopLeft.X+box.BottomRight.X)/2, (box.TopLeft.Y+box.BottomRight.Y)/2
 	if groundAt != nil {
-		ground = groundAt(cx, cy)
+		ground = groundAt((box.TopLeft.X+box.BottomRight.X)/2, (box.TopLeft.Y+box.BottomRight.Y)/2)
 	}
-	half := max(box.BottomRight.X-box.TopLeft.X, box.BottomRight.Y-box.TopLeft.Y) / 2
 	ux, uy := float32(1), float32(0)
 	across := f32.Hypot(sx, sy)
 	if across > 0 {
 		ux, uy = -sx/across, -sy/across
 	}
 	reach := min(across/sz, ShadowReach)
-	above := max(alt-ground, 0)
-	start, length := above*reach, height*reach
-	mid := start + length/2
+	return Sweep{
+		UX:     ux,
+		UY:     uy,
+		Start:  max(alt-ground, 0) * reach,
+		Length: height * reach,
+		Veil:   veil,
+	}, true
+}
+
+// ShadowOf is the shadow of what stands in box from alt up height, on the ground groundAt gives
+// (nil: level at 0). It is false with the light below the horizon or too faint.
+func (s Distant) ShadowOf(box geom.AABB, alt, height float32,
+	groundAt func(x, y float32) float32) (Umbra, bool) {
+	w, ok := s.SweepOf(box, alt, height, groundAt)
+	if !ok {
+		return Umbra{}, false
+	}
+	cx, cy := (box.TopLeft.X+box.BottomRight.X)/2, (box.TopLeft.Y+box.BottomRight.Y)/2
+	half := max(box.BottomRight.X-box.TopLeft.X, box.BottomRight.Y-box.TopLeft.Y) / 2
+	mid := w.Start + w.Length/2
 	return Umbra{
-		X:     cx + ux*mid,
-		Y:     cy + uy*mid,
-		UX:    ux,
-		UY:    uy,
-		Along: length/2 + half,
+		X:     cx + w.UX*mid,
+		Y:     cy + w.UY*mid,
+		UX:    w.UX,
+		UY:    w.UY,
+		Along: w.Length/2 + half,
 		Wide:  half,
 		Fade:  half / 2,
-		Veil:  veil,
+		Veil:  w.Veil,
 	}, true
 }
 
