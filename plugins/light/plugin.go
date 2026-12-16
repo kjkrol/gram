@@ -103,6 +103,7 @@ type Plugin struct {
 	blockOf    goke.Comp[Shadow]
 	blockLie   goke.OptComp[world.Lie]
 	blockStand goke.OptComp[world.Stand]
+	shapes     Shapes
 
 	lights  render.Buffered[render.Lights]
 	casts   []cast                // each sector's blocks as last published
@@ -187,6 +188,9 @@ func (p *Plugin) OverRelief(r Relief) *Plugin {
 func (p *Plugin) KindTemplates(r *kind.Roster) {
 	r.Default(world.EntityTemplate, comp.Const(Shadow{Cast: Patch}))
 }
+
+// Shapes are the shapes baked shadows are cast by, for a kind's Shadow to name one.
+func (p *Plugin) Shapes() *Shapes { return &p.shapes }
 
 func (p *Plugin) Name() string                       { return "gram.light" }
 func (p *Plugin) EventHandler() control.EventHandler { return nil }
@@ -506,7 +510,10 @@ func (p *Plugin) gather(b *render.Lights, r *world.Read, n int) bool {
 				Bottom: alt,
 				Top:    alt + zs[i].Height,
 			}
-			if lies != nil && lies[i].Length > 0 {
+			if as, ok := p.shapes.block(s.Shape, bases[i].Pos.Center(), bases[i].Vel.Dir,
+				alt); ok {
+				bl = as
+			} else if lies != nil && lies[i].Length > 0 {
 				bl = lying(bases[i].Pos.Center(), bases[i].Vel.Dir, lies[i], alt-zs[i].Height, alt)
 			} else if stands != nil && stands[i].Length > 0 {
 				over := world.Lie{Length: stands[i].Length, Width: stands[i].Width}
@@ -516,7 +523,7 @@ func (p *Plugin) gather(b *render.Lights, r *world.Read, n int) bool {
 			if n > 1 {
 				k = r.SectorOf(bl.X, bl.Y)
 			}
-			casts[k].now += hashed(bl)
+			casts[k].now += hashed(bl) + mixed(uint64(s.Shape))
 			sets[k].Blocks = append(sets[k].Blocks, bl)
 			some = true
 		}

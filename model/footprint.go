@@ -20,6 +20,27 @@ func (m Mesh) Footprint() [][2]float32 {
 	})
 }
 
+// FootprintUnder is the Footprint of what of the mesh lies no higher than high over its foot:
+// what a walker meets of a mill under its sails. Nil where nothing does.
+func (m Mesh) FootprintUnder(high float32) [][2]float32 {
+	some := false
+	for _, v := range m.mesh.Vertices {
+		some = some || v.At[2] <= high
+	}
+	if !some {
+		return nil
+	}
+	return outline(func(x, y float64) float64 {
+		most := math.Inf(-1)
+		for _, v := range m.mesh.Vertices {
+			if v.At[2] <= high {
+				most = max(most, float64(v.At[0])*x+float64(v.At[1])*y)
+			}
+		}
+		return most
+	})
+}
+
 // Footprint is the body's outline seen from above, as a mesh's (Mesh.Footprint).
 func (b Body) Footprint() [][2]float32 {
 	if len(b.Parts) == 0 {

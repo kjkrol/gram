@@ -48,6 +48,9 @@ type Lights = light.Lights
 // Block is a solid whose shadow the ground bakes (light.Block).
 type Block = light.Block
 
+// Shape is the triangles a Block casts its shadow by in place of its box (light.Shape).
+type Shape = light.Shape
+
 // BlockSet is the blocks standing in one part of the world, versioned (light.BlockSet).
 type BlockSet = light.BlockSet
 

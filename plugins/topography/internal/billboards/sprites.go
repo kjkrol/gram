@@ -38,8 +38,11 @@ var lyings = render.NewMeshShaderWith("lying",
 var wholes = render.NewMeshShaderWith("bodies",
 	render.Files(shaders, "shaders/sight.wgsl", "shaders/body.wgsl"), sight).Instanced(4)
 
+// ModelTall is how tall the model drawn stands of its own, which an instance taller or lower
+// is stretched from
 var models = render.NewMeshShaderWith("models",
-	render.Files(shaders, "shaders/sight.wgsl", "shaders/model.wgsl"), sight).
+	render.Files(shaders, "shaders/sight.wgsl", "shaders/model.wgsl"),
+	append(sight[:len(sight):len(sight)], render.Uniform{Name: "ModelTall", Size: 1})).
 	Vertexed(model.VertexWords).Instanced(4)
 
 var uncovereds = render.NewMeshShaderWith("billboards uncovered",
@@ -429,6 +432,7 @@ func (s *sprites) draw(t render.Target, cam camera.Camera, u render.Uniforms) {
 			}
 			s.opts.Images[0], s.opts.Instances, s.opts.Mesh = m.mesh.Image, m.inst, m.mesh.Vertices
 			s.opts.Images[1] = m.mesh.Poses
+			s.set("ModelTall", m.mesh.Tall)
 			t.Screen.DrawMesh(m.mesh.Indices, models, &s.opts)
 		}
 		s.opts.Mesh, s.opts.Images[1] = nil, nil

@@ -14,20 +14,20 @@
 // # Mesh
 //
 // A [Mesh] is the triangles of a glTF 2.0 file kept whole in one .glb, as Blender exports it
-// ([Read], [Must]): its front the way it heads, its origin the middle of its foot, a
-// metre a world unit till it is [Mesh.Scaled]; [Mesh.Footed] stands one whose origin lies
-// elsewhere. It is in its materials' colours, its vertices' own and its images, cut out where
-// an image's alpha says, what a material emits shining. A file's animations are its
-// [Mesh.Clips], each a [Clip] by the name it has there: what hangs on a skin's joints moves with
-// them, and so does what hangs on a node a clip moves, turns or stretches; shapes blended (morph
-// targets), lights and cameras are left unread. What draws it takes its [Buffers]
-// ([Mesh.Buffers], [VertexWords]), among them the table of its poses, [PoseRate] a second of
-// each clip ([Posed], [PoseNumbers]), and asks of it what it asks of a body ([Mesh.Size],
-// [Mesh.Boxes], [Mesh.Mean], [Mesh.Shines], [Mesh.Footprint]: its outline seen from above, of
-// [FootSides] sides at the most, as [Body.Footprint] is a body's). [Mesh.Coarser] is the same
-// mesh in fewer
-// triangles for where it is seen small: every part of it a solid still, its sharp edges and
-// its paints' kept, no vertex moved further than it is told.
+// ([Read], [Must]): its front the way it heads, its origin the middle of its foot, a metre a world
+// unit till it is [Mesh.Scaled]; [Mesh.Footed] stands one whose origin lies elsewhere. It is in its
+// materials' colours, its vertices' own and its images, cut out where an image's alpha says, what a
+// material emits shining. A file's animations are its [Mesh.Clips], each a [Clip] by the name it
+// has there: what hangs on a skin's joints moves with them, and so does what hangs on a node a clip
+// moves, turns or stretches; shapes blended (morph targets), lights and cameras are left unread.
+// What draws it takes its [Buffers] ([Mesh.Buffers], [VertexWords]), among them the table of its
+// poses, [PoseRate] a second of each clip ([Posed], [PoseNumbers]), and asks of it what it asks of
+// a body ([Mesh.Size], [Mesh.Boxes], [Mesh.Mean], [Mesh.Shines], [Mesh.Footprint]: its outline seen
+// from above, of [FootSides] sides at the most, as [Body.Footprint] is a body's,
+// [Mesh.FootprintUnder] that of what lies no higher than a height; [Mesh.Corners]: its bare
+// triangles). [Mesh.Coarser] is the same mesh in fewer triangles for where it is seen small: every
+// part of it a solid still, its sharp edges and its paints' kept, no vertex moved further than it
+// is told.
 //
 // # WGSL
 //
