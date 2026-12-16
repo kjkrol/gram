@@ -25,13 +25,22 @@ type Walled interface {
 	Walls(layers world.Layers, band Band, box geom.AABB, visit func(collide.FieldWall) bool)
 }
 
+// rested gives a body where it stands, no path behind it, the walls it is pushed out by where
+// they are other than those it would meet on a path.
+type rested interface {
+	rest(layers world.Layers, band Band, box geom.AABB, visit func(collide.FieldWall) bool)
+}
+
 // a field with walls besides its own; no field, the walls alone
 type walled struct {
 	field Field
 	walls []Walled
 }
 
-var _ Field = walled{}
+var (
+	_ Field  = walled{}
+	_ rested = walled{}
+)
 
 func (w walled) Solid(layers world.Layers, band Band, box geom.AABB,
 	visit func(FieldBox) bool) {
@@ -42,6 +51,16 @@ func (w walled) Solid(layers world.Layers, band Band, box geom.AABB,
 
 func (w walled) Walls(layers world.Layers, band Band, box geom.AABB,
 	visit func(collide.FieldWall) bool) {
+	w.visit(layers, band, box, visit, false)
+}
+
+func (w walled) rest(layers world.Layers, band Band, box geom.AABB,
+	visit func(collide.FieldWall) bool) {
+	w.visit(layers, band, box, visit, true)
+}
+
+func (w walled) visit(layers world.Layers, band Band, box geom.AABB,
+	visit func(collide.FieldWall) bool, resting bool) {
 	more := true
 	each := func(wall collide.FieldWall) bool {
 		more = visit(wall)
@@ -53,6 +72,10 @@ func (w walled) Walls(layers world.Layers, band Band, box geom.AABB,
 	for _, src := range w.walls {
 		if !more {
 			return
+		}
+		if r, ok := src.(rested); ok && resting {
+			r.rest(layers, band, box, each)
+			continue
 		}
 		src.Walls(layers, band, box, each)
 	}

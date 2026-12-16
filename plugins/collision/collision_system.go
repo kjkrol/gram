@@ -187,6 +187,10 @@ func (f *solidField) Walls(id uid.UID64, box geom.AABB, visit func(collide.Field
 	f.swept, f.along = false, 1
 	sw := f.d.lookupSweep.At(cur)
 	if sw == nil {
+		if r, ok := f.field.(rested); ok {
+			r.rest(layers, band, box, visit)
+			return
+		}
 		f.field.Walls(layers, band, box, visit)
 		return
 	}

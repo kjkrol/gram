@@ -253,6 +253,17 @@ func (m Mesh) Size() (wide, tall float32) {
 // Triangles is how many triangles the mesh is drawn in, whole.
 func (m Mesh) Triangles() int { return len(m.mesh.Indices) / 3 }
 
+// Corners are the corners of the mesh's triangles at rest, x, y and z a corner, three corners a
+// triangle: its bare shape, for what casts a shadow by it.
+func (m Mesh) Corners() []float32 {
+	out := make([]float32, 0, 3*len(m.mesh.Indices))
+	for _, i := range m.mesh.Indices {
+		at := m.mesh.Vertices[i].At
+		out = append(out, at[0], at[1], at[2])
+	}
+	return out
+}
+
 // Shines says something of the mesh shines: a material of its file emits light.
 func (m Mesh) Shines() bool {
 	for _, i := range m.mesh.Indices {

@@ -50,6 +50,14 @@ var bakeBlocks = gfx.NewMeshShaderWith("blocks' shade",
 		{Name: "Strip", Size: 4},
 	}).Instanced(2)
 
+var bakeShapes = gfx.NewMeshShaderWith("shapes' shade",
+	shaderFiles("bake_ground.wgsl", "bake_shapes.wgsl"),
+	[]gfx.Uniform{
+		{Name: "BakeCell", Size: 1},
+		{Name: "ShadeSpan", Size: 1},
+		{Name: "Strip", Size: 4},
+	}).Vertexed(3).Instanced(2)
+
 // pixels a cell the baked shade holds at most, and how wide the image may be
 const (
 	shadePx  = 8
@@ -111,6 +119,17 @@ type Baker struct {
 	queue  []int      // the tiles to bake anew, the longest waiting first
 	queued []bool     // by tile
 	near   []float32
+
+	// the shapes blocks stand as: their corners on the GPU, and those casting on what is baked
+	// now with their blocks, as the shader takes them
+	shapes  map[*light.Shape]*shapeCast
+	shaping []*shapeCast
+}
+
+type shapeCast struct {
+	corners *gfx.Vertices
+	n       int
+	near    []float32
 }
 
 // the rows of the shade a frame's Bake bakes, and its tiles
@@ -287,11 +306,39 @@ func (b *Baker) bakeRect(at image.Rectangle) {
 	part := [2]float32{float32(at.Dx()) / ws * size[0], float32(at.Dy()) / h * size[1]}
 	b.bakeInto(at, from, part)
 	r := [4]float32{from[0], from[1], from[0] + part[0], from[1] + part[1]}
-	if near := b.shading(r, b.planWay); len(near) > 0 {
-		b.set("Strip", from[0], from[1], part[0], part[1])
-		b.blocking.Instances = near
+	near := b.shading(r, b.planWay)
+	if len(near) == 0 && len(b.shaping) == 0 {
+		return
+	}
+	b.set("Strip", from[0], from[1], part[0], part[1])
+	if len(near) > 0 {
+		b.blocking.Instances, b.blocking.Mesh, b.blocking.Vertices = near, nil, 6
 		b.baked.SubImage(at).DrawMesh(nil, bakeBlocks, &b.blocking)
 	}
+	for _, c := range b.shaping {
+		b.blocking.Instances, b.blocking.Mesh, b.blocking.Vertices = c.near, c.corners, c.n
+		b.baked.SubImage(at).DrawMesh(nil, bakeShapes, &b.blocking)
+	}
+}
+
+// shaped is shape s's corners on the GPU, with the blocks of it casting on what is baked now
+func (b *Baker) shaped(s *light.Shape) *shapeCast {
+	c := b.shapes[s]
+	if c == nil {
+		words := make([]uint32, len(s.Corners))
+		for i, v := range s.Corners {
+			words[i] = math.Float32bits(v)
+		}
+		c = &shapeCast{corners: gfx.NewVertices(words), n: len(s.Corners) / 3}
+		if b.shapes == nil {
+			b.shapes = map[*light.Shape]*shapeCast{}
+		}
+		b.shapes[s] = c
+	}
+	if len(c.near) == 0 {
+		b.shaping = append(b.shaping, c)
+	}
+	return c
 }
 
 // tileRect is tile t's pixels
@@ -324,6 +371,10 @@ func (b *Baker) Drop() {
 	b.baked, b.was, b.shown, b.shadeAt = nil, nil, false, 0
 	b.plan.from, b.plan.to, b.plan.tiles = 0, 0, b.plan.tiles[:0]
 	b.sets, b.queue = b.sets[:0], b.queue[:0]
+	for s, c := range b.shapes {
+		c.corners.Release()
+		delete(b.shapes, s)
+	}
 }
 
 // Shade is the shade as last baked, for a test to read: the image and its area in the world.
@@ -427,9 +478,13 @@ func (b *Baker) shadowFar(top, rise float32, sun [3]float32) float32 {
 
 // shading is the blocks whose shadows may fall on the world rectangle r (x0, y0, x1, y1) under the
 // light the way sun, as the blocks' shader takes them, a set's skipped whole where its shadows fall
-// wide of r
+// wide of r; those standing as shapes go to their shapes (shaping) instead
 func (b *Baker) shading(r [4]float32, sun [3]float32) []float32 {
 	b.near = b.near[:0]
+	for _, c := range b.shaping {
+		c.near = c.near[:0]
+	}
+	b.shaping = b.shaping[:0]
 	low, cell, z := b.lat.Low, b.lat.Cell, max(sun[2], 1e-3)
 	across := float32(math.Hypot(float64(sun[0]), float64(sun[1])))
 	per := float32(math.Inf(1))
@@ -450,7 +505,11 @@ func (b *Baker) shading(r [4]float32, sun [3]float32) []float32 {
 			cx, cy := -sun[0]*far, -sun[1]*far
 			if bl.X+hx+max(cx, 0) >= r[0] && bl.X-hx+min(cx, 0) <= r[2] &&
 				bl.Y+hy+max(cy, 0) >= r[1] && bl.Y-hy+min(cy, 0) <= r[3] {
-				b.near = append(b.near, bl.X, bl.Y, bl.UX, bl.UY, bl.Along, bl.Wide, bl.Bottom,
+				to := &b.near
+				if bl.Shape != nil && len(bl.Shape.Corners) >= 9 {
+					to = &b.shaped(bl.Shape).near
+				}
+				*to = append(*to, bl.X, bl.Y, bl.UX, bl.UY, bl.Along, bl.Wide, bl.Bottom,
 					bl.Top)
 			}
 		}

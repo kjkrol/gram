@@ -75,3 +75,17 @@ func TestFootprint_ABodyIsHeldByItsOutlineSeenFromAbove(t *testing.T) {
 		t.Errorf("a body of no parts has the outline %v", got)
 	}
 }
+
+func TestFootprint_UnderAHeightItHoldsWhatLiesNoHigherAlone(t *testing.T) {
+	ball := globe(32, 16)
+	// a ball round the origin: under 0.8 below it lies a cap no wider than 0.6 from its axis
+	cap := ball.FootprintUnder(-0.8)
+	if _, most, convex := around(cap); len(cap) < 3 || !convex ||
+		most > 0.6/math.Cos(math.Pi/FootSides)+0.01 {
+		t.Errorf("under its lowest fifth a ball's outline is %v, reaching %.3f; want the "+
+			"cap's, within 0.65", cap, most)
+	}
+	if under := ball.FootprintUnder(-2); under != nil {
+		t.Errorf("under a height nothing of it reaches the ball's outline is %v", under)
+	}
+}

@@ -32,15 +32,17 @@
 // block whose shadow the ground's shade holds, gathered anew as its chunk changes or the world's
 // Restills move and standing where it was baked meanwhile, or [NoShadow]; and which shade it takes
 // (render.Taking), all unless it says. A kind declaring none casts a Patch taking all; what the
-// board stands is Baked. The shade of the ground — the relief's shadows over a [Relief] the
-// topography gives ([Plugin.OverRelief]), level ground without one, and the Baked blocks' on
-// either — is baked by render on the GPU as the sun moves, a strip a frame, and handed to every
-// frame (render.GroundShade) for whoever draws the ground and what stands on it to read;
-// [CoarseShadows] bakes it half as fine. render lays the live shadows over whatever ground the
-// frame drew, read off its depth: the distant light's everywhere, and on level ground the lamps'
-// too ([LampShadows]). The ladder shows both, as every camera sees them (the features "Lamps"
-// and "Shadows"): a lamp shines where its light falls no coarser than L3 and casts shadows to
-// L2, a thing casts its own shape to L2 and a patch beyond, a rectangle or, of what a source
+// board stands is Baked. A Baked shadow is its entity's box's, or, of a [Shadow.Shape], that of a
+// shape's triangles ([Plugin.Shapes], [Shapes.Define] by name: a model's, model.Mesh.Corners),
+// stood on the entity's foot and turned as it is headed. The shade of the ground — the relief's
+// shadows over a [Relief] the topography gives ([Plugin.OverRelief]), level ground without one, and
+// the Baked blocks' on either — is baked by render on the GPU as the sun moves, a strip a frame,
+// and handed to every frame (render.GroundShade) for whoever draws the ground and what stands on it
+// to read; [CoarseShadows] bakes it half as fine. render lays the live shadows over whatever ground
+// the frame drew, read off its depth: the distant light's everywhere, and on level ground the
+// lamps' too ([LampShadows]). The ladder shows both, as every camera sees them (the features
+// "Lamps" and "Shadows"): a lamp shines where its light falls no coarser than L3 and casts shadows
+// to L2, a thing casts its own shape to L2 and a patch beyond, a rectangle or, of what a source
 // casts over an outline (render.Frame.CastOver: the world's bodies), that outline's shape. Every
 // shadow, live or baked, the sun's or a lamp's, reaches at most render.ShadowReach times its
 // caster's height: a light on the horizon would cast a shadow for ever.

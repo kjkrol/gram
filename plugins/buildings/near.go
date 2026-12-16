@@ -41,8 +41,10 @@ type near struct {
 	// without them
 	open, openIn, whole []render.InstanceRange
 	holes               []render.InstanceRange
-	cutParts, cutIn     []render.InstanceRange
-	cutPlain            []render.InstanceRange
+	// the models drawn of a kind in a form
+	stood           []render.InstanceRange
+	cutParts, cutIn []render.InstanceRange
+	cutPlain        []render.InstanceRange
 	// the leaves of the doors of the houses drawn: of those open, of those shut round an
 	// uncovered entity, and of the rest
 	leavesOpen, leavesWhole, leaves []float32
@@ -58,24 +60,24 @@ func (n *near) Compose(f *render.Frame, cam camera.Camera) {
 	n.sectors, n.bared, n.shut = n.sectors[:0], n.bared[:0], n.shut[:0]
 	s := n.s
 	st := s.shown
-	if st == nil || len(st.fine) == 0 {
+	if st == nil || len(st.fine) == 0 && len(st.models) == 0 {
 		return
 	}
 	view := s.p.worldPlugin.Read(0).ViewFor(cam)
 	if view == nil || view.Grid() == nil {
 		// a world of no sectors is seen at the standard scale
 		form := s.p.shown.Form(lod.Standard)
-		for k, parts := range st.fine {
+		for k := range st.spans {
 			if form == wholeForm || form == plainForm {
 				n.sectors = append(n.sectors, seen{low: st.spans[k][0], top: st.spans[k][1],
-					parts: parts, inner: st.inner[k], sector: k, form: form})
+					parts: st.fine[k], inner: st.inner[k], sector: k, form: form})
 			}
 		}
 	} else {
 		s.p.shown.Seen(view, func(at world.Showing) {
 			i := at.Sector
 			near := at.Form == wholeForm || at.Form == plainForm
-			if parts := st.fine[i]; near && parts.Count > 0 {
+			if parts := st.fine[i]; near && (parts.Count > 0 || st.stands(i)) {
 				n.sectors = append(n.sectors, seen{box: at.Box, low: st.spans[i][0],
 					top: st.spans[i][1], parts: parts, inner: st.inner[i], sector: i,
 					form: at.Form})
@@ -161,13 +163,14 @@ func (n *near) Draw(t render.Target, cam camera.Camera, u render.Uniforms) {
 	n.cutParts = cut(n.cutParts, n.fine, n.holes)
 	n.cutPlain = cut(n.cutPlain, n.plain, n.holes)
 	n.hang()
-	if len(n.cutParts) > 0 || len(n.cutPlain) > 0 {
+	if len(n.cutParts) > 0 || len(n.cutPlain) > 0 || len(st.models) > 0 {
 		if (n.gives || len(n.bared) > 0) && t.Uncovered != nil {
 			x0, y0, x1, y1 := within(t, w, h)
 			n.d.set("SolidUncovering", 1)
 			n.d.set("SolidUncoveredIn", x0, y0, x1, y1)
 			n.d.opts.ReadDepth = t.Uncovered
 		}
+		n.drawModels(t, cam, &tr, w, h)
 		n.d.opts.Kept, n.d.opts.Instances = st.kept, nil
 		if len(n.cutParts) > 0 {
 			n.d.opts.Vertices, n.d.opts.Spans = solidVertices, n.cutParts

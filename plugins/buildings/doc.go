@@ -9,6 +9,13 @@
 // [Hip] or [Pyramid]. Sizes are world units: a game gives them in metres through its
 // world.Scale.
 //
+// A kind of [Spec.Mesh] stands as that model in place of parts (a mill, a well, a fountain; no
+// room): whole near, in its coarser mesh at L3, its boxes far off, as large as the model is, by
+// its line's middle and turn alone. A clip of its file may go round ([Spec.Clip]: a mill's
+// sails). With a collision plugin given ([Plugin.WithCollision]) it stops bodies by its outline
+// seen from above, what lies over [Spec.Clear] left out of it, and with the light given
+// ([Plugin.WithLight]) its baked shadow is its own shape's.
+//
 // The walls are rendered in lime. A kind's buildings are washed in its [Wash]es by their shares,
 // each picked by where it stands, and a kind of [Spec.Stone] has its plinths under the storeys,
 // its corners and the frames of its doors and windows dressed in that stone.

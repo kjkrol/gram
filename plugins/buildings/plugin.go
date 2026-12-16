@@ -18,6 +18,7 @@ import (
 	"github.com/kjkrol/gram/plugins/board/cell"
 	"github.com/kjkrol/gram/plugins/collision"
 	"github.com/kjkrol/gram/plugins/interiors"
+	"github.com/kjkrol/gram/plugins/light"
 	"github.com/kjkrol/gram/plugins/world"
 	"github.com/kjkrol/gram/plugins/world/outline"
 	"github.com/kjkrol/gram/render"
@@ -72,6 +73,12 @@ type Plugin struct {
 	swinging map[cell.ID]float32
 	// the leaves swung off their walls, as bodies are pushed out of them
 	leaves *leaves
+	// whether a collision plugin stops bodies by the models' outlines
+	collides bool
+	// the light a model's shadow is cast by its shape in; nil, by its box
+	light *light.Plugin
+	// the models of the kinds standing as one, readied as the looks are declared
+	models map[string]*stoodModel
 }
 
 // Resources is the state of buildings, saved with the game whole: the buildings standing, by
@@ -130,7 +137,7 @@ func NewPlugin(w *world.Plugin, brd *board.Plugin) *Plugin {
 	p.Self = world.NewSelf(w, p)
 	// what of a building lies over something uncovered gives way to it
 	w.Write().GivesWay()
-	w.Figures(own{})
+	w.Figures(own{p: p})
 	return p
 }
 
@@ -141,9 +148,19 @@ func (p *Plugin) WithRooms(rooms *interiors.Plugin) *Plugin {
 	return p
 }
 
-// WithCollision has c push bodies out of the leaves of the doors swung off their walls.
+// WithCollision has c push bodies out of the leaves of the doors swung off their walls and out
+// of the buildings standing as models, by their outlines (collision.Outline).
 func (p *Plugin) WithCollision(c *collision.Plugin) *Plugin {
 	c.WithWalls(p.leaves)
+	c.WithOutlines()
+	p.collides = true
+	return p
+}
+
+// WithLight has a building standing as a model cast its baked shadow by the model's own shape
+// (light.Shapes, its kind's name the shape's), in place of the box round it.
+func (p *Plugin) WithLight(l *light.Plugin) *Plugin {
+	p.light = l
 	return p
 }
 
@@ -168,7 +185,10 @@ func (p *Plugin) Install(ctx plugin.Installer) error {
 }
 
 // RunPlan stands the buildings of the stretches told to Raise in the simulation.
-func (p *Plugin) RunPlan(ctx goke.RunCtx, d time.Duration) { p.module.RunPlan(ctx, d) }
+func (p *Plugin) RunPlan(ctx goke.RunCtx, d time.Duration) {
+	p.solids.ticked = p.worldPlugin.Read(0).Clock().Time()
+	p.module.RunPlan(ctx, d)
+}
 
 func (p *Plugin) EventHandler() control.EventHandler { return nil }
 
@@ -234,11 +254,11 @@ func (p *Plugin) raise() {
 }
 
 // the plugin's own part of the world's figures: the buildings' role
-type own struct{}
+type own struct{ p *Plugin }
 
 func (own) Define(*world.Plugin) {}
 
-func (own) Look(*world.Atlas, *world.Plugin) {}
+func (o own) Look(a *world.Atlas, _ *world.Plugin) { o.p.ready(a) }
 
 func (own) Rules(w *world.Plugin) {
 	w.Roles().Define(BuildingRole, act.Branch[world.Folding]{

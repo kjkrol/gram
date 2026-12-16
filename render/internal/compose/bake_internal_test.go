@@ -515,3 +515,50 @@ func TestBaker_SetKeepsASliceForEachName(t *testing.T) {
 		t.Errorf("set allocates %v times a call, want none", n)
 	}
 }
+
+// an upright sheet across its block's way, 20 wide on the ground and 40 high at its middle
+var mast = &light.Shape{Corners: []float32{0, -10, 0, 0, 10, 0, 0, 0, 40}}
+
+func TestBaker_BakesTheShadowOfABlocksShapeInPlaceOfItsBox(t *testing.T) {
+	gputest.Need(t)
+	at := Block{X: 256, Y: 256, UX: 1, Along: 10, Wide: 10, Top: 40, Shape: mast}
+	b := bakedOver(t, level(), eastAt45, at)
+	shadeAt := func(x, y float32) byte { return pixelAt(b, x, y)[0] }
+	// its top's shadow falls 40 west, the sheet 6 either side 16 west of its foot
+	if v := shadeAt(240, 256); v > 10 {
+		t.Errorf("the ground behind the sheet is lit %d, want dark", v)
+	}
+	if v := shadeAt(240, 266); v < 245 {
+		t.Errorf("the ground beside the sheet's shadow, within its box's, is lit %d, want lit", v)
+	}
+	if v := shadeAt(206, 256); v < 245 {
+		t.Errorf("the ground past the shadow of the sheet's top is lit %d, want lit", v)
+	}
+	top := 1 - float32(pixelAt(b, 240, 256)[2])/255
+	if got := top * top * 40; got < 20 || got > 28 {
+		t.Errorf("16 west of the sheet its shadow reaches %v over the ground, want about 24: "+
+			"its top over where the line to the sun meets it", got)
+	}
+	turned := at
+	turned.UX, turned.UY = 0, 1
+	b = bakedOver(t, level(), eastAt45, turned)
+	if v := shadeAt(240, 256); v < 245 {
+		t.Errorf("the sheet turned edge on to the sun, the ground behind it is lit %d, want "+
+			"lit", v)
+	}
+}
+
+func TestBaker_AShapesShadowReachesNoFartherThanAnyShadowUnderALowSun(t *testing.T) {
+	gputest.Need(t)
+	// the sun a tenth up: the sheet's top would throw its shadow 400 west
+	low := [3]float32{0.995, 0, 0.0998}
+	at := Block{X: 420, Y: 256, UX: 1, Along: 10, Wide: 10, Top: 40, Shape: mast}
+	b := bakedOver(t, level(), low, at)
+	if v := pixelAt(b, 300, 256)[0]; v > 10 {
+		t.Errorf("half its reach behind the sheet the ground is lit %d, want dark", v)
+	}
+	if v := pixelAt(b, 420-light.ShadowReach*40-12, 256)[0]; v < 245 {
+		t.Errorf("past %v times the sheet's height the ground is lit %d, want lit",
+			light.ShadowReach, v)
+	}
+}

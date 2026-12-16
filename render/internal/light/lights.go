@@ -43,8 +43,16 @@ type BlockSet struct {
 }
 
 // Block is a solid whose shadow the ground bakes: a rectangle round (X, Y) running (UX, UY),
-// Along from its middle that way and Wide across, standing from Bottom up to Top.
-type Block struct{ X, Y, UX, UY, Along, Wide, Bottom, Top float32 }
+// Along from its middle that way and Wide across, standing from Bottom up to Top. Of a Shape,
+// the shape's triangles cast it, stood on Bottom at the middle and turned the same, within it.
+type Block struct {
+	X, Y, UX, UY, Along, Wide, Bottom, Top float32
+	Shape                                  *Shape
+}
+
+// Shape is the triangles a Block casts its shadow by in place of its box: x, y and how high over
+// its foot a corner, three corners a triangle. One is made once and shared by its blocks.
+type Shape struct{ Corners []float32 }
 
 // Lattice is the ground the shade is baked over: Cols by Rows corners Cell world units apart from
 // the origin, the lowest Low high and the highest Low+Span; Version counts the changes to the
