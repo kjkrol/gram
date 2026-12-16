@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.33.0 — 2026-12-16
 
 **Added**
 - **A mesh that moves** (`model`): `model.Read` reads a file's skins and animations.
