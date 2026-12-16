@@ -74,6 +74,10 @@ type GroundShade = compose.GroundShade
 // ShadeBands is how many bands of rows down the ground's shade fade on their own.
 const ShadeBands = compose.ShadeBands
 
+// OutlineCorners is how many corners the outline a thing casts its patch over has at the most
+// (Frame.CastOver).
+const OutlineCorners = compose.OutlineCorners
+
 // Composer is a Picture drawing its Sources as one picture, laid in layers as a Laid one.
 type Composer = compose.Composer
 

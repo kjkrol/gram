@@ -27,9 +27,21 @@
   whole in that mesh at L3 (`world.BodyForm`: `BodyCard`, `BodyWhole`, `BodyCoarse`), in its
   own nearer; the frame budget never brings the coarser mesh nearer. `Meshed.Triangles`
   counts a mesh's.
+- **A patch of a shadow in its caster's outline** (`model`, `render`, `world`):
+  `Mesh.Footprint` and `Body.Footprint` are a shape's outline seen from above, of `FootSides`
+  (8) sides at the most. `render.Frame.CastOver` casts a patch over such an outline
+  (`OutlineCorners`), turned, drawn out away from the light, the sun's or a lamp's, in place of
+  the rectangle round its box; the world casts every kind with a body so (`Bodied.Foot`), so
+  from L3 on, where a shape's own shadow becomes a patch, a round thing casts a round one and
+  a thin one a thin one.
+- **Stopped by an outline** (`collision`): what stands for good with a `collision.Outline`
+  (`OutlineOf` a footprint) stops colliders by that ring, turned as it is headed, where the
+  game asks (`Plugin.WithOutlines`), whatever its box; no Collider needed. Routes know nothing
+  of it.
 - **`examples/look/models`** moves: the hero and the villagers walk on a skeleton, look about
   standing and the hero waves (G); a mill's sails go round; a gate swings open and shut (E).
-  A fountain of 6 704 triangles stands in 778 at L3.
+  A fountain of 6 704 triangles stands in 778 at L3. What stands heavy stops the hero by its
+  outline.
 
 **Changed**
 - Breaking: a vertex of `model.Buffers` is nine words (`VertexWords`), the joints it hangs on

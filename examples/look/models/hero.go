@@ -20,6 +20,10 @@ type heroRow struct {
 	Start cell.ID `yaml:"start"`
 }
 
+// upClose is the hero's own way of moving besides the land's: up to what stands on the meadow,
+// over the cells no villager is sent across
+const upClose = cell.Domain(1 << 3)
+
 // hero walks on WSAD, its model turned the way it heads.
 type hero struct{}
 
@@ -35,7 +39,7 @@ func (hero) Define(b *board.Plugin) {
 		Accel:    speed * 4,
 		Brake:    speed * 6,
 	}
-	units.Define(HeroKind, unit.Mover{Domain: cell.Land}, profile,
+	units.Define(HeroKind, unit.Mover{Domain: cell.Land | upClose}, profile,
 		comp.Const(world.Velocity{Dir: geom.NewVec(0, 1)}),
 		comp.Const(light.Shadow{Cast: light.Silhouette}),
 		ceremony.Plays(b.Read(0).World().Roles().Named(WalkerRole)))

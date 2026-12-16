@@ -124,8 +124,10 @@
 // photographed from above, turned as it stands, its shining paints laid over it as they are, and
 // its sprite, from the side, is a photograph too, taken on the GPU as its cards are ([Slot.Above]
 // has the sheets take it from above). A body is turned the way its entity is headed
-// (world.Velocity), else a way of its own by where it stands. How far the bodies stand whole is a
-// feature of the world's own ([BodiesFeature], [Read.BodiesReach]): to L3, yielding two levels
+// (world.Velocity), else a way of its own by where it stands ([TurnOf]), and where its shadow
+// is a patch, the patch has the shape of its outline seen from above ([Bodied.Foot],
+// render.Frame.CastOver), drawn out away from the light, in place of its box's. How far the
+// bodies stand whole is a feature of the world's own ([BodiesFeature], [Read.BodiesReach]): to L3, yielding two levels
 // to the player's word ([Coarsen]) and the cameras' frame budget ([Plugin.Detail],
 // [FollowBudget]). An entity is drawn in its kind's look at the level its camera sees it at: its
 // own

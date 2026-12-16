@@ -417,8 +417,15 @@ func (s *renderer) Compose(f *render.Frame, cam camera.Camera) {
 		}
 		pointing := drawnAsPoint(wa, layers[0].SpriteID, level)
 		if id, ok := levels.at(layers[0].SpriteID, level); ok && !pointing && !wide {
-			id = s.paced(layers[0].SpriteID, id, layers[0].pose.Pace)
-			f.Cast(box.AABB, z.Altitude, z.Height, cast(e.shadow, casts[level]), s.atlas, id)
+			own := layers[0].SpriteID
+			id = s.paced(own, id, layers[0].pose.Pace)
+			shadow := cast(e.shadow, casts[level])
+			if s.of(own)&flagBodied != 0 {
+				f.CastOver(s.bodyOf[own].Foot, TurnOf(e.dir, mid), box.AABB, z.Altitude,
+					z.Height, shadow, s.atlas, id)
+			} else {
+				f.Cast(box.AABB, z.Altitude, z.Height, shadow, s.atlas, id)
+			}
 		}
 		if inside && e.id == rider {
 			continue
