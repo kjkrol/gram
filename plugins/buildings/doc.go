@@ -14,7 +14,9 @@
 // its line's middle and turn alone. A clip of its file may go round ([Spec.Clip]: a mill's
 // sails). With a collision plugin given ([Plugin.WithCollision]) it stops bodies by its outline
 // seen from above, what lies over [Spec.Clear] left out of it, and with the light given
-// ([Plugin.WithLight]) its baked shadow is its own shape's.
+// ([Plugin.WithLight]) its baked shadow is its own shape's. What its file glows with comes on at
+// dusk, and the materials the game marks in it (model.Mesh.Marked) take its kind's [Wash]es, each
+// building one of them: one model, houses of many colours.
 //
 // The walls are rendered in lime. A kind's buildings are washed in its [Wash]es by their shares,
 // each picked by where it stands, and a kind of [Spec.Stone] has its plinths under the storeys,

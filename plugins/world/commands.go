@@ -25,13 +25,16 @@ type Spawn struct{ Entry kind.Entry }
 // SpawnPart is the command an aggregate gives itself to spawn, at the next step, a part of it
 // carrying PartOf it, the Entry's entity laid At off the centre of the stretch its Unfold tells of,
 // or of the aggregate given under none. One refused, given by no aggregate or as a Spawn is, is
-// logged.
+// logged; one standing for good (Fixed) whose box, a tree's crown, lies over an outline lying in
+// the world is left out, that ground taken.
 type SpawnPart struct {
 	Entry kind.Entry
 	// At is where the part's row's box is laid from, off that centre: zero at it.
-	At    geom.Vec
-	in    uid.UID64
-	aimed bool
+	At geom.Vec
+	// Outlined says the outline the part lies over is its own, laid by its giver: a building's.
+	Outlined bool
+	in       uid.UID64
+	aimed    bool
 }
 
 // SpawnWhole is the command to add a thing standing in pieces to the running world at the next

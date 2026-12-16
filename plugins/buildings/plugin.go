@@ -247,8 +247,9 @@ func (p *Plugin) raise() {
 			(st.Box.TopLeft.Y+st.Box.BottomRight.Y)/2)
 		for _, b := range p.Res.Stood[st.Sector] {
 			at := p.types.specs[b.Kind].of(b.Row).mid
-			carrier.PutFrom(i.Entity, world.SpawnPartIn(i.Command.in,
-				kind.EntryOf(b.Kind, b.Row), at.Sub(mid)))
+			part := world.SpawnPartIn(i.Command.in, kind.EntryOf(b.Kind, b.Row), at.Sub(mid))
+			part.Outlined = true
+			carrier.PutFrom(i.Entity, part)
 		}
 	})
 }

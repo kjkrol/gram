@@ -109,6 +109,7 @@ func TestMoveTo_ByNameGoesToTheNamedCellOrUnit(t *testing.T) {
 	var at goke.Comp[unit.At]
 	var pos goke.Comp[world.Base]
 	var label goke.Comp[ceremony.Label]
+	var called goke.Comp[ceremony.Label]
 	var plot goke.Comp[cell.Plot]
 	var orderComp goke.OptComp[MoveOrder]
 	var orders *goke.Query
@@ -126,12 +127,12 @@ func TestMoveTo_ByNameGoesToTheNamedCellOrUnit(t *testing.T) {
 		named.Next()
 		label.Slice(&named.Cursor)[0] = ceremony.LabelOf("post", "")
 		plot.Slice(&named.Cursor)[0] = cell.Plot{Cell: post}
-		friend := si.NewFactory(&at, &pos, &label)
+		friend := si.NewFactory(&at, &pos, &called)
 		friend.Create(1)
 		friend.Next()
 		at.Slice(&friend.Cursor)[0] = unit.At{Cell: mate}
 		pos.Slice(&friend.Cursor)[0].Pos = world.Position{AABB: cellBox(grid, mate, 8)}
-		label.Slice(&friend.Cursor)[0] = ceremony.LabelOf("mate", "")
+		called.Slice(&friend.Cursor)[0] = ceremony.LabelOf("mate", "")
 		orders = si.NewQueryBuilder(&at).Optional(&orderComp).Build()
 		cmds.Init(si)
 	}})

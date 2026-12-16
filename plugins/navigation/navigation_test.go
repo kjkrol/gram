@@ -73,19 +73,20 @@ func TestNavigationSystem_Update_DeviationTriggersRepath(t *testing.T) {
 	var at goke.Comp[unit.At]
 	var pos goke.Comp[world.Base]
 	var orderComp goke.Comp[MoveOrder]
+	var orderCompMade goke.Comp[MoveOrder]
 	var profile goke.Comp[steering.Steering]
 	var course goke.Comp[steering.Course]
 	var q *goke.Query
 
 	ecs := goke.New()
 	ecs.Setup(goke.SystemFn{OnInit: func(si *goke.SysInit) {
-		f := si.NewFactory(&at, &pos, &orderComp, &profile, &course)
+		f := si.NewFactory(&at, &pos, &orderCompMade, &profile, &course)
 		f.Create(1)
 		f.Next()
 		id := f.Cursor.IDs[0]
 		at.Slice(&f.Cursor)[0] = unit.At{Cell: start}
 		pos.Slice(&f.Cursor)[0].Pos = world.Position{AABB: cellBox(grid, start, 8)}
-		orderComp.Slice(&f.Cursor)[0] = MoveOrder{Target: target}
+		orderCompMade.Slice(&f.Cursor)[0] = MoveOrder{Target: target}
 		profile.Slice(&f.Cursor)[0] = steering.Steering{MaxSpeed: 20}
 		occupancy.Enter(start, cell.OnGround, id, cell.Land)
 
@@ -188,19 +189,20 @@ func TestNavigationSystem_Update_MovedOffItsRouteByAnotherRepaths(t *testing.T) 
 	var at goke.Comp[unit.At]
 	var pos goke.Comp[world.Base]
 	var orderComp goke.Comp[MoveOrder]
+	var orderCompMade goke.Comp[MoveOrder]
 	var profile goke.Comp[steering.Steering]
 	var course goke.Comp[steering.Course]
 	var q *goke.Query
 
 	ecs := goke.New()
 	ecs.Setup(goke.SystemFn{OnInit: func(si *goke.SysInit) {
-		f := si.NewFactory(&at, &pos, &orderComp, &profile, &course)
+		f := si.NewFactory(&at, &pos, &orderCompMade, &profile, &course)
 		f.Create(1)
 		f.Next()
 		id := f.Cursor.IDs[0]
 		at.Slice(&f.Cursor)[0] = unit.At{Cell: start}
 		pos.Slice(&f.Cursor)[0].Pos = world.Position{AABB: cellBox(grid, start, 8)}
-		orderComp.Slice(&f.Cursor)[0] = MoveOrder{Target: target}
+		orderCompMade.Slice(&f.Cursor)[0] = MoveOrder{Target: target}
 		profile.Slice(&f.Cursor)[0] = steering.Steering{MaxSpeed: 20}
 		occupancy.Enter(start, cell.OnGround, id, cell.Land)
 
@@ -247,13 +249,14 @@ func TestNavigationSystem_Update_TransientFlankerCellDoesNotInvalidatePath(t *te
 	var at goke.Comp[unit.At]
 	var pos goke.Comp[world.Base]
 	var orderComp goke.Comp[MoveOrder]
+	var orderCompMade goke.Comp[MoveOrder]
 	var profile goke.Comp[steering.Steering]
 	var course goke.Comp[steering.Course]
 	var q *goke.Query
 
 	ecs := goke.New()
 	ecs.Setup(goke.SystemFn{OnInit: func(si *goke.SysInit) {
-		f := si.NewFactory(&at, &pos, &orderComp, &profile, &course)
+		f := si.NewFactory(&at, &pos, &orderCompMade, &profile, &course)
 		f.Create(1)
 		f.Next()
 		id := f.Cursor.IDs[0]
@@ -265,7 +268,7 @@ func TestNavigationSystem_Update_TransientFlankerCellDoesNotInvalidatePath(t *te
 		mt.Path.Length = 1
 		c1, c2, _ := grid.DiagonalNeighbors(previous, expected)
 		mt.Leg = Leg{From: previous, To: expected, C1: c1, C2: c2, Diagonal: true, Active: true}
-		orderComp.Slice(&f.Cursor)[0] = mt
+		orderCompMade.Slice(&f.Cursor)[0] = mt
 		profile.Slice(&f.Cursor)[0] = steering.Steering{MaxSpeed: 20}
 		cells, n := order.Cells(mt.Leg)
 		for _, c := range cells[:n] {
@@ -383,6 +386,7 @@ func TestNavigationSystem_Update_ArrivalSnapsToCellCenter(t *testing.T) {
 
 	var at goke.Comp[unit.At]
 	var pos goke.Comp[world.Base]
+	var posMade goke.Comp[world.Base]
 	var orderComp goke.Comp[MoveOrder]
 	var profile goke.Comp[steering.Steering]
 	var course goke.Comp[steering.Course]
@@ -390,12 +394,12 @@ func TestNavigationSystem_Update_ArrivalSnapsToCellCenter(t *testing.T) {
 
 	ecs := goke.New()
 	ecs.Setup(goke.SystemFn{OnInit: func(si *goke.SysInit) {
-		f := si.NewFactory(&at, &pos, &orderComp, &profile, &course)
+		f := si.NewFactory(&at, &posMade, &orderComp, &profile, &course)
 		f.Create(1)
 		f.Next()
 		id := f.Cursor.IDs[0]
 		at.Slice(&f.Cursor)[0] = unit.At{Cell: target}
-		pos.Slice(&f.Cursor)[0].Pos = offCenter
+		posMade.Slice(&f.Cursor)[0].Pos = offCenter
 		orderComp.Slice(&f.Cursor)[0] = MoveOrder{Target: target}
 		profile.Slice(&f.Cursor)[0] = steering.Steering{MaxSpeed: 20}
 		occupancy.Enter(target, cell.OnGround, id, cell.Land)

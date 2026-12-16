@@ -138,7 +138,7 @@ func (l Look) Body(f *render.Frame, cam camera.Camera, box plane.AABB, z world.Z
 	case !l.gpu.on:
 		l.Sprite(f, cam, box, z, atlas, a, lit)
 	case form != world.BodyCard:
-		l.gpu.body(box, z, b, turn, pose.Row, form == world.BodyCoarse, lit, a.Sway)
+		l.gpu.body(box, z, b, turn, pose, form == world.BodyCoarse, lit, a.Sway)
 	default:
 		l.gpu.card(box, z, atlas, b, turn, pose.Pace, lit, a.Sway)
 	}

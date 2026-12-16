@@ -37,20 +37,21 @@ func TestMoveTo_SendsThePlayersOwnSelectedUnitsAlone(t *testing.T) {
 	var at goke.Comp[unit.At]
 	var pos goke.Comp[world.Base]
 	var orderComp goke.Comp[MoveOrder]
+	var orderCompMade goke.Comp[MoveOrder]
 	var marks goke.Comp[tag.Tags[selection.Family]]
 	var owners goke.Comp[tag.Tags[owner.Family]]
 	var read *goke.Query
 	var ids []uid.UID64
 	ecs := goke.New()
 	ecs.Setup(goke.SystemFn{OnInit: func(si *goke.SysInit) {
-		f := si.NewFactory(&at, &pos, &orderComp, &marks, &owners)
+		f := si.NewFactory(&at, &pos, &orderCompMade, &marks, &owners)
 		f.Create(3)
 		f.Next()
 		ids = append(ids, f.Cursor.IDs...)
 		for i, by := range []command.Issuer{1, 2, command.Nobody} {
 			at.Slice(&f.Cursor)[i] = unit.At{Cell: start}
 			pos.Slice(&f.Cursor)[i].Pos = world.Position{AABB: cellBox(grid, start, 8)}
-			orderComp.Slice(&f.Cursor)[i] = MoveOrder{Target: oldTarget, Path: Path{Length: 1}}
+			orderCompMade.Slice(&f.Cursor)[i] = MoveOrder{Target: oldTarget, Path: Path{Length: 1}}
 			marks.Slice(&f.Cursor)[i] = selectedMarks
 			if by != command.Nobody {
 				owners.Slice(&f.Cursor)[i] = tag.Tags[owner.Family](0).With(owner.Of(by))

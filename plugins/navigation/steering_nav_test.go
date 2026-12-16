@@ -147,12 +147,13 @@ func TestNavigation_PassesAWaypointByProjectionNotDistance(t *testing.T) {
 	var here goke.Comp[unit.At]
 	var pos goke.Comp[world.Base]
 	var orderComp goke.Comp[MoveOrder]
+	var orderCompMade goke.Comp[MoveOrder]
 	var profile goke.Comp[steering.Steering]
 	var course goke.Comp[steering.Course]
 	var q *goke.Query
 	ecs := goke.New()
 	ecs.Setup(goke.SystemFn{OnInit: func(si *goke.SysInit) {
-		f := si.NewFactory(&here, &pos, &orderComp, &profile, &course)
+		f := si.NewFactory(&here, &pos, &orderCompMade, &profile, &course)
 		f.Create(1)
 		f.Next()
 		id := f.Cursor.IDs[0]
@@ -164,7 +165,7 @@ func TestNavigation_PassesAWaypointByProjectionNotDistance(t *testing.T) {
 		mt.Path.Steps[0], mt.Path.Steps[1] = at(2), at(3)
 		mt.Path.Length = 2
 		mt.Leg = Leg{From: at(1), To: at(2), Active: true}
-		orderComp.Slice(&f.Cursor)[0] = mt
+		orderCompMade.Slice(&f.Cursor)[0] = mt
 		profile.Slice(&f.Cursor)[0] = steering.Steering{MaxSpeed: 20}
 		cells, n := order.Cells(mt.Leg)
 		for _, c := range cells[:n] {
@@ -334,12 +335,13 @@ func TestNavigation_QueuedGoalIsPassedByProjection(t *testing.T) {
 	var here goke.Comp[unit.At]
 	var pos goke.Comp[world.Base]
 	var orderComp goke.Comp[MoveOrder]
+	var orderCompMade goke.Comp[MoveOrder]
 	var profile goke.Comp[steering.Steering]
 	var course goke.Comp[steering.Course]
 	var q *goke.Query
 	ecs := goke.New()
 	ecs.Setup(goke.SystemFn{OnInit: func(si *goke.SysInit) {
-		f := si.NewFactory(&here, &pos, &orderComp, &profile, &course)
+		f := si.NewFactory(&here, &pos, &orderCompMade, &profile, &course)
 		f.Create(1)
 		f.Next()
 		id := f.Cursor.IDs[0]
@@ -350,7 +352,7 @@ func TestNavigation_QueuedGoalIsPassedByProjection(t *testing.T) {
 		mt := MoveOrder{Target: at(2), Leg: Leg{From: at(1), To: at(2), Active: true}}
 		mt.Path.Steps[0], mt.Path.Length = at(2), 1
 		mt.Enqueue(Goal{Cell: at(5)})
-		orderComp.Slice(&f.Cursor)[0] = mt
+		orderCompMade.Slice(&f.Cursor)[0] = mt
 		profile.Slice(&f.Cursor)[0] = steering.Steering{MaxSpeed: 20}
 		cells, n := order.Cells(mt.Leg)
 		for _, c := range cells[:n] {
@@ -447,12 +449,13 @@ func TestNavigation_ALegIsTurnedRoundWhenTheRouteGoesBack(t *testing.T) {
 	var here goke.Comp[unit.At]
 	var pos goke.Comp[world.Base]
 	var orderComp goke.Comp[MoveOrder]
+	var orderCompMade goke.Comp[MoveOrder]
 	var profile goke.Comp[steering.Steering]
 	var course goke.Comp[steering.Course]
 	var q *goke.Query
 	ecs := goke.New()
 	ecs.Setup(goke.SystemFn{OnInit: func(si *goke.SysInit) {
-		f := si.NewFactory(&here, &pos, &orderComp, &profile, &course)
+		f := si.NewFactory(&here, &pos, &orderCompMade, &profile, &course)
 		f.Create(1)
 		f.Next()
 		id := f.Cursor.IDs[0]
@@ -462,7 +465,7 @@ func TestNavigation_ALegIsTurnedRoundWhenTheRouteGoesBack(t *testing.T) {
 		} // just into cell 2, on a leg from 1
 		mt := MoveOrder{Target: at(0), Leg: Leg{From: at(1), To: at(2), Active: true}}
 		mt.Path.Steps[0], mt.Path.Steps[1], mt.Path.Length = at(1), at(0), 2 // the route back home
-		orderComp.Slice(&f.Cursor)[0] = mt
+		orderCompMade.Slice(&f.Cursor)[0] = mt
 		profile.Slice(&f.Cursor)[0] = steering.Steering{MaxSpeed: 20}
 		cells, n := order.Cells(mt.Leg)
 		for _, c := range cells[:n] {

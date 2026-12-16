@@ -12,6 +12,7 @@ import (
 
 	"github.com/kjkrol/aabbworld/geom"
 	"github.com/kjkrol/gram/lod"
+	"github.com/kjkrol/gram/model"
 	"github.com/kjkrol/gram/plugins/board/mapfile"
 	"github.com/kjkrol/gram/plugins/mosaic/site"
 	roads "github.com/kjkrol/gram/plugins/roads/site"
@@ -69,6 +70,14 @@ type Baking struct {
 	// Water is how the level's open streams and channels are drawn, their water the surfaces
 	// Stream and Channel, a stream's in a bed cut into the ground; zero, DefaultWater.
 	Water Water
+	// Pier is the model a bridge of roads laid as bands stands on, baked into the ground's
+	// meshes in the pavement's stone: its x along the deck, as wide across as the deck and
+	// drawn out from the ground up to the deck's slab; of no triangles, a plain block.
+	Pier model.Mesh
+	// Rail is the model of a stretch of the railing such a bridge is edged by, baked the same:
+	// its x along the deck's edge, its foot on the deck, repeated end to end; of no triangles,
+	// no railing. Piers and railings stand nearer than the strategic scale.
+	Rail model.Mesh
 }
 
 // MainRoad reports whether a highway is a main road's: a motorway, a trunk road, a primary,
@@ -212,6 +221,7 @@ func KeepAfar(m Map, n *roads.Network, dir, name string, b Baking) error {
 	defer l.Hold(heldTiles)
 	k := &baking{m: m, n: n, b: b, width: l.Width, height: l.Height, tiles: l,
 		cells: map[int][]baked{}}
+	k.pier, k.rail = shapeOf(b.Pier), shapeOf(b.Rail)
 	if k.step = l.HeightStep(); k.step <= 0 {
 		k.step = 0.05
 	}
@@ -244,6 +254,8 @@ type baking struct {
 	board         *site.Board
 	tiles         *mapfile.File
 	step          float32
+	// the models its bridges' piers and railings are laid of, nil a plain block and none
+	pier, rail *shape
 	// the least of each board's group's points of the game's, the box round them, and whether
 	// it has any; and in each tile the least of each group's points lying there
 	least []geom.Vec
@@ -302,6 +314,7 @@ func bakingOver(m Map, n *roads.Network, width, height float32, b Baking,
 		tiles: m.level, least: make([]geom.Vec, len(board.Cells)),
 		box: make([]geom.AABB, len(board.Cells)), has: make([]bool, len(board.Cells)),
 		cells: map[int][]baked{}, wider: map[int][4]int{}}
+	k.pier, k.rail = shapeOf(b.Pier), shapeOf(b.Rail)
 	if k.step = m.level.HeightStep(); k.step <= 0 {
 		k.step = 0.05
 	}

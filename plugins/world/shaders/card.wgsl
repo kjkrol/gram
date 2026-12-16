@@ -53,6 +53,24 @@ fn shapeWaysUp(blue: f32) -> f32 {
     return min(2.0 * blue, 1.0);
 }
 
+// shapeWaysGleam is the blue of a photograph of the ways out of a model: how glossy its surface
+// is there and whether a metal, from the middle of its lower half down the glossier of none and
+// up the glossier of a metal, so a texel between the two gleams less than either
+// (shapeWaysGloss, shapeWaysMetal); a paint that shines whole.
+fn shapeWaysGleam(gloss: f32, metal: f32, shines: bool) -> f32 {
+    return select(0.25 + 0.2 * gloss * select(-1.0, 1.0, metal > 0.5), 1.0, shines);
+}
+
+// shapeWaysGloss is how glossy a model's surface is where the blue of a photograph of the ways
+// says, and shapeWaysMetal whether a metal, 1 or 0.
+fn shapeWaysGloss(blue: f32) -> f32 {
+    return min(abs(blue - 0.25) * 5.0, 1.0) * step(blue, 0.6);
+}
+
+fn shapeWaysMetal(blue: f32) -> f32 {
+    return step(0.25, blue);
+}
+
 // shapeWaysShine is whether the blue of a photograph of the ways says its paint shines.
 fn shapeWaysShine(blue: f32) -> bool {
     return blue > 0.75;

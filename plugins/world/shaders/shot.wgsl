@@ -51,6 +51,11 @@ fn shotClip(p: vec3<f32>, v: ShotView, wide: f32, tall: f32) -> vec4<f32> {
     let reach = shotReach(wide, tall);
     var x = p.x / (0.5 * wide);
     var y = -p.y / (0.5 * wide);
+    // from above, what lies fills the picture with its own rectangle
+    if U.ShotFrom.w > 0.5 && U.ShotFrom.x > 0.0 {
+        x = p.x / (0.5 * U.ShotFrom.x);
+        y = -p.y / (0.5 * U.ShotFrom.y);
+    }
     var deep = 0.5 + p.z / reach;
     if U.ShotFrom.w < 0.5 {
         let ahead = vec3<f32>(v.way.xy / max(length(v.way.xy), 1e-6), 0.0);

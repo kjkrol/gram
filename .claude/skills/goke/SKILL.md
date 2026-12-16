@@ -28,7 +28,11 @@ of the checkout; read it instead of grepping.
 
 - Built in `Init`: `si.NewQueryBuilder(&comp, …).Optional(&opt, …).Include/Exclude(...).Build()`
   with `goke.Comp[T]` and `goke.OptComp[T]` columns the builder binds. **A type may be tracked
-  once in one query**: two columns of one type need two queries.
+  once in one query**: two columns of one type need two queries. **A column is one query's**:
+  it keeps one index, its place among the columns of the query or factory it was bound to, so
+  bound again at another place it read the wrong column (an `OptComp` of the altitude pass, a
+  chunk present where it was not, 2026-12-16). From v3.9.0 that panics ("already bound at
+  position i"); bound at the same place by several queries it serves them all.
 - `q.All(); q.Next()` walks chunks: `comp.Slice(cur)` the column, `cur.IDs` the entities,
   `opt.Slice(cur)` nil where the chunk lacks it, `opt.Present(cur)`.
 - `q.Seek(id)` positions `Cursor` on one entity, mask ignored (the caller knows it carries the

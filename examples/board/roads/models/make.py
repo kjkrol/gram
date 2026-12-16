@@ -95,4 +95,54 @@ def pier():
     export("pier")
 
 
-pier()
+# planks laid across a deck, each its own tone, a dark gap between them: n pixels a side, a
+# plank every n / planks of them along the picture's width
+def planking(n=32, planks=8):
+    rnd = random.Random(11)
+    tones = [rnd.uniform(0.86, 1.1) for _ in range(planks)]
+    rows = []
+    for y in range(n):
+        row = []
+        for x in range(n):
+            tone = 0.55 if x % (n // planks) == 0 else tones[x // (n // planks)]
+            tone *= rnd.uniform(0.96, 1.04)
+            row.append((min(int(122 * tone), 255), min(int(90 * tone), 255),
+                        min(int(58 * tone), 255), 255))
+        rows.append(row)
+    return rows
+
+
+# a plain material of one colour
+def plain(name, r, g, b):
+    m = bpy.data.materials.new(name)
+    m.use_nodes = True
+    m.node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value = (r, g, b, 1)
+    return m
+
+
+# a stretch of a timber deck a cell long, 12 wide and half a unit thick, lying on its origin:
+# planks across two beams, a railing of posts under a rail along either side
+def deck():
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    planks = pictured("planks", planking())
+    timber = plain("timber", 0.07, 0.04, 0.02)
+    top = block(0.3, 0.5, 12, 32, planks, tile=8.0)
+    uv = top.data.uv_layers.active
+    for poly in top.data.polygons:
+        for li in poly.loop_indices:
+            v = top.data.vertices[top.data.loops[li].vertex_index].co
+            uv.data[li].uv = (v.y / 8.0, v.x / 8.0)
+    for side in (-1, 1):
+        beam = block(0, 0.3, 0.6, 32, timber)
+        beam.location.x = side * 4.5
+        for along in (-12, -4, 4, 12):
+            post = block(0.5, 1.5, 0.3, 0.3, timber)
+            post.location = (side * 5.8, along, post.location.z)
+        for low in (0.95, 1.4):
+            rail = block(low, low + 0.14, 0.16, 32, timber)
+            rail.location.x = side * 5.8
+    export("deck")
+
+
+for make in (pier, deck):
+    make()

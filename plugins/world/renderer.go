@@ -42,6 +42,8 @@ type renderer struct {
 	layers      [][]render.Appearance
 	shown       []bool
 	actives     []cgoke.Active
+	rest        goke.OptComp[Rest]
+	rests       []Rest
 	phased      map[render.SpriteID]phase // a material's effect, for how far it has run
 	views       func() map[camera.Camera]*view.View
 	seeing      []*view.View // the views published
@@ -72,6 +74,10 @@ type renderer struct {
 	// the game's time this publish, and whether any body is posed by it
 	now   time.Duration
 	posed bool
+	// the time since the publish before, and how far round its striding clip each entity
+	// published then had gone, and each published now has
+	since             time.Duration
+	strides, striding map[uid.UID64]float32
 
 	figures render.Buffered[figures]
 
@@ -274,6 +280,16 @@ func formAt(level, reach lod.Level) BodyForm {
 	return BodyWhole
 }
 
+// lain reports whether the sprite id is a mesh lying (Bodied.Lain) and e lies over a rectangle
+// it is drawn out over
+func (s *renderer) lain(id render.SpriteID, e *figure) bool {
+	if e.lie == 0 || s.of(id)&flagBodied == 0 {
+		return false
+	}
+	b := s.bodyOf[id]
+	return b.Lain && b.Long > 0 && b.Broad > 0
+}
+
 // paced is the sprite the kind own, drawn as id, casts its shadow in at the pace of its clip
 // counted from 1: its own in that pose, where it is drawn as itself and goes round in one
 func (s *renderer) paced(own, id render.SpriteID, pace int) render.SpriteID {
@@ -434,7 +450,8 @@ func (s *renderer) Compose(f *render.Frame, cam camera.Camera) {
 		coarse := level > lod.Standard
 		// in relief a kind with a body stands as it, whole as far as the bodies reach
 		bodied := bodies != nil && sorts && !pointing && !wide
-		whole := bodied && level <= figs.reach && s.of(layers[0].SpriteID)&flagBodied != 0
+		whole := bodied && s.of(layers[0].SpriteID)&flagBodied != 0 &&
+			(level <= figs.reach || s.lain(layers[0].SpriteID, e))
 		// a figure whole in every layer is a cutout: it takes no place among what is seen through
 		cut := cutouts != nil && !pointing && !wide && (!coarse || whole) &&
 			s.allCut(layers, levels, level)
@@ -482,8 +499,27 @@ func (s *renderer) Compose(f *render.Frame, cam camera.Camera) {
 				}
 			}
 			if bodied && fl&flagBodied != 0 {
-				bodies.Body(f, cam, box, z, s.atlas, s.bodyOf[id], TurnOf(e.dir, mid), l.pose,
-					formAt(level, figs.reach), a, lit)
+				b, pose, form := s.bodyOf[id], l.pose, formAt(level, figs.reach)
+				if s.lain(id, e) {
+					// whole over its rectangle, from its entity's Height under its Altitude
+					lie := figs.lies[e.lie-1]
+					pose.Drawn = geom.NewVec(lie.Length/b.Long, lie.Width/b.Broad)
+					over := plane.NewAABB(geom.NewVec(box.TopLeft.X+e.dir.X*lie.Ahead,
+						box.TopLeft.Y+e.dir.Y*lie.Ahead), box.Size.X, box.Size.Y)
+					under := z
+					under.Altitude -= z.Height
+					if form == BodyCard {
+						form = BodyCoarse
+					}
+					bodies.Body(f, cam, over, under, s.atlas, b, TurnOf(e.dir, mid), pose, form,
+						a, lit)
+					continue
+				}
+				// a card is the body as made, level and its hung part as hung
+				if form == BodyCard && (pose.Lean != geom.Vec{} || pose.Bend != 0) {
+					form = BodyCoarse
+				}
+				bodies.Body(f, cam, box, z, s.atlas, b, TurnOf(e.dir, mid), pose, form, a, lit)
 				continue
 			}
 			// from above a body is seen from above, turned as it stands: an Angle runs
@@ -492,7 +528,13 @@ func (s *renderer) Compose(f *render.Frame, cam camera.Camera) {
 			if !sorts && fl&flagBodied != 0 && !wide {
 				b := s.bodyOf[id]
 				a.SpriteID = b.Above
-				a.Angle = -TurnOf(e.dir, mid) * 180 / math.Pi
+				if p := l.pose.Pace; p > 0 && p <= len(b.Paces) {
+					a.SpriteID = b.Paces[p-1].Above
+				}
+				// what lies is laid over its rectangle, headed as its entity is
+				if !s.lain(id, e) {
+					a.Angle = -TurnOf(e.dir, mid) * 180 / math.Pi
+				}
 				if b.Shines {
 					glows = b
 				}

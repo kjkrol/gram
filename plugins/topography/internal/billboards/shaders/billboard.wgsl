@@ -100,7 +100,12 @@ fn vs_main(
     b.sun = vec3<f32>(0.0);
     b.taking = ground.y;
     if ground.z > 0.5 {
-        b.ways = vec3<f32>(ground.zw - 1.0 - uv.xy, 1.0);
+        // 1 a body's card; a model's 2, and 3 lying, its ways' place across the atlas under 0
+        var of = 1.0;
+        if ground.w < 0.0 {
+            of = select(2.0, 3.0, shape.z > 0.5);
+        }
+        b.ways = vec3<f32>(vec2<f32>(ground.z, abs(ground.w)) - 1.0 - uv.xy, of);
         b.sun = cardSun(shape.z);
     }
     return b;
@@ -154,11 +159,28 @@ fn fs_main(b: Board) -> @location(0) vec4<f32> {
     }
     var rgb = c.rgb;
     var glow = vec3<f32>(0.0);
+    var mirrored = vec3<f32>(0.0);
     if b.ways.z > 0.5 {
         let ways = imageSrc0At(b.uv + b.ways.xy);
-        rgb *= shapeTone(cardFacing(ways, b.sun));
         if shapeWaysShine(ways.b) {
             glow = c.rgb;
+        }
+        if b.ways.z > 1.5 {
+            // a model's: its gleam and what a metal shows, to the eye its picture was taken by
+            var s: ModelSurface;
+            s.out = cardOut(ways);
+            s.rough = 1.0 - shapeWaysGloss(ways.b);
+            s.metal = shapeWaysMetal(ways.b);
+            let eye = vec3<f32>(0.0, 0.0, 1.0);
+            var up = vec3<f32>(0.0, cos(shapeElevation), sin(shapeElevation));
+            if b.ways.z > 2.5 {
+                up = eye;
+            }
+            rgb = rgb * shapeTone(dot(s.out, b.sun)) * (1.0 - modelMirror(s))
+                + modelGleam(s, c.rgb, eye, b.sun);
+            mirrored = modelMirrored(s, c.rgb, eye, up, modelSky(), modelGround());
+        } else {
+            rgb *= shapeTone(cardFacing(ways, b.sun));
         }
     }
     var light = b.light.rgb * b.shade;
@@ -166,8 +188,9 @@ fn fs_main(b: Board) -> @location(0) vec4<f32> {
     if shelter > 0u {
         // under a roof, the light that gets in at the pixel and none of the open air's shade
         light = shelteredLight(b.world, shelter - 1u, b.light.rgb);
+        mirrored *= 0.0;
     }
-    return vec4<f32>(mix(max(rgb * light, glow), U.Fog * c.a, b.light.a), c.a);
+    return vec4<f32>(mix(max(rgb * light + mirrored, glow), U.Fog * c.a, b.light.a), c.a);
 }
 
 // cardFacing is how squarely a body faces the light where its card's texel of ways says: the
@@ -175,7 +198,12 @@ fn fs_main(b: Board) -> @location(0) vec4<f32> {
 // picture's eye, against the way toward the light told so (cardSun); a cone the less the
 // further up.
 fn cardFacing(ways: vec4<f32>, sun: vec3<f32>) -> f32 {
+    return dot(cardOut(ways), sun) - shapeUnder * shapeWaysUp(ways.b);
+}
+
+// cardOut is the way out of a body where its card's texel of ways says, as cardSun tells the
+// light's.
+fn cardOut(ways: vec4<f32>) -> vec3<f32> {
     let across = ways.rg * 2.0 - 1.0;
-    let toward = sqrt(max(1.0 - dot(across, across), 0.0));
-    return dot(vec3<f32>(across, toward), sun) - shapeUnder * shapeWaysUp(ways.b);
+    return vec3<f32>(across, sqrt(max(1.0 - dot(across, across), 0.0)));
 }

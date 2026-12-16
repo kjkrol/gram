@@ -3,7 +3,6 @@ package main
 const (
 	GrassCell = "grass"
 	PathCell  = "path"
-	StoodCell = "stood"
 
 	HeroKind     = "hero"
 	VillagerKind = "villager"

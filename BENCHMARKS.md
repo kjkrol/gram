@@ -1193,6 +1193,13 @@ villagers' two pairs both fall on the tree's side by less than two runs of one t
 (4 FPS over the wood); the tree's demo also runs the rules that have a walker stand and look
 about. The seven other demos drawing bodies show the same pictures as before, pixel by pixel.
 
+**Leaves on the trees** (2026-12-16, `feat/model-materials`): the demo's oaks and pines in
+sprays of leaves cut out of pictures, a wood in view at 6 px a unit, the stage before and the
+tree alternately: 44 before, 49 and 48 in leaves, an oak of 892 triangles on 800 points and a
+pine of 362 on 332. What a model costs a frame goes with its points more than its triangles:
+a crown shaded smooth and painted as a dome from one picture shares its points between its
+faces, and the same leaves on faces of their own points cost a fifth of the frames.
+
 **A model's coarser mesh** (2026-12-15, `feat/model-coarse`): at L3 a model stands whole in
 its mesh folded to within a shown pixel of where L3 is nearest (`model.Mesh.Coarser`). What
 it is worth is what there is to fold. A trial first, the wood at 1.6 px a unit, every other
@@ -1232,6 +1239,18 @@ the tree and a copy of the stage before, alternately:
 
 Nothing to tell apart. The first cut worked the eight sides out at every pixel and took the
 bodies whole to 25 and the cards to 37: the sides are worked out a cast, in the vertex stage.
+
+**A model's surface** (2026-12-16, `feat/model-materials`): a vertex ten words in place of
+nine, and a pixel of a model whole asked how the screen runs over it, its gleam worked out, its
+surface's and its glow's images read where its file has them. The tree and a copy of the stage
+before, alternately, 30 s a run, the medians past the first ten seconds:
+
+| | the stage before | the tree |
+|---|---|---|
+| 6 px a unit, a wood in view | 56, 56 | 55, 56 |
+| 4 px a unit, the yard: the well, the fountain, the lanterns | 60, 60 | 60, 60 |
+
+Nothing to tell apart; the yard stands at the frame budget's 60 in both.
 
 ## What they say
 

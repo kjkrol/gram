@@ -41,9 +41,11 @@ type roadUnit struct {
 	plan          *writtenPlan
 	round         []cell.ID // its Round, for Onward
 	group         uint32
-	sensor        bool // a Collider without Physics
-	loose         bool // no At, no Mover: a body in the world, not a unit of the board
-	paced         bool // carries a steering.Pace: the ground's share slows it
+	sensor        bool    // a Collider without Physics
+	loose         bool    // no At, no Mover: a body in the world, not a unit of the board
+	paced         bool    // carries a steering.Pace: the ground's share slows it
+	size          uint32  // its box's side, zero for 22
+	stands        float32 // half the side of the square outline it stands for good by
 }
 
 type roadWorld struct {
@@ -72,9 +74,15 @@ func newRoadWorld(t *testing.T, width uint32, units []roadUnit) *roadWorld {
 		grid:  grid.DefaultGrids{}.Square(width, 3, roadCell),
 		byRow: map[int]uid.UID64{},
 	}
+	least := uint32(22)
+	for _, u := range units {
+		if u.size > 0 {
+			least = min(least, u.size)
+		}
+	}
 	w := world.NewPlugin(world.Config{
 		Space:    world.SpaceCfg{Width: width * roadCell, Height: 3 * roadCell},
-		Entities: world.EntitiesCfg{MaxCount: len(units), MinSize: 22, MaxSize: 22},
+		Entities: world.EntitiesCfg{MaxCount: len(units), MinSize: least, MaxSize: 22},
 		Heights:  true,
 	})
 	rw.w = w
@@ -85,6 +93,11 @@ func newRoadWorld(t *testing.T, width uint32, units []roadUnit) *roadWorld {
 	occupancy := &cell.SingleOccupancy{}
 	m := motion.NewPlugin(w)
 	c := collision.NewPlugin(w, m)
+	for _, u := range units {
+		if u.stands > 0 {
+			c.WithOutlines()
+		}
+	}
 	brd := board.NewPlugin(rw.grid, occupancy, w).WithMotion(m, cell.DefaultHiking)
 	brd.Write().Board().SetAll(cell.Kind{Pace: 0.5, Allows: cell.Land | cell.Air})
 	for x := uint32(0); x < width; x++ {
@@ -135,14 +148,27 @@ func newRoadWorld(t *testing.T, width uint32, units []roadUnit) *roadWorld {
 		s := kind.Spec{
 			comp.Load(
 				func(u roadUnit) world.Position {
-					return world.Position{AABB: cellBox(rw.grid,
-						u.start, 22)}
+					side := uint32(22)
+					if u.size > 0 {
+						side = u.size
+					}
+					return world.Position{AABB: cellBox(rw.grid, u.start, side)}
 				},
 			),
 			comp.Const(world.Velocity{}),
 			comp.Const(profile),
-			comp.Const(collision.Collider{}),
 			comp.Const(world.Layers(domain)),
+		}
+		if u.stands > 0 {
+			h := u.stands
+			s = append(s, comp.Const(collision.OutlineOf([][2]float32{
+				{-h, -h},
+				{h, -h},
+				{h, h},
+				{-h, h},
+			})))
+		} else {
+			s = append(s, comp.Const(collision.Collider{}))
 		}
 		if !u.loose {
 			s = append(
@@ -151,7 +177,7 @@ func newRoadWorld(t *testing.T, width uint32, units []roadUnit) *roadWorld {
 				comp.Const(unit.Mover{Domain: domain}),
 			)
 		}
-		if !u.sensor {
+		if !u.sensor && u.stands == 0 {
 			physics := collision.Physics{}
 			if u.loose {
 				physics.Mass = f32.Inf(1)

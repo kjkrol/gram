@@ -43,7 +43,7 @@ var wholes = render.NewMeshShaderWith("bodies",
 var models = render.NewMeshShaderWith("models",
 	render.Files(shaders, "shaders/sight.wgsl", "shaders/model.wgsl"),
 	append(sight[:len(sight):len(sight)], render.Uniform{Name: "ModelTall", Size: 1})).
-	Vertexed(model.VertexWords).Instanced(4)
+	Vertexed(model.VertexWords).Instanced(5)
 
 var uncovereds = render.NewMeshShaderWith("billboards uncovered",
 	render.Files(shaders, "shaders/sight.wgsl", "shaders/uncovered.wgsl"), sight).Instanced(1)
@@ -83,7 +83,8 @@ type sprites struct {
 	// along the way the camera looks; ordered, once they are laid from the nearest
 	bodies []float32
 	table  *render.Image
-	// the models standing whole, a batch a model: bodyFloats an instance, as a body's
+	// the models standing whole, a batch a model: an instance a body's bodyFloats, then how the
+	// ground it rests on rises along x and y and the row its hung part is posed by
 	models  []modelBatch
 	depths  []float32
 	ordered bool
@@ -214,17 +215,22 @@ func (s *sprites) card(box plane.AABB, z world.Z, atlas render.AtlasSource, b *w
 		lying = whole + turn - whole*f32.Floor(turn/whole)
 	}
 	l := lit.Light
+	// under 0 a model's, whose ways hold its gloss in place of a cone's height
+	across := wv + 1
+	if b.Mesh != nil {
+		across = -across
+	}
 	bt := batchOf(&s.batches, atlas, s.cutout)
 	bt.inst = append(bt.inst, cx, cy, z.Altitude, tall, b.Wide, sway, lying,
 		s.hazeAt(cx, cy, z.Altitude), u0, v0, u1, v1, l[0], l[1], l[2], top,
-		s.groundAt(cx, cy), s.taking(lit), wu+1, wv+1)
+		s.groundAt(cx, cy), s.taking(lit), wu+1, across)
 	s.bare(box, z.Altitude, tall)
 }
 
 // body adds a kind's body standing whole, turned about its foot by turn, a model in its
-// coarser mesh where coarse
-func (s *sprites) body(box plane.AABB, z world.Z, b *world.Bodied, turn, pose float32,
-	coarse bool, lit render.Illumination, sway float32) {
+// coarser mesh where coarse, posed, leant and its hung part raised as pose says
+func (s *sprites) body(box plane.AABB, z world.Z, b *world.Bodied, turn float32,
+	pose world.Pose, coarse bool, lit render.Illumination, sway float32) {
 	cx := (box.TopLeft.X + box.BottomRight.X) / 2
 	cy := (box.TopLeft.Y + box.BottomRight.Y) / 2
 	tall := b.Tall
@@ -235,17 +241,26 @@ func (s *sprites) body(box plane.AABB, z world.Z, b *world.Bodied, turn, pose fl
 	into := &s.bodies
 	// a body's row of the bodies' table, or the row of its own poses a mesh is in
 	row := float32(b.Row)
-	if mesh := b.Mesh; mesh != nil {
+	mesh := b.Mesh
+	if mesh != nil {
 		if coarse && b.Coarse != nil {
 			mesh = b.Coarse
 		}
-		into, row = s.modelOf(mesh), pose
+		into, row = s.modelOf(mesh), pose.Row
 	} else {
 		s.table = b.Table
 	}
+	// a body's parts, or how many times as long as made a mesh is drawn, 0 as made
+	fourth := float32(b.Parts)
+	if mesh != nil {
+		fourth = pose.Drawn.X
+	}
 	*into = append(*into, cx, cy, z.Altitude, tall, b.Wide, row, turn,
-		float32(b.Parts), l[0], l[1], l[2], s.hazeAt(cx, cy, z.Altitude), s.up,
+		fourth, l[0], l[1], l[2], s.hazeAt(cx, cy, z.Altitude), s.up,
 		s.groundAt(cx, cy), s.taking(lit), sway)
+	if mesh != nil {
+		*into = append(*into, pose.Lean.X, pose.Lean.Y, mesh.Bent(pose.Bend), pose.Drawn.Y)
+	}
 	s.bare(box, z.Altitude, tall)
 }
 
@@ -430,12 +445,11 @@ func (s *sprites) draw(t render.Target, cam camera.Camera, u render.Uniforms) {
 			if len(m.inst) == 0 {
 				continue
 			}
-			s.opts.Images[0], s.opts.Instances, s.opts.Mesh = m.mesh.Image, m.inst, m.mesh.Vertices
-			s.opts.Images[1] = m.mesh.Poses
+			s.opts.Images, s.opts.Instances, s.opts.Mesh = m.mesh.Images(), m.inst, m.mesh.Vertices
 			s.set("ModelTall", m.mesh.Tall)
 			t.Screen.DrawMesh(m.mesh.Indices, models, &s.opts)
 		}
-		s.opts.Mesh, s.opts.Images[1] = nil, nil
+		s.opts.Mesh, s.opts.Images = nil, [4]*render.Image{}
 	}
 	s.drawAll(t, boards, s.batches, cutting)
 }

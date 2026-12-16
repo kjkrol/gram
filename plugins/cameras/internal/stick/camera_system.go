@@ -375,7 +375,7 @@ func (s *Keeper) keep(f *following, d time.Duration) bool {
 			f.cam.Turn(by)
 		}
 	}
-	f.cam.CenterOn(cx, cy, s.riding(cx, cy, t.Level, f.cam.persp.cell))
+	f.cam.CenterOn(cx, cy, s.riding(cx, cy, t.Alt, t.Level, f.cam.persp.cell))
 	return true
 }
 
@@ -470,7 +470,7 @@ func (s *Keeper) under(aim [3]float32, alt, cell float32) float32 {
 }
 
 func (s *Keeper) enter(cam *viewCamera, id uid.UID64) bool {
-	eye, across, dir, ok := s.eyeOf(id)
+	eye, alt, across, dir, ok := s.eyeOf(id)
 	if !ok {
 		return false
 	}
@@ -478,23 +478,34 @@ func (s *Keeper) enter(cam *viewCamera, id uid.UID64) bool {
 	if dir.X != 0 || dir.Y != 0 {
 		heading = behind(dir.X, dir.Y)
 	}
-	eye[2] = s.riding(eye[0], eye[1], eye[2], cam.persp.cell)
+	eye[2] = s.riding(eye[0], eye[1], alt, eye[2], cam.persp.cell)
 	return cam.enterInside(eye, heading, across)
 }
 
 // across is radians, 0 without an Eye; dir is of length 1 or none
-func (s *Keeper) eyeOf(id uid.UID64) (eye [3]float32, across float32, dir geom.Vec, ok bool) {
+func (s *Keeper) eyeOf(id uid.UID64) (eye [3]float32, alt, across float32, dir geom.Vec,
+	ok bool) {
 	t, ok := s.ents.Of(id)
 	if !ok {
-		return eye, across, dir, false
+		return eye, 0, across, dir, false
 	}
-	return [3]float32{t.X, t.Y, t.Level}, t.Across, t.Dir, true
+	return [3]float32{t.X, t.Y, t.Level}, t.Alt, t.Across, t.Dir, true
 }
 
-// never in what the walls make solid inside an entity, nor within a hair of it
-func (s *Keeper) riding(x, y, top, cell float32) float32 {
+// never in what the walls make solid inside an entity standing at alt, nor within a hair of
+// it: armMargin under what is solid over its feet, a roof, and over what its feet are in
+func (s *Keeper) riding(x, y, alt, top, cell float32) float32 {
 	if s.walls == nil {
 		return top
+	}
+	if margin := armMargin * cell; alt < top {
+		line := sight{o: [3]float32{x, y, alt}, d: [3]float32{0, 0, 1}}
+		_, _, z, hit := line.pick(s.walls.solid(camera.Inside), s.walls.Fine, top+margin-alt,
+			cell/4, f32.Inf(1))
+		// what is solid by its feet is the ground it stands in, no roof
+		if hit && z > (alt+top)/2 {
+			return min(top, z-margin)
+		}
 	}
 	free := func(x, y, z float32) bool { return s.walls.Free(camera.Inside, x, y, z) }
 	if free(x, y, top) {

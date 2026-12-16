@@ -147,7 +147,8 @@ func (k *baking) offGround(s lib.Mesh, kinds []Kind, core geom.AABB,
 	s, kinds = clearTubes(o, s, kinds, box)
 	// where the roads of the ground are laid as bands a deck is a bridge's: its edges a kerb's
 	// stone, its piers under it
-	add := offMesh{bridged: k.m.on != nil, lined: lv[0] <= lod.L2}
+	add := offMesh{bridged: k.m.on != nil, lined: lv[0] <= lod.L2, piered: k.pier,
+		railed: k.rail}
 	var under func(geom.Vec) (float32, bool)
 	for i := range o.Decks {
 		d := &o.Decks[i]
@@ -162,6 +163,7 @@ func (k *baking) offGround(s lib.Mesh, kinds []Kind, core geom.AABB,
 			add.deck(d, lv[0] < lod.L4, under)
 			if add.bridged && lv[0] < lod.L4 {
 				add.piers(d, k.m.on, under)
+				add.rails(d)
 			}
 		case add.bridged:
 			// where the roads of the ground are laid as bands a tube's floor is its road's
@@ -584,6 +586,8 @@ type offMesh struct {
 	// are painted on their lanes: at the scales a line is seen at
 	bridged bool
 	lined   bool
+	// the models a bridge's piers and its railing are laid of, nil a plain block and none
+	piered, railed *shape
 }
 
 type corner3 [3]float32

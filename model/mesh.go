@@ -3,10 +3,14 @@ package model
 import (
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"image"
 	"image/color"
 	"image/draw"
+	"io/fs"
 	"math"
+	"path"
+	"slices"
 	"time"
 
 	"github.com/kjkrol/gram/internal/f32"
@@ -35,28 +39,81 @@ type Posed struct {
 	Steps int
 }
 
+// Bent is where the poses of a mesh's hung part (Rests) lie in a Buffers' Poses: Steps+1 rows
+// from First, evenly from the part let down by Reach radians to it raised by as much.
+type Bent struct {
+	First int
+	Steps int
+	Reach float32
+}
+
+// Row is the row of the poses the part is in raised by radians, let down under none: held at
+// the Reach either way, the mesh as it is made of a mesh with no part hung.
+func (b Bent) Row(by float32) float32 {
+	if b.Steps == 0 {
+		return 0
+	}
+	share := (min(max(by, -b.Reach), b.Reach) + b.Reach) / (2 * b.Reach)
+	return float32(b.First) + float32(b.Steps)*share
+}
+
+// BendReach is how far a mesh's hung part turns about its hinge either way, radians; bendSteps
+// the poses it is told in from one end to the other.
+const (
+	BendReach = math.Pi / 3
+	bendSteps = 32
+)
+
+// Rests is how a mesh rests on the ground: the Points of it that touch the ground, and, of one
+// with a part Hung on a hinge, where the Hinge lies and the Tip the part comes down on.
+type Rests struct {
+	Points [][3]float32
+	Hung   bool
+	Hinge  [3]float32
+	Tip    [3]float32
+}
+
+// Rests is what the mesh's file says it rests by, none of a file that says nothing: its nodes
+// drawn in nothing and named from "rest" (Blender's empties), the mesh's own where they hang
+// on its root or on nothing, the tip of a part hung on its own origin where one hangs on a part.
+func (m Mesh) Rests() Rests {
+	var out Rests
+	for _, at := range m.mesh.Rests {
+		out.Points = append(out.Points, m.frame.point(at))
+	}
+	if h := m.mesh.Hung; h != nil {
+		out.Hung, out.Hinge, out.Tip = true, m.frame.point(h.Hinge), m.frame.point(h.Tip)
+	}
+	return out
+}
+
 // Buffers is a Mesh as a GPU keeps it: its Vertices, VertexWords words each as its WGSL reads
 // them (WGSL), its triangles' Indices into them and the Pixels of the image they are painted
-// from, Width by Height of four bytes, the alpha apart from the colours. Of a mesh that moves,
+// from, Width by Height of four bytes, the alpha apart from the colours. Surface and Glow are
+// images as large, nil of a mesh whose file has none: how its ways out are bent with how rough
+// and of what metal it is, and what it shines with of itself. Of a mesh that moves,
 // Poses is the table it is posed by, a row a pose and PoseNumbers float32 a joint, each in four
 // bytes, PoseNumbers*Joints wide and Rows tall: the first row the mesh as it is made, then
-// its Clips'.
+// its Clips', then those its hung part is Bent in.
 type Buffers struct {
 	Vertices []uint32
 	Indices  []uint32
 	Pixels   []byte
+	Surface  []byte
+	Glow     []byte
 	Width    int
 	Height   int
 	Poses    []byte
 	Joints   int
 	Rows     int
 	Clips    []Posed
+	Bent     Bent
 }
 
 // VertexWords is how many 32-bit words a vertex of a Buffers is; PoseNumbers how many numbers
 // a joint is put by in a pose, and PoseRate how many poses a second a clip is told in.
 const (
-	VertexWords = 9
+	VertexWords = 10
 	PoseNumbers = 12
 	PoseRate    = 30
 )
@@ -139,16 +196,17 @@ func (m Mesh) Clips() []Clip {
 }
 
 // poses are the poses a mesh that moves is told in, the first as it is made, then each clip's
-// from its start to its end, PoseRate a second, and where each clip's lie among them
-func (m Mesh) poses() ([]pose, []Posed) {
+// from its start to its end, PoseRate a second, then those of its hung part from let down to
+// raised, and where each clip's and the hung part's lie among them
+func (m Mesh) poses() ([]pose, []Posed, Bent) {
 	joints := m.mesh.Joints()
 	if joints == 0 {
-		return nil, nil
+		return nil, nil, Bent{}
 	}
 	back := m.frame.undone()
-	in := func(clip int, at float64) pose {
+	told := func(placed []gltf.Placed) pose {
 		out := make(pose, joints)
-		for j, p := range m.mesh.Pose(clip, at) {
+		for j, p := range placed {
 			f := frame{off: [3]float32{p[3], p[7], p[11]}}
 			for r := range 3 {
 				copy(f.lin[r][:], p[4*r:4*r+3])
@@ -157,6 +215,7 @@ func (m Mesh) poses() ([]pose, []Posed) {
 		}
 		return out
 	}
+	in := func(clip int, at float64) pose { return told(m.mesh.Pose(clip, at)) }
 	rows := []pose{in(-1, 0)}
 	var clips []Posed
 	for i, c := range m.mesh.Clips() {
@@ -170,7 +229,15 @@ func (m Mesh) poses() ([]pose, []Posed) {
 			rows = append(rows, in(i, c.Lasts*float64(s)/float64(steps)))
 		}
 	}
-	return rows, clips
+	var bent Bent
+	if m.mesh.Hung != nil {
+		bent = Bent{First: len(rows), Steps: bendSteps, Reach: BendReach}
+		for s := 0; s <= bendSteps; s++ {
+			by := BendReach * (2*float64(s)/bendSteps - 1)
+			rows = append(rows, told(m.mesh.Bent(by)))
+		}
+	}
+	return rows, clips, bent
 }
 
 // modelImage is the most pixels a side an image a mesh is painted from keeps; modelSlabs the
@@ -190,11 +257,34 @@ const (
 	modelCuts     = 31
 )
 
+// the bits over a vertex's gloss and metal (model.wgsl): its image has a surface of its own,
+// and a glow, its material is marked, and it is of the mesh's hung part
+const (
+	modelSurfaced = 1
+	modelGlows    = 2
+	modelMarked   = 4
+	modelHung     = 8
+)
+
 // Read is the mesh of a glTF 2.0 file kept whole in one .glb, as Blender exports it: a metre
 // of the file a world unit, its front, which looks out of Blender's front view, the way the
 // model heads, its up up, and its origin the middle of its foot.
-func Read(glb []byte) (Mesh, error) {
-	mesh, err := gltf.Read(glb)
+func Read(glb []byte) (Mesh, error) { return read(glb, nil) }
+
+// ReadFS is Read of the file name of fsys, a .glb or a .gltf with the buffers and the images
+// it keeps beside itself, read from its folder.
+func ReadFS(fsys fs.FS, name string) (Mesh, error) {
+	data, err := fs.ReadFile(fsys, name)
+	if err != nil {
+		return Mesh{}, err
+	}
+	return read(data, func(uri string) ([]byte, error) {
+		return fs.ReadFile(fsys, path.Join(path.Dir(name), uri))
+	})
+}
+
+func read(data []byte, file func(uri string) ([]byte, error)) (Mesh, error) {
+	mesh, err := gltf.Read(data, file)
 	if err != nil {
 		return Mesh{}, err
 	}
@@ -210,6 +300,15 @@ func Read(glb []byte) (Mesh, error) {
 // Must is Read for a file a game ships: it panics where the file is not read.
 func Must(glb []byte) Mesh {
 	m, err := Read(glb)
+	if err != nil {
+		panic(err)
+	}
+	return m
+}
+
+// MustFS is ReadFS for a file a game ships: it panics where the file is not read.
+func MustFS(fsys fs.FS, name string) Mesh {
+	m, err := ReadFS(fsys, name)
 	if err != nil {
 		panic(err)
 	}
@@ -234,7 +333,10 @@ func (m Mesh) Footed() Mesh {
 // Size is how wide a box about the mesh's foot holds it turned any way, and how tall it
 // stands over its foot, in every pose of its clips.
 func (m Mesh) Size() (wide, tall float32) {
-	rows, _ := m.poses()
+	rows, _, bent := m.poses()
+	if bent.Steps > 0 {
+		rows = rows[:bent.First]
+	}
 	for _, v := range m.mesh.Vertices {
 		wide = max(wide, 2*f32.Hypot(v.At[0], v.At[1]))
 		tall = max(tall, v.At[2])
@@ -264,14 +366,69 @@ func (m Mesh) Corners() []float32 {
 	return out
 }
 
+// Ways are the ways out of the mesh's surface at the corners Corners tells, x, y and z each: for
+// what lights a shape laid of its bare triangles.
+func (m Mesh) Ways() []float32 {
+	out := make([]float32, 0, 3*len(m.mesh.Indices))
+	for _, i := range m.mesh.Indices {
+		way := m.mesh.Vertices[i].Out
+		out = append(out, way[0], way[1], way[2])
+	}
+	return out
+}
+
 // Shines says something of the mesh shines: a material of its file emits light.
 func (m Mesh) Shines() bool {
 	for _, i := range m.mesh.Indices {
-		if m.mesh.Vertices[i].Emits {
+		v := m.mesh.Vertices[i]
+		if v.Emits || m.surface(v.Image).Glow != nil {
 			return true
 		}
 	}
 	return false
+}
+
+// surface is what the image of that number is beside its colours
+// Marked is the mesh with its materials of those names marked: where one's image is clear,
+// cut out no longer, and all over one of no image, whatever draws the mesh paints a colour of
+// its own into it (a building its wash). It panics on a name the file has no material of.
+func (m Mesh) Marked(materials ...string) Mesh {
+	marked := make([]bool, len(m.mesh.Materials))
+	for _, name := range materials {
+		at := slices.Index(m.mesh.Materials, name)
+		if at < 0 {
+			panic(fmt.Sprintf("model: Marked: no material %q among the file's %q", name,
+				m.mesh.Materials))
+		}
+		marked[at] = true
+	}
+	out := m
+	out.mesh.Vertices = slices.Clone(m.mesh.Vertices)
+	for i := range out.mesh.Vertices {
+		v := &out.mesh.Vertices[i]
+		if v.Material >= 0 && marked[v.Material] {
+			v.Marked, v.Cut = true, 0
+		}
+	}
+	return out
+}
+
+// Marks says a material of the mesh is marked: its images' alpha is then what takes the
+// drawer's colour, not how much of a pixel is painted.
+func (m Mesh) Marks() bool {
+	for _, i := range m.mesh.Indices {
+		if m.mesh.Vertices[i].Marked {
+			return true
+		}
+	}
+	return false
+}
+
+func (m Mesh) surface(image int) gltf.Surface {
+	if image < 0 || image >= len(m.mesh.Surfaces) {
+		return gltf.Surface{}
+	}
+	return m.mesh.Surfaces[image]
 }
 
 func (m Mesh) moved(to frame) Mesh {
@@ -349,7 +506,17 @@ func (m Mesh) Boxes() Body {
 
 // Mean is the colour the mesh is far off: its triangles' colours, each by how large it is and
 // by what its image holds.
-func (m Mesh) Mean() color.RGBA {
+func (m Mesh) Mean() color.RGBA { return m.MeanIn(color.RGBA{R: 255, G: 255, B: 255, A: 255}) }
+
+// MeanIn is Mean of the mesh with what of it is marked (Marked) painted the colour mark.
+func (m Mesh) MeanIn(mark color.RGBA) color.RGBA {
+	into := [3]float64{float64(mark.R) / 255, float64(mark.G) / 255, float64(mark.B) / 255}
+	marked := make([]bool, len(m.mesh.Images))
+	for _, v := range m.mesh.Vertices {
+		if v.Marked && v.Image >= 0 {
+			marked[v.Image] = true
+		}
+	}
 	tints := make([][3]float64, len(m.mesh.Images))
 	for i, img := range m.mesh.Images {
 		pix := straight(img, modelImage)
@@ -358,7 +525,16 @@ func (m Mesh) Mean() color.RGBA {
 		for p := 0; p < len(pix.Pix); p += 4 {
 			alpha := float64(pix.Pix[p+3])
 			for k := range 3 {
-				sum[k] += float64(pix.Pix[p+k]) / 255 * alpha
+				c := float64(pix.Pix[p+k]) / 255
+				if marked[i] {
+					// a marked image's alpha: how much of the pixel is its own colour
+					sum[k] += c*alpha + c*into[k]*(255-alpha)
+				} else {
+					sum[k] += c * alpha
+				}
+			}
+			if marked[i] {
+				alpha = 255
 			}
 			all += alpha
 		}
@@ -383,6 +559,8 @@ func (m Mesh) Mean() color.RGBA {
 			shade := float64(encoded(a.Colour[k])) / 255
 			if a.Image >= 0 {
 				shade *= tints[a.Image][k]
+			} else if a.Marked {
+				shade *= into[k]
 			}
 			sum[k] += area * shade
 		}
@@ -446,68 +624,164 @@ func straight(img image.Image, most int) *image.NRGBA {
 // model's sheet, so none is blended into its neighbour
 const modelPad = 2
 
-// sheet is the one image the mesh is painted from, its alpha apart from its colours, w by h,
-// and where each of its images lies on it, in shares of it: origin and size. One image is the
-// sheet whole; several lie side by side in rows.
-func (m Mesh) sheet() (pix []byte, w, h int, at [][4]float32) {
-	switch len(m.mesh.Images) {
-	case 0:
-		return []byte{255, 255, 255, 255}, 1, 1, nil
-	case 1:
-		one := straight(m.mesh.Images[0], modelImage)
-		return one.Pix, one.Rect.Dx(), one.Rect.Dy(), [][4]float32{{0, 0, 1, 1}}
+// sheets are the images the mesh is painted from, each w by h: its colours, their alpha apart;
+// what its surface is beside them and what it glows with (model.wgsl), nil where no image of
+// its file says; and where each of its images lies on them, in shares: origin and size. One
+// image is the sheet whole; several lie side by side in rows.
+func (m Mesh) sheets() (sheets [3][]byte, w, h int, at [][4]float32) {
+	n := len(m.mesh.Images)
+	if n == 0 {
+		return [3][]byte{{255, 255, 255, 255}}, 1, 1, nil
 	}
-	parts := make([]*image.NRGBA, len(m.mesh.Images))
+	parts := make([][3]*image.NRGBA, n)
+	var has [3]bool
 	var area, widest int
 	for i, img := range m.mesh.Images {
-		parts[i] = straight(img, modelImage)
-		pw, ph := parts[i].Rect.Dx()+2*modelPad, parts[i].Rect.Dy()+2*modelPad
-		area += pw * ph
-		widest = max(widest, pw)
+		parts[i][0] = straight(img, modelImage)
+		pw, ph := parts[i][0].Rect.Dx(), parts[i][0].Rect.Dy()
+		parts[i][1], parts[i][2] = pixels(m.surface(i), pw, ph)
+		has[1], has[2] = has[1] || parts[i][1] != nil, has[2] || parts[i][2] != nil
+		area += (pw + 2*modelPad) * (ph + 2*modelPad)
+		widest = max(widest, pw+2*modelPad)
 	}
-	w = max(widest, int(math.Ceil(math.Sqrt(float64(area)))))
-	places := make([]image.Point, len(parts))
-	var x, y, row int
-	for i, p := range parts {
-		pw, ph := p.Rect.Dx()+2*modelPad, p.Rect.Dy()+2*modelPad
-		if x+pw > w {
-			x, y, row = 0, y+row, 0
+	has[0] = true
+	places := []image.Point{{}}
+	w, h = parts[0][0].Rect.Dx(), parts[0][0].Rect.Dy()
+	pad := 0
+	if n > 1 {
+		pad = modelPad
+		w = max(widest, int(math.Ceil(math.Sqrt(float64(area)))))
+		places = places[:0]
+		var x, y, row int
+		for _, p := range parts {
+			pw, ph := p[0].Rect.Dx()+2*pad, p[0].Rect.Dy()+2*pad
+			if x+pw > w {
+				x, y, row = 0, y+row, 0
+			}
+			places = append(places, image.Pt(x+pad, y+pad))
+			x, row = x+pw, max(row, ph)
 		}
-		places[i] = image.Pt(x+modelPad, y+modelPad)
-		x, row = x+pw, max(row, ph)
+		h = y + row
 	}
-	h = y + row
-	sheet := image.NewNRGBA(image.Rect(0, 0, w, h))
-	at = make([][4]float32, len(parts))
+	at = make([][4]float32, n)
 	for i, p := range parts {
-		pw, ph := p.Rect.Dx(), p.Rect.Dy()
-		for dy := -modelPad; dy < ph+modelPad; dy++ {
-			for dx := -modelPad; dx < pw+modelPad; dx++ {
-				from := p.PixOffset(min(max(dx, 0), pw-1), min(max(dy, 0), ph-1))
-				to := sheet.PixOffset(places[i].X+dx, places[i].Y+dy)
-				copy(sheet.Pix[to:to+4], p.Pix[from:from+4])
+		at[i] = [4]float32{float32(places[i].X) / float32(w), float32(places[i].Y) / float32(h),
+			float32(p[0].Rect.Dx()) / float32(w), float32(p[0].Rect.Dy()) / float32(h)}
+	}
+	for k := range sheets {
+		if !has[k] {
+			continue
+		}
+		sheet := image.NewNRGBA(image.Rect(0, 0, w, h))
+		for i := 0; i < len(sheet.Pix); i += 4 {
+			copy(sheet.Pix[i:i+4], unlaid[k][:])
+		}
+		for i, p := range parts {
+			if p[k] == nil {
+				continue
+			}
+			pw, ph := p[k].Rect.Dx(), p[k].Rect.Dy()
+			for dy := -pad; dy < ph+pad; dy++ {
+				for dx := -pad; dx < pw+pad; dx++ {
+					from := p[k].PixOffset(min(max(dx, 0), pw-1), min(max(dy, 0), ph-1))
+					to := sheet.PixOffset(places[i].X+dx, places[i].Y+dy)
+					copy(sheet.Pix[to:to+4], p[k].Pix[from:from+4])
+				}
 			}
 		}
-		at[i] = [4]float32{float32(places[i].X) / float32(w), float32(places[i].Y) / float32(h),
-			float32(pw) / float32(w), float32(ph) / float32(h)}
+		sheets[k] = sheet.Pix
 	}
-	return sheet.Pix, w, h, at
+	return sheets, w, h, at
 }
+
+// pixels are s as a mesh's sheets hold it, w by h, nil what it has none of: of its surface the
+// way out bent across and down its image in the red and the green, 128 unbent, how rough it
+// is in the blue and of what metal in the alpha; and its glow
+func pixels(s gltf.Surface, w, h int) (surface, glow *image.NRGBA) {
+	if s.Normal != nil || s.Rough != nil {
+		surface = image.NewNRGBA(image.Rect(0, 0, w, h))
+		normal, rough := fitted(s.Normal, w, h), fitted(s.Rough, w, h)
+		for i := 0; i < len(surface.Pix); i += 4 {
+			px := unlaid[1]
+			if normal != nil {
+				var n [3]float32
+				for k := range 3 {
+					// 128 a map's own nought
+					n[k] = max(float32(normal.Pix[i+k])-128, -127) / 127
+				}
+				n[0], n[1] = n[0]*s.Bend, n[1]*s.Bend
+				long := f32.Sqrt(n[0]*n[0] + n[1]*n[1] + n[2]*n[2])
+				for k := range 2 {
+					px[k] = uint8(n[k]/max(long, 1e-6)*127 + 128.5)
+				}
+			}
+			if rough != nil {
+				px[2], px[3] = rough.Pix[i+1], rough.Pix[i+2]
+			}
+			copy(surface.Pix[i:i+4], px[:])
+		}
+	}
+	if s.Glow != nil {
+		from := fitted(s.Glow, w, h)
+		glow = image.NewNRGBA(image.Rect(0, 0, w, h))
+		for i := 0; i < len(glow.Pix); i += 4 {
+			for k := range 3 {
+				by := float32(encoded(s.GlowBy[k])) / 255
+				glow.Pix[i+k] = uint8(float32(from.Pix[i+k])*by + 0.5)
+			}
+			glow.Pix[i+3] = 255
+		}
+	}
+	return surface, glow
+}
+
+// fitted is img as straight has it, told in w by h pixels, each its nearest; nil of none
+func fitted(img image.Image, w, h int) *image.NRGBA {
+	if img == nil {
+		return nil
+	}
+	in := straight(img, modelImage)
+	iw, ih := in.Rect.Dx(), in.Rect.Dy()
+	if iw == w && ih == h {
+		return in
+	}
+	out := image.NewNRGBA(image.Rect(0, 0, w, h))
+	for y := range h {
+		for x := range w {
+			from := in.PixOffset(x*iw/w, y*ih/h)
+			to := out.PixOffset(x, y)
+			copy(out.Pix[to:to+4], in.Pix[from:from+4])
+		}
+	}
+	return out
+}
+
+// unlaid is a pixel of each of a mesh's sheets where no image of it lies: nothing painted, a
+// surface as its vertices say and no glow
+var unlaid = [3][4]byte{{}, {128, 128, 255, 255}, {0, 0, 0, 255}}
 
 // Buffers is the mesh as a GPU keeps it; an error where a triangle of a mesh of several
 // images is painted across more than its image whole, or nothing of it shows.
 func (m Mesh) Buffers() (Buffers, error) {
-	pix, w, h, at := m.sheet()
+	sheets, w, h, at := m.sheets()
 	words, indices, err := m.words(at)
 	if err != nil {
 		return Buffers{}, err
 	}
-	out := Buffers{Vertices: words, Indices: indices, Pixels: pix, Width: w, Height: h}
-	rows, clips := m.poses()
+	out := Buffers{
+		Vertices: words,
+		Indices:  indices,
+		Pixels:   sheets[0],
+		Surface:  sheets[1],
+		Glow:     sheets[2],
+		Width:    w,
+		Height:   h,
+	}
+	rows, clips, bent := m.poses()
 	if len(rows) == 0 {
 		return out, nil
 	}
-	out.Joints, out.Rows, out.Clips = len(rows[0]), len(rows), clips
+	out.Joints, out.Rows, out.Clips, out.Bent = len(rows[0]), len(rows), clips, bent
 	out.Poses = make([]byte, 0, 4*PoseNumbers*out.Joints*out.Rows)
 	for _, row := range rows {
 		for _, j := range row {
@@ -559,13 +833,27 @@ func (m Mesh) words(at [][4]float32) ([]uint32, []uint32, error) {
 		}
 		n := uint32(len(words) / VertexWords)
 		joints, weights := hung(v)
+		surface := uint32(0)
+		if s := m.surface(v.Image); s.Normal != nil || s.Rough != nil {
+			surface |= modelSurfaced
+		}
+		if m.surface(v.Image).Glow != nil {
+			surface |= modelGlows
+		}
+		if v.Marked {
+			surface |= modelMarked
+		}
+		if v.Hung {
+			surface |= modelHung
+		}
 		words = append(words,
 			math.Float32bits(v.At[0]), math.Float32bits(v.At[1]), math.Float32bits(v.At[2]),
 			folded(v.Out),
 			math.Float32bits(uv[0]), math.Float32bits(uv[1]),
 			uint32(encoded(v.Colour[0]))|uint32(encoded(v.Colour[1]))<<8|
 				uint32(encoded(v.Colour[2]))<<16|flags<<24,
-			joints, weights)
+			joints, weights,
+			share(v.Gloss)|share(v.Metal)<<8|surface<<24)
 		kept[key] = n
 		return n
 	}
@@ -600,6 +888,9 @@ func (m Mesh) words(at [][4]float32) ([]uint32, []uint32, error) {
 	}
 	return words, indices, nil
 }
+
+// share is a share of one in a byte
+func share(v float32) uint32 { return uint32(min(max(v, 0), 1)*255 + 0.5) }
 
 // hung is the joints a vertex hangs on in a word, a byte each, and in another their weights in
 // 255ths, summing to 255: both zero for one that hangs on none (model.wgsl's modelPosed)

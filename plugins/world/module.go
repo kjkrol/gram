@@ -227,6 +227,7 @@ func (w *module) LoadComps() []goke.CompToken {
 		goke.LoadComp[Eye](),
 		goke.LoadComp[Lie](),
 		goke.LoadComp[Stand](),
+		goke.LoadComp[Rest](),
 		goke.LoadComp[tag.Tags[clock.Phase]](),
 		goke.LoadComp[ceremony.Label](),
 		goke.LoadComp[tag.Tags[cond.Roles]](),

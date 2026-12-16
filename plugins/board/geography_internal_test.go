@@ -228,6 +228,16 @@ func TestLay_AMapsLinesLieInTheWorldsUnits(t *testing.T) {
 		if _, y, _ := g.Coords(w.Cell); y != 1 || w.Width != 4 {
 			t.Errorf("a road %g wide in the row %d, want 8 m as 4 units in the row 1", w.Width, y)
 		}
+		if told, ok := drawn.Way(w.Cell); !ok || told != w {
+			t.Errorf("the level tells the way across the cell %v as %+v, %v; want %+v", w.Cell,
+				told, ok, w)
+		}
+	}
+	if _, crossed := drawn.Kind(g.At(0, 0)); crossed {
+		t.Error("a cell off the road is told crossed")
+	}
+	if w, ok := drawn.Way(g.At(0, 0)); ok {
+		t.Errorf("a cell off the road is told the way %+v", w)
 	}
 }
 

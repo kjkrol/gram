@@ -694,3 +694,57 @@ func TestAltitude_StandsUnitsOnAHexBoardWithoutAllocating(t *testing.T) {
 		t.Errorf("a step of the units on a hex board allocates %v, want nothing", n)
 	}
 }
+
+// a wagon wider than a cell, resting by four points, stands on the ground under them and leans
+// with the slope up to the hill, where the same box with no rests stands on the highest ground
+// under its corners
+func TestAltitude_WhatRestsByPointsStandsOnTheGroundUnderThemLeaningWithIt(t *testing.T) {
+	var wagon, giant kind.Of[topotest.Recruit]
+	middle := geom.NewVec(48, 40)
+	rests := world.Rest{
+		Points: [4][3]float32{{8, 6, 0}, {8, -6, 0}, {-8, 6, 0}, {-8, -6, 0}},
+		Count:  4,
+	}
+	define := func(qw *topotest.QuasiWorld, _ *board.Units[topotest.Recruit]) []kind.Entry {
+		at := func(topotest.Recruit) geom.Vec { return middle }
+		walks := steering.Steering{MaxSpeed: 10}
+		big := board.NewUnits(qw.Board, board.Shape{Size: 60, Height: 4}, at)
+		big.Define("wagon", unit.Mover{Domain: cell.Land}, walks, comp.Const(rests))
+		wagon = big.Named("wagon")
+		big.Define("giant", unit.Mover{Domain: cell.Land}, walks)
+		giant = big.Named("giant")
+		row := topotest.Recruit{Start: qw.Grid.At(0, 0)}
+		return []kind.Entry{wagon.Entry(row), giant.Entry(row)}
+	}
+	qw := topotest.NewQuasiWorldUpTo(t, false, 60, define)
+	qw.ECS.Tick(time.Second / 60)
+
+	relief := qw.Topo.Write().Relief()
+	under := relief.At(middle)
+	east := relief.At(geom.NewVec(middle.X+8, middle.Y)) -
+		relief.At(geom.NewVec(middle.X-8, middle.Y))
+	if east <= 0 {
+		t.Fatalf("the ground under the wagon rises %v east over its wheels: no slope", east)
+	}
+	zs := qw.Zs()
+	high := zs[giant.ID()][0].Altitude
+	got := zs[wagon.ID()]
+	if len(got) != 1 || got[0].Altitude >= high || f32.Abs(got[0].Altitude-under) > east/2 {
+		t.Fatalf("the wagon stands at %v, the ground under its middle at %v and the giant on "+
+			"the highest under its box at %v: want it near the first, under the last", got,
+			under, high)
+	}
+	var lean geom.Vec
+	var rest goke.Comp[world.Rest]
+	var q *goke.Query
+	qw.ECS.RegSys(
+		goke.SystemFn{OnInit: func(si *goke.SysInit) { q = si.NewQueryBuilder(&rest).Build() }},
+	)
+	for q.All(); q.Next(); {
+		lean = rest.Slice(q.Cursor())[0].Lean
+	}
+	if lean.X <= 0 || f32.Abs(lean.X-east/16) > east/16 {
+		t.Errorf("the wagon leans %v: with ground rising %v a unit east under its wheels", lean,
+			east/16)
+	}
+}

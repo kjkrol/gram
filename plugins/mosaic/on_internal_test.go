@@ -35,6 +35,13 @@ func bakedBandsOf(t *testing.T, level string, bare bool) (Map, string) {
 func bakedBandsWith(t *testing.T, level string, bare bool,
 	edit func(name string, data []byte) []byte) (Map, string) {
 	t.Helper()
+	return bakedBandsBy(t, level, bare, edit, Baking{})
+}
+
+// bakedBandsBy is bakedBandsWith baked as by says
+func bakedBandsBy(t *testing.T, level string, bare bool,
+	edit func(name string, data []byte) []byte, by Baking) (Map, string) {
+	t.Helper()
 	src := t.TempDir()
 	for _, name := range []string{"level.yaml", "heights.png", "features.geojson"} {
 		data, err := os.ReadFile(filepath.Join(level, name))
@@ -80,7 +87,7 @@ func bakedBandsWith(t *testing.T, level string, bare bool,
 	bakeSide, bakeReach = 256, 256
 	defer func() { bakeSide, bakeReach = side, reach }()
 	if err := Bake(m, worked.Roads, decksSide, decksSide, dir, "level.yaml",
-		Baking{}); err != nil {
+		by); err != nil {
 		t.Fatal(err)
 	}
 	return worked, dir

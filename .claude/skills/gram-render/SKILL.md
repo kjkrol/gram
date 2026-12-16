@@ -292,6 +292,26 @@ CLAUDE.md's; what a frame costs is `gram-perf-picture`.
   through once the outer one is folded (the fountain's water disc under its pool's): the
   model's to leave out. The coarser mesh is L3's own form (`formAt`): the budget's shift of
   the bodies' reach never draws it in to L2.
+- **A model's surface** (`model.wgsl`'s `modelSurface`, `modelGleam`, 2026-12-16): a model's
+  draw takes all four of its image slots (`Meshed.Images`: the paint, the poses, the surface,
+  the glow), the last two laid as the paint's sheet is, so one uv reads the three; a vertex's
+  tenth word says whether its image has either, so a plain model samples neither. The ways
+  the image runs over the surface come from the screen's derivatives of the place and the uv
+  (no tangents in the file or the vertex), taken before any discard and told the right hand by
+  the sign of `out · (dpdx × dpdy)`: without it the bend flipped with the view's handedness
+  (the photographs' against the screen's). A normal map's green is up its image, against the
+  uv's v. The gleam is the sun's alone, by the roughness (Blinn-Phong, the exponent from the
+  roughness squared), a metal's in its paint; a metal is a mirror by `metal × (1 − rough)`
+  (`modelMirror`), that share of its paint's tone given up for the sky or the lit ground by
+  the way it throws the eye's (`modelMirrored`; the sky and the ground are the frame's
+  light's, no picture of the surroundings). A card has the bend in its ways out and the gloss
+  and the metal in their blue (`shapeWaysGleam`: from the middle of the lower half down the
+  glossier of none, up of a metal, so a texel blended between the two gleams less than
+  either; kept off the channel's ends, where 0.5 read back as 0.502 was no gloss), and gleams
+  to the eye its picture was taken by; a model's card is told from a body's, whose blue there
+  is a cone's height, by its ways' place across the atlas under 0. A dark metal under a high
+  sun seen from above hardly gleams on its upright faces: a demo shows metal on something
+  round.
 - How things lie is a plugin's swappable `Look` (`world.Look`, the board's `look.Look`), flat
   from above by default, the topography setting both for relief; renderers keep their data and
   ask it for geometry alone. What a renderer draws is a look of an entity under a state (a

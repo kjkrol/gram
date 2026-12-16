@@ -84,21 +84,25 @@ type arena struct {
 func main() {
 	props := game.Props{
 		Title: "gram look models",
-		Description: "A meadow whose things are models made in Blender and read from glTF " +
-			"files: a hero and villagers, lanterns, a well, a fountain, a cart, crates, " +
+		Description: "A meadow whose things are models made in Blender and read from " +
+			"glTF files: a hero and villagers, lanterns, a well, a fountain, a cart, crates, " +
 			"barrels, a bench, a signpost, rocks, bushes cut out of a picture of leaves, and " +
-			"a wood of oaks and pines swaying in the wind. Each stands whole in relief near the " +
-			"camera, lit by the sun of a day three minutes long, shaded by the ground and " +
-			"the clouds, and is a photograph of itself beyond: its cards once the bodies " +
-			"are drawn in on the settings screen (F10), its shadow its own shape near and " +
-			"a patch in its outline's shape beyond. The well, the fountain, the carts, the " +
-			"crates and the rocks stop the hero by their outlines, turned as they stand, " +
-			"and no villager is sent over the ground under them. The hero walks on WSAD " +
-			"turned the way he heads, his legs and arms swinging as his file's skeleton says, looks " +
-			"about standing and waves on G; the villagers walk their rounds the same; a " +
-			"mill's sails go round and a gate swings open and shut on E. The lanterns' " +
-			"glass shines and lights the path from dusk. = and - or the wheel zoom, the " +
-			"cursor in a corner turns the camera, V rides the hero.",
+			"a wood of oaks and pines swaying in the wind. Each stands whole in relief near " +
+			"the camera, lit by the sun of a day three minutes long, shaded by the ground and " +
+			"the clouds, and is a photograph of itself beyond: its cards once the bodies are " +
+			"drawn in on the settings screen (F10), its shadow its own shape near and a patch " +
+			"in its outline's shape beyond. The well, the fountain, the crates and the rocks " +
+			"stop the hero by their outlines, turned as they stand, and whoever is sent " +
+			"past one walks round it. The carts stand on their four wheels as the meadow " +
+			"slopes under them, their shafts let down on the grass; one clicked rolls where " +
+			"it is sent or driven on WSAD. The hero walks on WSAD turned the way he " +
+			"heads, his legs and arms swinging as his file's skeleton says, looks about " +
+			"standing and waves on G; the villagers walk their rounds the same; a mill's " +
+			"sails go round and a gate swings open and shut on E. The well's stones stand out " +
+			"of their joints by a normal map, the fountain's ball of bronze gleams where it " +
+			"throws the sun at the eye, and the lanterns, read from a file in parts, shine " +
+			"with their flame's picture and light the path from dusk. = and - or the wheel " +
+			"zoom, the cursor in a corner turns the camera, V rides the hero.",
 		ScreenWidth: ScreenWidth, ScreenHeight: ScreenHeight, Resizable: true,
 		TargetTPS: TPS,
 	}
@@ -205,14 +209,13 @@ func (a *arena) definePlayer() error {
 }
 
 func (a *arena) defineFigures() {
-	a.board.Tiles(grass{}, path{}, stood{})
+	a.board.Tiles(grass{}, path{})
 	a.board.Surfaces(surface{})
 	a.forest.Figures(wood{})
-	a.board.Figures(hero{}, villager{}, lantern{}, gate{},
+	a.board.Figures(hero{}, villager{}, cart{}, lantern{}, gate{},
 		prop{kind: MillKind, turns: TurnClip, stops: true},
 		prop{kind: WellKind, stops: true},
 		prop{kind: FountainKind, stops: true},
-		prop{kind: CartKind, stops: true},
 		prop{kind: CrateKind, stops: true},
 		prop{kind: BarrelKind, stops: true},
 		prop{kind: BenchKind},
@@ -278,6 +281,9 @@ func (a *arena) spawn() error {
 		board.Spawn[gateRow](level, nil),
 		board.Spawn[lanternRow](level, nil),
 		board.Spawn[heroRow](level, board.Sides{
+			PlayerSide: {players.Give{To: a.player.ID}, selection.Allow{}},
+		}),
+		board.Spawn[cartRow](level, board.Sides{
 			PlayerSide: {players.Give{To: a.player.ID}, selection.Allow{}},
 		}),
 		board.Spawn[villagerRow](level, board.Sides{VillageSide: {}}),

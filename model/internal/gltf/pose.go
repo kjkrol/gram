@@ -28,6 +28,10 @@ type rig struct {
 	parents []int
 	joints  []joint
 	clips   []clip
+	// the node hung on a hinge, none at -1, where the hinge lies and what it turns about
+	hinge int
+	pivot [3]float64
+	axis  [3]float64
 }
 
 // joint is a node vertices hang on; bound takes a vertex from where it lies at rest into the
@@ -112,7 +116,13 @@ func (m *Mesh) Joints() int {
 
 // Pose is where each joint puts what hangs on it at seconds into the clip of that number,
 // held at its ends; a clip of no number is the file as it is made.
-func (m *Mesh) Pose(clip int, at float64) []Placed {
+func (m *Mesh) Pose(clip int, at float64) []Placed { return m.pose(clip, at, 0) }
+
+// Bent is where each joint puts what hangs on it with the file's hung part (Hung) turned about
+// its hinge by radians, its tip raised by them and let down under none.
+func (m *Mesh) Bent(by float64) []Placed { return m.pose(-1, 0, by) }
+
+func (m *Mesh) pose(clip int, at, bent float64) []Placed {
 	g := m.rig
 	if g == nil {
 		return nil
@@ -158,6 +168,9 @@ func (m *Mesh) Pose(clip int, at float64) []Placed {
 		whole[n] = local[n]
 		if p := g.parents[n]; p >= 0 {
 			whole[n] = place(p).mul(local[n])
+		}
+		if n == g.hinge && bent != 0 {
+			whole[n] = about(g.pivot, g.axis, bent).mul(whole[n])
 		}
 		return whole[n]
 	}
@@ -255,6 +268,9 @@ func slerp(a, b []float64, s float64) []float64 {
 // moves reports which nodes a clip moves, themselves or by what they hang on
 func (r *reader) moves(parents []int) []bool {
 	own := make([]bool, len(r.doc.Nodes))
+	if r.hinge >= 0 {
+		own[r.hinge] = true
+	}
 	for _, a := range r.doc.Animations {
 		for _, c := range a.Channels {
 			if n := c.Target.Node; n != nil && *n >= 0 && *n < len(own) {

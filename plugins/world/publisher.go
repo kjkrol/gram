@@ -89,7 +89,7 @@ func (s *renderer) Init(si *goke.SysInit) {
 	qb := si.NewQueryBuilder(&s.base, &s.appearance).Optional(&s.z).Optional(&s.lies).
 		Optional(&s.active).Optional(&s.keen).Optional(&s.asleep).Optional(&s.field).
 		Optional(&s.aggregate).Optional(&s.unfolded).Optional(&s.fixed).Optional(&s.pieceOf).
-		Optional(&s.whole).Optional(&s.unseen)
+		Optional(&s.whole).Optional(&s.unseen).Optional(&s.rest)
 	if s.lighting != nil {
 		s.lighting.Join(qb)
 	}
@@ -123,7 +123,10 @@ func (s *renderer) Publish() {
 	if s.clock != nil {
 		b.shown = s.clock()
 	}
+	s.since = max(b.shown-s.now, 0)
 	s.now = b.shown
+	s.strides, s.striding = s.striding, s.strides
+	clear(s.striding)
 	s.seeing = s.seeing[:0]
 	if b.views == nil {
 		b.views = map[camera.Camera]*view.View{}
@@ -264,7 +267,7 @@ func (s *renderer) publish(b *figures, cur *goke.Cursor, fields []Field, fixed b
 	}
 	bases, appearances := s.base.Slice(cur), s.appearance.Slice(cur)
 	zs, lies := s.z.Slice(cur), s.lies.Slice(cur)
-	s.actives = s.active.Slice(cur)
+	s.actives, s.rests = s.active.Slice(cur), s.rest.Slice(cur)
 	ruled := s.rules.ruled()
 	if ruled {
 		for i := range ids {
@@ -324,11 +327,11 @@ func (s *renderer) publish(b *figures, cur *goke.Cursor, fields []Field, fixed b
 		e.from = int32(len(b.layers))
 		if !ruled {
 			e.n = 1
-			b.layers = append(b.layers, s.layerOf(appearances[i], i, e.speed))
+			b.layers = append(b.layers, s.layerOf(appearances[i], i, id, e.speed))
 		} else {
 			e.n = uint16(len(s.layers[i]))
 			for _, l := range s.layers[i] {
-				b.layers = append(b.layers, s.layerOf(l, i, e.speed))
+				b.layers = append(b.layers, s.layerOf(l, i, id, e.speed))
 			}
 		}
 		if fields != nil {
@@ -352,6 +355,7 @@ func (s *renderer) publishStandIns(b *figures, cur *goke.Cursor, fixed, keen boo
 	ids := cur.IDs
 	bases, appearances := s.base.Slice(cur), s.appearance.Slice(cur)
 	zs, lies := s.z.Slice(cur), s.lies.Slice(cur)
+	s.rests = s.rest.Slice(cur)
 	ruled := s.rules.ruled()
 	ws, _ := s.atlas.(*Atlas)
 	plain := !s.thinned
@@ -460,11 +464,11 @@ func (s *renderer) publishStandIns(b *figures, cur *goke.Cursor, fixed, keen boo
 		e.from = int32(len(b.layers))
 		if !ruled {
 			e.n = 1
-			b.layers = append(b.layers, s.layerOf(appearances[i], i, e.speed))
+			b.layers = append(b.layers, s.layerOf(appearances[i], i, id, e.speed))
 		} else {
 			e.n = uint16(len(s.layers[i]))
 			for _, l := range s.layers[i] {
-				b.layers = append(b.layers, s.layerOf(l, i, e.speed))
+				b.layers = append(b.layers, s.layerOf(l, i, id, e.speed))
 			}
 		}
 	}
@@ -666,6 +670,10 @@ func (s *renderer) photographed(at *shot, box plane.AABB, dir geom.Vec, lie *Lie
 	mid := Position{AABB: box}.Center()
 	along, across, angle := box.Size.X/2, box.Size.Y/2, float32(0)
 	flat := s.of(id)&flagLying != 0
+	// a mesh lying is photographed as it is seen from above
+	if s.of(id)&flagBodied != 0 && s.bodyOf[id].Lain {
+		id = s.bodyOf[id].Above
+	}
 	if lie != nil {
 		if dir == (geom.Vec{}) {
 			dir = geom.NewVec(1, 0)
@@ -896,8 +904,8 @@ func (s *renderer) sees(id uid.UID64) bool {
 	return false
 }
 
-// the layer of the sprite of a, the entity i of the chunk's, going at speed
-func (s *renderer) layerOf(a render.Appearance, i int, speed float32) layer {
+// the layer of the sprite of a, the entity i of the chunk's, id, going at speed
+func (s *renderer) layerOf(a render.Appearance, i int, id uid.UID64, speed float32) layer {
 	l := layer{Appearance: a, progress: s.progress(a.SpriteID, i)}
 	if s.posed && int(a.SpriteID) < len(s.bodyOf) {
 		if b := s.bodyOf[a.SpriteID]; b != nil && b.plays != nil {
@@ -905,10 +913,33 @@ func (s *renderer) layerOf(a render.Appearance, i int, speed float32) layer {
 			if s.actives != nil {
 				under = &s.actives[i]
 			}
-			l.pose = b.plays.pose(s.now, speed != 0, under)
+			var gone float32
+			if b.plays.stride > 0 {
+				gone = s.strode(id, speed/b.plays.stride)
+			}
+			l.pose = b.plays.pose(s.now, speed != 0, under, gone)
 		}
 	}
+	if s.rests != nil {
+		l.pose.Lean, l.pose.Bend = s.rests[i].Lean, s.rests[i].Bend
+	}
 	return l
+}
+
+// strode is how far round its striding clip id has gone, 0 to 1, going rounds of it a second
+// now: what it had gone at the last publish and the time since at this pace, kept only while
+// it is published
+func (s *renderer) strode(id uid.UID64, rounds float32) float32 {
+	if gone, ok := s.striding[id]; ok {
+		return gone
+	}
+	gone := s.strides[id] + rounds*float32(s.since.Seconds())
+	gone -= f32.Floor(gone)
+	if s.striding == nil {
+		s.striding = map[uid.UID64]float32{}
+	}
+	s.striding[id] = gone
+	return gone
 }
 
 // how far the effect a material is under has run on the entity i of the chunk, 0 for none

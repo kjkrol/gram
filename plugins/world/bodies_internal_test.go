@@ -10,14 +10,19 @@ import (
 	"github.com/kjkrol/aabbworld/geom"
 	"github.com/kjkrol/aabbworld/plane"
 	"github.com/kjkrol/ceremony/command"
+	"github.com/kjkrol/ceremony/effect"
+	"github.com/kjkrol/ceremony/tag"
+	"github.com/kjkrol/goke/v3"
 	"github.com/kjkrol/gram/camera"
 	"github.com/kjkrol/gram/control"
 	"github.com/kjkrol/gram/lod"
 	"github.com/kjkrol/gram/model"
 	"github.com/kjkrol/gram/plugins/cameras/cameratest"
 	ilook "github.com/kjkrol/gram/plugins/world/internal/look"
+	"github.com/kjkrol/gram/plugins/world/view"
 	"github.com/kjkrol/gram/render"
 	"github.com/kjkrol/gram/render/gputest"
+	"github.com/kjkrol/uid"
 )
 
 var ballGreen = color.RGBA{R: 40, G: 160, B: 60, A: 255}
@@ -486,6 +491,89 @@ func TestRenderer_Compose_AKindWithABodyStandsAsItInReliefWholeAsFarAsTheBodiesR
 	}
 }
 
+type lainCounting struct {
+	*lyingCounting
+	forms []BodyForm
+	poses []Pose
+	boxes []plane.AABB
+	zs    []Z
+}
+
+func (c *lainCounting) Body(_ *render.Frame, _ camera.Camera, box plane.AABB, z Z,
+	_ render.AtlasSource, _ *Bodied, _ float32, pose Pose, form BodyForm, _ render.Appearance,
+	_ render.Illumination) {
+	c.forms, c.poses = append(c.forms, form), append(c.poses, pose)
+	c.boxes, c.zs = append(c.boxes, box), append(c.zs, z)
+}
+
+// lainBy draws through cam one entity of the sprite 1, a mesh lying with the body b, headed
+// south over lie at z, the bodies reaching L1
+func lainBy(t *testing.T, cam camera.Camera, b *Bodied, lie Lie, z Z) *lainCounting {
+	t.Helper()
+	look := &lainCounting{lyingCounting: &lyingCounting{
+		counting: &counting{Look: ilook.NewFlat(1000, 1000, false, false)}}}
+	var drawing Rules
+	r := newRenderer(flatAtlas{}, seenBy(cam, &view.View{}), &drawing,
+		func() Look { return look })
+	r.lie(map[render.SpriteID]bool{1: true}, nil, nil)
+	r.bodies(map[render.SpriteID]*Bodied{1: b})
+	r.bodiesReach = func() lod.Level { return lod.L1 }
+	var base goke.Comp[Base]
+	var appearance goke.Comp[render.Appearance]
+	var lies goke.Comp[Lie]
+	var zs goke.Comp[Z]
+	ecs := goke.New()
+	ecs.Setup(goke.SystemFn{OnInit: func(si *goke.SysInit) {
+		f := si.NewFactory(&base, &appearance, &lies, &zs)
+		f.Create(1)
+		for f.Next() {
+			base.Slice(&f.Cursor)[0] = Base{
+				Pos: Position{AABB: plane.NewAABB(quarters[0], 10, 10)},
+				Vel: Velocity{Dir: geom.NewVec(0, 1)},
+			}
+			appearance.Slice(&f.Cursor)[0] = render.Appearance{SpriteID: 1}
+			lies.Slice(&f.Cursor)[0] = lie
+			zs.Slice(&f.Cursor)[0] = z
+		}
+		r.Init(si)
+	}})
+	composed(r, cam)
+	return look
+}
+
+func TestRenderer_Compose_AMeshLyingIsDrawnOutWholeOverTheRectangleItsEntityLiesOver(
+	t *testing.T) {
+	b := &Bodied{Row: -1, Above: 7, Lain: true, Long: 8, Broad: 4, Mesh: &Meshed{}}
+	lie, z := Lie{Length: 40, Width: 10, Ahead: 5}, Z{Altitude: 8, Height: 2}
+	above := cameratest.NewFromSpace(1000, 1000, 0)
+	look := lainBy(t, reliefCamera{above}, b, lie, z)
+	if len(look.forms) != 1 || look.forms[0] == BodyCard || len(look.along) != 0 {
+		t.Fatalf("past the bodies' reach it stood in the forms %v and was laid %v; want it "+
+			"whole once, never a card", look.forms, look.along)
+	}
+	if want := geom.NewVec(5, 2.5); look.poses[0].Drawn != want {
+		t.Errorf("made 8 by 4 over 40 by 10 it is drawn out %v, want %v", look.poses[0].Drawn,
+			want)
+	}
+	// its middle 5 ahead, south, of its box's, its foot its Height under its Altitude
+	if at, want := look.boxes[0].TopLeft, geom.NewVec(quarters[0].X, quarters[0].Y+5); at !=
+		want || look.zs[0].Altitude != 6 {
+		t.Errorf("it lies from %v at %v, want from %v at 6", at, look.zs[0].Altitude, want)
+	}
+	flat := lainBy(t, above, b, lie, z)
+	if len(flat.forms) != 0 || len(flat.along) != 1 || flat.along[0].sprite != b.Above ||
+		flat.along[0].lie != lie || flat.angles != nil && flat.angles[0] != 0 {
+		t.Errorf("from above it stood %d times and was laid %+v; want it seen from above "+
+			"laid over its rectangle, unturned", len(flat.forms), flat.along)
+	}
+	b.Lain = false
+	if stood := lainBy(t, reliefCamera{above}, b, lie, z); len(stood.forms) != 1 ||
+		stood.forms[0] != BodyCard || stood.poses[0].Drawn != (geom.Vec{}) {
+		t.Errorf("a mesh that does not lie stood in the forms %v drawn out %v; want a card "+
+			"as made", stood.forms, stood.poses)
+	}
+}
+
 func TestRenderer_Compose_FromAboveTheGlowOfABodyThatShinesLiesOverItTurnedAlike(t *testing.T) {
 	b := &Bodied{Row: 3, Above: 7, Shines: true, Glow: 9}
 	above := cameratest.NewFromSpace(1000, 1000, 0)
@@ -688,5 +776,146 @@ func TestBodies_TheirReachIsASettingUnderGraphicsWithNoKeyAndItsCommandsSetIt(t 
 		labels["Bodies shown"].(control.Choice).Get() != 1 {
 		t.Errorf("after the commands the bodies reach L%d, following %v; want L2, set and still",
 			got, r.p.Detail().Following())
+	}
+}
+
+func TestPlaying_AStridingClipGoesRoundByTheWayItsEntityCoversNotByTheClock(t *testing.T) {
+	clip := model.Posed{Clip: model.Clip{Name: "Walk", Lasts: time.Second}, First: 10, Steps: 30}
+	strides := &playing{round: &clip, moving: true, stride: 4}
+	late := 7*time.Second + 300*time.Millisecond
+	if got := strides.pose(late, true, nil, 0.5); got.Row != 25 || got.Pace != 3 {
+		t.Errorf("half round its stride it stands in the row %v at the pace %d, want 25 and 3",
+			got.Row, got.Pace)
+	}
+	if got := strides.pose(late, false, nil, 0.5); got != (Pose{}) {
+		t.Errorf("standing, a clip gone round only while moving poses it %+v, want as made",
+			got)
+	}
+	clocked := &playing{round: &clip}
+	if got := clocked.pose(late, true, nil, 0.5); math.Abs(float64(got.Row-19)) > 1e-3 {
+		t.Errorf("a clip paced by the clock stands in the row %v at 7.3 s, want 19", got.Row)
+	}
+}
+
+func TestRenderer_StrodeCountsTheRoundsAnEntityGoesWhileItIsPublished(t *testing.T) {
+	r := &renderer{since: time.Second / 2}
+	next := func() {
+		r.strides, r.striding = r.striding, r.strides
+		clear(r.striding)
+	}
+	const who = uid.UID64(7)
+	if got := r.strode(who, 0.5); got != 0.25 {
+		t.Fatalf("half a second at half a round a second it has gone %v round, want 0.25", got)
+	}
+	if got := r.strode(who, 0.5); got != 0.25 {
+		t.Errorf("asked again in the publish it has gone %v round, want 0.25 still", got)
+	}
+	next()
+	if got := r.strode(who, 3); got != 0.75 {
+		t.Errorf("half a second on at three rounds a second it has gone %v round, want 0.75, "+
+			"the whole rounds dropped", got)
+	}
+	next()
+	next()
+	if got := r.strode(who, 0); got != 0 {
+		t.Errorf("left out of a publish it has gone %v round, want it forgotten", got)
+	}
+}
+
+// restingBy draws through cam one entity of the sprite 1 with the body b, resting as rest
+// says, the bodies reaching L1
+func restingBy(t *testing.T, cam camera.Camera, b *Bodied, rest Rest) *lainCounting {
+	t.Helper()
+	look := &lainCounting{lyingCounting: &lyingCounting{
+		counting: &counting{Look: ilook.NewFlat(1000, 1000, false, false)}}}
+	var drawing Rules
+	r := newRenderer(flatAtlas{}, seenBy(cam, &view.View{}), &drawing,
+		func() Look { return look })
+	r.bodies(map[render.SpriteID]*Bodied{1: b})
+	r.bodiesReach = func() lod.Level { return lod.L1 }
+	var base goke.Comp[Base]
+	var appearance goke.Comp[render.Appearance]
+	var rests goke.Comp[Rest]
+	ecs := goke.New()
+	ecs.Setup(goke.SystemFn{OnInit: func(si *goke.SysInit) {
+		f := si.NewFactory(&base, &appearance, &rests)
+		f.Create(1)
+		for f.Next() {
+			base.Slice(&f.Cursor)[0] = Base{
+				Pos: Position{AABB: plane.NewAABB(quarters[0], 10, 10)},
+			}
+			appearance.Slice(&f.Cursor)[0] = render.Appearance{SpriteID: 1}
+			rests.Slice(&f.Cursor)[0] = rest
+		}
+		r.Init(si)
+	}})
+	composed(r, cam)
+	return look
+}
+
+func TestRenderer_Compose_AModelLeantOrItsPartLetDownStandsWholePastTheBodiesReach(
+	t *testing.T) {
+	b := &Bodied{Row: -1, Mesh: &Meshed{}}
+	cam := reliefCamera{cameratest.NewFromSpace(1000, 1000, 0)}
+	if got := restingBy(t, cam, b, Rest{}).forms; len(got) != 1 || got[0] != BodyCard {
+		t.Fatalf("resting level past the bodies' reach it stood in the forms %v, want a card",
+			got)
+	}
+	for _, rest := range []Rest{
+		{Lean: geom.NewVec(0.2, 0)},
+		{Bend: -0.3},
+	} {
+		look := restingBy(t, cam, b, rest)
+		if len(look.forms) != 1 || look.forms[0] != BodyCoarse {
+			t.Errorf("resting %+v it stood in the forms %v, want whole in its coarser mesh: "+
+				"a card shows it level, its part as hung", rest, look.forms)
+		}
+	}
+}
+
+type leftOf map[uint8]time.Duration
+
+func (l leftOf) Left(e effect.Effect) (time.Duration, bool) {
+	left, on := l[e.ID()]
+	return left, on
+}
+
+func TestPlaying_EveryClipsPoseNamesItsOwnOfTheBodysPaces(t *testing.T) {
+	clip := func(first int) model.Posed {
+		return model.Posed{Clip: model.Clip{Lasts: time.Second}, First: first, Steps: 8}
+	}
+	walk := clip(0)
+	kinds := newKinds(false)
+	fx := effect.New(func(name string) tag.Tag[effect.States] {
+		return kinds.DefineTag[effect.States](name)
+	})
+	for _, name := range []string{"round", "along", "held"} {
+		fx.Define(name, effect.Spec{})
+	}
+	round, along, held := fx.Named("round"), fx.Named("along"), fx.Named("held")
+	p := &playing{round: &walk, under: []clipUnder{
+		{effect: round, clip: clip(10), how: clipRound, paces: ClipPaces},
+		{effect: along, clip: clip(20), how: clipAlong, lasts: 4 * time.Second,
+			paces: 2 * ClipPaces},
+		{effect: held, clip: clip(30), how: clipHeld, paces: 3 * ClipPaces},
+	}}
+	half := 500 * time.Millisecond
+	for _, c := range []struct {
+		name  string
+		under lasting
+		row   float32
+		pace  int
+	}{
+		{"round its own clip", leftOf{}, 4, 3},
+		{"round a clip under an effect", leftOf{round.ID(): time.Hour}, 14, ClipPaces + 3},
+		{"at the start of a clip run along", leftOf{along.ID(): 4 * time.Second}, 20,
+			2*ClipPaces + 1},
+		{"at the end of a clip run along", leftOf{along.ID(): 0}, 28, 3 * ClipPaces},
+		{"held in a clip's last pose", leftOf{held.ID(): time.Hour}, 38, 3*ClipPaces + 1},
+	} {
+		if got := p.pose(half, true, c.under, 0); got.Row != c.row || got.Pace != c.pace {
+			t.Errorf("%s it stands in the row %v at the pace %d, want %v and %d", c.name,
+				got.Row, got.Pace, c.row, c.pace)
+		}
 	}
 }

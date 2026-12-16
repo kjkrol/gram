@@ -29,7 +29,10 @@ Madeira at 100 m a cell, gram's own examples till v0.22.0.
   bullet (motion/bullet) before the world, its flight written before the world's step.
 - One writer a seam:
   - `world.Z.Altitude`: the topography from the relief; gravity for a body carrying a
-    `motion.Drift`, which gravity alone writes.
+    `motion.Drift`, which gravity alone writes. With it the topography writes `world.Rest`'s
+    `Lean` and `Bend` (2026-12-16): what rests by points of its model stands on what a mover
+    walks there (a deck too), never on the highest ground under its box, and a look draws it
+    whole leant; its cards and its shadows stand upright.
   - `steering.Pace`: the board's standing pass, from the game's `cell.Mobility`.
   - `steering.Driven`: the hand's part (`Ahead`, `Turn`, `Sprint`, `Face`, `Side`) the
     driving's, the eye's (`Look`, `Flown`, `Climb`) the cameras'.
@@ -335,6 +338,13 @@ Madeira at 100 m a cell, gram's own examples till v0.22.0.
   `Unfold` only `SpawnPart`: a `Forbid`, an effect or a count there would run for the preview
   too. `Write.SetGround`/`Read.GroundAt` (the topography sets it after `SetLook`; 0 without): the
   world knows no ground and the shot needs the part's altitude.
+- **A `Fixed` part stands on no outline but its own** (the user's word, 2026-12-16, after palms
+  in Madeira's houses: the outline's ground is taken and a tree's crown must fit): a
+  `SpawnPart` of a kind carrying `Fixed` whose box meets an outline in the world's register is
+  left out without a log, spawned and previewed alike (`spawnSystem.taken`); a plugin laying
+  its part's own outline says `SpawnPart.Outlined` (the buildings' `raise`). What moves is
+  never asked. A game that wants its yards planted keeps their ground free before it stands
+  what is outlined, by the word its rules are told (gram-madeira-square's `yards`).
 - A part standing for good is set on the ground as it comes and when the relief's version
   changes, never a step (2026-11-08, `f/still`, `relief/altitude.go`): the parts pass compares
   each chunk's ids pointer, length, archetype and `TableVer` with the last step (the world's
@@ -963,11 +973,18 @@ Madeira at 100 m a cell, gram's own examples till v0.22.0.
   into the ring thick enough to hold the body's middle on its outer half. The sides handed
   one by one threw a walker into the ring: aabbworld pushes a box across a wall to whichever
   side of its line the box's middle lies on, and beside a corner the next side's line runs
-  outside the ring (2026-12-16: the buildings demo's hero walked into the well). Routes know
-  nothing of an outline, and
-  a `Solid` cell under it stops a body at the cell's edge before the ring is met: the models
-  demo's `stood` cell admits a domain of the hero's own alone, so WSAD walks up to the
-  outline and no villager is sent there.
+  outside the ring (2026-12-16: the buildings demo's hero walked into the well). A `Solid`
+  cell under a ring stops a body at the cell's edge before the ring is met.
+- **A walk goes round the rings** (2026-12-16, `traffic/round.go`): the finder and the route's
+  cells know nothing of an outline; `drive` bends the first places of the way a unit is led
+  along round the rings `collision.Plugin.Standing` gives (a place within one dropped, a
+  stretch through one by the corners of the ring pushed out, the shortest way a small Dijkstra
+  finds), and a goal within one ends where the unit meets the ring (`clearOf`). The rings are
+  asked in a band of heights grown by the box's reach: by the unit's own band, a crate a few
+  metres down a slope was met or not as the unit moved, and the side chosen flipped each time.
+  The side is chosen knowing every ring by the one gone round (`reach`, a second gather), or a
+  cart was led between two crates. For things smaller than a cell: under what covers whole
+  cells the cells are still the game's or the map's to close (a building's).
 
 ## navigation
 
@@ -1287,6 +1304,11 @@ Madeira at 100 m a cell, gram's own examples till v0.22.0.
   Madeira's tunnels) **and drops under a low roof** (`Keeper.drop`), only where a roof stands
   over the aim as high as the arm rises: a wall under the sky shortens it, it never slips in at a
   door. Dropped at once, eased back.
+- **A riding eye comes down under a roof, up out of the ground** (`Keeper.riding`, 2026-12-16):
+  marched up from the unit's feet, what is solid over the upper half of it is a roof and the
+  eye stands `armMargin` under it; only an eye in what its feet are in rises. Rising alone, a
+  leap that brought a walker's top to a tunnel's roof (gravity stops it there, the eye its
+  top) put the eye over the hill.
 
 ## driving
 
@@ -1339,6 +1361,11 @@ Madeira at 100 m a cell, gram's own examples till v0.22.0.
   keeps its decks' `Baked` and has no handle: they cast piece by piece, within a colour step. The
   handle sits in the spatial index with a big box: selection and hover may pick it nearest but
   it carries no marks; vision still sees it (a `Sighted` slot).
+- A deck of a model is the world's lying mesh (`AddMesh(t.Deck(), ...).Lying()`, 2026-12-16):
+  a stretch a piece, drawn out over the piece's `Lie` (a head's is half as long, a diagonal's
+  1.41 times: the model's posts go with it), its foot the deck's Thickness under its top,
+  whole at every level under L4, never a card; each piece level at its own Altitude, as the
+  sprite lies.
 
 ## underground
 
@@ -1668,7 +1695,13 @@ Madeira at 100 m a cell, gram's own examples till v0.22.0.
   (`light.Shadow.Shape`), is there only where its settlement's sector is unfolded, as every
   building's entity; a world's `MaxCount` reached, the spawn is refused without a word (the
   demo's fountain stood drawn, stopped no one and cast nothing at 64). A model's foot is the
-  lowest ground under its box's corners.
+  lowest ground under its box's corners. Its wash (2026-12-16) rides its instance's third
+  vec4 and is multiplied into the paint by `modelMark`'s share, the far boxes taking
+  `Mesh.MeanIn` of each wash (`spec.washed`). In a marked material the image's alpha is the
+  share of the picture's own colour, so `Marked` drops its cut and the world's L3 images take
+  plain means of such a mesh (`smaller`, not weighted by alpha); Blender's exporter keeps an
+  image's alpha only where the material's alpha is linked to it, and the picture's colours
+  under a clear alpha must be the lime's white, never black.
 - **The buildings hold the cameras** (`Read`, `cage.go`): the parts as `lay` lays them, a room
   hollow within its walls' thickness, its door open through it, its windows glass; indexed by
   the board's cells and
@@ -2235,6 +2268,14 @@ a level's board (`Map.Lay`), counts it (`CensusOf`) and bakes its ground into th
     cut pieces met a bank). The floor is of no surface's corners, two triangles a stretch of
     a bed, 5 % of a level's tiles. A sky pixel left is a bank's foot or a flight's riser, the
     count by eleven views of the demo 31 before and 16 after.
+
+- **A bridge's piers and railing are the game's models baked in** (`Baking.Pier`, `Rail`,
+  `structures.go`, 2026-12-16): the bare triangles of a mesh (`Mesh.Corners`, `Ways`) laid as
+  `Pavement`, a pier's box mapped onto the deck's width and from the ground to the slab, a
+  stretch of railing repeated along each edge following `Deck.Along` and `Height`, the far
+  side the same stretch turned about. The standard scale's two levels share one mesh, so a
+  railing stands to L3 and goes with the piers at L4. A game counts its models' bytes into
+  its level's name, with `BandsRules`.
 
 ## roads, with site
 

@@ -103,9 +103,12 @@ func TestPose_ANodeAClipMovesIsAJointOfWhatHangsOnItAndTheRestStands(t *testing.
 	}
 	end := func(v gltf.Vertex) bool { return red(v) && v.At[0] > 0.9 }
 	for at, want := range map[float64][2][3]float32{
-		0:   {{1, 1, 0}, {0.9, 1.3, 0}},
-		0.5: {{math.Sqrt2 / 2, 1, -math.Sqrt2 / 2}, {0.9 * math.Sqrt2 / 2, 1.3, -0.9 * math.Sqrt2 / 2}},
-		1:   {{0, 1, -1}, {0, 1.3, -0.9}},
+		0: {{1, 1, 0}, {0.9, 1.3, 0}},
+		0.5: {
+			{math.Sqrt2 / 2, 1, -math.Sqrt2 / 2},
+			{0.9 * math.Sqrt2 / 2, 1.3, -0.9 * math.Sqrt2 / 2},
+		},
+		1: {{0, 1, -1}, {0, 1.3, -0.9}},
 	} {
 		pose := m.Pose(turn, at*lasts)
 		if got := middle(m, pose, end); !near(got, want[0]) {
@@ -169,7 +172,7 @@ func TestPose_AClipRunsBetweenItsKeysEvenlyInStepsOrAlongACurve(t *testing.T) {
 	}
 	for _, c := range cases {
 		doc, bin := sliding(c.runs, times, c.values)
-		m, err := gltf.Read(glb(t, doc, bin))
+		m, err := gltf.Read(glb(t, doc, bin), nil)
 		if err != nil {
 			t.Fatal(c.runs, err)
 		}
@@ -202,7 +205,7 @@ func TestPose_AClipThatIsNotReadIsRefusedByName(t *testing.T) {
 	for want, spoil := range cases {
 		doc, bin := sliding("LINEAR", []float32{0, 1, 2}, []float32{0, 1, 2})
 		spoil(doc)
-		_, err := gltf.Read(glb(t, doc, bin))
+		_, err := gltf.Read(glb(t, doc, bin), nil)
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("a clip that %s is read with %v: refused, saying so", want, err)
 		}

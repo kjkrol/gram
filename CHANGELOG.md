@@ -16,8 +16,10 @@
   an effect's course and `Slot.ClipHeld` stand in a clip's last pose. The mesh whole is posed
   on the GPU between two rows of the table, where it is uncovered and gives way too; beyond
   the bodies' reach its cards show the clip it goes round in in `ClipPaces` (4) poses from
-  each of the eight sides, and its shadow is cast in them. A clip plays at the tempo it was
-  made at; from above and in the sheets a mesh is as made.
+  each of the eight sides; its shadow is cast and it is seen from above in as many poses of
+  whichever clip it is in (`Paced.Own`, `Above`). A clip plays at the tempo it was made at
+  or, told `Slot.Striding(length)`, goes round once as its entity covers that length, however
+  fast it goes: a walk's feet keep to the ground. In the sheets a mesh is as made.
 - **A model's coarser mesh** (`model`, `world`, `topography`): `Mesh.Coarser(share, within)`
   is the mesh in fewer triangles, its edges folded one into an end at a time where the shape
   changes least and no vertex leaves its faces by more than `within`: every part stays a
@@ -48,31 +50,112 @@
   (`Meshed.Clip`, `Meshed.Tall`).
 - **A baked shadow in its caster's shape** (`render`, `light`): a `render.Block` of a
   `render.Shape` casts its baked shadow by the shape's triangles thrown along the light onto
-  the ground, in place of its box, to `render.ShadowReach` heights as any shadow. A kind names
+  the ground, in place of its box, to `render.ShadowReach` heights as any shadow, the light
+  fading in past its edge over a penumbra as wide as past a box's, wider the farther it is
+  thrown, so what is thinner than a pixel of the shade casts too. A kind names
   one in its `light.Shadow.Shape`, of the light's `Shapes` (`Plugin.Shapes`, `Define` by name;
   `model.Mesh.Corners` are a model's); `buildings.Plugin.WithLight` has a building of a model
   cast its own.
 - **A model as tall as its entity** (`world`, `topography`): `Slot.Stretched` after
   `Atlas.AddMesh` stands a kind's model as tall as its entity, whole and as a card, as a
   `model.Body`'s `Stretched` does a body: a pier under a deck.
+- **A model's surface** (`model`, `world`, `topography`, `buildings`): a file's materials are
+  read whole. A normal map bends the ways out of a surface, so it is lit as its relief says,
+  whole and on its cards; its roughness and its metal, by their numbers and their image, have
+  it gleam where it throws the sun at the eye, a metal's gleam its paint's colour, the rougher
+  the broader and the fainter and none of a matt one, on its cards too, to the eye each was
+  photographed by; a metal, the smoother the more, shows the sky where it throws the eye's
+  way up and the lit ground where down in place of its paint's own tone (`modelMirror`,
+  `modelMirrored`, `modelSky` and `modelGround` in the WGSL); an emissive image shines where and as
+  it says (`KHR_materials_emissive_strength` to the full); a material's images lie over it as
+  the file places them (`KHR_texture_transform`). `Buffers.Surface` and `Buffers.Glow` are the
+  images beside `Pixels`, `world.Meshed.Surface`, `Glow` and `Images` what a draw takes.
+- **A file in parts** (`model`): `ReadFS` and `MustFS` read a .glb or a .gltf with the buffers
+  and the images it keeps beside itself, from an `fs.FS` (an `embed.FS`).
+- **A model's material marked** (`model`, `buildings`): `Mesh.Marked` marks a file's
+  materials by their names for whatever draws the mesh to paint a colour of its own into:
+  all over one of no image, and where its image's alpha is clear over one painted from an
+  image, which is cut out no longer (`Mesh.Marks`, `Mesh.MeanIn`: its colour far off so
+  painted; `modelMark` in the WGSL). A building of a model takes its kind's `Spec.Washes`
+  there, each building one of them by where it stands, as a solid's walls do, near and far
+  off: one model, houses of many colours.
+- **A model resting on the ground** (`model`, `world`, `topography`): `Mesh.Rests` are the
+  points a file says it rests by, its nodes drawn in nothing and named from "rest" (Blender's
+  empties): one hung on the file's root or on nothing is a point the model stands on, one
+  hung on a part of it the tip that part comes down on about its own origin (a cart's shaft;
+  one part a file, `BendReach` either way). A kind given `world.RestOn(mesh.Rests())`
+  (`world.Rest`, `entity.MaxRests` points at the most) is stood by the topography, a unit and
+  what stands alike, on the ground under its points, none of them under it, and not on the
+  highest ground under its box: `Rest.Lean` is how the ground it rests on rises, `Rest.Bend`
+  how far its part is let down. A view in relief draws the model whole leant so and its part
+  posed (`Buffers.Bent`, `Meshed.Bent`, `world.Pose.Lean` and `Bend`; `modelLeant` and
+  `modelRow` in the WGSL); its cards and its shadow stand as it was made.
+- **A walk round what stands by its outline** (`navigation`, `collision`): with the collision
+  given (`WithCollision`), a unit sent through a thing standing for good with a
+  `collision.Outline` is led round its ring by the corners, the shorter way and clear of what
+  stands beside, the cells of its route as they were; a goal on such a thing ends where the
+  unit meets it. No game closes the ground under a model for it: `collision.Plugin.Standing`
+  gives the rings near a box.
+- A model resting leant, or with its hung part let down, stands whole in its coarser mesh
+  where it would be a card, which shows it level and as made.
+- **A bridge of models** (`world`, `topography`, `mosaic`, `model`): a mesh told `Slot.Lying`
+  lies whole over the rectangle its entity lies over (`Lie`), drawn out as long and as broad,
+  its foot its entity's Height under its Altitude, and stands as no card (`Bodied.Lain`,
+  `Long`, `Broad`, `Pose.Drawn`); from above and in the sheets it is its photograph from
+  above over that rectangle. A board's bridge so has a deck of a model, a stretch a cell.
+  `mosaic.Baking.Pier` and `Rail` are the models a bridge of roads laid as bands stands on
+  and is edged by, baked into the ground's meshes nearer than the strategic scale: a pier as
+  wide as the deck, drawn out from the ground to its slab, a stretch of railing repeated
+  along either edge on the deck's slope (`model.Mesh.Ways`: the ways out at a mesh's
+  corners). A level's bands are baked anew (`mosaic.BandsRules` 10).
+- **A model at L3 in smaller images** (`world`): its colours, its surface and its glow are
+  read there from images a quarter a side, means of the model's own.
+- **A model building lit at dusk** (`buildings`): what a building of a model glows with (its
+  windows' panes) comes on as the sky's light goes, as a solid's windows are lit.
+- **Eaves** (`buildings`): a solid's roof hangs out over its walls.
+- **The way across a cell** (`board`): `Level.Way` tells the way a level lays across a cell by
+  its kind's name, where `Level.Kind` says only that it is crossed: a road told from a river
+  in the Spawn section.
+- **`examples/look/models`**: the well's stones stand out of their joints by a normal map, the
+  fountain carries a ball of bronze, the lanterns are read from a .gltf in parts and shine with
+  their flame's picture. Its things are painted from pictures: the oaks' and pines' leaves and
+  bark, the walkers' cloth and faces, the mill's boards and tiles, staves, planks and stone.
+  Its oaks, pines and bushes stand in leaves: sprays cut out of pictures at their boughs'
+  ends, their crowns painted as domes. Its carts are units resting on their four wheels as
+  the meadow slopes under them, their shafts let down on the grass; one clicked rolls where
+  it is sent or driven.
 - **`examples/board/buildings`** stands a mill, its sails going round, a well and a fountain as
-  buildings of models made in Blender; **`examples/board/roads`**' bridge stands on piers of
-  a model of dressed stone, its picture its own.
+  buildings of models made in Blender, and a row of cabins of one model, each washed a colour
+  of its own; **`examples/board/roads`**' bridge stands on piers of a model of dressed stone,
+  its picture its own, under a deck of a model: planks on beams between railings.
+  **`examples/board/streets`**' bridges stand on piers of a model, between parapets of one.
 - **`examples/look/models`** moves: the hero and the villagers walk on a skeleton, look about
   standing and the hero waves (G); a mill's sails go round; a gate swings open and shut (E).
   A fountain of 6 704 triangles stands in 778 at L3. What stands heavy stops the hero by its
   outline.
 
 **Fixed**
+- A camera riding in a unit (`cameras`) whose eye met a roof over it, a leap in a tunnel,
+  was lifted through the roof to the ground over the hill: the eye stays a margin under what
+  is solid over the unit's feet.
 - A body walking into a side of an outline (`collision.Outline`) beside a corner of it was
   pushed into the ring, and one meeting a corner by its flat side was thrown aside: a body
   standing is pushed out of the ring whole, the shortest way.
 
 **Changed**
-- Breaking: a vertex of `model.Buffers` is nine words (`VertexWords`), the joints it hangs on
-  and their weights after its paint; `world.BodyLook.Body` takes the `world.Pose` a body
-  stands in and the `world.BodyForm` it stands in, in place of whether it stands whole, and
-  `Bodied.Card` the pace of its card.
+- Breaking: a vertex of `model.Buffers` is ten words (`VertexWords`), the joints it hangs on
+  and their weights after its paint, then its gloss and its metal; `world.BodyLook.Body`
+  takes the `world.Pose` a body stands in and the `world.BodyForm` it stands in, in place of
+  whether it stands whole, and `Bodied.Card` the pace of its card.
+- What stands for good stands on no outline but its own (`world`): a part an aggregate spawns
+  (`world.SpawnPart`) carrying `world.Fixed`, a tree by its crown, is left out where its box
+  lies over an outline lying in the world, spawned and in the sheets alike;
+  `SpawnPart.Outlined` says the outline is the part's own, as a building's is.
+- A model's paint is as glossy as its file says: Blender's own roughness of 0.5 gives a
+  faint gleam where the surface throws the sun at the eye; a roughness of 1 is matt, as
+  every model was drawn.
+- Go 1.27.5 at the least (`go.mod`, CI), goke v3.9.1, ceremony v0.4.0, aabbworld v1.21.4,
+  hpastar v1.6.3, mosaic v0.2.1, uid v1.3.1.
 
 ## v0.32.0 — 2026-12-15
 

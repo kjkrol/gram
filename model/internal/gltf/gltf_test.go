@@ -17,7 +17,7 @@ func read(t *testing.T, name string) *gltf.Mesh {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m, err := gltf.Read(data)
+	m, err := gltf.Read(data, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -181,7 +181,7 @@ func triangle(mode int) (map[string]any, []byte) {
 
 func TestRead_AStripWithoutNormalsIsFlatTrianglesFacingTheWayTheyWind(t *testing.T) {
 	doc, bin := triangle(5)
-	m, err := gltf.Read(glb(t, doc, bin))
+	m, err := gltf.Read(glb(t, doc, bin), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -200,13 +200,13 @@ func TestRead_AStripWithoutNormalsIsFlatTrianglesFacingTheWayTheyWind(t *testing
 
 func TestRead_WhatIsNotReadIsRefusedByName(t *testing.T) {
 	cases := map[string]func() []byte{
-		"does not begin with glTF": func() []byte { return []byte("not a model, by any reading") },
+		"nor a .gltf": func() []byte { return []byte("not a model, by any reading") },
 		"KHR_draco_mesh_compression": func() []byte {
 			doc, bin := triangle(4)
 			doc["extensionsRequired"] = []any{"KHR_draco_mesh_compression"}
 			return glb(t, doc, bin)
 		},
-		"outside the .glb": func() []byte {
+		"kept beside the file": func() []byte {
 			doc, bin := triangle(4)
 			doc["buffers"] = []any{map[string]any{"byteLength": len(bin), "uri": "model.bin"}}
 			return glb(t, doc, bin)
@@ -226,7 +226,7 @@ func TestRead_WhatIsNotReadIsRefusedByName(t *testing.T) {
 		},
 	}
 	for want, file := range cases {
-		if _, err := gltf.Read(file()); err == nil || !strings.Contains(err.Error(), want) {
+		if _, err := gltf.Read(file(), nil); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("the file was read with %v: %q it is refused with", err, want)
 		}
 	}

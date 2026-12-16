@@ -295,3 +295,65 @@ func TestModels_AStretchedModelStandsAsTallAsItsEntityWholeAndAsACard(t *testing
 		}
 	}
 }
+
+func TestModels_AModelRestingOnASlopeLeansWithItsTopDownTheSlope(t *testing.T) {
+	g := newLawn(t, leftSun, air.Weather{}, false, modelOf(t, "marked.glb"))
+	level := g.seen(placed{at: middle, turn: markRight, whole: true})
+	east := world.Pose{Lean: geom.NewVec(0.5, 0)}
+	leant := g.seen(placed{at: middle, turn: markRight, whole: true, pose: east})
+	if level.greens == 0 || leant.greens == 0 {
+		t.Fatalf("the model's greens show in %d pixels level and %d leant; want both",
+			level.greens, leant.greens)
+	}
+	// the ground rising east, its head, 60 up, stands a good 20 west of its foot
+	if d := leant.greensAt - level.greensAt; d > -8 {
+		t.Errorf("on ground rising east its greens stand about column %.1f, level %.1f; want "+
+			"them leant west", leant.greensAt, level.greensAt)
+	}
+}
+
+func TestModels_AModelLyingIsDrawnOutAsLongAndAsBroadAsItsPoseSays(t *testing.T) {
+	g := newLawn(t, leftSun, air.Weather{}, false, modelOf(t, "green.glb"))
+	made := g.seen(placed{at: middle, whole: true})
+	same := g.seen(placed{at: middle, whole: true, pose: world.Pose{Drawn: geom.NewVec(1, 1)}})
+	long := g.seen(placed{at: middle, whole: true, pose: world.Pose{Drawn: geom.NewVec(2, 1)}})
+	broad := g.seen(placed{at: middle, whole: true, pose: world.Pose{Drawn: geom.NewVec(1, 2)}})
+	if made.greens == 0 || same.greens != made.greens {
+		t.Fatalf("the model shows %d greens as made and %d drawn out once; want as many",
+			made.greens, same.greens)
+	}
+	for name, drawn := range map[string]shows{"long": long, "broad": broad} {
+		if r := float32(drawn.greens) / float32(made.greens); r < 1.3 || r > 2.2 {
+			t.Errorf("drawn out twice as %s the model shows %d greens, as made %d; want "+
+				"up to twice as many", name, drawn.greens, made.greens)
+		}
+	}
+	if long.greens == broad.greens {
+		t.Errorf("twice as long and twice as broad it shows %d greens alike; want them apart",
+			long.greens)
+	}
+}
+
+func TestModels_AModelsHungPartIsDrawnLetDownAsItsPoseSays(t *testing.T) {
+	data, err := os.ReadFile("../../../../model/internal/gltf/testdata/barrow.glb")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// a metre of a red shaft made 30 long, 22 up
+	m, err := model.Read(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := newLawn(t, leftSun, air.Weather{}, false, m.Scaled(30))
+	made := g.seen(placed{at: middle, turn: markRight, whole: true})
+	down := g.seen(placed{at: middle, turn: markRight, whole: true,
+		pose: world.Pose{Bend: -math.Pi / 4}})
+	if made.red == 0 || down.red == 0 {
+		t.Fatalf("the red shaft shows in %d pixels as made and %d let down; want both",
+			made.red, down.red)
+	}
+	if lower := down.redRow - made.redRow; lower < 4 {
+		t.Errorf("let down an eighth of a turn the shaft stands %.1f rows lower than made; "+
+			"want its far end well down", lower)
+	}
+}

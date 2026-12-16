@@ -58,6 +58,7 @@ type System struct {
 	levels  bodies.Levels
 	route   []geom.Vec
 	walked  []geom.Vec // a walk the grid tells, apart from route
+	rounds  rounds
 
 	owners      goke.OptComp[tag.Tags[owner.Family]]
 	lastOrder   goke.OptComp[order.LastOrder]
@@ -756,6 +757,7 @@ func (s *System) tail(w *walker, d time.Duration) {
 	// the goal's cell met on the way, its deck over the goal under it, is a waypoint
 	final := waypoint == target && !order.Through(p, waypoint)
 	if final {
+		end = s.clearOf(&w.m, have, end)
 		want = s.unwrap(have, end)
 	}
 	reach := lookaheadReach(st, dt)
@@ -784,7 +786,7 @@ func (s *System) tail(w *walker, d time.Duration) {
 
 	if final && o.Queued > 0 && o.Linger > 0 {
 		if within := s.keep.Within(w.m); dist > within {
-			dir := s.heading(geom.NewVec(dx, dy), o.Way)
+			dir := s.heading(s.straight(&w.m, have, want), o.Way)
 			s.keep.Steer(w.m, st, dir, approach(st, dist, within)*turnFactor(w.base.Vel.Dir, dir))
 			return
 		}
@@ -873,7 +875,7 @@ func (s *System) tail(w *walker, d time.Duration) {
 	}
 
 	if within := s.keep.Within(w.m); dist > within {
-		dir := s.heading(geom.NewVec(dx, dy), o.Way)
+		dir := s.heading(s.straight(&w.m, have, want), o.Way)
 		s.keep.Steer(w.m, st, dir, approach(st, dist, within)*turnFactor(w.base.Vel.Dir, dir))
 		return
 	}
@@ -1406,7 +1408,7 @@ func (s *System) drive(
 	route []geom.Vec,
 	reach, speed float32,
 ) {
-	at := lookahead(have, route, reach)
+	at := lookahead(have, s.round(&m, have, route), reach)
 	if at == have {
 		s.keep.Steer(m, st, geom.Vec{}, speed)
 		return
