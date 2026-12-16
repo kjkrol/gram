@@ -2,6 +2,7 @@ package main
 
 import (
 	"github.com/kjkrol/aabbworld/geom"
+	"github.com/kjkrol/ceremony"
 	"github.com/kjkrol/ceremony/comp"
 	"github.com/kjkrol/gram/entity/kind"
 	"github.com/kjkrol/gram/plugins/board"
@@ -36,9 +37,15 @@ func (hero) Define(b *board.Plugin) {
 	}
 	units.Define(HeroKind, unit.Mover{Domain: cell.Land}, profile,
 		comp.Const(world.Velocity{Dir: geom.NewVec(0, 1)}),
-		comp.Const(light.Shadow{Cast: light.Silhouette}))
+		comp.Const(light.Shadow{Cast: light.Silhouette}),
+		ceremony.Plays(b.Read(0).World().Roles().Named(WalkerRole)))
 }
 
 func (hero) Look(a *world.Atlas, w *world.Plugin) {
-	a.AddMesh(kind.Named[heroRow](w.Kinds(), HeroKind), modelPx, mesh(HeroKind)).Uncovered()
+	fx := w.Write().Effects()
+	a.AddMesh(kind.Named[heroRow](w.Kinds(), HeroKind), modelPx, mesh(HeroKind)).
+		Clip(WalkClip).WhileMoving().
+		ClipUnder(fx.Named(StillEf), LookClip).
+		ClipAlong(fx.Named(WavingEf), WaveClip).
+		Uncovered()
 }

@@ -73,7 +73,12 @@ func (n node) matrix() (mat4, error) {
 	if len(n.Matrix) != 0 {
 		return mat4{}, errors.New("a matrix of other than 16 numbers")
 	}
-	t, q, s := [3]float64{}, [4]float64{0, 0, 0, 1}, [3]float64{1, 1, 1}
+	return placed(n.parts()), nil
+}
+
+// parts are what the node is moved by, turned by and stretched by
+func (n node) parts() (t [3]float64, q [4]float64, s [3]float64) {
+	q, s = [4]float64{0, 0, 0, 1}, [3]float64{1, 1, 1}
 	if len(n.Translation) == 3 {
 		t = [3]float64(n.Translation)
 	}
@@ -83,13 +88,18 @@ func (n node) matrix() (mat4, error) {
 	if len(n.Scale) == 3 {
 		s = [3]float64(n.Scale)
 	}
+	return t, q, s
+}
+
+// placed is the place of what is stretched by s, turned by q and moved by t
+func placed(t [3]float64, q [4]float64, s [3]float64) mat4 {
 	x, y, z, w := q[0], q[1], q[2], q[3]
 	return mat4{
 		(1 - 2*(y*y+z*z)) * s[0], 2 * (x*y + z*w) * s[0], 2 * (x*z - y*w) * s[0], 0,
 		2 * (x*y - z*w) * s[1], (1 - 2*(x*x+z*z)) * s[1], 2 * (y*z + x*w) * s[1], 0,
 		2 * (x*z + y*w) * s[2], 2 * (y*z - x*w) * s[2], (1 - 2*(x*x+y*y)) * s[2], 0,
 		t[0], t[1], t[2], 1,
-	}, nil
+	}
 }
 
 func sub(a, b [3]float32) [3]float32 { return [3]float32{a[0] - b[0], a[1] - b[1], a[2] - b[2]} }

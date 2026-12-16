@@ -1,6 +1,6 @@
 // Package gltf reads the meshes of a glTF 2.0 file kept whole in one .glb: its default scene's
 // triangles in the file's own frame, with the colours, the images and what shines of their
-// materials.
+// materials, and what moves them: its skins, its nodes and its animations.
 package gltf
 
 import (
@@ -18,18 +18,22 @@ import (
 )
 
 // Mesh is a file's triangles, three Indices each into its Vertices, and the Images their
-// vertices are painted from.
+// vertices are painted from. A file with skins or animations moves them (Clips, Pose).
 type Mesh struct {
 	Vertices []Vertex
 	Indices  []uint32
 	Images   []image.Image
+	rig      *rig
 }
 
 // Vertex is a corner of a triangle in the file's frame, metres, y up and its front toward z:
 // where it lies, the way Out of the surface there, its Colour, straight, and where on the
 // Image of that number its paint is read, none at -1, by the nearest pixel where Nearest and
 // blended between pixels where not. One that Emits shines of itself, and one with a Cut is
-// left out where its alpha falls under it.
+// left out where its alpha falls under it. It hangs on up to four Joints by its Weights, which
+// sum to one, or on none where they are all zero: a pose moves it as each joint is put
+// (Mesh.Pose), by the joint's weight. A vertex bound in another pose than the file's own is
+// moved off the file's own.
 type Vertex struct {
 	At      [3]float32
 	Out     [3]float32
@@ -39,6 +43,8 @@ type Vertex struct {
 	Nearest bool
 	Emits   bool
 	Cut     float32
+	Joints  [4]uint8
+	Weights [4]float32
 }
 
 const (
@@ -57,6 +63,8 @@ type document struct {
 	Samplers   []struct{ MagFilter int }
 	Images     []picture
 	Accessors  []accessor
+	Skins      []skin
+	Animations []animation
 	BufferView []bufferView `json:"bufferViews"`
 	Buffers    []struct {
 		URI        string `json:"uri"`
@@ -68,6 +76,7 @@ type document struct {
 type node struct {
 	Children    []int
 	Mesh        *int
+	Skin        *int
 	Matrix      []float64
 	Translation []float64
 	Rotation    []float64
@@ -124,6 +133,12 @@ type reader struct {
 	bin    []byte
 	out    Mesh
 	images map[int]int // a document's image, where it lies among the mesh's
+	// of a file that moves: its rig, where each node lies as the file is made, which nodes a
+	// clip moves and the joints made so far, by skin and its joint or by node
+	rig     *rig
+	rest    []mat4
+	moving  []bool
+	jointed map[[2]int]uint8
 }
 
 // Read is the mesh of the .glb file data holds.
@@ -140,6 +155,11 @@ func Read(data []byte) (*Mesh, error) {
 	if err != nil {
 		return nil, err
 	}
+	if len(r.doc.Skins) > 0 || len(r.doc.Animations) > 0 {
+		if err := r.rigged(); err != nil {
+			return nil, err
+		}
+	}
 	seen := make([]bool, len(r.doc.Nodes))
 	for _, n := range roots {
 		if err := r.walk(n, identity(), seen); err != nil {
@@ -149,7 +169,40 @@ func Read(data []byte) (*Mesh, error) {
 	if len(r.out.Indices) == 0 {
 		return nil, errors.New("gltf: the file's scene holds no triangle")
 	}
+	if r.rig != nil && len(r.rig.joints) > 0 {
+		r.out.rig = r.rig
+	}
 	return &r.out, nil
+}
+
+// rigged readies the reading of a file that moves: what its nodes hang on, where each lies as
+// the file is made, which of them a clip moves, and its clips
+func (r *reader) rigged() error {
+	parents, err := r.parents()
+	if err != nil {
+		return err
+	}
+	r.rig = &rig{nodes: r.doc.Nodes, parents: parents}
+	r.jointed = map[[2]int]uint8{}
+	r.moving = r.moves(parents)
+	local := make([]mat4, len(r.doc.Nodes))
+	for i, n := range r.doc.Nodes {
+		if local[i], err = n.matrix(); err != nil {
+			return fmt.Errorf("gltf: the node %d: %w", i, err)
+		}
+	}
+	r.rest = make([]mat4, len(local))
+	for i := range local {
+		m := local[i]
+		for p, hops := parents[i], 0; p >= 0; p, hops = parents[p], hops+1 {
+			if hops > len(local) {
+				return fmt.Errorf("gltf: the node %d hangs on itself", i)
+			}
+			m = local[p].mul(m)
+		}
+		r.rest[i] = m
+	}
+	return r.clips()
 }
 
 func (r *reader) open(data []byte) error {
@@ -241,7 +294,7 @@ func (r *reader) walk(at int, parent mat4, seen []bool) error {
 			return fmt.Errorf("gltf: the mesh %d of %d", *n.Mesh, len(r.doc.Meshes))
 		}
 		for k, p := range r.doc.Meshes[*n.Mesh].Primitives {
-			if err := r.primitive(p, m); err != nil {
+			if err := r.primitive(p, m, at); err != nil {
 				return fmt.Errorf("gltf: the mesh %d, primitive %d: %w", *n.Mesh, k, err)
 			}
 		}
@@ -261,7 +314,90 @@ const (
 	fan       = 6
 )
 
-func (r *reader) primitive(p primitive, m mat4) error {
+// bound is how the vertices of a primitive hang on the file's joints: each vertex's joints and
+// weights and, of each joint of its skin, where it puts a vertex as the file is made
+type bound struct {
+	joints  []float64
+	weights []float32
+	nodes   []int
+	inverse []mat4
+	rest    []mat4
+	skin    int
+}
+
+// skin is how the primitive p of the node at hangs on that node's skin, nothing where it has
+// none
+func (r *reader) skin(p primitive, at, count int) (*bound, error) {
+	n := r.doc.Nodes[at]
+	ja, hasJ := p.Attributes["JOINTS_0"]
+	wa, hasW := p.Attributes["WEIGHTS_0"]
+	if r.rig == nil || n.Skin == nil || !hasJ || !hasW {
+		return nil, nil
+	}
+	b := &bound{skin: *n.Skin}
+	var err error
+	if b.nodes, b.inverse, err = r.skinned(*n.Skin); err != nil {
+		return nil, err
+	}
+	if b.joints, _, err = r.numbers(ja, 4, false); err != nil {
+		return nil, fmt.Errorf("JOINTS_0: %w", err)
+	}
+	if b.weights, _, err = r.floats(wa, 4); err != nil {
+		return nil, fmt.Errorf("WEIGHTS_0: %w", err)
+	}
+	if len(b.joints) != 4*count || len(b.weights) != 4*count {
+		return nil, errors.New("its attributes count different vertices")
+	}
+	b.rest = make([]mat4, len(b.nodes))
+	for k, node := range b.nodes {
+		b.rest[k] = r.rest[node].mul(b.inverse[k])
+	}
+	return b, nil
+}
+
+// hung is the vertex i of what b binds: v where its joints put it as the file is made, hanging
+// on them by its weights; false where it hangs on none
+func (r *reader) hung(b *bound, i int, v *Vertex, at, out [3]float32) (bool, error) {
+	var sum float32
+	for k := range 4 {
+		j := int(b.joints[4*i+k])
+		if w := b.weights[4*i+k]; w > 0 {
+			if j < 0 || j >= len(b.nodes) {
+				return false, fmt.Errorf("the joint %d of %d", j, len(b.nodes))
+			}
+			sum += w
+		}
+	}
+	if sum <= 0 {
+		return false, nil
+	}
+	v.At, v.Out = [3]float32{}, [3]float32{}
+	for k := range 4 {
+		w := b.weights[4*i+k] / sum
+		if w <= 0 {
+			continue
+		}
+		j := int(b.joints[4*i+k])
+		undo, err := b.rest[j].inverse()
+		if err != nil {
+			return false, err
+		}
+		joint, err := r.jointOf([2]int{b.skin + 1, j}, b.nodes[j], b.inverse[j].mul(undo))
+		if err != nil {
+			return false, err
+		}
+		v.Joints[k], v.Weights[k] = joint, w
+		p, n := b.rest[j].point(at), b.rest[j].normal().turn(out)
+		for c := range 3 {
+			v.At[c] += w * p[c]
+			v.Out[c] += w * n[c]
+		}
+	}
+	v.Out = unit(v.Out)
+	return true, nil
+}
+
+func (r *reader) primitive(p primitive, m mat4, node int) error {
 	mode := triangles
 	if p.Mode != nil {
 		mode = *p.Mode
@@ -314,19 +450,50 @@ func (r *reader) primitive(p primitive, m mat4) error {
 	if uvs == nil {
 		image = -1
 	}
+	skin, err := r.skin(p, node, count)
+	if err != nil {
+		return err
+	}
+	// what hangs on no skin hangs on its node whole, where a clip moves it
+	var own uint8
+	moves := r.rig != nil && r.moving[node]
+	if moves {
+		undo, err := m.inverse()
+		if err != nil {
+			return err
+		}
+		if own, err = r.jointOf([2]int{0, node}, node, undo); err != nil {
+			return err
+		}
+	}
 	normal := m.normal()
 	first := uint32(len(r.out.Vertices))
 	for i := range count {
+		raw := [3]float32{at[3*i], at[3*i+1], at[3*i+2]}
 		v := Vertex{
-			At:      m.point([3]float32{at[3*i], at[3*i+1], at[3*i+2]}),
+			At:      m.point(raw),
 			Colour:  mat.colour,
 			Image:   image,
 			Nearest: mat.nearest,
 			Emits:   mat.emits,
 			Cut:     mat.cut,
 		}
+		var out [3]float32
 		if outs != nil {
-			v.Out = unit(normal.turn([3]float32{outs[3*i], outs[3*i+1], outs[3*i+2]}))
+			out = [3]float32{outs[3*i], outs[3*i+1], outs[3*i+2]}
+			v.Out = unit(normal.turn(out))
+		}
+		hangs := false
+		if skin != nil {
+			if hangs, err = r.hung(skin, i, &v, raw, out); err != nil {
+				return err
+			}
+			if hangs && outs == nil {
+				v.Out = [3]float32{}
+			}
+		}
+		if !hangs && moves {
+			v.Joints[0], v.Weights[0] = own, 1
 		}
 		if uvs != nil {
 			v.UV = [2]float32{uvs[2*i], uvs[2*i+1]}
@@ -497,7 +664,7 @@ func (r *reader) view(at int) ([]byte, error) {
 	return r.bin[v.ByteOffset : v.ByteOffset+v.ByteLength], nil
 }
 
-var wides = map[string]int{"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4}
+var wides = map[string]int{"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT4": 16}
 
 // the bytes of a number of each component type
 var sizes = map[int]int{5120: 1, 5121: 1, 5122: 2, 5123: 2, 5125: 4, 5126: 4}

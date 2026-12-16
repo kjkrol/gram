@@ -56,12 +56,13 @@ type UprightLook interface {
 }
 
 // BodyLook is a Look that stands the kinds with a body (Atlas.AddBody) in relief: whole, its
-// parts turned about its foot by turn, radians, or as the card of the body for the way the
-// camera looks at it (Bodied.Card).
+// parts turned about its foot by turn, radians, in the pose it is in, or as the card of the
+// body for the way the camera looks at it (Bodied.Card).
 type BodyLook interface {
 	Look
 	Body(f *render.Frame, cam camera.Camera, box plane.AABB, z Z, atlas render.AtlasSource,
-		b *Bodied, turn float32, whole bool, a render.Appearance, lit render.Illumination)
+		b *Bodied, turn float32, pose Pose, whole bool, a render.Appearance,
+		lit render.Illumination)
 }
 
 // Lighting is what the world asks of the light as it publishes its entities, a plugin's

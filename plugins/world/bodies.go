@@ -74,15 +74,20 @@ type Bodied struct {
 	// Mesh is the body of a kind added as a model.Mesh, which stands whole as its triangles; nil,
 	// the Parts of its Row.
 	Mesh *Meshed
+	// Paces are its cards in the poses of the clip it goes round in (Slot.Clip), none of a
+	// body that goes round in none.
+	Paces []Paced
+	plays *playing
 	// how steeply an eye looks down for the card from above (steep); 0 never
 	steep float32
 }
 
 // Card is the card of the body, turned by turn about its foot, for an eye looking at it along
-// way: the view of its side nearest and the ways out of it there. Looking down so steeply that
-// the one from above shows the body's parts truer, or no card stands, it is that one, which
-// lies.
-func (b *Bodied) Card(way [3]float32, turn float32) (view, ways render.SpriteID, lies bool) {
+// way: the view of its side nearest and the ways out of it there, in the pace of its Paces
+// counted from 1 or, at 0, as it is made. Looking down so steeply that the one from above
+// shows the body's parts truer, or no card stands, it is that one, which lies.
+func (b *Bodied) Card(way [3]float32, turn float32, pace int) (view, ways render.SpriteID,
+	lies bool) {
 	if b.steep > 0 && way[2] < 0 && way[2]*way[2] > b.steep*(way[0]*way[0]+way[1]*way[1]) {
 		return b.Top, b.TopWays, true
 	}
@@ -90,6 +95,9 @@ func (b *Bodied) Card(way [3]float32, turn float32) (view, ways render.SpriteID,
 	k := int(f32.Floor(eighths(way[0], way[1])-turn/eighth+0.5)) % BodyViews
 	if k < 0 {
 		k += BodyViews
+	}
+	if pace > 0 && pace <= len(b.Paces) {
+		return b.Paces[pace-1].Views[k], b.Paces[pace-1].Ways[k], false
 	}
 	return b.Views[k], b.Ways[k], false
 }
@@ -229,12 +237,18 @@ func (a *Atlas) photographs(of render.Sprited, size int, b *Bodied) {
 			glow(dst)
 		})
 	}
+	a.cards(b, size, 0, &b.Views, &b.Ways)
+}
+
+// cards has the body b photographed from its sides into sprites of its own, size x size: its
+// paint and the ways out of it, in the pose of the row pose of its mesh's poses
+func (a *Atlas) cards(b *Bodied, size int, pose float32, views, ways *[BodyViews]render.SpriteID) {
 	for k := range BodyViews {
 		heading := float32(k) * 2 * math.Pi / BodyViews
-		view, ways := a.p.Kinds().NewSprite(), a.p.Kinds().NewSprite()
-		a.atlas.AddShot(view, size, a.shot(b, heading, bodyElevation, shotPaint, false))
-		a.atlas.AddShot(ways, size, a.shot(b, heading, bodyElevation, shotWays, false))
-		b.Views[k], b.Ways[k] = view, ways
+		view, way := a.p.Kinds().NewSprite(), a.p.Kinds().NewSprite()
+		a.atlas.AddShot(view, size, a.shotIn(b, heading, bodyElevation, shotPaint, false, pose))
+		a.atlas.AddShot(way, size, a.shotIn(b, heading, bodyElevation, shotWays, false, pose))
+		views[k], ways[k] = view, way
 	}
 }
 
@@ -264,6 +278,12 @@ func (s Slot) Above(level lod.Level) Slot {
 // above
 func (a *Atlas) shot(b *Bodied, heading, elevation float32, takes int,
 	above bool) func(dst *render.Image) {
+	return a.shotIn(b, heading, elevation, takes, above, 0)
+}
+
+// shotIn is shot of a body in the pose of the row pose of its mesh's poses
+func (a *Atlas) shotIn(b *Bodied, heading, elevation float32, takes int, above bool,
+	pose float32) func(dst *render.Image) {
 	a.shots++
 	return func(dst *render.Image) {
 		opts := render.DrawMeshOptions{
@@ -284,6 +304,8 @@ func (a *Atlas) shot(b *Bodied, heading, elevation float32, takes int,
 		}
 		if b.Mesh != nil {
 			opts.Mesh, opts.Images[0] = b.Mesh.Vertices, b.Mesh.Image
+			opts.Images[1] = b.Mesh.Poses
+			opts.Uniforms["ShotPose"] = []float32{pose, 0, 0, 0}
 			dst.DrawMesh(b.Mesh.Indices, modelShotShader, &opts)
 		} else {
 			opts.Vertices, opts.Images[0] = 6*model.MaxParts, a.bodyTable()

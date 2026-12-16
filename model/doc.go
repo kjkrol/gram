@@ -17,20 +17,23 @@
 // ([Read], [Must]): its front the way it heads, its origin the middle of its foot, a
 // metre a world unit till it is [Mesh.Scaled]; [Mesh.Footed] stands one whose origin lies
 // elsewhere. It is in its materials' colours, its vertices' own and its images, cut out where
-// an image's alpha says, what a material emits shining; a file's skins, animations, lights and
-// cameras are left unread. What draws it takes its [Buffers] ([Mesh.Buffers], [VertexWords])
-// and asks of it what it asks of a body ([Mesh.Size], [Mesh.Boxes], [Mesh.Mean],
-// [Mesh.Shines]).
+// an image's alpha says, what a material emits shining. A file's animations are its
+// [Mesh.Clips], each a [Clip] by the name it has there: what hangs on a skin's joints moves with
+// them, and so does what hangs on a node a clip moves, turns or stretches; shapes blended (morph
+// targets), lights and cameras are left unread. What draws it takes its [Buffers]
+// ([Mesh.Buffers], [VertexWords]), among them the table of its poses, [PoseRate] a second of
+// each clip ([Posed], [PoseNumbers]), and asks of it what it asks of a body ([Mesh.Size],
+// [Mesh.Boxes], [Mesh.Mean], [Mesh.Shines]).
 //
 // # WGSL
 //
 // [WGSL] is the shader library reading a body's row and a mesh's vertices, registered by what
 // draws them (render.RegisterMaterials): a part met by a line of sight, painted and lit in
-// tones, and a vertex's place, way out and paint.
+// tones, and a vertex's place, way out and paint, put where a pose has its joints.
 //
 // # Vocabulary
 //
-// Shapes: [Body], [Part], [Shape] ([Spheroid], [Cone], [Box]), [Paint]; [Mesh], [Buffers]. Made:
-// [Read], [Must], [Mesh.Scaled], [Mesh.Footed]. Limits: [MaxParts], [MaxPaints], [TableWide],
-// [VertexWords].
+// Shapes: [Body], [Part], [Shape] ([Spheroid], [Cone], [Box]), [Paint]; [Mesh], [Buffers],
+// [Clip], [Posed]. Made: [Read], [Must], [Mesh.Scaled], [Mesh.Footed]. Limits: [MaxParts],
+// [MaxPaints], [TableWide], [VertexWords], [PoseNumbers], [PoseRate].
 package model

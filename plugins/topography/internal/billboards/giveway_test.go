@@ -42,8 +42,8 @@ func (s *covering) Compose(f *render.Frame, cam camera.Camera) {
 	ways, cut, bodies := look.(world.UncoveringLook), look.(world.CutoutLook), look.(world.BodyLook)
 	stand := func(b *world.Bodied, at geom.Vec, alt float32, whole bool) {
 		box := plane.NewAABB(geom.NewVec(at.X-b.Wide/2, at.Y-b.Wide/2), b.Wide, b.Wide)
-		bodies.Body(f, cam, box, world.Z{Altitude: alt, Height: b.Tall}, s.g.atlas, b, 0, whole,
-			render.Appearance{}, render.WhiteLight)
+		bodies.Body(f, cam, box, world.Z{Altitude: alt, Height: b.Tall}, s.g.atlas, b, 0,
+			world.Pose{}, whole, render.Appearance{}, render.WhiteLight)
 	}
 	cut.Cutout(true)
 	ways.GiveWay(s.gives)
@@ -227,7 +227,8 @@ func (s *decked) Compose(f *render.Frame, cam camera.Camera) {
 	cut.Cutout(true)
 	look.(world.BodyLook).Body(f, cam,
 		plane.NewAABB(geom.NewVec(at.X-b.Wide/2, at.Y-b.Wide/2), b.Wide, b.Wide),
-		world.Z{Height: b.Tall}, s.g.atlas, b, 0, true, render.Appearance{}, render.WhiteLight)
+		world.Z{Height: b.Tall}, s.g.atlas, b, 0, world.Pose{}, true, render.Appearance{},
+		render.WhiteLight)
 	cut.Cutout(false)
 	ways.Uncover(false)
 	if ways.Uncovers() && ways.GivesWay() {
