@@ -13,17 +13,18 @@ struct Stood {
     @location(4) @interpolate(flat) word: u32,
     // the lamps' light, and how much of the sun the relief and the clouds let through
     @location(5) lit: vec4<f32>,
+    @location(6) @interpolate(flat) last: u32,
 }
 
 @vertex
 fn vs_main(
     @location(0) a: vec4<u32>,
     @location(1) b: vec4<u32>,
-    @location(2) c: u32,
+    @location(2) c: vec2<u32>,
     @location(3) at: vec4<f32>,
     @location(4) way: vec4<f32>,
 ) -> Stood {
-    let posed = modelPosed(modelAt(a), modelOut(a.w), b.w, c, U.SolidPose);
+    let posed = modelPosed(modelAt(a), modelOut(a.w), b.w, c.x, U.SolidPose);
     let along = way.xy;
     let side = vec2<f32>(-along.y, along.x);
     var s: Stood;
@@ -33,6 +34,7 @@ fn vs_main(
     s.uv = modelUV(b.xyz);
     s.colour = modelColour(b.z);
     s.word = b.z;
+    s.last = c.y;
     var reached = groundShadeAt(s.world.xy, max(posed.at.z, 0.0), 0.25 * at.w);
     if U.Cover > 0.0 && U.CloudsShadeFigures > 0.5 {
         reached *= 1.0 - cloudShade(cloudsShadeAt(s.world, at.w));
@@ -43,6 +45,7 @@ fn vs_main(
 
 @fragment
 fn fs_main(s: Stood) -> @location(0) vec4<f32> {
+    let surface = modelSurface(s.last, s.word, s.uv, s.world, normalize(s.out));
     let paint = modelPaint(s.colour, s.word, s.uv);
     if paint.a < 0.5 {
         discard;
@@ -55,16 +58,18 @@ fn fs_main(s: Stood) -> @location(0) vec4<f32> {
     if sun.z > 0.0 {
         day = 1.0;
     }
-    let out = normalize(s.out);
+    let out = surface.out;
     let diffuse = max(dot(out, sun), 0.0) * day;
     // what the lit ground throws back up a wall
     let bounce = 0.45 * (1.0 - abs(out.z)) * max(sun.z, 0.0);
     let light = U.Ambience + U.LightColor * (diffuse + bounce) * U.LightStrength * s.lit.w
         + s.lit.rgb;
-    var rgb = paint.rgb * light;
+    let gleam = modelGleam(surface, paint.rgb, normalize(U.SolidEye - s.world), sun);
+    var rgb = paint.rgb * light + gleam * U.LightColor * U.LightStrength * s.lit.w * day;
     if modelShines(s.word) {
         rgb = max(rgb, paint.rgb);
     }
+    rgb = max(rgb, surface.glow);
     if U.SolidHaze.x > 0.0 {
         rgb = mix(rgb, U.Fog, 1.0 - exp(-hazeDepth(s.world) / U.SolidHaze.x));
     }

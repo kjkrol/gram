@@ -196,7 +196,7 @@ func (f *folding) shared(u, v int, into []int) []int {
 
 func alike(a, b gltf.Vertex) bool {
 	return a.Colour == b.Colour && a.Image == b.Image && a.Nearest == b.Nearest &&
-		a.Emits == b.Emits && a.Cut == b.Cut
+		a.Emits == b.Emits && a.Cut == b.Cut && a.Gloss == b.Gloss && a.Metal == b.Metal
 }
 
 // creased is the most two faces either side of an edge may face alike, the cosine, for the

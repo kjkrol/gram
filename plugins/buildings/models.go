@@ -108,12 +108,12 @@ func (n *near) drawModels(t render.Target, cam camera.Camera, tr *camera.Transfo
 			if form == plainForm && m.of.coarse != nil {
 				mesh = m.of.coarse
 			}
-			n.d.opts.Images[0], n.d.opts.Images[1] = mesh.Image, mesh.Poses
+			n.d.opts.Images = mesh.Images()
 			n.d.opts.Kept, n.d.opts.Instances, n.d.opts.Spans = m.kept, nil, n.stood
 			n.d.opts.Mesh = mesh.Vertices
 			t.Screen.DrawMesh(mesh.Indices, modelShader, &n.d.opts)
 		}
 	}
 	n.d.opts.Mesh = nil
-	n.d.opts.Images[0], n.d.opts.Images[1] = grain, nil
+	n.d.opts.Images = [4]*render.Image{grain}
 }

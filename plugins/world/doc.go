@@ -109,22 +109,23 @@
 // drawn sprite: a model.Body ([Atlas.AddBody]), parts in paints, as tall as its kind says or,
 // Stretched, as its entity; or a model.Mesh ([Atlas.AddMesh]), the triangles of a glTF file, seen
 // from either side, as tall as its file says or, [Slot.Stretched], as its entity ([Atlas.Mesh]
-// readies one for a plugin that draws it itself). A mesh is stood, photographed and drawn as a body
-// is, and one whose file moves it is posed by its clips, named as the file names them: [Slot.Clip]
-// has it go round in one (WhileMoving after it, only while its entity moves), [Slot.ClipUnder]
-// round in another while under an effect, [Slot.ClipAlong] run one once along an effect's course
-// and [Slot.ClipHeld] stand in a clip's last pose, at the tempo each was made at. Its cards and its
-// shadow show the clip it goes round in, in [ClipPaces] poses ([Paced], [Pose]); a clip under an
-// effect shows where it stands whole alone, and from above and in the sheets it is as made. A view
-// in relief with a [BodyLook] stands it whole out to the level the bodies reach, a model at L3 in
-// its coarser mesh ([BodyForm], [Bodied.Coarse]: folded as it is added to within a shown pixel of
-// where L3 is nearest), and as a card of it beyond, down to L3, the side of it the camera sees or,
-// looking down steeply, its top ([Bodied.Card]), lit by the frame's light as the body whole is; a
-// view from above draws it photographed from above, turned as it stands, its shining paints laid
-// over it as they are, and its sprite, from the side, is a photograph too, taken on the GPU as its
-// cards are ([Slot.Above] has the sheets take it from above). A body is turned the way its entity
-// is headed (world.Velocity), else a way of its own by where it stands ([TurnOf]), and where its
-// shadow is a patch, the patch has the shape of its outline seen from above ([Bodied.Foot],
+// readies one for a plugin that draws it itself, [Meshed.Images] what its draw takes). A mesh is
+// stood, photographed and drawn as a body is, and one whose file moves it is posed by its clips,
+// named as the file names them: [Slot.Clip] has it go round in one (WhileMoving after it, only
+// while its entity moves), [Slot.ClipUnder] round in another while under an effect,
+// [Slot.ClipAlong] run one once along an effect's course and [Slot.ClipHeld] stand in a clip's last
+// pose, at the tempo each was made at. Its cards and its shadow show the clip it goes round in, in
+// [ClipPaces] poses ([Paced], [Pose]); a clip under an effect shows where it stands whole alone,
+// and from above and in the sheets it is as made. A view in relief with a [BodyLook] stands it
+// whole out to the level the bodies reach, a model at L3 in its coarser mesh ([BodyForm],
+// [Bodied.Coarse]: folded as it is added to within a shown pixel of where L3 is nearest), and as a
+// card of it beyond, down to L3, the side of it the camera sees or, looking down steeply, its top
+// ([Bodied.Card]), lit by the frame's light as the body whole is; a view from above draws it
+// photographed from above, turned as it stands, its shining paints laid over it as they are, and
+// its sprite, from the side, is a photograph too, taken on the GPU as its cards are ([Slot.Above]
+// has the sheets take it from above). A body is turned the way its entity is headed
+// (world.Velocity), else a way of its own by where it stands ([TurnOf]), and where its shadow is a
+// patch, the patch has the shape of its outline seen from above ([Bodied.Foot],
 // render.Frame.CastOver), drawn out away from the light, in place of its box's. How far the bodies
 // stand whole is a feature of the world's own ([BodiesFeature], [Read.BodiesReach]): to L3,
 // yielding two levels to the player's word ([Coarsen]) and the cameras' frame budget

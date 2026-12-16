@@ -199,3 +199,69 @@ func TestMesh_AWayOutFoldedIntoAWordIsReadBackWithinAThousandth(t *testing.T) {
 		}
 	}
 }
+
+func TestMesh_AnImagesSurfaceAndGlowLieWhereItsColoursDoOnSheetsOfTheirOwn(t *testing.T) {
+	red, blue := color.NRGBA{R: 255, A: 255}, color.NRGBA{B: 255, A: 255}
+	m := flat([]image.Image{plain(red), plain(blue)}, [][2]float32{{0.25, 0.25}, {0.25, 0.25}},
+		[2]float32{-1, -0.5}, [2]float32{0, -0.5})
+	// the second image's surface leans half across at twice the bend, half rough, a quarter
+	// of metal, and glows half as bright as its image is
+	lean := float32(0.5)
+	up := float32(math.Sqrt(1 - 0.25))
+	m.mesh.Surfaces = []gltf.Surface{{}, {
+		Normal: plain(color.NRGBA{R: uint8(lean*127 + 128), G: 128, B: uint8(up*127 + 128),
+			A: 255}),
+		Bend:   2,
+		Rough:  plain(color.NRGBA{G: 128, B: 64, A: 255}),
+		Glow:   plain(color.NRGBA{R: 200, G: 100, A: 255}),
+		GlowBy: [3]float32{1, 1, 1},
+	}}
+	for i := range m.mesh.Vertices {
+		m.mesh.Vertices[i].Gloss, m.mesh.Vertices[i].Metal = 0.2, 1
+	}
+	mesh, err := m.Buffers()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(mesh.Surface) != len(mesh.Pixels) || len(mesh.Glow) != len(mesh.Pixels) {
+		t.Fatalf("a surface of %d bytes and a glow of %d beside %d of colours: as large each",
+			len(mesh.Surface), len(mesh.Glow), len(mesh.Pixels))
+	}
+	at := func(tri int) int {
+		var u, v float32
+		for _, i := range mesh.Indices[3*tri : 3*tri+3] {
+			u += math.Float32frombits(mesh.Vertices[VertexWords*i+4]) / 3
+			v += math.Float32frombits(mesh.Vertices[VertexWords*i+5]) / 3
+		}
+		return 4 * (int(v*float32(mesh.Height))*mesh.Width + int(u*float32(mesh.Width)))
+	}
+	first, second := at(0), at(2)
+	if got := [4]byte(mesh.Surface[first : first+4]); got != [4]byte{128, 128, 255, 255} {
+		t.Errorf("under the first image the surface is %v: unbent, as its vertices say", got)
+	}
+	if got := [3]byte(mesh.Glow[first : first+3]); got != [3]byte{} {
+		t.Errorf("under the first image the glow is %v: none", got)
+	}
+	// bent twice as far and told a unit long again: (1, 0, 0.866) is 0.756 across
+	long := math.Sqrt(1 + float64(up*up))
+	want := uint8(1/long*127 + 128.5)
+	got := mesh.Surface[second : second+4]
+	if d := int(got[0]) - int(want); d < -2 || d > 2 || got[1] != 128 || got[2] != 128 ||
+		got[3] != 64 {
+		t.Errorf("under the second image the surface is %v: %d across, unbent down, its "+
+			"roughness's green and its metal's blue", got, want)
+	}
+	if got := [3]byte(mesh.Glow[second : second+3]); got != [3]byte{200, 100, 0} {
+		t.Errorf("under the second image the glow is %v: its image's", got)
+	}
+	for tri, flags := range map[int]uint32{0: 0, 2: modelSurfaced | modelGlows} {
+		last := mesh.Vertices[VertexWords*mesh.Indices[3*tri]+9]
+		if last&0xff != 51 || last>>8&0xff != 255 || last>>24 != flags {
+			t.Errorf("the last word of a corner of the triangle %d is %#x: a gloss of 51, a "+
+				"metal of 255 and the bits %d over them", tri, last, flags)
+		}
+	}
+	if !m.Shines() {
+		t.Error("a mesh with a glow's image does not shine")
+	}
+}
