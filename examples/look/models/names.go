@@ -11,6 +11,7 @@ const (
 	GateKind     = "gate"
 	LanternKind  = "lantern"
 	WellKind     = "well"
+	FountainKind = "fountain"
 	CartKind     = "cart"
 	CrateKind    = "crate"
 	BarrelKind   = "barrel"

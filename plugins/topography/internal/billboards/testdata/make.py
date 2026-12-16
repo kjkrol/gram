@@ -116,3 +116,12 @@ arm(material("arm", (120, 80, 50)), material("mark", (220, 40, 40)))
 bpy.ops.export_scene.gltf(filepath=os.path.join(HERE, "arm.glb"), export_format="GLB",
                           export_yup=True, export_animation_mode="ACTIONS",
                           export_frame_range=False)
+
+# a green globe of many faces on a brown post, 60 tall
+bpy.ops.wm.read_factory_settings(use_empty=True)
+box("post", (0, 0, 17), (6, 6, 34), material("post", (120, 80, 50)))
+bpy.ops.mesh.primitive_uv_sphere_add(segments=32, ring_count=16, radius=14, location=(0, 0, 46))
+bpy.context.active_object.data.materials.append(material("head", (40, 150, 60)))
+bpy.ops.object.shade_smooth()
+bpy.ops.export_scene.gltf(filepath=os.path.join(HERE, "globe.glb"), export_format="GLB",
+                          export_yup=True)

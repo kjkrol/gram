@@ -55,13 +55,13 @@ type UprightLook interface {
 		a render.Appearance, lit render.Illumination)
 }
 
-// BodyLook is a Look that stands the kinds with a body (Atlas.AddBody) in relief: whole, its
-// parts turned about its foot by turn, radians, in the pose it is in, or as the card of the
-// body for the way the camera looks at it (Bodied.Card).
+// BodyLook is a Look that stands the kinds with a body (Atlas.AddBody) in relief in the form
+// its level says: whole, its parts turned about its foot by turn, radians, in the pose it is
+// in, or as the card of the body for the way the camera looks at it (Bodied.Card).
 type BodyLook interface {
 	Look
 	Body(f *render.Frame, cam camera.Camera, box plane.AABB, z Z, atlas render.AtlasSource,
-		b *Bodied, turn float32, pose Pose, whole bool, a render.Appearance,
+		b *Bodied, turn float32, pose Pose, form BodyForm, a render.Appearance,
 		lit render.Illumination)
 }
 

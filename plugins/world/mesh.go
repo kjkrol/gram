@@ -7,20 +7,41 @@ import (
 
 	"github.com/kjkrol/ceremony/effect"
 	cgoke "github.com/kjkrol/ceremony/goke"
+	"github.com/kjkrol/gram/lod"
 	"github.com/kjkrol/gram/model"
 	"github.com/kjkrol/gram/render"
 )
 
 // Meshed is a model as a Look stands it whole: its Vertices, model.VertexWords words each, the
-// Indices of its triangles and the Image they are painted from; of a mesh that moves, the
+// Indices of its Triangles and the Image they are painted from; of a mesh that moves, the
 // table of its Poses (model.Buffers.Poses), a draw's second image.
 type Meshed struct {
-	Vertices *render.Vertices
-	Indices  *render.Indices
-	Image    *render.Image
-	Poses    *render.Image
-	clips    []model.Posed
+	Vertices  *render.Vertices
+	Indices   *render.Indices
+	Triangles int
+	Image     *render.Image
+	Poses     *render.Image
+	clips     []model.Posed
 }
+
+// BodyForm is how a body stands in relief at a level: as a card of itself, whole, or, whole at
+// L3, in its coarser mesh (Bodied.Coarse).
+type BodyForm uint8
+
+const (
+	BodyCard BodyForm = iota
+	BodyWhole
+	BodyCoarse
+)
+
+// what a model's coarser mesh is folded to (model.Mesh.Coarser): a share of its triangles, no
+// vertex moved by more than so many shown pixels where L3 is nearest; and the share of its
+// triangles past which it is not worth a mesh of its own
+const (
+	coarseShare  = 1.0 / 16
+	coarsePixels = 1
+	coarseWorth  = 0.8
+)
 
 // Pose is how a body that moves stands: the Row of its mesh's poses it is in, between that row
 // and the next by the part past a whole number, and which of its cards shows it (Bodied.Card),
@@ -191,6 +212,30 @@ var modelShotShader = render.NewMeshShaderWith("world's model shot",
 		{Name: "ShotPose", Size: 4},
 	}).Vertexed(model.VertexWords)
 
+// coarse is the model m in its coarser mesh beside whole, which it shares its paint and its
+// poses with; nil in a world whose ladder has no L3 apart, or of a model too plain
+func (a *Atlas) coarse(m model.Mesh, whole *Meshed) *Meshed {
+	nearest := a.p.Res.Config.LOD.Scales[lod.L2]
+	if nearest <= 0 {
+		return nil
+	}
+	c := m.Coarser(coarseShare, coarsePixels/nearest)
+	if float32(c.Triangles()) > coarseWorth*float32(m.Triangles()) {
+		return nil
+	}
+	mesh, err := c.Buffers()
+	if err != nil {
+		return nil
+	}
+	return &Meshed{
+		Vertices:  render.NewVertices(mesh.Vertices),
+		Indices:   render.NewIndices(mesh.Indices),
+		Triangles: len(mesh.Indices) / 3,
+		Image:     whole.Image,
+		Poses:     whole.Poses,
+	}
+}
+
 // AddMesh takes m on as of's own, as AddBody takes a model.Body: a view in relief stands it
 // whole near the camera and as a card of it beyond, a view from above draws it photographed
 // from above. Its sprite, size x size, is the model photographed from the side, a cutout.
@@ -222,14 +267,16 @@ func (a *Atlas) AddMesh(of render.Sprited, size int, m model.Mesh) Slot {
 		TopAt:     stand.TopAt(),
 		Shines:    m.Shines(),
 		Mesh: &Meshed{
-			Vertices: render.NewVertices(mesh.Vertices),
-			Indices:  render.NewIndices(mesh.Indices),
-			Image:    img,
-			Poses:    poses,
-			clips:    mesh.Clips,
+			Vertices:  render.NewVertices(mesh.Vertices),
+			Indices:   render.NewIndices(mesh.Indices),
+			Triangles: len(mesh.Indices) / 3,
+			Image:     img,
+			Poses:     poses,
+			clips:     mesh.Clips,
 		},
 		steep: steep(stand, bodyElevation),
 	}
+	b.Coarse = a.coarse(m, b.Mesh)
 	a.bodied[id] = b
 	a.cutout[id] = true
 	a.photographs(of, size, b)

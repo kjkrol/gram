@@ -23,7 +23,9 @@
 // targets), lights and cameras are left unread. What draws it takes its [Buffers]
 // ([Mesh.Buffers], [VertexWords]), among them the table of its poses, [PoseRate] a second of
 // each clip ([Posed], [PoseNumbers]), and asks of it what it asks of a body ([Mesh.Size],
-// [Mesh.Boxes], [Mesh.Mean], [Mesh.Shines]).
+// [Mesh.Boxes], [Mesh.Mean], [Mesh.Shines]). [Mesh.Coarser] is the same mesh in fewer
+// triangles for where it is seen small: every part of it a solid still, its sharp edges and
+// its paints' kept, no vertex moved further than it is told.
 //
 // # WGSL
 //
@@ -34,6 +36,6 @@
 // # Vocabulary
 //
 // Shapes: [Body], [Part], [Shape] ([Spheroid], [Cone], [Box]), [Paint]; [Mesh], [Buffers],
-// [Clip], [Posed]. Made: [Read], [Must], [Mesh.Scaled], [Mesh.Footed]. Limits: [MaxParts],
-// [MaxPaints], [TableWide], [VertexWords], [PoseNumbers], [PoseRate].
+// [Clip], [Posed]. Made: [Read], [Must], [Mesh.Scaled], [Mesh.Footed], [Mesh.Coarser]. Limits:
+// [MaxParts], [MaxPaints], [TableWide], [VertexWords], [PoseNumbers], [PoseRate].
 package model
