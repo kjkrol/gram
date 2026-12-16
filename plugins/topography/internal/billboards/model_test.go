@@ -238,6 +238,7 @@ func TestModels_AModelStandsInItsCoarserMeshAsItDoesInItsOwn(t *testing.T) {
 		Vertices:  render.NewVertices(mesh.Vertices),
 		Indices:   render.NewIndices(mesh.Indices),
 		Triangles: folded.Triangles(),
+		Tall:      b.Mesh.Tall,
 		Image:     b.Mesh.Image,
 		Poses:     b.Mesh.Poses,
 	}
@@ -266,5 +267,31 @@ func TestModels_AModelStandsInItsCoarserMeshAsItDoesInItsOwn(t *testing.T) {
 	if same := g.seen(placed{at: middle, coarse: true}); same.greens != whole.greens {
 		t.Errorf("a model of no coarser mesh shows %d greens told to stand in it, whole %d",
 			same.greens, whole.greens)
+	}
+}
+
+func TestModels_AStretchedModelStandsAsTallAsItsEntityWholeAndAsACard(t *testing.T) {
+	stretching = true
+	defer func() { stretching = false }()
+	g := newLawn(t, leftSun, air.Weather{}, false, modelOf(t, "green.glb"),
+		modelOf(t, "green.glb"))
+	for _, whole := range []bool{true, false} {
+		own := g.seen(placed{at: middle, whole: whole, tall: 60})
+		half := g.seen(placed{at: middle, whole: whole, tall: 30})
+		kept := g.seen(placed{at: middle, kind: 1, whole: whole, tall: 30})
+		if own.greens == 0 {
+			t.Fatalf("the model (whole %v) shows no green", whole)
+		}
+		if r := float32(half.greens) / float32(own.greens); r < 0.4 || r > 0.75 {
+			t.Errorf("a stretched model (whole %v) on an entity half as tall shows in %d "+
+				"pixels, as tall as its file says in %d; want about half as many, its top "+
+				"seen as ever", whole,
+				half.greens, own.greens)
+		}
+		if r := float32(kept.greens) / float32(own.greens); r < 0.9 || r > 1.1 {
+			t.Errorf("a model not stretched (whole %v) on an entity half as tall shows in %d "+
+				"pixels, as tall as its file says in %d; want it as tall", whole, kept.greens,
+				own.greens)
+		}
 	}
 }

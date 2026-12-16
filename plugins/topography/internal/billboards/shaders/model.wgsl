@@ -37,6 +37,10 @@ fn vs_main(
     let back = vec2<f32>(turn.x, -turn.y);
     let posed = modelPosed(modelAt(a), modelOut(a.w), b.w, c, kind.y);
     var p = posed.at;
+    // as tall as its instance says: its own height, or its entity's where it is stretched
+    if U.ModelTall > 0.0 {
+        p.z *= foot.w / U.ModelTall;
+    }
     p += shapeTurned(vec3<f32>(windLean(ground.w, foot.xy), 0.0), back) * p.z;
     m.at = foot.xyz + shapeTurned(p, turn);
     m.clip = project(m.at);

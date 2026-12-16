@@ -41,7 +41,7 @@ const (
 	WorldHeight  = GridHeight * CellSize
 	ScreenWidth  = 1024
 	ScreenHeight = 640
-	MaxEntCount  = 64
+	MaxEntCount  = 128
 	StartZoom    = 4
 	// a building's box at the most, a turned hall's, and a sector's side in the space's buckets
 	LargestBox    = 72
@@ -81,11 +81,15 @@ func main() {
 			"cottages under hipped roofs, a street's houses under gabled ones, a hall under a " +
 			"flat one with a room on it, a chapel with its tower, each as long, as wide and as " +
 			"high as its line of the map says, turned as it says, and one stood by the game's " +
-			"own code. The hero walks on WSAD, the camera over it (= and - or the wheel " +
+			"own code; a mill on the hill, its sails going round, a well and a fountain stand " +
+			"as models made in Blender, stopping the hero by their outlines and casting " +
+			"their own shapes' shadows. The hero walks on WSAD, the camera over it (= and - " +
+			"or the wheel " +
 			"zoom, the cursor in a corner turns), and in by a house's door onto its level " +
 			"floor, dug into the slope uphill: the house gives way over the room it stands " +
 			"in, the sun falls in by the windows and the door, and the plafond on the " +
-			"room's ceiling burns from dusk, as the street lamps by the road do. V rides the hero, behind him and in him: the camera stays out of the " +
+			"room's ceiling burns from dusk, as the street lamps by the road do. V rides " +
+			"the hero, behind him and in him: the camera stays out of the " +
 			"walls, and in a house it sees the room from inside or, behind him, through the " +
 			"house opened round him. Near, the buildings stand whole, their windows lit as " +
 			"the sun goes down and their shadows swinging round; zoomed out to the whole " +
@@ -140,7 +144,8 @@ func (a *arena) makePlugins(w *world.Plugin) {
 	a.interiors = interiors.NewPlugin(a.world, a.board)
 	a.buildings = buildings.NewPlugin(a.world, a.board).
 		WithRooms(a.interiors).
-		WithCollision(a.collision)
+		WithCollision(a.collision).
+		WithLight(a.light)
 	a.selection = selection.NewPlugin(a.world)
 	a.driving = driving.NewPlugin(a.world, a.motion, a.selection).WithGround(a.board)
 	a.cameras = cameras.NewPlugin(a.world, cameras.Config{

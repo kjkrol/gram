@@ -18,8 +18,8 @@ import (
 
 // homes is the kinds of buildings of the village, their sizes in metres as in life: a cottage
 // under a hipped roof, a shed, a house of a street under a gabled one, a hall under a flat one
-// with a room on it, each with a door where its line gives it one, and a chapel with its tower
-// under a pyramid.
+// with a room on it, each with a door where its line gives it one, a chapel with its tower
+// under a pyramid, and a mill, a well and a fountain standing as their models.
 type homes struct{}
 
 var (
@@ -164,4 +164,12 @@ func (homes) Define(p *buildings.Plugin) {
 			},
 		},
 	})
+	// what stands as a model made in Blender: in the way as high as a walker is tall
+	p.Types().Define(MillKind, buildings.Spec{
+		Mesh:  mesh(MillKind),
+		Clip:  TurnClip,
+		Clear: m(2),
+	})
+	p.Types().Define(WellKind, buildings.Spec{Mesh: mesh(WellKind), Clear: m(2)})
+	p.Types().Define(FountainKind, buildings.Spec{Mesh: mesh(FountainKind), Clear: m(2)})
 }

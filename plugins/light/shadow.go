@@ -24,6 +24,8 @@ const (
 type Shadow struct {
 	Cast Casting
 	Take render.Taking
+	// Shape is the shape a Baked shadow is cast by, turned as its entity is (world.TurnOf).
+	Shape Shape
 }
 
 // Knob: an effect may turn it (effect.Knob).

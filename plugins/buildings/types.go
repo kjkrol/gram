@@ -13,8 +13,11 @@ import (
 	"github.com/kjkrol/ceremony/effect"
 	"github.com/kjkrol/gram/entity/kind"
 	"github.com/kjkrol/gram/internal/f32"
+	"github.com/kjkrol/gram/model"
 	"github.com/kjkrol/gram/plugins/board"
 	"github.com/kjkrol/gram/plugins/board/cell"
+	"github.com/kjkrol/gram/plugins/collision"
+	"github.com/kjkrol/gram/plugins/light"
 	"github.com/kjkrol/gram/plugins/world"
 	"github.com/kjkrol/gram/plugins/world/outline"
 )
@@ -104,6 +107,59 @@ type Spec struct {
 	// Stone dresses the kind's plinths under their storeys, their corners and the frames of
 	// their doors and windows; zero, none is.
 	Stone color.RGBA
+	// Mesh stands a building of the kind as that model (model.Read), its front the way its line
+	// turns it, as large as it was made, in place of Parts: whole near, in its coarser mesh at
+	// L3, its boxes far off. It has no room.
+	Mesh model.Mesh
+	// Clip is the clip of its Mesh's file the model goes round in; none, it stands still.
+	Clip string
+	// Clear is how high over its foot a model stops being in the way, world units: what of it
+	// lies higher, a mill's sails, is out of its outline; zero, all of it is in.
+	Clear float32
+}
+
+// footprint is the outline a building of the kind standing as a model takes of the ground
+func (s Spec) footprint() [][2]float32 {
+	if s.Clear > 0 {
+		if under := s.Mesh.FootprintUnder(s.Clear); len(under) >= 3 {
+			return under
+		}
+	}
+	return s.Mesh.Footprint()
+}
+
+// meshed reports whether a building of the kind stands as a model
+func (s Spec) meshed() bool { return s.Mesh.Triangles() > 0 }
+
+// modelled is spec as its Mesh says: its size the box round the model's outline about its
+// middle, one storey as tall as the model, its parts the model's boxes in its mean colour
+func modelled(name string, spec Spec) Spec {
+	if spec.Door.Width > 0 {
+		panic(fmt.Sprintf("buildings: %q stands as a model, which has no room: no Door", name))
+	}
+	_, tall := spec.Mesh.Size()
+	var hx, hy float32
+	for _, c := range spec.Mesh.Footprint() {
+		hx, hy = max(hx, f32.Abs(c[0])), max(hy, f32.Abs(c[1]))
+	}
+	if tall <= 0 || hx <= 0 || hy <= 0 {
+		panic(fmt.Sprintf("buildings: the model of %q has no triangle over its foot", name))
+	}
+	spec.Size, spec.Storey, spec.Floors, spec.Bay = geom.NewVec(2*hx, 2*hy), tall, 1, 0
+	mean := spec.Mesh.Mean()
+	mean.A = 255
+	spec.Parts = spec.Parts[:0:0]
+	for _, box := range spec.Mesh.Boxes().Parts {
+		spec.Parts = append(spec.Parts, Part{
+			Size:   geom.NewVec(box.Wide, box.Tip),
+			Off:    geom.NewVec(box.From[0]/hx, box.From[1]/hy),
+			Height: box.To[2],
+			Walls:  mean,
+			Tiles:  mean,
+			Blind:  true,
+		})
+	}
+	return spec
 }
 
 // Row is a building of a level's file: where its middle stands and its length and width, world
@@ -133,6 +189,9 @@ type Types struct {
 // Define registers the kind of building named name, as spec says: a part of its settlement
 // standing for good, drawn by the plugin, playing BuildingRole and spec's Roles.
 func (t *Types) Define(name string, spec Spec) {
+	if spec.meshed() {
+		spec = modelled(name, spec)
+	}
 	if spec.Storey <= 0 {
 		panic(fmt.Sprintf("buildings: %q needs a Storey", name))
 	}
@@ -148,7 +207,7 @@ func (t *Types) Define(name string, spec Spec) {
 	for _, r := range spec.Roles {
 		plays = append(plays, roles.Named(r))
 	}
-	kind.Define[Row](w.Kinds(), name, w.Roster().Spec(board.StandingTemplate,
+	own := []comp.Comp{
 		// a part: SpawnPart lays its box off the middle of its settlement's sector
 		comp.Load(func(r Row) world.Position {
 			b := spec.of(r)
@@ -162,7 +221,17 @@ func (t *Types) Define(name string, spec Spec) {
 			return world.Stand{Length: b.size.X, Width: b.size.Y}
 		}),
 		comp.Const(world.Unseen{}),
-		ceremony.Plays(plays...)))
+		ceremony.Plays(plays...),
+	}
+	if spec.meshed() && t.p.collides {
+		own = append(own, comp.Const(collision.OutlineOf(spec.footprint())))
+	}
+	if l := t.p.light; spec.meshed() && l != nil {
+		l.Shapes().Define(name, spec.Mesh.Corners())
+		own = append(own,
+			comp.Const(light.Shadow{Cast: light.Baked, Shape: l.Shapes().Named(name)}))
+	}
+	kind.Define[Row](w.Kinds(), name, w.Roster().Spec(board.StandingTemplate, own...))
 	if spec.Door.Width > 0 {
 		t.roomsOf(name, spec)
 		t.rooms = true
@@ -184,12 +253,13 @@ func (t *Types) Named(name string) Spec {
 }
 
 // a building as it stands: its middle, its length and width, the way its length runs and how
-// high its walls are
+// high its walls are; a model's outline off its middle, in its own frame
 type standing struct {
 	mid   geom.Vec
 	size  geom.Vec
 	dir   geom.Vec
 	walls float32
+	foot  [][2]float32
 }
 
 func (s Spec) of(r Row) standing {
@@ -205,6 +275,9 @@ func (s Spec) of(r Row) standing {
 	floors := r.Floors
 	if floors <= 0 {
 		floors = max(s.Floors, 1)
+	}
+	if s.meshed() {
+		b.size, floors, b.foot = s.Size, 1, s.footprint()
 	}
 	b.walls = float32(floors) * s.Storey
 	return b
@@ -228,11 +301,15 @@ func (Leaf) Knob() {}
 
 var _ effect.Knob = Leaf{}
 
-// outline is the building's walls' ring on the ground
+// outline is the building's walls' ring on the ground, a model's own outline
 func (b standing) outline(kind outline.Kind) outline.Outline {
 	hx, hy := b.size.X/2, b.size.Y/2
-	ring := make([]geom.Vec, 0, 4)
-	for _, c := range [4][2]float32{{-hx, -hy}, {hx, -hy}, {hx, hy}, {-hx, hy}} {
+	corners := b.foot
+	if len(corners) < 3 {
+		corners = [][2]float32{{-hx, -hy}, {hx, -hy}, {hx, hy}, {-hx, hy}}
+	}
+	ring := make([]geom.Vec, 0, len(corners))
+	for _, c := range corners {
 		ring = append(ring, geom.NewVec(b.mid.X+c[0]*b.dir.X-c[1]*b.dir.Y,
 			b.mid.Y+c[0]*b.dir.Y+c[1]*b.dir.X))
 	}
