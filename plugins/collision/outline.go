@@ -34,7 +34,10 @@ func OutlineOf(foot [][2]float32) Outline {
 const outlineHalf = 0.01
 
 // outlined are the rings of what stands with an Outline, as walls by the buckets of the plane
-// they lie in, span a side: what the collision pushes bodies out of
+// they lie in, span a side: what the collision pushes bodies out of. A body with a path behind
+// it meets a ring's sides; one where it stands is pushed out of the ring the shortest way
+// (rest), which its sides one by one would not do: a wall pushes a body to whichever side of
+// its line the body's middle lies on, into the ring by the next side's corner.
 type outlined struct {
 	restills func() uint64
 	heights  bool
@@ -60,17 +63,21 @@ type outlineChunk struct {
 	ver uint32
 }
 
-// a ring's walls, n from from, the layers and the band it stands in, the box round it and the
-// lowest of the buckets it lies in
+// a ring's walls, n from from, the layers and the band it stands in, the box round it, the
+// middle of its corners and the lowest of the buckets it lies in
 type outlineRing struct {
 	from, n int32
 	layers  world.Layers
 	band    Band
 	box     geom.AABB
+	mid     geom.Vec
 	first   [2]int32
 }
 
-var _ Walled = (*outlined)(nil)
+var (
+	_ Walled = (*outlined)(nil)
+	_ rested = (*outlined)(nil)
+)
 
 func (o *outlined) init(si *goke.SysInit) {
 	o.q = si.NewQueryBuilder(&o.ring, &o.base).Optional(&o.z, &o.layers).Build()
@@ -114,6 +121,8 @@ func (o *outlined) refresh() {
 			lo, hi := at(0), at(0)
 			for k := range ring.Corners {
 				a, b := at(k), at(k+1)
+				r.mid.X += a.X / float32(ring.Corners)
+				r.mid.Y += a.Y / float32(ring.Corners)
 				lo = geom.NewVec(min(lo.X, a.X), min(lo.Y, a.Y))
 				hi = geom.NewVec(max(hi.X, a.X), max(hi.Y, a.Y))
 				o.walls = append(o.walls, collide.FieldWall{
@@ -171,6 +180,29 @@ func (o *outlined) moved() bool {
 // ring's once.
 func (o *outlined) Walls(layers world.Layers, band Band, box geom.AABB,
 	visit func(collide.FieldWall) bool) {
+	o.near(layers, band, box, func(r *outlineRing) bool {
+		for _, w := range o.walls[r.from : r.from+r.n] {
+			if !visit(w) {
+				return false
+			}
+		}
+		return true
+	})
+}
+
+func (o *outlined) rest(layers world.Layers, band Band, box geom.AABB,
+	visit func(collide.FieldWall) bool) {
+	o.near(layers, band, box, func(r *outlineRing) bool {
+		if w, ok := o.out(r, box); ok {
+			return visit(w)
+		}
+		return true
+	})
+}
+
+// near calls fn with every ring a body on layers spanning band may overlap within box, once
+func (o *outlined) near(layers world.Layers, band Band, box geom.AABB,
+	fn func(*outlineRing) bool) {
 	if len(o.rings) == 0 {
 		return
 	}
@@ -187,12 +219,64 @@ func (o *outlined) Walls(layers world.Layers, band Band, box geom.AABB,
 				if !layers.Meets(r.layers) || !band.Meets(r.band) || !box.Intersects(r.box) {
 					continue
 				}
-				for _, w := range o.walls[r.from : r.from+r.n] {
-					if !visit(w) {
-						return
-					}
+				if !fn(r) {
+					return
 				}
 			}
 		}
 	}
+}
+
+// out is the wall that pushes box out of ring r the shortest way, square to a side of the ring
+// or of the box round it: a slab from that line into the ring, long and thick enough to hold
+// the box's middle on its outer half. False where a line parts the two.
+func (o *outlined) out(r *outlineRing, box geom.AABB) (collide.FieldWall, bool) {
+	ex, ey := (box.BottomRight.X-box.TopLeft.X)/2, (box.BottomRight.Y-box.TopLeft.Y)/2
+	mid := geom.NewVec(box.TopLeft.X+ex, box.TopLeft.Y+ey)
+	lo, hi := r.box.TopLeft, r.box.BottomRight
+	way, on := geom.NewVec(-1, 0), lo
+	depth := box.BottomRight.X - lo.X
+	if d := hi.X - box.TopLeft.X; d < depth {
+		depth, way, on = d, geom.NewVec(1, 0), hi
+	}
+	if d := box.BottomRight.Y - lo.Y; d < depth {
+		depth, way, on = d, geom.NewVec(0, -1), lo
+	}
+	if d := hi.Y - box.TopLeft.Y; d < depth {
+		depth, way, on = d, geom.NewVec(0, 1), hi
+	}
+	if depth <= 0 {
+		return collide.FieldWall{}, false
+	}
+	sides := o.walls[r.from : r.from+r.n]
+	for _, side := range sides {
+		dx, dy := side.B.X-side.A.X, side.B.Y-side.A.Y
+		l := f32.Hypot(dx, dy)
+		if l < f32.Eps(l) {
+			continue
+		}
+		n := geom.NewVec(-dy/l, dx/l)
+		if (r.mid.X-side.A.X)*n.X+(r.mid.Y-side.A.Y)*n.Y > 0 {
+			n = geom.NewVec(-n.X, -n.Y)
+		}
+		reach := ex*f32.Abs(n.X) + ey*f32.Abs(n.Y)
+		d := reach - ((mid.X-side.A.X)*n.X + (mid.Y-side.A.Y)*n.Y)
+		if d <= 0 {
+			return collide.FieldWall{}, false
+		}
+		if d < depth {
+			depth, way, on = d, n, side.A
+		}
+	}
+	// the slab: half as thick as it is long either way, its outer face the line through on
+	far := hi.X - lo.X + hi.Y - lo.Y + 2*(ex+ey)
+	off := (mid.X-on.X)*way.X + (mid.Y-on.Y)*way.Y
+	at := geom.NewVec(mid.X-way.X*(off+far), mid.Y-way.Y*(off+far))
+	along := geom.NewVec(-way.Y*far, way.X*far)
+	return collide.FieldWall{
+		A:    geom.NewVec(at.X-along.X, at.Y-along.Y),
+		B:    geom.NewVec(at.X+along.X, at.Y+along.Y),
+		Half: far,
+		Cell: sides[0].Cell,
+	}, true
 }

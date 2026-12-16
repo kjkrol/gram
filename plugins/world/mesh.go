@@ -19,9 +19,22 @@ type Meshed struct {
 	Vertices  *render.Vertices
 	Indices   *render.Indices
 	Triangles int
-	Image     *render.Image
-	Poses     *render.Image
-	clips     []model.Posed
+	// Tall is how tall the model stands, as its file tells it.
+	Tall  float32
+	Image *render.Image
+	Poses *render.Image
+	clips []model.Posed
+}
+
+// Clip is the clip of that name of the model's file as its poses hold it (model.Posed), for
+// whatever draws the model itself to pose it by.
+func (m *Meshed) Clip(name string) (model.Posed, bool) {
+	for _, c := range m.clips {
+		if c.Name == name {
+			return c, true
+		}
+	}
+	return model.Posed{}, false
 }
 
 // BodyForm is how a body stands in relief at a level: as a card of itself, whole, or, whole at
@@ -154,6 +167,17 @@ func (s Slot) clip(name string) (*Bodied, model.Posed) {
 	panic(fmt.Sprintf("world: sprite %d plays the clip %q, its mesh has %q", s.id, name, names))
 }
 
+// Stretched has the kind's mesh stand as tall as its entity, as a model.Body's Stretched has a
+// body: a pier under a deck.
+func (s Slot) Stretched() Slot {
+	b := s.a.bodied[s.id]
+	if b == nil || b.Mesh == nil {
+		panic(fmt.Sprintf("world: sprite %d is stretched, and is no mesh (Atlas.AddMesh)", s.id))
+	}
+	b.Stretched = true
+	return s
+}
+
 // Clip has the kind's mesh go round and round in the clip of that name of its file, by the
 // game's clock: WhileMoving after it, only while its entity moves. Beyond where it stands
 // whole its cards show it in ClipPaces poses of the clip, and its shadow is cast in them.
@@ -231,9 +255,36 @@ func (a *Atlas) coarse(m model.Mesh, whole *Meshed) *Meshed {
 		Vertices:  render.NewVertices(mesh.Vertices),
 		Indices:   render.NewIndices(mesh.Indices),
 		Triangles: len(mesh.Indices) / 3,
+		Tall:      whole.Tall,
 		Image:     whole.Image,
 		Poses:     whole.Poses,
 	}
+}
+
+// Mesh readies m for a plugin that draws it itself: whole, and in the coarser mesh AddMesh
+// stands a model in at L3, nil of one it folds none for.
+func (a *Atlas) Mesh(m model.Mesh) (whole, coarse *Meshed, err error) {
+	mesh, err := m.Buffers()
+	if err != nil {
+		return nil, nil, err
+	}
+	img := render.NewImage(mesh.Width, mesh.Height)
+	img.WritePixels(mesh.Pixels)
+	var poses *render.Image
+	if mesh.Rows > 0 {
+		poses = render.NewImage(model.PoseNumbers*mesh.Joints, mesh.Rows)
+		poses.WritePixels(mesh.Poses)
+	}
+	whole = &Meshed{
+		Vertices:  render.NewVertices(mesh.Vertices),
+		Indices:   render.NewIndices(mesh.Indices),
+		Triangles: len(mesh.Indices) / 3,
+		Image:     img,
+		Poses:     poses,
+		clips:     mesh.Clips,
+	}
+	_, whole.Tall = m.Size()
+	return whole, a.coarse(m, whole), nil
 }
 
 // AddMesh takes m on as of's own, as AddBody takes a model.Body: a view in relief stands it
@@ -245,16 +296,9 @@ func (a *Atlas) AddMesh(of render.Sprited, size int, m model.Mesh) Slot {
 	if m.Triangles() == 0 || wide <= 0 || tall <= 0 {
 		panic(fmt.Sprintf("world: the model of sprite %d has no triangle over its foot", id))
 	}
-	mesh, err := m.Buffers()
+	whole, coarse, err := a.Mesh(m)
 	if err != nil {
 		panic(fmt.Sprintf("world: the model of sprite %d: %v", id, err))
-	}
-	img := render.NewImage(mesh.Width, mesh.Height)
-	img.WritePixels(mesh.Pixels)
-	var poses *render.Image
-	if mesh.Rows > 0 {
-		poses = render.NewImage(model.PoseNumbers*mesh.Joints, mesh.Rows)
-		poses.WritePixels(mesh.Poses)
 	}
 	// what tells how the model lies under an eye looking down, as a body's parts tell of it
 	stand := m.Boxes()
@@ -267,17 +311,10 @@ func (a *Atlas) AddMesh(of render.Sprited, size int, m model.Mesh) Slot {
 		TopAt:     stand.TopAt(),
 		Shines:    m.Shines(),
 		Foot:      m.Footprint(),
-		Mesh: &Meshed{
-			Vertices:  render.NewVertices(mesh.Vertices),
-			Indices:   render.NewIndices(mesh.Indices),
-			Triangles: len(mesh.Indices) / 3,
-			Image:     img,
-			Poses:     poses,
-			clips:     mesh.Clips,
-		},
-		steep: steep(stand, bodyElevation),
+		Mesh:      whole,
+		Coarse:    coarse,
+		steep:     steep(stand, bodyElevation),
 	}
-	b.Coarse = a.coarse(m, b.Mesh)
 	a.bodied[id] = b
 	a.cutout[id] = true
 	a.photographs(of, size, b)

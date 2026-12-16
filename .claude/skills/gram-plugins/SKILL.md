@@ -383,6 +383,13 @@ Madeira at 100 m a cell, gram's own examples till v0.22.0.
 - The blocks go a set a sector (`Lights.Casts`, `d/shade`, 2026-11-07), each with a running hash
   and a version, so the baker bakes anew only the tiles a changed set's shadows reach; a thing
   with a `Lie` is one lying block (a bridge's handle), so the baker joins nothing (`t/whole`).
+- **A block of a shape** (`Shadow.Shape`, `Shapes`, 2026-12-16): the same block, its box
+  the shape's reach about its middle, so the tiles made dirty and the blocks picked a tile
+  are worked out as ever; the baker draws its triangles thrown along the light
+  (`bake_shapes.wgsl`), a draw a shape, in the min blend the blocks' quads are. How high its
+  shadow stands over a point is the shape's top less the height of the corner thrown there
+  (exact for a prism). Its edge is as hard as the shade's pixel and a part thinner than a
+  pixel (a sail) falls between them: no penumbra, which a block has.
 - Every shadow keeps to `render.ShadowReach` (CLAUDE.md, 2026-11-10): the live ones in
   `Distant.ShadowOf` and `Lamp.ShadowOf`, the baked blocks in `bake_blocks.wgsl` (the quad walks
   the shadow's line to the ground as the relief's march does, never past six heights), the
@@ -950,8 +957,14 @@ Madeira at 100 m a cell, gram's own examples till v0.22.0.
 - **Outlines** (`Outline`, `WithOutlines`, 2026-12-15): collision's own `Walled` beside the
   game's, a wall a side of each ring, gathered anew only as a chunk of outlines changes or the
   world's Restills move (what carries one stands for good), bucketed by the widest ring, a
-  ring told once a query. A wall has two sides: a body wholly within a ring is not thrown
-  out, one over a side goes to the nearer side of it. Routes know nothing of an outline, and
+  ring told once a query. Those walls are for a body with a path behind it (a `Sweep`) alone.
+  A body where it stands gets one wall a ring (`rested`, `outlined.out`): the shortest way
+  out of the ring, square to a side of it or of the box round it, as a slab from that line
+  into the ring thick enough to hold the body's middle on its outer half. The sides handed
+  one by one threw a walker into the ring: aabbworld pushes a box across a wall to whichever
+  side of its line the box's middle lies on, and beside a corner the next side's line runs
+  outside the ring (2026-12-16: the buildings demo's hero walked into the well). Routes know
+  nothing of an outline, and
   a `Solid` cell under it stops a body at the cell's edge before the ring is met: the models
   demo's `stood` cell admits a domain of the hero's own alone, so WSAD walks up to the
   outline and no villager is sent there.
@@ -1548,7 +1561,7 @@ Madeira at 100 m a cell, gram's own examples till v0.22.0.
   at the publish), or in bad weather they stand in the fog's colour on a clear ground.
   The buildings are lines kept by sector in `Res.Stood` (`Write.Spawn` off a level's file,
   `Write.Stand` from a game's code), saved with the game; `Restore` lays them anew.
-- A building is drawn by the plugin's own Direct (`renderer.go`, `shaders/model.wgsl`: an
+- A building is drawn by the plugin's own Direct (`renderer.go`, `shaders/solid.wgsl`: an
   instance a part, the vertices from `vertex_index`, five vec4, kept on the GPU a sector,
   `render.Instances`), at every level, from the lines, never from the entities, and is in no
   sheet (the user's word, 2026-11-12; CLAUDE.md). Its foot is the lowest ground under its
@@ -1632,7 +1645,7 @@ Madeira at 100 m a cell, gram's own examples till v0.22.0.
   both its parts and its room, so the cut sections of an open house match its walls.
 - **A house's walls are thick** (the user's word, 2026-11-20): `Spec.wall()` (a twelfth of a
   storey unless the kind says, thinner than half a walker, so a riding eye never stands in it) in
-  the room's instance; `model.wgsl` draws the outer faces, `interior.wgsl` the inner a thickness
+  the room's instance; `solid.wgsl` draws the outer faces, `interior.wgsl` the inner a thickness
   in and the reveals of the door and of the windows through it (four faces a bay, the most bays
   a wall of a room has, `innerVertices`). **Which windows a wall has is said in three places that
   must agree**: `paneOf` (the faces and the sun through them), the reveals and `openings` (the
@@ -1645,6 +1658,17 @@ Madeira at 100 m a cell, gram's own examples till v0.22.0.
   the wall). **A wall is handed by the cell it lies in** (`Field.Walls` walks the cells under the
   box): standing outside its cell, a wall met a body from outside only once the body was in it,
   then threw it back by its depth, again and again (2026-11-20: 0.5 m off every house's wall).
+- **A kind of a model** (`Spec.Mesh`, `models.go`, `shaders/model.wgsl`, 2026-12-16): the
+  plugin draws it from the lines, as its solids: an instance a building a kind, kept on the
+  GPU a sector, the mesh whole in `wholeForm`, its coarser one in `plainForm`, and far off its
+  boxes (`modelled`: `Mesh.Boxes` as blind parts in `Mesh.Mean`) through the solids' own
+  shader, so the far path knows nothing of models. The meshes are readied in the Looks
+  (`world.Atlas.Mesh`, the plugin's own figure). What only an entity carries, the outline
+  that stops a body (`collision.Outline`) and the shape its shadow is baked by
+  (`light.Shadow.Shape`), is there only where its settlement's sector is unfolded, as every
+  building's entity; a world's `MaxCount` reached, the spawn is refused without a word (the
+  demo's fountain stood drawn, stopped no one and cast nothing at 64). A model's foot is the
+  lowest ground under its box's corners.
 - **The buildings hold the cameras** (`Read`, `cage.go`): the parts as `lay` lays them, a room
   hollow within its walls' thickness, its door open through it, its windows glass; indexed by
   the board's cells and
@@ -1653,7 +1677,7 @@ Madeira at 100 m a cell, gram's own examples till v0.22.0.
   cameras `Res.Settings` say (`Shut`, `ShutBehind`; never inside a unit; 2026-11-19, the user's
   word: Madeira's tactical shut at the start, TPP open): cut away there (`opens` over the frame's
   settings), free to the cursor and the eye; a unit behind a building stays the world's switch. An
-  eye in a room: `interior.wgsl` draws its four walls and its ceiling, `model.wgsl` leaves the
+  eye in a room: `interior.wgsl` draws its four walls and its ceiling, `solid.wgsl` leaves the
   body out (`eyeIn`).
 
 ## mosaic

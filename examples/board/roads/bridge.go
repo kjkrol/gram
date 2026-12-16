@@ -1,7 +1,6 @@
 package main
 
 import (
-	"github.com/kjkrol/gram/model"
 	"github.com/kjkrol/gram/plugins/board/cell"
 	"github.com/kjkrol/gram/plugins/bridges"
 	"github.com/kjkrol/gram/plugins/bridges/site"
@@ -41,22 +40,9 @@ func (bridge) Define(p *bridges.Plugin) {
 func (bridge) Look(a *world.Atlas, p *bridges.Plugin) {
 	t := p.Types().Named(BridgeKind)
 	a.Add(t.Deck(), CellSize, deck).Lying().Edges(railing)
-	a.AddBody(t.Pier(), CellSize, pier)
-}
-
-// pier is of stone on a footing under a cap across the deck, its heights shares of how high it
-// stands from its foot to the deck
-var pier = model.Body{
-	Wide:      4,
-	Tall:      6,
-	Stretched: true,
-	Parts: []model.Part{
-		{Shape: model.Box, To: [3]float32{0, 0, 0.8}, Wide: 3, Tip: 3},
-		{Shape: model.Box, To: [3]float32{0, 0, 6}, Wide: pierWidth, Tip: pierWidth},
-		{Shape: model.Box, From: [3]float32{0, 0, 5.4}, To: [3]float32{0, 0, 6}, Wide: 2.6,
-			Tip: 4},
-	},
-	Paints: []model.Paint{{Colour: pierColor, Dots: pierStoneColor}},
+	// of dressed stone on a footing under a cap across the deck, as tall as it stands from its
+	// foot to the deck
+	a.AddMesh(t.Pier(), CellSize, mesh("pier")).Stretched()
 }
 
 // authored running east

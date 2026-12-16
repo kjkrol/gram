@@ -4,6 +4,7 @@ import (
 	"embed"
 	"image/color"
 	"maps"
+	"time"
 
 	"github.com/kjkrol/aabbworld/geom"
 	"github.com/kjkrol/gram/camera"
@@ -34,6 +35,7 @@ var solidUniforms = []render.Uniform{
 	{Name: "SolidLamp", Size: 3},
 	{Name: "SolidOpen", Size: 4},
 	{Name: "SolidBays", Size: 1},
+	{Name: "SolidPose", Size: 1},
 }
 
 var (
@@ -108,6 +110,9 @@ type solids struct {
 	// whether the ground is hazed, as the ticks left it and as the frame drawn has it
 	hazes bool
 	hazed bool
+	// the game's time the models are posed at, as the last step left it and as the frame has it
+	ticked time.Duration
+	now    time.Duration
 	// the rooms of the frame drawn, frames[frame], and of the one published, the other
 	frames [2]rooms
 	frame  int
@@ -137,12 +142,17 @@ type stock struct {
 	roomsIn map[int]render.InstanceRange
 	// the most bays a wall of a room has
 	bays int
+	// the buildings standing as models, a kind's after another's
+	models []modelStock
 }
 
 func (s *stock) release() {
 	s.kept.Release()
 	if s.inside != nil {
 		s.inside.Release()
+	}
+	for i := range s.models {
+		s.models[i].kept.Release()
 	}
 }
 
@@ -254,10 +264,26 @@ func (r *solids) lay() {
 	var rooms []laidRoom
 	roomsIn := map[int]render.InstanceRange{}
 	bays := 1
+	models := map[string]map[int][]float32{}
 	for k, all := range r.p.Res.Stood {
 		firstRoom := len(rooms)
 		for n, b := range all {
 			spec := r.p.types.specs[b.Kind]
+			if spec.meshed() {
+				at := spec.of(b.Row)
+				coarse[k] = lay(coarse[k], spec, at, heights.At, 0, false, nil, 0, false)
+				if r.p.models[b.Kind] == nil {
+					continue
+				}
+				if models[b.Kind] == nil {
+					models[b.Kind] = map[int][]float32{}
+				}
+				foot := solidsOf(spec, at, heights.At, nil)[0].foot
+				models[b.Kind][k] = append(models[b.Kind][k],
+					at.mid.X, at.mid.Y, foot, at.walls,
+					at.dir.X, at.dir.Y, 0, 0)
+				continue
+			}
 			seed := float32((k*7919+n*104729)%1000) / 1000
 			var h *house
 			if b.Row.Door != [2]float32{} {
@@ -297,11 +323,16 @@ func (r *solids) lay() {
 			}
 		}
 		roomsIn[k] = render.InstanceRange{First: firstRoom, Count: len(rooms) - firstRoom}
-		parts := fine[k]
-		span := [2]float32{parts[2], parts[3] + parts[8]}
-		for i := 0; i < len(parts); i += solidFloats {
-			span[0] = min(span[0], parts[i+2])
-			span[1] = max(span[1], parts[i+3]+parts[i+8])
+		var span [2]float32
+		first := true
+		for _, parts := range [2][]float32{fine[k], coarse[k]} {
+			for i := 0; i < len(parts); i += solidFloats {
+				low, top := parts[i+2], parts[i+3]+parts[i+8]
+				if first {
+					span, first = [2]float32{low, top}, false
+				}
+				span[0], span[1] = min(span[0], low), max(span[1], top)
+			}
 		}
 		spans[k] = span
 	}
@@ -311,6 +342,14 @@ func (r *solids) lay() {
 	kept, at := render.PackInstances(solidFloats, fine, coarse)
 	r.next = &stock{kept: kept, fine: at[0], coarse: at[1], spans: spans, rooms: rooms,
 		roomsIn: roomsIn, bays: bays}
+	for _, name := range r.p.types.names {
+		if models[name] == nil {
+			continue
+		}
+		stood, in := render.PackInstances(modelFloats, models[name])
+		r.next.models = append(r.next.models,
+			modelStock{of: r.p.models[name], kept: stood, at: in[0]})
+	}
 	if len(rooms) > 0 {
 		inside, in := render.PackInstances(innerFloats, insides)
 		r.next.inside, r.next.inner = inside, in[0]
@@ -325,6 +364,7 @@ func (r *solids) lay() {
 // Swap has the buildings laid last drawn.
 func (r *solids) Swap() {
 	r.hazed = r.hazes
+	r.now = r.ticked
 	r.frame ^= 1
 	if r.next != nil {
 		if r.shown != nil {
@@ -452,6 +492,10 @@ func solidsOf(spec Spec, b standing, at func(geom.Vec) float32, h *house) []soli
 	}
 	if h != nil {
 		foot, ground = min(foot, h.floor), h.floor
+	}
+	if spec.meshed() {
+		// a model's boxes stand from its foot, as it does
+		ground = foot
 	}
 	out := make([]solid, 0, len(spec.Parts))
 	for k, part := range spec.Parts {
@@ -615,7 +659,9 @@ func shownOf(dst []render.InstanceRange, sectors []seen, cam camera.Camera,
 			continue
 		}
 		if !insides {
-			dst = render.JoinSpan(dst, s.parts)
+			if s.parts.Count > 0 {
+				dst = render.JoinSpan(dst, s.parts)
+			}
 		} else if s.inner.Count > 0 {
 			dst = render.JoinSpan(dst, s.inner)
 		}

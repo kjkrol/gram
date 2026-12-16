@@ -38,10 +38,35 @@
   (`OutlineOf` a footprint) stops colliders by that ring, turned as it is headed, where the
   game asks (`Plugin.WithOutlines`), whatever its box; no Collider needed. Routes know nothing
   of it.
+- **Buildings of models** (`buildings`): a kind of `Spec.Mesh` stands as that model in place
+  of parts, by its line's middle and turn: whole at the close scale and L2, in its coarser mesh
+  at L3, its boxes in its mean colour far off, the plugin drawing it at every level as it
+  draws its solids. `Spec.Clip` has a clip of its file go round (a mill's sails);
+  `Plugin.WithCollision` stops bodies by its outline seen from above (`Spec.Clear`: what lies
+  higher is left out, `model.Mesh.FootprintUnder`), and it lies in the world's outlines by it.
+  It has no room. `world.Atlas.Mesh` readies a model for a plugin that draws it itself
+  (`Meshed.Clip`, `Meshed.Tall`).
+- **A baked shadow in its caster's shape** (`render`, `light`): a `render.Block` of a
+  `render.Shape` casts its baked shadow by the shape's triangles thrown along the light onto
+  the ground, in place of its box, to `render.ShadowReach` heights as any shadow. A kind names
+  one in its `light.Shadow.Shape`, of the light's `Shapes` (`Plugin.Shapes`, `Define` by name;
+  `model.Mesh.Corners` are a model's); `buildings.Plugin.WithLight` has a building of a model
+  cast its own.
+- **A model as tall as its entity** (`world`, `topography`): `Slot.Stretched` after
+  `Atlas.AddMesh` stands a kind's model as tall as its entity, whole and as a card, as a
+  `model.Body`'s `Stretched` does a body: a pier under a deck.
+- **`examples/board/buildings`** stands a mill, its sails going round, a well and a fountain as
+  buildings of models made in Blender; **`examples/board/roads`**' bridge stands on piers of
+  a model of dressed stone, its picture its own.
 - **`examples/look/models`** moves: the hero and the villagers walk on a skeleton, look about
   standing and the hero waves (G); a mill's sails go round; a gate swings open and shut (E).
   A fountain of 6 704 triangles stands in 778 at L3. What stands heavy stops the hero by its
   outline.
+
+**Fixed**
+- A body walking into a side of an outline (`collision.Outline`) beside a corner of it was
+  pushed into the ring, and one meeting a corner by its flat side was thrown aside: a body
+  standing is pushed out of the ring whole, the shortest way.
 
 **Changed**
 - Breaking: a vertex of `model.Buffers` is nine words (`VertexWords`), the joints it hangs on

@@ -39,6 +39,10 @@ board:
     - {kind: cottage, mid: [400, 144], size: [32, 32], turn: 0, floors: 1, door: [400, 160]}
     - {kind: shed, mid: [400, 170], size: [24, 16], turn: 0, floors: 1}
     - {kind: chapel, mid: [736, 256], size: [48, 24], turn: 20, floors: 1}
+    # models: a mill on the hill, a well by the side street, a fountain on the green
+    - {kind: mill, mid: [864, 112], turn: 110}
+    - {kind: well, mid: [688, 368], turn: 0}
+    - {kind: fountain, mid: [720, 464], turn: 0}
     - {kind: cottage, mid: [176, 400], size: [32, 32], turn: 180, floors: 1, door: [176, 384]}
     - {kind: townhouse, mid: [304, 400], size: [32, 32], turn: 0, floors: 2, door: [304, 384]}
     - {kind: townhouse, mid: [336, 400], size: [32, 32], turn: 0, floors: 3, door: [336, 384]}

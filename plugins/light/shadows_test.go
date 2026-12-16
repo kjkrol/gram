@@ -328,3 +328,38 @@ func (r *raiser) raise(by float32) {
 		}
 	}
 }
+
+func TestPlugin_PublishesAThingOfAShapeAsABlockCastingByItTurnedAsItIsHeaded(t *testing.T) {
+	// a sheet 6 off its middle along x and 2 across, 30 high
+	corners := []float32{6, 0, 0, 0, 2, 0, 0, 0, 30}
+	w, p, tick := litWorld(t, light.Config{}, func(w *world.Plugin, p *light.Plugin) {
+		p.Shapes().Define("mill", corners)
+		kind.Define[laid](w.Kinds(), "mill", kind.Spec{
+			comp.Load(func(r laid) world.Position {
+				return world.Position{AABB: plane.NewAABB(geom.NewVec(r.x-2, 498), 4, 4)}
+			}),
+			comp.Const(world.Velocity{Dir: geom.NewVec(0, 1)}),
+			comp.Const(world.Z{Altitude: 5, Height: 9}),
+			comp.Const(light.Shadow{Cast: light.Baked, Shape: p.Shapes().Named("mill")}),
+			comp.Const(world.Fixed{}),
+		})
+		w.Write().Seed(kind.Named[laid](w.Kinds(), "mill").Entry(laid{500}))
+	})
+	p.WithDistant(light.Distant{Dir: [3]float32{-1, 0, 1}, Strength: 1})
+	tick()
+	bs := blocksOf(lightsOf(w, p))
+	if len(bs) != 1 || bs[0].Shape == nil || &bs[0].Shape.Corners[0] != &corners[0] {
+		t.Fatalf("a mill of a shape publishes the blocks %v, want one casting by its shape", bs)
+	}
+	got := bs[0]
+	got.Shape = nil
+	// as wide as the shape reaches off its middle and as tall as it is, whatever its box
+	want := render.Block{X: 500, Y: 500, UX: 0, UY: 1, Along: 6, Wide: 6, Bottom: 5, Top: 35}
+	if !near(got.UX, 0) || !near(got.UY, 1) {
+		t.Errorf("the mill headed south stands (%v, %v), want (0, 1)", got.UX, got.UY)
+	}
+	got.UX, got.UY = 0, 1
+	if got != want {
+		t.Errorf("the mill's block is %v, want %v", got, want)
+	}
+}

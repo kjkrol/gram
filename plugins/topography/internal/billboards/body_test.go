@@ -99,6 +99,9 @@ type lawn struct {
 	air    air.Weather
 }
 
+// stretching has the lawn's first model stand stretched (world.Slot.Stretched)
+var stretching bool
+
 func newLawn[B model.Body | model.Mesh](t *testing.T, sun light.Distant, weather air.Weather,
 	eye bool, bodies ...B) *lawn {
 	t.Helper()
@@ -125,6 +128,9 @@ func newLawn[B model.Body | model.Mesh](t *testing.T, sun light.Distant, weather
 			g.atlas.AddBody(kinds[i], 64, b)
 		case model.Mesh:
 			slot := g.atlas.AddMesh(kinds[i], 64, b)
+			if stretching && i == 0 {
+				slot.Stretched()
+			}
 			if clips := b.Clips(); len(clips) > 0 {
 				slot.Clip(clips[0].Name)
 			}

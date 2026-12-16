@@ -10,6 +10,9 @@ const (
 	HallKind      = "hall"
 	ChapelKind    = "chapel"
 	ShedKind      = "shed"
+	MillKind      = "mill"
+	WellKind      = "well"
+	FountainKind  = "fountain"
 	VillageKind   = "village"
 	HeroKind      = "hero"
 	LanternKind   = "lantern"
@@ -29,6 +32,9 @@ const (
 	AtOpenDoorEf = "at an opening" // the hero by an open door
 
 	UseCmd = "use"
+
+	// the clip of the mill's file its sails go round in
+	TurnClip = "Turn"
 
 	HeroName   = "hero"
 	PlayerSide = "player"
