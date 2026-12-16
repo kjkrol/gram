@@ -85,9 +85,9 @@ func main() {
 	props := game.Props{
 		Title: "gram look models",
 		Description: "A meadow whose things are models made in Blender and read from glTF " +
-			"files: a hero and villagers, lanterns, a well, a cart, crates, barrels, a " +
-			"bench, a signpost, rocks, bushes cut out of a picture of leaves, and a wood of " +
-			"oaks and pines swaying in the wind. Each stands whole in relief near the " +
+			"files: a hero and villagers, lanterns, a well, a fountain, a cart, crates, " +
+			"barrels, a bench, a signpost, rocks, bushes cut out of a picture of leaves, and " +
+			"a wood of oaks and pines swaying in the wind. Each stands whole in relief near the " +
 			"camera, lit by the sun of a day three minutes long, shaded by the ground and " +
 			"the clouds, and is a photograph of itself beyond: its cards once the bodies " +
 			"are drawn in on the settings screen (F10). The hero walks on WSAD turned the " +
@@ -208,6 +208,7 @@ func (a *arena) defineFigures() {
 	a.board.Figures(hero{}, villager{}, lantern{}, gate{},
 		prop{kind: MillKind, turns: TurnClip},
 		prop{kind: WellKind},
+		prop{kind: FountainKind},
 		prop{kind: CartKind},
 		prop{kind: CrateKind},
 		prop{kind: BarrelKind},

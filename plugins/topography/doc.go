@@ -109,8 +109,9 @@
 // stands hangs as discs in the air from the side: the world draws what stands there as points for
 // it. The world's entities stand on the relief as billboards, upright or lying; a kind with a body
 // (model.Body, or a model.Mesh, its triangles drawn) stands whole, each part met in the pixel,
-// as far as the world's bodies reach and as a card of it beyond, both in the frame's light,
-// leant with the wind's gusts and, a mesh that moves, in the pose the world says. What a look has
+// as far as the world's bodies reach, a mesh at L3 in its coarser one, and as a card of it beyond,
+// both in the frame's light, leant with the wind's gusts and, a mesh that moves, in the pose the
+// world says. What a look has
 // uncovered (world.Slot.Uncovered) shows through what gives way before it (world.Slot.GivesWay), a
 // billboard, a card, a body or what lies, left out in part round it, unless the ground hides it.
 // [Read.Reporter] is the panel's line on how many sectors a frame drew at each level, and over a

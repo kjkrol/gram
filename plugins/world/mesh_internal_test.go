@@ -309,10 +309,12 @@ func TestPlaying_AnEntityIsPosedByItsClipsAsItMovesAndWhatItIsUnder(t *testing.T
 		want   Pose
 	}{
 		{"standing, a walker stands as made", walker, 250 * ms, false, nil, Pose{}},
-		{"walking, a quarter round its clip", walker, 3250 * ms, true, nil, Pose{Row: 8.5, Pace: 2}},
+		{"walking, a quarter round its clip", walker, 3250 * ms, true, nil,
+			Pose{Row: 8.5, Pace: 2}},
 		{"walking, nearly round, the card of the first pace again", walker, 900 * ms, true, nil,
 			Pose{Row: 28, Pace: 1}},
-		{"what turns by itself goes round standing", mill, 500 * ms, false, nil, Pose{Row: 16, Pace: 3}},
+		{"what turns by itself goes round standing", mill, 500 * ms, false, nil,
+			Pose{Row: 16, Pace: 3}},
 		{"under an effect, round its clip, its card as made", walker, 500 * ms, true,
 			left{still: effect.Forever}, Pose{Row: 55, Pace: 0}},
 		{"along an effect a quarter run", walker, 0, false,
@@ -356,5 +358,41 @@ func TestSlot_AClipItsKindCannotPlayPanics(t *testing.T) {
 			}()
 			declare()
 		}()
+	}
+}
+
+func TestAtlas_AModelOfManyFacesHasACoarserMeshWhereTheLadderHasAnL3(t *testing.T) {
+	added := func(cfg Config, name string) *Bodied {
+		a := NewPlugin(cfg).NewAtlas()
+		own := a.p.Kinds().NewSprite()
+		a.AddMesh(own, 32, modelOf(t, name).Scaled(8))
+		return a.bodied[own]
+	}
+	flat := Config{
+		Space:    SpaceCfg{Width: 1024, Height: 1000},
+		Entities: EntitiesCfg{MaxCount: 100, MinSize: 1, MaxSize: 100},
+	}
+	laddered := flat
+	// L3 from a pixel a unit to two and a half: a globe 16 about is 40 pixels there
+	laddered.Sectors = SectorsCfg{Buckets: 2}
+	laddered.LOD = lod.Ladder{Scales: [lod.Levels - 1]float32{0, 0, 2.5, 1, 0.1, 0}, Fold: 1}
+	globe := added(laddered, "globe.glb")
+	if globe.Coarse == nil {
+		t.Fatalf("a globe of %d triangles has no coarser mesh", globe.Mesh.Triangles)
+	}
+	if was, is := globe.Mesh.Triangles, globe.Coarse.Triangles; is*2 > was || is < 20 {
+		t.Errorf("its %d triangles are %d in its coarser mesh; want under a half, a globe "+
+			"still", was, is)
+	}
+	if globe.Coarse.Image != globe.Mesh.Image || globe.Coarse.Poses != globe.Mesh.Poses {
+		t.Error("its coarser mesh is painted from another image or posed by another table")
+	}
+	if b := added(laddered, "box.glb"); b.Coarse != nil {
+		t.Errorf("a box of %d triangles has a coarser mesh of %d", b.Mesh.Triangles,
+			b.Coarse.Triangles)
+	}
+	if b := added(flat, "globe.glb"); b.Coarse != nil {
+		t.Errorf("in a world of no ladder the globe has a coarser mesh of %d triangles",
+			b.Coarse.Triangles)
 	}
 }

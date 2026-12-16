@@ -400,14 +400,16 @@ func TestBody_APaintThatShinesIsTakenAloneFromAboveWhereNothingHidesIt(t *testin
 type bodyCounting struct {
 	*counting
 	whole, cards []*Bodied
+	forms        []BodyForm
 	turns        []float32
 }
 
 func (c *bodyCounting) Body(_ *render.Frame, _ camera.Camera, _ plane.AABB, _ Z,
-	_ render.AtlasSource, b *Bodied, turn float32, _ Pose, whole bool, _ render.Appearance,
+	_ render.AtlasSource, b *Bodied, turn float32, _ Pose, form BodyForm, _ render.Appearance,
 	_ render.Illumination) {
 	c.turns = append(c.turns, turn)
-	if whole {
+	c.forms = append(c.forms, form)
+	if form != BodyCard {
 		c.whole = append(c.whole, b)
 		return
 	}
@@ -443,6 +445,28 @@ func TestRenderer_Compose_AKindWithABodyStandsAsItInReliefWholeAsFarAsTheBodiesR
 		if len(look.sprites) != 0 {
 			t.Errorf("with the bodies reaching L%d its sprite was drawn too: %v", reach,
 				look.sprites)
+		}
+		if whole && look.forms[0] != BodyWhole {
+			t.Errorf("with the bodies reaching L%d it stood at L2 in the form %d, want whole in "+
+				"its own mesh", reach, look.forms[0])
+		}
+	}
+	for _, c := range []struct {
+		level, reach lod.Level
+		want         BodyForm
+	}{
+		{lod.L0, lod.L3, BodyWhole},
+		{lod.L2, lod.L3, BodyWhole},
+		{lod.L3, lod.L3, BodyCoarse},
+		{lod.L4, lod.L3, BodyCard},
+		{lod.L2, lod.L2, BodyWhole},
+		{lod.L3, lod.L2, BodyCard},
+		{lod.L1, lod.L1, BodyWhole},
+		{lod.L2, lod.L1, BodyCard},
+	} {
+		if got := formAt(c.level, c.reach); got != c.want {
+			t.Errorf("at L%d, the bodies reaching L%d, a body stands in the form %d, want %d",
+				c.level, c.reach, got, c.want)
 		}
 	}
 	// headed south, a quarter of a turn from x towards y: an Angle runs against the clock
