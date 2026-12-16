@@ -39,7 +39,9 @@
 // Under either a unit routes over the ground alone, not knowing where the others stand, and learns
 // of them only by touching them: a step into a held cell refused, or its box striking theirs
 // ([Plugin.WithCollision]). Under BodySpacing it never moves into one it touches: facing into them
-// it turns on the spot, and with its way straight through them it stands.
+// it turns on the spot, and with its way straight through them it stands. What stands for good
+// by an outline (collision.Outline) is no unit: a unit sent through it walks round its ring by
+// the corners, and one sent onto it ends where it meets it.
 //
 // # Crowd
 //

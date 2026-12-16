@@ -52,18 +52,19 @@ func samePoolRoutes(t *testing.T, open func(y uint32) bool, side uint32) {
 		}
 		var at goke.Comp[unit.At]
 		var orders goke.Comp[MoveOrder]
+		var ordersMade goke.Comp[MoveOrder]
 		var base goke.Comp[world.Base]
 		var q *goke.Query
 		ecs := goke.New()
 		ecs.Setup(goke.SystemFn{OnInit: func(si *goke.SysInit) {
-			f := si.NewFactory(&at, &orders, &base)
+			f := si.NewFactory(&at, &ordersMade, &base)
 			f.Create(200)
 			k := 0
 			for f.Next() {
 				for i := range f.Cursor.IDs {
 					c := g.At(uint32(k%10)+off, uint32(k%30)+off)
 					at.Slice(&f.Cursor)[i] = unit.At{Cell: c}
-					orders.Slice(&f.Cursor)[i] = MoveOrder{Target: g.At(31-off,
+					ordersMade.Slice(&f.Cursor)[i] = MoveOrder{Target: g.At(31-off,
 						uint32(k%5*6)+off), Ask: order.AskRoute}
 					if side > 0 {
 						base.Slice(&f.Cursor)[i].Pos = world.Position{AABB: cellBox(g, c, side)}

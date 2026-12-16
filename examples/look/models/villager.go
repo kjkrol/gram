@@ -21,6 +21,10 @@ import (
 // how fast a villager walks, metres a second
 const villagerSpeed = 1.6
 
+// two steps of the walk the people's models are made with, metres: what the clip covers going
+// round once
+const walkStride = 1.6
+
 type villagerRow struct {
 	Start cell.ID    `yaml:"start"`
 	Round [4]cell.ID `yaml:"round"`
@@ -63,7 +67,7 @@ func (villager) Define(b *board.Plugin) {
 
 func (villager) Look(a *world.Atlas, w *world.Plugin) {
 	a.AddMesh(kind.Named[villagerRow](w.Kinds(), VillagerKind), modelPx, mesh(VillagerKind)).
-		Clip(WalkClip).WhileMoving().
+		Clip(WalkClip).WhileMoving().Striding(scale.Units(walkStride)).
 		ClipUnder(w.Write().Effects().Named(StillEf), LookClip).
 		Uncovered()
 }

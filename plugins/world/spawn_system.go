@@ -16,6 +16,7 @@ import (
 	"github.com/kjkrol/goke/v3"
 	"github.com/kjkrol/gram/entity/kind"
 	ikinds "github.com/kjkrol/gram/plugins/world/internal/kinds"
+	"github.com/kjkrol/gram/plugins/world/outline"
 	"github.com/kjkrol/gram/render"
 	"github.com/kjkrol/uid"
 )
@@ -41,6 +42,8 @@ type spawnSystem struct {
 	pieceOfID goke.CompID
 	stretches *goke.Query
 	stretch   goke.Comp[stretch]
+	// the ground a part would stand on, asked of the world's outlines
+	ground outline.Outline
 }
 
 type spawner struct {
@@ -54,6 +57,8 @@ type spawner struct {
 	lies bool
 	// whether the kind carries Whole
 	handle bool
+	// whether the kind stands for good
+	fixed bool
 	// a seed's pieces' PieceOf, written as they spawn; nil, given through a command buffer
 	pieceOf *goke.Comp[PieceOf]
 }
@@ -69,13 +74,15 @@ type spawnGroup struct {
 // whole; a Whole's handle, or a piece of it under the handle whole once that has spawned, both by
 // their whole's slot among the step's; the entity spawned, once it is
 type placing struct {
-	whole  uid.UID64
-	at     geom.Vec
-	part   bool
-	handle bool
-	piece  bool
-	slot   int
-	id     uid.UID64
+	whole uid.UID64
+	at    geom.Vec
+	part  bool
+	// a part whose giver laid the outline it lies over
+	outlined bool
+	handle   bool
+	piece    bool
+	slot     int
+	id       uid.UID64
 }
 
 func (p placing) laid(pos Position) Position {
@@ -99,7 +106,12 @@ func (s *spawnSystem) Init(si *goke.SysInit) {
 // newSpawner is the spawner of k's entities through a factory of its own, one of a seed's pieces
 // writing their PieceOf as they spawn
 func newSpawner(si *goke.SysInit, k ikinds.Kind, pieces bool) *spawner {
-	sp := &spawner{kind: k, spawner: spawnerOf(k), handle: carries[Whole](k)}
+	sp := &spawner{
+		kind:    k,
+		spawner: spawnerOf(k),
+		handle:  carries[Whole](k),
+		fixed:   carries[Fixed](k),
+	}
 	for _, c := range k.Comps {
 		if lie, ok := c.(comp.Template[Lie]); ok {
 			sp.lie, sp.lies = lie, true
@@ -158,19 +170,40 @@ func (s *spawnSystem) part(i command.Issued[SpawnPart]) error {
 			at = middle(st.Box)
 		}
 	}
-	return s.take(cmd.Entry, placing{whole: i.Entity, at: at.Add(cmd.At), part: true})
+	return s.take(cmd.Entry,
+		placing{whole: i.Entity, at: at.Add(cmd.At), part: true, outlined: cmd.Outlined})
 }
 
 func (s *spawnSystem) take(e kind.Entry, place placing) error {
-	by, _, err := s.checked(e, place)
+	by, box, err := s.checked(e, place)
 	if err != nil {
 		return err
+	}
+	if s.taken(by, box, place) {
+		return nil
 	}
 	if err := s.room(by.kind.Name, 1); err != nil {
 		return err
 	}
 	s.groups = s.group(s.groups, by, e, place)
 	return nil
+}
+
+// taken reports whether the ground box, of by's part laid as place says, is another's: what
+// stands for good stands on no outline lying in the world but its own
+func (s *spawnSystem) taken(by *spawner, box plane.AABB, place placing) bool {
+	if !place.part || place.outlined || !by.fixed {
+		return false
+	}
+	s.ground.Ring = append(s.ground.Ring[:0], box.TopLeft,
+		geom.NewVec(box.BottomRight.X, box.TopLeft.Y), box.BottomRight,
+		geom.NewVec(box.TopLeft.X, box.BottomRight.Y))
+	met := false
+	s.w.outlines.Read().Meeting(s.ground, func(outline.Laid) bool {
+		met = true
+		return false
+	})
+	return met
 }
 
 // room is why the world has no room for n more of the kind name this step, nil where it has

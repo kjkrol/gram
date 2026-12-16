@@ -131,9 +131,10 @@ func (s *spawnSystem) shoot(whole uid.UID64, cmd SpawnPart) error {
 	if p == nil || p.at.whole != whole {
 		return nil
 	}
-	by, box, err := s.checked(cmd.Entry,
-		placing{whole: whole, at: middle(p.box).Add(cmd.At), part: true})
-	if err != nil {
+	place := placing{whole: whole, at: middle(p.box).Add(cmd.At), part: true,
+		outlined: cmd.Outlined}
+	by, box, err := s.checked(cmd.Entry, place)
+	if err != nil || s.taken(by, box, place) {
 		return err
 	}
 	r := s.w.p.renderer

@@ -37,6 +37,11 @@ const endVertices = 6u;
 // what a door hanging open is given over its height (openStep of the renderer), and its room's
 // lamp over whether it is dressed in stone (lampStep, lampShares)
 const openStep = 4096.0;
+
+// how far a roof's eaves hang out past its walls, a share of a storey; no further than a share
+// of the half width under a slope
+const eaves = 0.14;
+const eavesMost = 0.4;
 const lampStep = 2.0;
 const lampShares = 64.0;
 
@@ -73,6 +78,11 @@ fn vs_main(
     }
     // open round its room (U.SolidOpen) a house's body is its four walls, those showing the eye
     // their outer faces cut low, the other two as high as the room, and no roof
+    // how far the roof runs on past the walls, a share of the half width under a slope
+    var hang = 0.0;
+    if rise > 0.0 && half.y > 0.0 {
+        hang = min(eaves * c.z / half.y, eavesMost);
+    }
     let open = U.SolidOpen.x > 0.5;
     var stands = !open || (f.z > 0.0 && vid < 2u * wallVertices);
     if open && vid < 2u * wallVertices {
@@ -117,8 +127,13 @@ fn vs_main(
         let k = vid - wallVertices;
         let sign = 1.0 - 2.0 * f32(k / 6u);
         let u = across[k % 6u] * 2.0 - 1.0;
-        let v = up[k % 6u];
-        let reach = mix(half.x, ridge, v);
+        // run on down past the walls as far as the eaves hang
+        let v = mix(-hang, 1.0, up[k % 6u]);
+        var reach = mix(half.x, ridge, v);
+        if half.x - ridge < 1e-3 * half.x {
+            // a gable's verges hang past its end walls as its eaves do past the long ones
+            reach += hang * half.y;
+        }
         let off = along * u * reach * sign + side * half.y * (1.0 - v) * sign;
         p = vec3<f32>(a.xy + off, a.w + rise * v);
         n = normalize(vec3<f32>(side * sign * rise, half.y));
@@ -130,18 +145,23 @@ fn vs_main(
         let k = vid - wallVertices - slopeVertices;
         let sign = 1.0 - 2.0 * f32(k / 3u);
         let corner = k % 3u;
-        var off = along * half.x * sign;
-        var z = a.w;
+        let run = half.x - ridge;
+        // a hip's end runs on down past the wall with the slopes beside it, a gable's is the wall
+        var over = hang;
+        if run < 1e-3 * half.x {
+            over = 0.0;
+        }
+        var off = along * (half.x + run * over) * sign;
+        var z = a.w - rise * over;
         if corner == 0u {
-            off += side * half.y;
+            off += side * half.y * (1.0 + over);
         } else if corner == 1u {
-            off -= side * half.y;
+            off -= side * half.y * (1.0 + over);
         } else {
             off = along * ridge * sign;
-            z += rise;
+            z = a.w + rise;
         }
         p = vec3<f32>(a.xy + off, z);
-        let run = half.x - ridge;
         n = normalize(vec3<f32>(along * sign * max(rise, 1e-4), run));
         if run < 1e-3 * half.x {
             n = vec3<f32>(along * sign, 0.0);
@@ -150,9 +170,9 @@ fn vs_main(
         }
         at = vec2<f32>(0.0, z - e.w);
         if corner == 0u {
-            at.x = half.y;
+            at.x = half.y * (1.0 + over);
         } else if corner == 1u {
-            at.x = -half.y;
+            at.x = -half.y * (1.0 + over);
         }
         wide = half.y;
     }

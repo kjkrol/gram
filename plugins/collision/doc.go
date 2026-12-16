@@ -36,8 +36,8 @@
 // its way. Collision gives walls of its own where the game asks ([Plugin.WithOutlines]): what
 // stands for good with an [Outline] ([OutlineOf] a model's footprint) stops others by that ring,
 // turned as it is headed, whatever its box, and needs no Collider for it: a body is pushed out
-// of the ring the shortest way, and one with a path behind it (a shot) meets its sides. Routes
-// know nothing of it: the ground under it is the game's to close to whoever is sent.
+// of the ring the shortest way, and one with a path behind it (a shot) meets its sides.
+// [Plugin.Standing] gives the rings near a box: navigation leads its units round them.
 //
 // # Heights
 //

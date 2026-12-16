@@ -562,3 +562,38 @@ func TestBaker_AShapesShadowReachesNoFartherThanAnyShadowUnderALowSun(t *testing
 			light.ShadowReach, v)
 	}
 }
+
+func TestBaker_AShapesShadowFadesOutPastItsEdgeFartherTheFartherItIsThrown(t *testing.T) {
+	gputest.Need(t)
+	// a sheet 80 wide on the ground and 160 high at its middle: its shadow 160 long
+	tall := &light.Shape{Corners: []float32{0, -40, 0, 0, 40, 0, 0, 0, 160}}
+	at := Block{X: 256, Y: 256, UX: 1, Along: 10, Wide: 40, Top: 160, Shape: tall}
+	b := bakedOver(t, level(), eastAt45, at)
+	// the pixels of the shade, 4 wide, across the shadow's side west of the sheet in which
+	// the ground is neither dark nor lit
+	fading := func(west float32) (n int) {
+		side := 256 + 40 - west/4
+		last := 0
+		for off := float32(-8); off <= 24; off += 4 {
+			v := int(pixelAt(b, 256-west, side+off)[0])
+			if v+4 < last {
+				t.Errorf("%v west, %v past the shadow's side the ground is lit %d after %d: "+
+					"the light fades in one way", west, off, v, last)
+			}
+			if v > 20 && v < 235 {
+				n++
+			}
+			last = v
+		}
+		if last < 245 {
+			t.Errorf("%v west, 24 past the shadow's side the ground is lit %d, want lit", west,
+				last)
+		}
+		return n
+	}
+	// the penumbra is 0.08 of the way the light has come: some 2 across there, and 14
+	if near, far := fading(20), fading(120); near > 1 || far < 2 {
+		t.Errorf("the light fades in over %d pixels of the shade 20 west of the sheet and "+
+			"over %d 120 west; want one at the most near it and two or more far off", near, far)
+	}
+}

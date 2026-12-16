@@ -17,13 +17,8 @@ What is left to do. Take an item out when it lands.
   the first asker; passing the answer back is the game's branch (ceremony's `plan/message_test.go`,
   the giver). A loop (A asks B, B asks A) ends by `MaxChain` and by a branch of a fact firing once
   per coming; whether `Hops` should count across types is open.
-- **Models, what is left** — routes going round a model's outline without the game closing the
-  ground under it; a building of a model with a room; a bridge's deck of a model (it lies
-  along a slope, a model stands), and the piers and railings of a road's bridge baked into a
-  level's tiles (`plugins/mosaic`) as models; a model's baked shadow soft at its edge as a
-  block's is; normal maps, roughness and a file in several parts.
-  Of a model that moves: a clip's tempo following its entity's speed, its shadow and its look
-  from above in the pose of a clip under an effect, shapes blended (morph targets).
+- **Models, what is left** — a building of a model with a room; meshes packed (Draco,
+  meshopt); shapes blended (morph targets).
 - **The minimap, further** — marks picked by what a player's units see (`vision.Seen`), the
   other players' views outlined; beyond the bands a picture kept of what was last seen in place
   of the live world.

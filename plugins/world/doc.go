@@ -28,11 +28,12 @@
 //
 // # Base, Position and Velocity
 //
-// [Base] is the one component every entity carries: its [Position], its [Velocity] (a unit
-// heading and a speed in world units a second), the kind it was spawned from and the capability
-// bits the space indexes it under. [Z], [Layers], [Eye] and [Lie] are the types of package
-// entity under the world's own names. No entity moves further in a step than [StepReach] of its
-// own shorter side.
+// [Base] is the one component every entity carries: its [Position], its [Velocity] (a unit heading
+// and a speed in world units a second), the kind it was spawned from and the capability bits the
+// space indexes it under. [Z], [Layers], [Eye], [Lie] and [Rest] are the types of package entity
+// under the world's own names; [RestOn] is the Rest of a kind drawn as a model that says what it
+// rests by, stood on the ground under those points and leant with it. No entity moves further in a
+// step than [StepReach] of its own shorter side.
 //
 // # Scale
 //
@@ -108,56 +109,59 @@
 // [Read.Lights]), in white light without them. A kind may be a model (package model) in place of a
 // drawn sprite: a model.Body ([Atlas.AddBody]), parts in paints, as tall as its kind says or,
 // Stretched, as its entity; or a model.Mesh ([Atlas.AddMesh]), the triangles of a glTF file, seen
-// from either side, as tall as its file says or, [Slot.Stretched], as its entity ([Atlas.Mesh]
-// readies one for a plugin that draws it itself). A mesh is stood, photographed and drawn as a body
-// is, and one whose file moves it is posed by its clips, named as the file names them: [Slot.Clip]
-// has it go round in one (WhileMoving after it, only while its entity moves), [Slot.ClipUnder]
-// round in another while under an effect, [Slot.ClipAlong] run one once along an effect's course
-// and [Slot.ClipHeld] stand in a clip's last pose, at the tempo each was made at. Its cards and its
-// shadow show the clip it goes round in, in [ClipPaces] poses ([Paced], [Pose]); a clip under an
-// effect shows where it stands whole alone, and from above and in the sheets it is as made. A view
-// in relief with a [BodyLook] stands it whole out to the level the bodies reach, a model at L3 in
-// its coarser mesh ([BodyForm], [Bodied.Coarse]: folded as it is added to within a shown pixel of
-// where L3 is nearest), and as a card of it beyond, down to L3, the side of it the camera sees or,
-// looking down steeply, its top ([Bodied.Card]), lit by the frame's light as the body whole is; a
-// view from above draws it photographed from above, turned as it stands, its shining paints laid
-// over it as they are, and its sprite, from the side, is a photograph too, taken on the GPU as its
-// cards are ([Slot.Above] has the sheets take it from above). A body is turned the way its entity
-// is headed (world.Velocity), else a way of its own by where it stands ([TurnOf]), and where its
-// shadow is a patch, the patch has the shape of its outline seen from above ([Bodied.Foot],
-// render.Frame.CastOver), drawn out away from the light, in place of its box's. How far the bodies
-// stand whole is a feature of the world's own ([BodiesFeature], [Read.BodiesReach]): to L3,
-// yielding two levels to the player's word ([Coarsen]) and the cameras' frame budget
-// ([Plugin.Detail], [FollowBudget]). An entity is drawn in its kind's look at the level its camera
-// sees it at: its own at L2 (lod.Standard) and the close levels, plainly at L3 (no edges, flat
-// where it would stand), a blob of its own look at L4 (render.Blob), its blob's colour in the
-// ground at L5, or as [Slot.At] and [Slot.Nothing] declare from a level on, a close one to Standard
-// at most. At L4 the renderer draws it itself as a point, its box as large as it shows and a pixel
-// at least, as opaque as it covers, with no Look, lamp or shadow, and a camera publishes the
-// ladder's Keep share of a level's entities by their identity, the same each frame, sparing the
-// sector.Keen, a kind [Slot.Always] and one drawn in a look declared there. As Config.Far and the
-// settings say ([ShowFar], [Read.FarLook]), a kind's loose units in a sector drawn from L4 on are a
-// point each or, where the kind declares a look there, one [Banner] at their centroid
-// ([Read.Banners]), never thinned, drawn as a badge over their top ([BannerStyle]: a disc or a
-// diamond in the kind's far colour, a kind's own by [Slot.Styled], and a style alone has a kind
-// bannered there); with the counts drawn ([ShowCounts], [Read.Counts]) the number of a banner's
-// units from two on stands inside its badge, and of a kind's points two or more in a sector over
-// their centroid, in the picture as deep as they stand. What stands for good where a sheet is drawn
-// from L4 is left to the sheet from above, and drawn as a point of its look there or its blob
-// through a camera with an eye, which sees no sheet (a photograph from above). A camera riding
-// inside an entity (camera.Inside) draws none of its figure, its shadow still. [Plugin.WithFog] is
-// the fog's colour in a world without an atmosphere. The entities are published once a frame, after
-// its ticks: the looks' rules settle every one some camera sees, the Lighting marks it, each
-// camera's view is copied, and the frame is drawn of that alone. In a world cut into sectors whose
-// ground a renderer draws ([Plugin.Sheets]) what stands ([Fixed]) in a sector some camera sees at
-// L4 or L5 is photographed on the GPU from its L3 looks, with the parts of the fields folded there,
-// into [Read.Sheet], an albedo and a relief over the whole world ([SheetImage], [SheetReliefImage],
-// at L5 in half), a few sectors a frame as their content changes; once a sector's sheet is painted
-// its standing entities are no record, the renderer drawing the sheet as the ground's relief, and a
-// unit there is its blob. What stands is signed into its sector as its chunk comes, goes or has its
-// table moved, or as [Write.Restill] says of a change in place, never walked frame by frame. A
-// standing entity cut by a sector's edge, or beside a sector seen finer than L4, is drawn alive at
-// the finer level, never thinned, and photographed nowhere.
+// from either side, as tall as its file says or, [Slot.Stretched], as its entity, or, told
+// [Slot.Lying], whole over the rectangle its entity lies over, a bridge's deck ([Atlas.Mesh]
+// readies one for a plugin that draws it itself, [Meshed.Images] what its draw takes). A mesh is
+// stood, photographed and drawn as a body is, and one whose file moves it is posed by its clips,
+// named as the file names them: [Slot.Clip] has it go round in one (WhileMoving after it, only
+// while its entity moves), [Slot.ClipUnder] round in another while under an effect,
+// [Slot.ClipAlong] run one once along an effect's course and [Slot.ClipHeld] stand in a clip's last
+// pose, at the tempo each was made at or, the clip it goes round in told [Slot.Striding], once
+// round as its entity covers a length. Its cards show the clip it goes round in, in [ClipPaces]
+// poses, its shadow and its look from above whichever clip it is in ([Paced], [Pose]); in the
+// sheets it is as made. A view in relief with a [BodyLook] stands it whole out to the level the
+// bodies reach, a model at L3 in its coarser mesh ([BodyForm], [Bodied.Coarse]: folded as it is
+// added to within a shown pixel of where L3 is nearest), and as a card of it beyond, down to L3,
+// the side of it the camera sees or, looking down steeply, its top ([Bodied.Card]), lit by the
+// frame's light as the body whole is; a view from above draws it photographed from above, turned as
+// it stands, its shining paints laid over it as they are, and its sprite, from the side, is a
+// photograph too, taken on the GPU as its cards are ([Slot.Above] has the sheets take it from
+// above). A body is turned the way its entity is headed (world.Velocity), else a way of its own by
+// where it stands ([TurnOf]), and where its shadow is a patch, the patch has the shape of its
+// outline seen from above ([Bodied.Foot], render.Frame.CastOver), drawn out away from the light, in
+// place of its box's. How far the bodies stand whole is a feature of the world's own
+// ([BodiesFeature], [Read.BodiesReach]): to L3, yielding two levels to the player's word
+// ([Coarsen]) and the cameras' frame budget ([Plugin.Detail], [FollowBudget]). An entity is drawn
+// in its kind's look at the level its camera sees it at: its own at L2 (lod.Standard) and the close
+// levels, plainly at L3 (no edges, flat where it would stand), a blob of its own look at L4
+// (render.Blob), its blob's colour in the ground at L5, or as [Slot.At] and [Slot.Nothing] declare
+// from a level on, a close one to Standard at most. At L4 the renderer draws it itself as a point,
+// its box as large as it shows and a pixel at least, as opaque as it covers, with no Look, lamp or
+// shadow, and a camera publishes the ladder's Keep share of a level's entities by their identity,
+// the same each frame, sparing the sector.Keen, a kind [Slot.Always] and one drawn in a look
+// declared there. As Config.Far and the settings say ([ShowFar], [Read.FarLook]), a kind's loose
+// units in a sector drawn from L4 on are a point each or, where the kind declares a look there, one
+// [Banner] at their centroid ([Read.Banners]), never thinned, drawn as a badge over their top
+// ([BannerStyle]: a disc or a diamond in the kind's far colour, a kind's own by [Slot.Styled], and
+// a style alone has a kind bannered there); with the counts drawn ([ShowCounts], [Read.Counts]) the
+// number of a banner's units from two on stands inside its badge, and of a kind's points two or
+// more in a sector over their centroid, in the picture as deep as they stand. What stands for good
+// where a sheet is drawn from L4 is left to the sheet from above, and drawn as a point of its look
+// there or its blob through a camera with an eye, which sees no sheet (a photograph from above). A
+// camera riding inside an entity (camera.Inside) draws none of its figure, its shadow still.
+// [Plugin.WithFog] is the fog's colour in a world without an atmosphere. The entities are published
+// once a frame, after its ticks: the looks' rules settle every one some camera sees, the Lighting
+// marks it, each camera's view is copied, and the frame is drawn of that alone. In a world cut into
+// sectors whose ground a renderer draws ([Plugin.Sheets]) what stands ([Fixed]) in a sector some
+// camera sees at L4 or L5 is photographed on the GPU from its L3 looks, with the parts of the
+// fields folded there, into [Read.Sheet], an albedo and a relief over the whole world
+// ([SheetImage], [SheetReliefImage], at L5 in half), a few sectors a frame as their content
+// changes; once a sector's sheet is painted its standing entities are no record, the renderer
+// drawing the sheet as the ground's relief, and a unit there is its blob. What stands is signed
+// into its sector as its chunk comes, goes or has its table moved, or as [Write.Restill] says of a
+// change in place, never walked frame by frame. A standing entity cut by a sector's edge, or beside
+// a sector seen finer than L4, is drawn alive at the finer level, never thinned, and photographed
+// nowhere.
 //
 // Config.Sheets ([SheetsCfg]) keeps the sheets between runs: they are read from the tiles in its
 // Dir as they are made, so a sector photographed in an earlier run is photographed again only once
@@ -247,19 +251,21 @@
 // may hand each other as they fold and unfold (navigation.Inherit).
 //
 // A [Field] aggregate stands over a box round its centre wider than an entity may be and goes by
-// sector: each sector of it unfolds and folds apart, told with the Sector and the
-// Box of the field within it, its parts there those whose centre lies in it, and it is found
-// asleep too, its own sector at L6 stopping none of the others. A point aggregate's moments tell
-// the sector of its centre and its own box. A SpawnPart given under an Unfold is laid At off the
-// middle of that Box, so the plots a rule plants, picked by words over lod.Seed and the
-// aggregate's effects, lie in the sector. A field is drawn by sector, asleep too, wherever a
-// camera sees its part there: its look at the level of that sector stretched over the part,
-// from L4 in the sector's sheet where it declares none, nothing where it declares nothing; a
-// sector it is unfolded in has its parts drawn alone, till they have gone the step after its
-// Fold. Drawn so, it lies on the ground, under the figures standing over it. [Read.FieldParts]
-// cuts a field by sector as its Unfolds are told, [Read.Unfolded] says whether a stretch's parts
-// stand, and [TurnOf] is how the world turns a body that stands: for a plugin drawing the parts
-// a field would hold where they do not stand.
+// sector: each sector of it unfolds and folds apart, told with the Sector and the Box of the field
+// within it, its parts there those whose centre lies in it, and it is found asleep too, its own
+// sector at L6 stopping none of the others. A point aggregate's moments tell the sector of its
+// centre and its own box. A SpawnPart given under an Unfold is laid At off the middle of that Box,
+// so the plots a rule plants, picked by words over lod.Seed and the aggregate's effects, lie in the
+// sector; a part standing for good is left out where its box, a tree's crown, lies over an outline
+// in the world not its own ([SpawnPart.Outlined]): the ground a building or a road holds is taken,
+// spawned and in the sheets alike. A field is drawn by sector, asleep too, wherever a camera sees
+// its part there: its look at the level of that sector stretched over the part, from L4 in the
+// sector's sheet where it declares none, nothing where it declares nothing; a sector it is unfolded
+// in has its parts drawn alone, till they have gone the step after its Fold. Drawn so, it lies on
+// the ground, under the figures standing over it. [Read.FieldParts] cuts a field by sector as its
+// Unfolds are told, [Read.Unfolded] says whether a stretch's parts stand, and [TurnOf] is how the
+// world turns a body that stands: for a plugin drawing the parts a field would hold where they do
+// not stand.
 //
 // A field's stretch a sheet draws, of a kind declaring no look of its own at L4, with none of its
 // parts kept (never unfolded, or not since the game was loaded), is previewed before its sector

@@ -72,18 +72,20 @@
 // edge out to the ground, under it where it falls and a lip over it where it rises, a wall where it
 // meets none within 16 m; a deck is a bridge's then, on piers, lying on the road's bank run on
 // under it wherever the ground lies near under it, and a road passing under it keeps its banks
-// under its slab. A footway, a flight of steps, a square and a car park are laid so too, a bank or
-// a verge of a road giving way under one, and a crossing is painted across its road's lanes; under
-// all of them lies a floor a quarter of a metre down, shown where two surfaces meet a hair apart.
-// Such roads have cells of their own, numbered after the ground's and lying over them: a bed's
-// carriageway and each side's pavement cut along it, a junction's ground cut by its arms, a
-// footway's way, a flight of steps, a square's ground, a car park's and a crossing's carriageway
-// cells of their kinds, each a neighbour of those along and beside it and of the ground's own cells
-// beside it, a road's end and a bridge's head of the ground's past it. A tunnel of such a level is
-// one where it is covered alone, by ground standing as high over its floor as its portal or by a
-// road passing over it: what of its line runs before and after is a road in a cutting at the tube's
-// floor, its banks ending on a face either side of the portal. The lanes are lined where a line is
-// seen, at the close and standard scales, in the crossings' paint.
+// under its slab. The piers are plain blocks or the game's model ([Baking].Pier) and the deck is
+// edged by a railing where the game gives a stretch of one (Baking.Rail), each laid into the meshes
+// nearer than the strategic scale. A footway, a flight of steps, a square and a car park are laid
+// so too, a bank or a verge of a road giving way under one, and a crossing is painted across its
+// road's lanes; under all of them lies a floor a quarter of a metre down, shown where two surfaces
+// meet a hair apart. Such roads have cells of their own, numbered after the ground's and lying over
+// them: a bed's carriageway and each side's pavement cut along it, a junction's ground cut by its
+// arms, a footway's way, a flight of steps, a square's ground, a car park's and a crossing's
+// carriageway cells of their kinds, each a neighbour of those along and beside it and of the
+// ground's own cells beside it, a road's end and a bridge's head of the ground's past it. A tunnel
+// of such a level is one where it is covered alone, by ground standing as high over its floor as
+// its portal or by a road passing over it: what of its line runs before and after is a road in a
+// cutting at the tube's floor, its banks ending on a face either side of the portal. The lanes are
+// lined where a line is seen, at the close and standard scales, in the crossings' paint.
 //
 // A building of such a level's map, an area tagged building with its door a point tagged
 // entrance on its outline, is baked as a cell of its own too, walled ([site.Building]): the

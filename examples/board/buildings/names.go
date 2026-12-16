@@ -13,6 +13,7 @@ const (
 	MillKind      = "mill"
 	WellKind      = "well"
 	FountainKind  = "fountain"
+	CabinKind     = "cabin"
 	VillageKind   = "village"
 	HeroKind      = "hero"
 	LanternKind   = "lantern"

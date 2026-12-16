@@ -172,4 +172,15 @@ func (homes) Define(p *buildings.Plugin) {
 	})
 	p.Types().Define(WellKind, buildings.Spec{Mesh: mesh(WellKind), Clear: m(2)})
 	p.Types().Define(FountainKind, buildings.Spec{Mesh: mesh(FountainKind), Clear: m(2)})
+	// one model, each cabin's lime and chimney washed a colour of its own
+	p.Types().Define(CabinKind, buildings.Spec{
+		Mesh:  mesh(CabinKind).Marked("lime", "chimney"),
+		Clear: m(2),
+		Washes: []buildings.Wash{
+			{Colour: limeColor, Share: 1},
+			{Colour: creamColor, Share: 1},
+			{Colour: ochreColor, Share: 1},
+			{Colour: pinkColor, Share: 1},
+		},
+	})
 }

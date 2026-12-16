@@ -24,6 +24,12 @@ const (
 
 const PlayerSide = "player"
 
+// the models the level's bridges are baked of
+const (
+	PierModel = "pier"
+	RailModel = "rail"
+)
+
 // the kinds of road the road tool lays, sections of the level's table
 const (
 	StreetHighway = "street"

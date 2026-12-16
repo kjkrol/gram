@@ -163,3 +163,28 @@ for frame, turn in ((1, 0), (25, 1.5707963267948966)):
     vane.keyframe_insert("rotation_euler", frame=frame)
 linear(vane.animation_data.action)
 export_moving("vane.glb")
+
+
+def empty(name, at, parent):
+    bpy.ops.object.empty_add(location=at)
+    o = bpy.context.active_object
+    o.name = name
+    o.parent = parent
+    return o
+
+
+# a grey barrow resting by three points under it, a red shaft a metre long hung on its front,
+# at Blender's -Y, three quarters of a metre up, with a point to rest by at its far end
+clear()
+barrow = box("barrow", (0, 0, 0.75), (1, 1, 0.5), material("grey", (0.5, 0.5, 0.5, 1)))
+bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
+for name, x, y in (("rest.left", -0.4, -0.5), ("rest.right", 0.4, -0.5), ("rest.back", 0, 0.5)):
+    empty(name, (x, y, -0.75), barrow)
+shaft = box("shaft", (0, -1, 0.75), (0.1, 1, 0.1), material("red", (1, 0, 0, 1)))
+bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
+bpy.context.scene.cursor.location = (0, -0.5, 0.75)
+bpy.ops.object.origin_set(type="ORIGIN_CURSOR")
+shaft.parent = barrow
+shaft.location = (0, -0.5, 0)
+empty("rest.shaft", (0, -1, 0), shaft)
+export("barrow.glb")

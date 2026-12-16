@@ -190,6 +190,19 @@ func (o *outlined) Walls(layers world.Layers, band Band, box geom.AABB,
 	})
 }
 
+// Standing calls each with the ring of every thing standing with an Outline a body on layers
+// spanning band may meet within box, a side of it from its A round to its B, till it says false.
+func (p *Plugin) Standing(layers world.Layers, band Band, box geom.AABB,
+	each func(sides []collide.FieldWall) bool) {
+	if p.outlines == nil {
+		return
+	}
+	o := p.outlines
+	o.near(layers, band, box, func(r *outlineRing) bool {
+		return each(o.walls[r.from : r.from+r.n])
+	})
+}
+
 func (o *outlined) rest(layers world.Layers, band Band, box geom.AABB,
 	visit func(collide.FieldWall) bool) {
 	o.near(layers, band, box, func(r *outlineRing) bool {

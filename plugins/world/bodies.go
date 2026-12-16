@@ -80,6 +80,10 @@ type Bodied struct {
 	// Foot is its outline seen from above (model.Mesh.Footprint), which its patch of a shadow
 	// has the shape of.
 	Foot [][2]float32
+	// Lain says it lies (Slot.Lying of a mesh): drawn out from Long along its front and Broad
+	// across, as it was made about its origin, over the rectangle its entity lies over (Lie).
+	Lain        bool
+	Long, Broad float32
 	// Paces are its cards in the poses of the clip it goes round in (Slot.Clip), none of a
 	// body that goes round in none.
 	Paces []Paced
@@ -302,7 +306,12 @@ func (a *Atlas) shotIn(b *Bodied, heading, elevation float32, takes int, above b
 			},
 		}
 		if above {
-			opts.Uniforms["ShotFrom"] = []float32{0, 0, float32(takes), 1}
+			// what lies is photographed over its own rectangle, which it is laid over
+			var long, broad float32
+			if b.Lain {
+				long, broad = b.Long, b.Broad
+			}
+			opts.Uniforms["ShotFrom"] = []float32{long, broad, float32(takes), 1}
 		}
 		// the photographs lie apart on the sheet: one depth buffer, cleared before the first
 		if a.shotDepth == nil {
@@ -310,8 +319,7 @@ func (a *Atlas) shotIn(b *Bodied, heading, elevation float32, takes int, above b
 			opts.Depth, opts.ClearDepth = a.shotDepth, true
 		}
 		if b.Mesh != nil {
-			opts.Mesh, opts.Images[0] = b.Mesh.Vertices, b.Mesh.Image
-			opts.Images[1] = b.Mesh.Poses
+			opts.Mesh, opts.Images = b.Mesh.Vertices, b.Mesh.Images()
 			opts.Uniforms["ShotPose"] = []float32{pose, 0, 0, 0}
 			dst.DrawMesh(b.Mesh.Indices, modelShotShader, &opts)
 		} else {

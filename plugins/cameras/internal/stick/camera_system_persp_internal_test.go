@@ -487,6 +487,30 @@ func TestRide_UnderTheGroundTheEyeStaysInTheTunnelBehindAndInside(t *testing.T) 
 	}
 }
 
+func TestInside_LeapingUnderARoofTheEyeStaysUnderIt(t *testing.T) {
+	r := newFollowRig(t)
+	r.cam.next()
+	r.tunnelled()
+	r.walk(300, 300, 1, 0)
+	w := r.ents[r.walkers[0]]
+	// its eye its top, 6 up
+	w.z, w.eye = world.Z{Altitude: 0, Height: 6}, world.Eye{}
+	r.inside()
+	if eye := r.cam.persp.eye(); !near(eye[2], 6) {
+		t.Fatalf("standing in the tunnel the eye is %v up, want the walker's top, 6", eye[2])
+	}
+	// leapt till its top meets the roof at 12, and as a step's rounding may leave it, in it
+	margin := armMargin * r.cam.persp.cell
+	for _, feet := range []float32{6, 6.01} {
+		w.z.Altitude = feet
+		r.tick(time.Second / 60)
+		if eye := r.cam.persp.eye(); eye[2] > 12-margin+0.05 || eye[2] < feet+3 {
+			t.Errorf("its feet %v up under the roof at 12, the eye stands %v up; want it "+
+				"under the roof by the margin %v, never over it", feet, eye[2], margin)
+		}
+	}
+}
+
 func TestReach_EndsAMarginShortOfTheFirstSolidThing(t *testing.T) {
 	s := &Keeper{walls: held(func(x, _, _ float32) bool { return x > 280 })}
 	from, west := [3]float32{300, 300, 10}, [3]float32{-1, 0, 0}

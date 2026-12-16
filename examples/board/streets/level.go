@@ -41,13 +41,26 @@ func levelDir() (string, error) {
 		}
 		sum.Write(data)
 	}
+	for _, name := range []string{PierModel, RailModel} {
+		data, err := modelFiles.ReadFile("models/" + name + ".glb")
+		if err != nil {
+			return "", err
+		}
+		sum.Write(data)
+	}
 	return filepath.Join(cache, "gram", "board-streets-"+hex.EncodeToString(sum.Sum(nil)[:6])), nil
 }
 
-// bakedBy is how the level's ground is baked: its roads from afar too. The roads built and
-// razed while the demo runs bake what they reach alike.
+// bakedBy is how the level's ground is baked: its roads from afar too, its bridges on piers and
+// between parapets of the models made for them. The roads built and razed while the demo runs
+// bake what they reach alike.
 func bakedBy() mosaic.Baking {
-	return mosaic.Baking{Far: FarApart, Afar: func(string) bool { return true }}
+	return mosaic.Baking{
+		Far:  FarApart,
+		Afar: func(string) bool { return true },
+		Pier: modelOf(PierModel),
+		Rail: modelOf(RailModel),
+	}
 }
 
 // cells are the level's cells, read from where it lies baked by this gram's rules

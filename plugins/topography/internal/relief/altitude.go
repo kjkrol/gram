@@ -31,6 +31,13 @@ type altitudeSystem struct {
 	mover  goke.Comp[unit.Mover]
 	driven goke.OptComp[steering.Driven]
 	course goke.OptComp[steering.Course]
+	rest   goke.OptComp[world.Rest]
+	stood  goke.OptComp[world.Rest]
+	// the ground under a point as what rests on it is stood (world.Rest.Stand): the relief's,
+	// and what the mover in hand walks on there
+	onGround func(geom.Vec) float32
+	onWalked func(geom.Vec) float32
+	walking  walking
 
 	standing *goke.Query
 	on       goke.Comp[cell.On]
@@ -47,6 +54,13 @@ type altitudeSystem struct {
 	span float32 // a cell's: a body wider stands on the highest ground under its box
 }
 
+// the mover being stood by its rests: what it walks on, from how high and stepping how high
+type walking struct {
+	domain cell.Domain
+	from   float32
+	reach  float32
+}
+
 // a chunk of parts grounded: where its ids lay and how many, its table and that table's version,
 // which goke moves whenever an entity leaves a slot of it, so only an append keeps it
 type groundedChunk struct {
@@ -58,19 +72,30 @@ type groundedChunk struct {
 
 // AltitudeSystem is the goke.System keeping the movers on r at their heights, standing on what
 // surfaces says, or on r's ground where it is nil, one bigger than a cell on the highest ground
-// under its box, and what stands on r's ground, each as pace says (nil, all). Run it in every
+// under its box, one resting by points of its own (world.Rest) on the ground under them, leant
+// with it, and what stands on r's ground, each as pace says (nil, all). Run it in every
 // step of the simulation, after movement and collisions. It tells restill (nil, none) when it
 // stands what stands for good on the relief anew, the relief having changed (world.Write.Restill).
 func (r *Relief) AltitudeSystem(surfaces ground.Surfaces, pace goke.Opt,
 	restill func()) goke.System {
-	return &altitudeSystem{relief: r, surfaces: surfaces, pace: pace, restill: restill,
+	s := &altitudeSystem{relief: r, surfaces: surfaces, pace: pace, restill: restill,
 		span: r.grid.CellSpan()}
+	s.onGround, s.onWalked = r.GroundAt, s.walkedAt
+	return s
+}
+
+func (s *altitudeSystem) walkedAt(at geom.Vec) float32 {
+	if s.surfaces == nil {
+		return s.relief.GroundAt(at)
+	}
+	on, _ := s.surfaces.Surface(at, s.walking.domain, s.walking.from, s.walking.reach)
+	return on
 }
 
 func (s *altitudeSystem) Init(si *goke.SysInit) {
 	movers := si.NewQueryBuilder(&s.base, &s.z, &s.mover).Optional(&s.driven).Optional(&s.course).
-		Exclude(goke.Exclude[motion.Drift]())
-	standing := si.NewQueryBuilder(&s.base, &s.z, &s.on).Optional(&s.floor)
+		Optional(&s.rest).Exclude(goke.Exclude[motion.Drift]())
+	standing := si.NewQueryBuilder(&s.base, &s.z, &s.on).Optional(&s.floor).Optional(&s.stood)
 	parts := si.NewQueryBuilder(&s.base, &s.z).
 		Include(goke.Include[world.Fixed](), goke.Include[world.PartOf]()).
 		Exclude(goke.Exclude[cell.On](), goke.Exclude[unit.Mover]())
@@ -87,11 +112,17 @@ func (s *altitudeSystem) Update(_ *goke.CmdBuf, d time.Duration) {
 		cursor := s.query.Cursor()
 		bases, zs, movers := s.base.Slice(cursor), s.z.Slice(cursor), s.mover.Slice(cursor)
 		drivens, courses := s.driven.Slice(cursor), s.course.Slice(cursor)
+		rests := s.rest.Slice(cursor)
 		for i := range cursor.IDs {
 			m := &movers[i]
 			at := bases[i].Pos.Center()
 			var ground float32
 			switch {
+			case rests != nil:
+				s.walking = walking{domain: m.Domain, from: zs[i].Altitude - m.Lift,
+					reach: zs[i].Reach()}
+				ground = rests[i].Stand(at, world.TurnOf(bases[i].Vel.Dir, at),
+					s.onWalked)
 			case max(bases[i].Pos.Size.X, bases[i].Pos.Size.Y) > s.span:
 				ground = s.under(&bases[i].Pos)
 			case s.surfaces != nil:
@@ -120,9 +151,16 @@ func (s *altitudeSystem) Update(_ *goke.CmdBuf, d time.Duration) {
 		cursor := s.standing.Cursor()
 		bases, zs, ons, floors := s.base.Slice(cursor), s.z.Slice(cursor), s.on.Slice(cursor),
 			s.floor.Slice(cursor)
+		rests := s.stood.Slice(cursor)
 		for i := range zs {
 			if floors != nil {
 				zs[i].Altitude = s.relief.Altitude(ons[i].Cell) + floors[i].Height
+				continue
+			}
+			if rests != nil {
+				at := bases[i].Pos.Center()
+				zs[i].Altitude = rests[i].Stand(at, world.TurnOf(bases[i].Vel.Dir, at),
+					s.onGround)
 				continue
 			}
 			if pos := &bases[i].Pos; max(pos.Size.X, pos.Size.Y) > s.span {

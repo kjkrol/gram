@@ -20,7 +20,7 @@ type propRow struct {
 }
 
 // prop is a kind of thing standing on the meadow that is nothing but its model: a well, a
-// cart, a crate, as large as it was made and turned as its line of the map says, its shadow
+// bench, a crate, as large as it was made and turned as its line of the map says, its shadow
 // its own shape; one that turns goes round in that clip of its file, and one that stops whoever
 // walks into it does so by its model's outline.
 type prop struct {

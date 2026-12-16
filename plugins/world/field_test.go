@@ -23,6 +23,7 @@ import (
 	"github.com/kjkrol/gram/lod"
 	"github.com/kjkrol/gram/plugins/cameras/cameratest"
 	"github.com/kjkrol/gram/plugins/world"
+	"github.com/kjkrol/gram/plugins/world/outline"
 	"github.com/kjkrol/gram/plugins/world/sector"
 	"github.com/kjkrol/uid"
 )
@@ -66,13 +67,17 @@ type partRow struct{}
 // where it looks, L6 past it; in a world with heights where tall, its ground at ground; unfolding
 // the ladder's Unfolds stretches a step; where small, a field 256 a side in sector 0 alone
 type fieldStage struct {
-	eng      *engine.Engine
-	w        *world.Plugin
-	ecs      *goke.ECS
-	cam      camera.Camera
-	at       geom.Vec
-	tall     bool
-	small    bool
+	eng   *engine.Engine
+	w     *world.Plugin
+	ecs   *goke.ECS
+	cam   camera.Camera
+	at    geom.Vec
+	tall  bool
+	small bool
+	// its parts stand for good; an outline lies over sector 0; its parts' outlines are their own
+	fixed    bool
+	walled   bool
+	own      bool
 	ground   float32
 	unfolds  int
 	orders   heards
@@ -138,6 +143,19 @@ func newFieldOf(t *testing.T, f *fieldStage, figures ...world.Figure) *fieldStag
 		}).
 		Plugins(func(w *world.Plugin) {
 			f.w = w
+			if f.walled {
+				w.Write().Outlines().Kind(wallOutline)
+				box := boxOf(0)
+				w.Write().Outlines().Lay(outline.Outline{
+					Ring: []geom.Vec{
+						box.TopLeft,
+						geom.NewVec(box.BottomRight.X, box.TopLeft.Y),
+						box.BottomRight,
+						geom.NewVec(box.TopLeft.X, box.BottomRight.Y),
+					},
+					Kind: w.Write().Outlines().Named(wallOutline),
+				})
+			}
 			if f.tall {
 				w.Write().SetGround(func(geom.Vec) float32 { return f.ground })
 			}
@@ -221,8 +239,11 @@ func (f *fieldStage) rules() {
 		},
 	}
 	for k := range plots {
-		part := act.Self.Do(world.SpawnPart{Entry: kind.EntryOf(partKind, partRow{}),
-			At: plotAt[k]})
+		part := act.Self.Do(world.SpawnPart{
+			Entry:    kind.EntryOf(partKind, partRow{}),
+			At:       plotAt[k],
+			Outlined: f.own,
+		})
 		rules = append(rules,
 			act.Branch[world.Unfold]{
 				Name: fmt.Sprintf("plant %d", k),
@@ -267,6 +288,9 @@ func (f *fieldStage) kinds() {
 	}
 	if f.tall {
 		part = append(part, comp.Const(world.Z{Height: partHeight}))
+	}
+	if f.fixed {
+		part = append(part, comp.Const(world.Fixed{}))
 	}
 	kind.Define[partRow](f.w.Kinds(), partKind, part)
 }

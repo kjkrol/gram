@@ -41,13 +41,14 @@ func TestCommandSystem_Update_RetargetsOnlySelectedEntities(t *testing.T) {
 	var cell goke.Comp[unit.At]
 	var pos goke.Comp[world.Base]
 	var orderComp goke.Comp[MoveOrder]
+	var given goke.Comp[MoveOrder]
 	var selectable goke.Comp[tag.Tags[selection.Family]]
 	var readQuery *goke.Query
 	var selectedID, otherID uid.UID64
 
 	ecs := goke.New()
 	ecs.Setup(goke.SystemFn{OnInit: func(si *goke.SysInit) {
-		f := si.NewFactory(&cell, &pos, &orderComp, &selectable)
+		f := si.NewFactory(&cell, &pos, &given, &selectable)
 		f.Create(2)
 		f.Next()
 		for i := range f.Cursor.IDs {
@@ -58,7 +59,7 @@ func TestCommandSystem_Update_RetargetsOnlySelectedEntities(t *testing.T) {
 
 		cells := cell.Slice(&f.Cursor)
 		positions := pos.Slice(&f.Cursor)
-		orders := orderComp.Slice(&f.Cursor)
+		orders := given.Slice(&f.Cursor)
 		for i := range ids {
 			cells[i] = unit.At{Cell: start}
 			positions[i].Pos = world.Position{AABB: cellBox(grid, start, 8)}
@@ -236,13 +237,14 @@ func TestCommandSystem_Update_UnreachableTargetLeavesInFlightEntityUntouched(t *
 	var cell goke.Comp[unit.At]
 	var pos goke.Comp[world.Base]
 	var orderComp goke.Comp[MoveOrder]
+	var given goke.Comp[MoveOrder]
 	var readQuery *goke.Query
 	var movingID uid.UID64
 
 	ecs := goke.New()
 	ecs.Setup(goke.SystemFn{OnInit: func(si *goke.SysInit) {
 		var selectable goke.Comp[tag.Tags[selection.Family]]
-		f := si.NewFactory(&cell, &pos, &orderComp, &selectable)
+		f := si.NewFactory(&cell, &pos, &given, &selectable)
 		f.Create(1)
 		f.Next()
 		selectable.Slice(&f.Cursor)[0] = selectableMarks
@@ -250,7 +252,7 @@ func TestCommandSystem_Update_UnreachableTargetLeavesInFlightEntityUntouched(t *
 
 		cells := cell.Slice(&f.Cursor)
 		positions := pos.Slice(&f.Cursor)
-		orders := orderComp.Slice(&f.Cursor)
+		orders := given.Slice(&f.Cursor)
 		cells[0] = unit.At{Cell: start}
 		positions[0].Pos = world.Position{AABB: cellBox(grid, start, 8)}
 		orders[0] = MoveOrder{Target: oldTarget, Path: Path{Length: 1}}

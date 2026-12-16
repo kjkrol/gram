@@ -37,7 +37,7 @@ type Level struct {
 	waiting []waiting // in the file's order
 	laid    Layout
 	kinds   map[cell.ID]string
-	crossed map[cell.ID]bool
+	ways    map[cell.ID]cell.WayEntry
 }
 
 type waiting struct {
@@ -67,23 +67,37 @@ func (l *Level) Heights() func(p geom.Vec) float32 { return l.heights }
 // it: what a game standing things by its board reads in the Spawn section, where the board has
 // no cells yet.
 func (l *Level) Kind(c cell.ID) (name string, crossed bool) {
-	if l.kinds == nil {
-		l.kinds = make(map[cell.ID]string, len(l.laid.Cells))
-		for _, e := range l.laid.Cells {
-			if e.Kind != "" {
-				l.kinds[e.Cell] = e.Kind
-			}
-		}
-		l.crossed = make(map[cell.ID]bool, len(l.laid.Ways))
-		for _, w := range l.laid.Ways {
-			l.crossed[w.Cell] = true
-		}
-	}
+	l.index()
 	name, ok := l.kinds[c]
 	if !ok {
 		name = l.laid.Default
 	}
-	return name, l.crossed[c]
+	_, crossed = l.ways[c]
+	return name, crossed
+}
+
+// Way is the way the level lays across the cell c, by its kind's name, and whether it lays
+// one: what tells a road from a river where Kind says a cell is crossed.
+func (l *Level) Way(c cell.ID) (cell.WayEntry, bool) {
+	l.index()
+	w, ok := l.ways[c]
+	return w, ok
+}
+
+func (l *Level) index() {
+	if l.kinds != nil {
+		return
+	}
+	l.kinds = make(map[cell.ID]string, len(l.laid.Cells))
+	for _, e := range l.laid.Cells {
+		if e.Kind != "" {
+			l.kinds[e.Cell] = e.Kind
+		}
+	}
+	l.ways = make(map[cell.ID]cell.WayEntry, len(l.laid.Ways))
+	for _, w := range l.laid.Ways {
+		l.ways[w.Cell] = w
+	}
 }
 
 // Lay seeds the board out of the YAML level at path of fsys and keeps its entities for Spawn.

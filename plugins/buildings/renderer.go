@@ -279,9 +279,14 @@ func (r *solids) lay() {
 					models[b.Kind] = map[int][]float32{}
 				}
 				foot := solidsOf(spec, at, heights.At, nil)[0].foot
+				wr, wg, wb := float32(1), float32(1), float32(1)
+				if i := spec.washAt(at); i >= 0 {
+					wr, wg, wb = straight(spec.Washes[i].Colour, color.RGBA{})
+				}
 				models[b.Kind][k] = append(models[b.Kind][k],
 					at.mid.X, at.mid.Y, foot, at.walls,
-					at.dir.X, at.dir.Y, 0, 0)
+					at.dir.X, at.dir.Y, 0, 0,
+					wr, wg, wb, 0)
 				continue
 			}
 			seed := float32((k*7919+n*104729)%1000) / 1000
@@ -441,7 +446,11 @@ func lay(dst []float32, spec Spec, b standing, at func(geom.Vec) float32, seed f
 		} else if k == 0 {
 			bay = bayOf(bay, blind)
 		}
-		wr, wg, wb := straight(part.Walls, spec.washOf(b))
+		walls := part.Walls
+		if i := spec.washAt(b); i >= 0 && spec.meshed() {
+			walls = spec.washed[i]
+		}
+		wr, wg, wb := straight(walls, spec.washOf(b))
 		tr, tg, tb := straight(part.Tiles, spec.Tiles)
 		var door [4]float32
 		if h != nil && k == 0 {

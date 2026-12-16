@@ -1,6 +1,7 @@
 package buildings
 
 import (
+	"image/color"
 	"os"
 	"testing"
 
@@ -75,6 +76,13 @@ func TestSpec_AKindWithAMeshIsAsLargeAsItsModelItsPartsTheModelsBoxes(t *testing
 // level ground 10 high, its sector shown in form
 func modelDrawn(t *testing.T, cam camera.Camera, form uint8) []byte {
 	t.Helper()
+	return washedDrawn(t, cam, form, redBox(t, 24), [3]float32{1, 1, 1})
+}
+
+// washedDrawn is modelDrawn of the model box, washed wash
+func washedDrawn(t *testing.T, cam camera.Camera, form uint8, box model.Mesh,
+	wash [3]float32) []byte {
+	t.Helper()
 	w := world.NewPlugin(world.Config{
 		Space:    world.SpaceCfg{Width: 256, Height: 256},
 		Entities: world.EntitiesCfg{MaxCount: 8, MinSize: 1, MaxSize: 64},
@@ -83,7 +91,7 @@ func modelDrawn(t *testing.T, cam camera.Camera, form uint8) []byte {
 	brd := board.NewPlugin(grid.DefaultGrids{}.Square(8, 8, 32), &cell.MultipleOccupancy{}, w)
 	p := NewPlugin(w, brd)
 	p.shown = w.Feature(lod.Feature{Name: "as", Shows: lod.Shown(lod.UpTo(lod.L3, form))})
-	spec := modelled("crate", Spec{Mesh: redBox(t, 24)})
+	spec := modelled("crate", Spec{Mesh: box})
 	whole, coarse, err := w.NewAtlas().Mesh(spec.Mesh)
 	if err != nil {
 		t.Fatal(err)
@@ -95,6 +103,7 @@ func modelDrawn(t *testing.T, cam camera.Camera, form uint8) []byte {
 	stood, in := render.PackInstances(modelFloats, map[int][]float32{0: {
 		128, 128, 10, 24,
 		1, 0, 0, 0,
+		wash[0], wash[1], wash[2], 0,
 	}})
 	p.solids.shown = &stock{kept: kept, fine: ranges[0], coarse: ranges[1],
 		spans: map[int][2]float32{0: {0, 60}}, bays: 1,
@@ -153,5 +162,37 @@ func TestNear_ABuildingOfAModelIsDrawnAsItWholeAndPlain(t *testing.T) {
 		if red(pix, 24, 32) || red(pix, 32, 40) {
 			t.Errorf("in the form %d the box is drawn past its sides", form)
 		}
+	}
+}
+
+func TestNear_AModelsMarkedMaterialTakesItsBuildingsWash(t *testing.T) {
+	gputest.Need(t)
+	cam := above{cameratest.NewFromSpace(64, 64, 0)}
+	at := 4 * (32*64 + 32)
+	plain := washedDrawn(t, cam, wholeForm, redBox(t, 24), [3]float32{0.25, 1, 1})
+	half := washedDrawn(t, cam, wholeForm, redBox(t, 24).Marked("red"), [3]float32{0.5, 1, 1})
+	quarter := washedDrawn(t, cam, wholeForm, redBox(t, 24).Marked("red"),
+		[3]float32{0.25, 1, 1})
+	if plain[at] < 250 {
+		t.Fatalf("unmarked, the box's red is %d under a wash, want its own", plain[at])
+	}
+	// under a light that leaves neither at the picture's most
+	if got, want := int(quarter[at]), int(half[at])/2; half[at] > 250 || got < want-6 ||
+		got > want+6 {
+		t.Errorf("marked, the box's red is %d washed a quarter red and %d half; want half",
+			got, half[at])
+	}
+}
+
+func TestSpec_AModelWashedIsItsWashFarOffWhereItIsMarked(t *testing.T) {
+	blue := color.RGBA{B: 255, A: 255}
+	spec := modelled("crate", Spec{
+		Mesh:   redBox(t, 24).Marked("red"),
+		Washes: []Wash{{Colour: blue, Share: 1}},
+	})
+	at := spec.of(Row{Mid: [2]float32{100, 50}})
+	far := lay(nil, spec, at, slope, 0, false, nil, 0, false)
+	if far[12] > 0.05 {
+		t.Errorf("far off the marked red box washed blue is red by %v, want none", far[12])
 	}
 }

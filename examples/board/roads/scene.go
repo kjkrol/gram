@@ -24,8 +24,6 @@ var (
 	waterColor  = color.RGBA{R: 40, G: 90, B: 170, A: 255}
 	fordColor   = color.RGBA{R: 85, G: 135, B: 175, A: 255}
 	roadColor   = color.RGBA{R: 165, G: 135, B: 95, A: 255}
-	deckColor   = color.RGBA{R: 115, G: 85, B: 55, A: 255}
-	railColor   = color.RGBA{R: 70, G: 50, B: 35, A: 255}
 	greenColor  = color.RGBA{R: 120, G: 170, B: 85, A: 255}
 	wellColor   = color.RGBA{R: 60, G: 60, B: 70, A: 255}
 	roofColor   = color.RGBA{R: 180, G: 80, B: 55, A: 255}

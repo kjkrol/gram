@@ -102,7 +102,8 @@ type Spec struct {
 	// Floor colours its room's floor; zero, boards.
 	Floor color.RGBA
 	// Washes are the colours the kind's buildings are washed in, each for its share of them,
-	// picked by where a building stands; none, Walls.
+	// picked by where a building stands; none, Walls. A model takes its wash where its
+	// materials are marked (model.Mesh.Marked).
 	Washes []Wash
 	// Stone dresses the kind's plinths under their storeys, their corners and the frames of
 	// their doors and windows; zero, none is.
@@ -116,6 +117,8 @@ type Spec struct {
 	// Clear is how high over its foot a model stops being in the way, world units: what of it
 	// lies higher, a mill's sails, is out of its outline; zero, all of it is in.
 	Clear float32
+	// the colour a model washed in each of its Washes is far off
+	washed []color.RGBA
 }
 
 // footprint is the outline a building of the kind standing as a model takes of the ground
@@ -148,6 +151,11 @@ func modelled(name string, spec Spec) Spec {
 	spec.Size, spec.Storey, spec.Floors, spec.Bay = geom.NewVec(2*hx, 2*hy), tall, 1, 0
 	mean := spec.Mesh.Mean()
 	mean.A = 255
+	spec.washed = make([]color.RGBA, len(spec.Washes))
+	for i, w := range spec.Washes {
+		spec.washed[i] = spec.Mesh.MeanIn(w.Colour)
+		spec.washed[i].A = 255
+	}
 	spec.Parts = spec.Parts[:0:0]
 	for _, box := range spec.Mesh.Boxes().Parts {
 		spec.Parts = append(spec.Parts, Part{
@@ -363,27 +371,36 @@ type Wash struct {
 // by their shares, picked by where b stands, or its Walls, a building in three warmer than its
 // kind and one in six rosier
 func (s Spec) washOf(b standing) color.RGBA {
+	if i := s.washAt(b); i >= 0 {
+		return s.Washes[i].Colour
+	}
+	switch t := chance(geom.NewVec(b.mid.Y, b.mid.X)); {
+	case t < 0.33:
+		return tinted(s.Walls, 1, 0.95, 0.84)
+	case t < 0.5:
+		return tinted(s.Walls, 1, 0.9, 0.88)
+	}
+	return s.Walls
+}
+
+// washAt is which of the kind's Washes the building b is washed in, by their shares, picked by
+// where b stands; -1 of a kind with none
+func (s Spec) washAt(b standing) int {
 	var all float32
 	for _, w := range s.Washes {
 		all += max(w.Share, 0)
 	}
 	if all <= 0 {
-		switch t := chance(geom.NewVec(b.mid.Y, b.mid.X)); {
-		case t < 0.33:
-			return tinted(s.Walls, 1, 0.95, 0.84)
-		case t < 0.5:
-			return tinted(s.Walls, 1, 0.9, 0.88)
-		}
-		return s.Walls
+		return -1
 	}
 	pick := chance(b.mid) * all
-	for _, w := range s.Washes {
+	for i, w := range s.Washes {
 		if pick < max(w.Share, 0) {
-			return w.Colour
+			return i
 		}
 		pick -= max(w.Share, 0)
 	}
-	return s.Washes[len(s.Washes)-1].Colour
+	return len(s.Washes) - 1
 }
 
 // tinted is the opaque colour c, its channels scaled by r, g and b

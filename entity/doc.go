@@ -1,7 +1,8 @@
 // Package entity is what every entity of a world carries: its [Base] (where it is, [Position];
 // how it moves, [Velocity]; its kind and what the space may do with it), its planes ([Layers]),
 // in a world with heights its place in height ([Z]), where it looks from ([Eye]), the [Drift] it
-// is carried at under gravity, how it lies flat ([Lie]) and how it casts its shadow ([Shadow]).
+// is carried at under gravity, how it lies flat ([Lie]), how it rests on uneven ground by points
+// of its own ([Rest]) and how it casts its shadow ([Shadow]).
 // No entity moves further in a tick than [StepReach] of its own
 // shorter side.
 //

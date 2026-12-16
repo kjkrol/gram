@@ -170,6 +170,9 @@ func (p *Plugin) Install(ctx plugin.Installer) error {
 	ctx.Hosts(&p.touches)
 	navSys := traffic.NewSystem(finder, brd, brd, finder.Occupancy).WithKeeping(keep)
 	navSys.BindSpace(p.worldPlugin.Write().Space())
+	if p.collision != nil {
+		navSys.WithStanding(p.collision.Standing)
+	}
 	navSys.Given, navSys.Touches, navSys.Tick = &p.given, &p.touches, p.worldPlugin.Read(0).Tick
 	pace := p.worldPlugin.Pace(lod.Steady)
 	navSys.Pace, coordinator.Pace = pace, pace

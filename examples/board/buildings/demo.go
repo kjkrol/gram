@@ -83,7 +83,8 @@ func main() {
 			"high as its line of the map says, turned as it says, and one stood by the game's " +
 			"own code; a mill on the hill, its sails going round, a well and a fountain stand " +
 			"as models made in Blender, stopping the hero by their outlines and casting " +
-			"their own shapes' shadows. The hero walks on WSAD, the camera over it (= and - " +
+			"their own shapes' shadows, and so does a row of cabins, one model washed a " +
+			"colour of each cabin's own. The hero walks on WSAD, the camera over it (= and - " +
 			"or the wheel " +
 			"zoom, the cursor in a corner turns), and in by a house's door onto its level " +
 			"floor, dug into the slope uphill: the house gives way over the room it stands " +

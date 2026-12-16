@@ -43,6 +43,12 @@ board:
     - {kind: mill, mid: [864, 112], turn: 110}
     - {kind: well, mid: [688, 368], turn: 0}
     - {kind: fountain, mid: [720, 464], turn: 0}
+    # cabins of one model below the green, each washed a colour of its own
+    - {kind: cabin, mid: [664, 528], turn: 82}
+    - {kind: cabin, mid: [728, 536], turn: 95}
+    - {kind: cabin, mid: [792, 528], turn: 90}
+    - {kind: cabin, mid: [856, 540], turn: 104}
+    - {kind: cabin, mid: [920, 532], turn: 86}
     - {kind: cottage, mid: [176, 400], size: [32, 32], turn: 180, floors: 1, door: [176, 384]}
     - {kind: townhouse, mid: [304, 400], size: [32, 32], turn: 0, floors: 2, door: [304, 384]}
     - {kind: townhouse, mid: [336, 400], size: [32, 32], turn: 0, floors: 3, door: [336, 384]}

@@ -114,17 +114,18 @@ func TestRetry_AnOrderWithNoWaySearchesOnceTillItGivesItsTargetUp(t *testing.T) 
 	var here goke.Comp[unit.At]
 	var base goke.Comp[world.Base]
 	var orderComp goke.Comp[MoveOrder]
+	var orderCompMade goke.Comp[MoveOrder]
 	var profile goke.Comp[steering.Steering]
 	var course goke.Comp[steering.Course]
 	var q *goke.Query
 	ecs := goke.New()
 	ecs.Setup(goke.SystemFn{OnInit: func(si *goke.SysInit) {
-		f := si.NewFactory(&here, &base, &orderComp, &profile, &course)
+		f := si.NewFactory(&here, &base, &orderCompMade, &profile, &course)
 		f.Create(1)
 		f.Next()
 		here.Slice(&f.Cursor)[0] = unit.At{Cell: at(0)}
 		base.Slice(&f.Cursor)[0].Pos = posAt(g, at(0))
-		orderComp.Slice(&f.Cursor)[0] = MoveOrder{Target: at(4)}
+		orderCompMade.Slice(&f.Cursor)[0] = MoveOrder{Target: at(4)}
 		profile.Slice(&f.Cursor)[0] = steering.Steering{MaxSpeed: 20}
 		occupancy.Enter(at(0), cell.OnGround, f.Cursor.IDs[0], cell.Land)
 		q = si.NewQueryBuilder(&here, &orderComp).Build()

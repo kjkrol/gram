@@ -56,7 +56,10 @@ var bakeShapes = gfx.NewMeshShaderWith("shapes' shade",
 		{Name: "BakeCell", Size: 1},
 		{Name: "ShadeSpan", Size: 1},
 		{Name: "Strip", Size: 4},
-	}).Vertexed(3).Instanced(2)
+	}).Vertexed(shapeWords).Instanced(2)
+
+// a corner of a shape as the bake takes it: its place and those of its triangle's next two
+const shapeWords = 9
 
 // pixels a cell the baked shade holds at most, and how wide the image may be
 const (
@@ -325,11 +328,18 @@ func (b *Baker) bakeRect(at image.Rectangle) {
 func (b *Baker) shaped(s *light.Shape) *shapeCast {
 	c := b.shapes[s]
 	if c == nil {
-		words := make([]uint32, len(s.Corners))
-		for i, v := range s.Corners {
-			words[i] = math.Float32bits(v)
+		n := len(s.Corners) / 3
+		words := make([]uint32, 0, n*shapeWords)
+		for i := range n {
+			first := i - i%3
+			for k := range 3 {
+				at := (first + (i+k)%3) * 3
+				for _, v := range s.Corners[at : at+3] {
+					words = append(words, math.Float32bits(v))
+				}
+			}
 		}
-		c = &shapeCast{corners: gfx.NewVertices(words), n: len(s.Corners) / 3}
+		c = &shapeCast{corners: gfx.NewVertices(words), n: n}
 		if b.shapes == nil {
 			b.shapes = map[*light.Shape]*shapeCast{}
 		}

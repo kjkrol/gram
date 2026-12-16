@@ -423,9 +423,14 @@ func (s Slot) Turning() Slot {
 }
 
 // Lying has the sprite laid flat on the ground at its entity's Altitude where a view in relief
-// stands the rest up. Its looks under effects, its frames and its twins lie too.
+// stands the rest up. Its looks under effects, its frames and its twins lie too. A mesh
+// (AddMesh) lies whole, its foot its entity's Height under its Altitude, drawn out as long and
+// as broad as the rectangle its entity lies over (Lie), and stands as no card: a bridge's deck.
 func (s Slot) Lying() Slot {
 	s.a.lying[s.id] = true
+	if b := s.a.bodied[s.id]; b != nil && b.Mesh != nil {
+		b.Lain = true
+	}
 	return s
 }
 

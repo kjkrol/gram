@@ -51,7 +51,7 @@ const laidFar plane.Origin = 1 << 59
 
 // BandsRules is the version of the rules a level's roads laid as bands are baked by: a level
 // baked by another is baked anew.
-const BandsRules = 9
+const BandsRules = 10
 
 // onMesh is the triangles of the roads on the ground and the ground they take: each convex
 // piece of the plane the ground's own is cut out of
@@ -659,9 +659,23 @@ func (m *offMesh) piers(d *site.Deck, on *site.On, under func(geom.Vec) (float32
 		if !ok || top-ground < abutClear || roadUnder(on, at, (to-from)/2+pierClear) {
 			continue
 		}
+		thick := pierLong
+		if m.piered != nil {
+			thick = m.piered.hi[0] - m.piered.lo[0]
+		}
 		var corners [4]geom.Vec
 		for q, c := range [4][2]float32{{from, -1}, {to, -1}, {to, 1}, {from, 1}} {
-			corners[q] = at.Add(mul(way, c[0])).Add(mul(run, c[1]*pierLong/2))
+			corners[q] = at.Add(mul(way, c[0])).Add(mul(run, c[1]*thick/2))
+		}
+		if m.piered != nil {
+			low := ground
+			for _, c := range corners {
+				if g, ok := under(c); ok {
+					low = min(low, g)
+				}
+			}
+			m.pier(d, s, from, to, low-pierUnder, top)
+			continue
 		}
 		for q := range 4 {
 			a, b := corners[q], corners[(q+1)%4]

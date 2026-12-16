@@ -262,10 +262,14 @@ func walk(t *testing.T, r *Rules, steps int, walkers ...walker) map[float32]floa
 		for range steps {
 			sys.Update(nil, time.Second/60)
 		}
-		q := si.NewQueryBuilder(&base, &pace).Build()
+		var (
+			where goke.Comp[world.Base]
+			share goke.Comp[steering.Pace]
+		)
+		q := si.NewQueryBuilder(&where, &share).Build()
 		for q.All(); q.Next(); {
 			cur := q.Cursor()
-			bases, ps := base.Slice(cur), pace.Slice(cur)
+			bases, ps := where.Slice(cur), share.Slice(cur)
 			for i := range cur.IDs {
 				got[bases[i].Pos.TopLeft.X] = ps[i].Share
 			}

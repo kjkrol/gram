@@ -5,7 +5,6 @@ import (
 	"github.com/kjkrol/gram/plugins/bridges"
 	"github.com/kjkrol/gram/plugins/bridges/site"
 	"github.com/kjkrol/gram/plugins/world"
-	"github.com/kjkrol/gram/render"
 )
 
 const (
@@ -39,25 +38,9 @@ func (bridge) Define(p *bridges.Plugin) {
 
 func (bridge) Look(a *world.Atlas, p *bridges.Plugin) {
 	t := p.Types().Named(BridgeKind)
-	a.Add(t.Deck(), CellSize, deck).Lying().Edges(railing)
+	// a stretch of timber planks between railings, drawn out over each cell of the deck
+	a.AddMesh(t.Deck(), CellSize, mesh("deck")).Lying()
 	// of dressed stone on a footing under a cap across the deck, as tall as it stands from its
 	// foot to the deck
 	a.AddMesh(t.Pier(), CellSize, mesh("pier")).Stretched()
-}
-
-// authored running east
-func deck(dst *render.Canvas, size int) {
-	w := float32(size)
-	dst.Fill(deckColor)
-	for i := range 8 {
-		dst.FillRect(w*float32(i)/8, 0, w*0.02, w, railColor)
-	}
-}
-
-func railing(dst *render.Canvas, size int) {
-	w := float32(size)
-	dst.FillRect(0, 0, w, w*0.2, railColor)
-	for i := range 4 {
-		dst.FillRect(w*(float32(i)+0.4)/4, 0, w*0.06, w, railColor)
-	}
 }

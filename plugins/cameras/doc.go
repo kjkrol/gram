@@ -70,7 +70,8 @@
 // the arm lets (Arm.Tilts), tilts it; the camera eases back behind the entity only as it goes on
 // and a second after the mouse. On a world with a scale the ground far off sinks under the eye's
 // level. Riding in an entity the eye is the entity's world.Eye, going with it and looking the way
-// it faces. A camera in relief saved before the stick begins afresh, the log naming it.
+// it faces, held a margin under a roof the entity's top meets. A camera in relief saved before the
+// stick begins afresh, the log naming it.
 //
 // # Commands
 //
