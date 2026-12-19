@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.34.0 — 2026-12-19
 
 Houses of models: their rooms laid out on the board's cells, their storeys on the cells' levels,
 stairs inside walked up and down, steps before a door in three shapes with railings, a lamp a
