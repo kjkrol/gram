@@ -91,7 +91,13 @@
 // entrance on its outline, is baked as a cell of its own too, walled ([site.Building]): the
 // ground under its outline is laid level, as high as the ground before its door, and its cell
 // meets one cell alone, across its door's sill, the road's or the footway's lying there, else
-// the ground's; without a door it meets none.
+// the ground's; without a door it meets none. One whose tag names a model with rooms in its
+// plan ([Baking].Models) is baked a walled cell a room of the model's ground floor, the model
+// turned to open its door at the map's entrance (mapfile.Footprint.Facing), the rooms either
+// side of a door between them neighbours across it; the ground under it is laid level with the
+// highest at its outline's corners, the model's footing standing round it, and where the door's
+// threshold stands over the ground before it a porch is a cell of its own there, with room for
+// the steps a game lays before such a door.
 //
 // A level baked before is baked anew an area at a time ([BakeArea]) where the rules have moved
 // its heights and nothing else: the board of the windows the area reaches is laid again with

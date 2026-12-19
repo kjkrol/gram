@@ -17,8 +17,7 @@ What is left to do. Take an item out when it lands.
   the first asker; passing the answer back is the game's branch (ceremony's `plan/message_test.go`,
   the giver). A loop (A asks B, B asks A) ends by `MaxChain` and by a branch of a fact firing once
   per coming; whether `Hops` should count across types is open.
-- **Models, what is left** — a building of a model with a room; meshes packed (Draco,
-  meshopt); shapes blended (morph targets).
+- **Models, what is left** — meshes packed (Draco, meshopt); shapes blended (morph targets).
 - **The minimap, further** — marks picked by what a player's units see (`vision.Seen`), the
   other players' views outlined; beyond the bands a picture kept of what was last seen in place
   of the live world.
@@ -78,8 +77,6 @@ What is left to do. Take an item out when it lands.
   its cast would have to follow the ground as the sun's bake does.
 - **Clouds shading themselves** — the cover's own shade is the one look of a cloud's thickness;
   a cloud lit by the sun from above and dark below is not drawn.
-- **Bodies that move** — people as bodies, their parts moved by a pose a frame of their animation,
-  their cards a view a frame; the stage after what stands.
 - **Bodies' cards, further** — a second row of views for a camera looking level and a third
   from steeper (the cards are photographed from the 2:1 view's height and from above: a card
   leaning back with the eye keeps a crown's size, not a fir's skirt opening or the top of a
@@ -241,12 +238,31 @@ What is left to do. Take an item out when it lands.
 - **Buildings, what is left** (2026-11-16) — a building without a door takes its foot from the
   lowest ground under it, so on a steep cell it stands on a tall plinth; buildings shade the
   ground and not each other; none is drawn on a map without heights; a unit's live shadow falls
-  on no building drawn near (it lies on the ground's depth).
-- **Rooms, what is left** (2026-11-19) — a house's room is its ground floor: no storeys over it and
-  no stairs; a house with a door stands square to a square grid on whole cells (none on a hex board,
-  none turned); the rain and the snow fall into a room and sight passes its walls; a lamp of the
-  interiors lights whoever stands in its room alone, never the ground or what stands beside it
-  outside.
+  on no building drawn near (it lies on the ground's depth). A building no settlement raises (a
+  level's houses under no aggregate: board/streets) casts no baked shadow, near or far, the light
+  gathering the blocks of the world's entities alone: its `Stood` entity casting through
+  `light.Write.Casts`, a `light.Block` turned as the house stands, in the sectors no coarser than
+  L3 if the bake's cost asks (2026-12-19, put off for that cost).
+- **Rooms, what is left** (2026-11-19) — a house of solids' room is its ground floor: no storeys
+  over it and no stairs (a model's has both); a house of solids with a door stands square to a
+  square grid on whole cells (none on a hex board, none turned but on a map's own cells), and a
+  model's rooms hung on a lattice are untried on a hex one;
+  the rain and the snow fall into a room and sight passes its walls; a lamp of the interiors
+  lights whoever stands in its room alone, never the ground or what stands beside it outside.
+- **A model's rooms, what is left** (2026-12-19) — the pace up and down stairs is the slope's
+  (Tobler's, about 12 % of the flat's up a house's flight), none of their own; on a map's own cells
+  a room is one cell; a unit of a square shape is round, one of another width still a box that
+  does not turn with a house standing askew; a route drawn does not show the flight it climbs.
+  **What stands beside a model's rooms is walked through** (a tower by its walls, a porch's
+  posts, a chimney from the ground: the house is outlined by its ground floor's walls, so its
+  eaves leave its threshold free): rings of their own led a walker into the corner between the
+  tower and the wall; such a solid hung on the lattice as a walled cell with no door, so the
+  routes go round it and not the steering. No model of the demos or of Madeira has one. A walker
+  leaving a room by a door near its front still circles at some turns of the house (two turns and
+  more where a half would do); a house whose stairs wind, on a bank, turned 15°, its door
+  opening outward, is not entered from one side of eight. While the grid is shown the outlines of
+  the rooms hung on a lattice are drawn by lines a frame (3 to 4.5 ms near houses), and a
+  minimap's outline follows its camera alone, not the cage's changes.
 - **Roads in the isometric view** — dark and thin, covered by the routes: their colour and width.
 - **Mipmaps for the ground's details** — `gpu.Texture` holds one level, so a kind's
   `painter.Detail` fades out below 40 px a cell instead of growing coarse, and sampled minified
@@ -286,12 +302,10 @@ What is left to do. Take an item out when it lands.
   (`weathering.Overhead`); a rule about the rain over a unit (taking shelter) needs it too.
 - **The mosaic, what is left** — the ground of a mapped grid (`grid.Mapped`, the topography's
   meshes) is drawn in the frame's light and air, grained and lit in bands as the kinds' styles
-  say, and nothing more: its baked shade and its height image for the other plugins' shaders;
-  the level's other features on the mosaic (other areas, what stands); the walkable
+  say; the level's other features on the mosaic (other areas, what stands); the walkable
   cells round the junctions' corners, across the mouths of the roads with no pavement and to the
-  crossings meeting nothing on a side; the close scale's own detail. Then on the third grid:
-  roads laid and removed with the tool, HPA* without a rectangle, a step through a portal,
-  clearance in place of footprints.
+  crossings meeting nothing on a side; the close scale's own detail; clearance in place of
+  footprints on the third grid.
 
 ## Open questions
 

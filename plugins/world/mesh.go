@@ -27,8 +27,11 @@ type Meshed struct {
 	Poses   *render.Image
 	Surface *render.Image
 	Glow    *render.Image
-	clips   []model.Posed
-	bent    model.Bent
+	// Lamps is the row of its Poses the lamps of its plan begin at (model.Buffers.Lamps), 0 of
+	// a model with none.
+	Lamps int
+	clips []model.Posed
+	bent  model.Bent
 }
 
 // Bent is the row of the model's poses its hung part is in raised by radians (model.Bent), for
@@ -335,6 +338,7 @@ func (a *Atlas) coarse(m model.Mesh, whole *Meshed, painted model.Buffers) *Mesh
 		Surface:   whole.Surface,
 		Glow:      whole.Glow,
 		bent:      whole.bent,
+		Lamps:     whole.Lamps,
 	}
 	folded := false
 	if f := m.Coarser(coarseShare, coarsePixels/nearest); float32(f.Triangles()) <=
@@ -427,6 +431,7 @@ func (a *Atlas) Mesh(m model.Mesh) (whole, coarse *Meshed, err error) {
 		Glow:      sheetOf(mesh.Glow, mesh.Width, mesh.Height),
 		clips:     mesh.Clips,
 		bent:      mesh.Bent,
+		Lamps:     mesh.Lamps,
 	}
 	_, whole.Tall = m.Size()
 	return whole, a.coarse(m, whole, mesh), nil

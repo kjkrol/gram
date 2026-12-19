@@ -203,10 +203,10 @@ func (p *Plugin) Standing(layers world.Layers, band Band, box geom.AABB,
 	})
 }
 
-func (o *outlined) rest(layers world.Layers, band Band, box geom.AABB,
+func (o *outlined) rest(layers world.Layers, band Band, box geom.AABB, round bool,
 	visit func(collide.FieldWall) bool) {
 	o.near(layers, band, box, func(r *outlineRing) bool {
-		if w, ok := o.out(r, box); ok {
+		if w, ok := o.out(r, box, round); ok {
 			return visit(w)
 		}
 		return true
@@ -240,10 +240,10 @@ func (o *outlined) near(layers world.Layers, band Band, box geom.AABB,
 	}
 }
 
-// out is the wall that pushes box out of ring r the shortest way, square to a side of the ring
-// or of the box round it: a slab from that line into the ring, long and thick enough to hold
-// the box's middle on its outer half. False where a line parts the two.
-func (o *outlined) out(r *outlineRing, box geom.AABB) (collide.FieldWall, bool) {
+// out is the wall that pushes box, round the circle inscribed in it, out of ring r the shortest
+// way, square to a side of the ring or of the box round it: a slab from that line into the ring,
+// long and thick enough to hold the box's middle on its outer half. False where a line parts them.
+func (o *outlined) out(r *outlineRing, box geom.AABB, round bool) (collide.FieldWall, bool) {
 	ex, ey := (box.BottomRight.X-box.TopLeft.X)/2, (box.BottomRight.Y-box.TopLeft.Y)/2
 	mid := geom.NewVec(box.TopLeft.X+ex, box.TopLeft.Y+ey)
 	lo, hi := r.box.TopLeft, r.box.BottomRight
@@ -273,6 +273,9 @@ func (o *outlined) out(r *outlineRing, box geom.AABB) (collide.FieldWall, bool) 
 			n = geom.NewVec(-n.X, -n.Y)
 		}
 		reach := ex*f32.Abs(n.X) + ey*f32.Abs(n.Y)
+		if round {
+			reach = min(ex, ey)
+		}
 		d := reach - ((mid.X-side.A.X)*n.X + (mid.Y-side.A.Y)*n.Y)
 		if d <= 0 {
 			return collide.FieldWall{}, false

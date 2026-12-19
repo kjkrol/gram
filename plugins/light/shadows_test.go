@@ -187,6 +187,127 @@ func TestPlugin_PublishesTheBlocksASetASectorEachVersioned(t *testing.T) {
 	}
 }
 
+// stood defines the kinds of a tower and of a mill of a shape, 4 a side and 20 tall, standing
+// still
+func stood(w *world.Plugin, p *light.Plugin, corners []float32) (tower, mill kind.Of[spot]) {
+	p.Shapes().Define("mill", corners)
+	kind.Define[spot](w.Kinds(), "mill", kind.Spec{
+		comp.Load(func(s spot) world.Position {
+			return world.Position{AABB: plane.NewAABB(geom.NewVec(s.x-2, s.y-2), 4, 4)}
+		}),
+		comp.Const(world.Velocity{}),
+		comp.Const(world.Z{Height: 20}),
+		comp.Const(light.Shadow{Cast: light.Baked, Shape: p.Shapes().Named("mill")}),
+	})
+	return castKind(w, "tower", light.Baked), kind.Named[spot](w.Kinds(), "mill")
+}
+
+// sameBlocks reports whether got and want hold the same blocks in any order, those of a shape
+// casting by corners
+func sameBlocks(got, want []render.Block, corners []float32) bool {
+	if len(got) != len(want) {
+		return false
+	}
+	bare := func(bs []render.Block) []render.Block {
+		out := slices.Clone(bs)
+		for i := range out {
+			if out[i].Shape != nil && &out[i].Shape.Corners[0] != &corners[0] {
+				return nil
+			}
+			out[i].Shape = nil
+		}
+		return out
+	}
+	g, w := bare(got), bare(want)
+	if g == nil || w == nil {
+		return false
+	}
+	for _, b := range w {
+		k := slices.Index(g, b)
+		if k < 0 {
+			return false
+		}
+		g = slices.Delete(g, k, k+1)
+	}
+	return true
+}
+
+func TestPlugin_PublishesTheBlocksGivenInTheirSectorAsEntitiesOfTheirBoxWould(t *testing.T) {
+	cfg := levelWorld
+	cfg.Sectors = world.SectorsCfg{Buckets: 8}
+	corners := []float32{6, 0, 0, 0, 2, 0, 0, 0, 30}
+	w, p, tick := litWorldIn(t, cfg, light.Config{}, func(w *world.Plugin, p *light.Plugin) {
+		tower, mill := stood(w, p, corners)
+		w.Write().Seed(tower.Entry(spot{600, 620}), mill.Entry(spot{610, 630}))
+	})
+	tick()
+	want := slices.Clone(lightsOf(w, p).Casts[10].Blocks)
+	if len(want) != 2 {
+		t.Fatalf("a tower and a mill standing in sector 10 publish %d blocks there, want 2",
+			len(want))
+	}
+
+	w, p, tick = litWorldIn(t, cfg, light.Config{}, func(w *world.Plugin, p *light.Plugin) {
+		tower, _ := stood(w, p, corners)
+		w.Write().Seed(tower.Entry(spot{100, 100}))
+	})
+	tick()
+	before := versionsOf(lightsOf(w, p))
+	given := []light.Block{
+		{Box: geom.NewAABB(geom.NewVec(598, 618), geom.NewVec(602, 622)), Height: 20},
+		{
+			Box:    geom.NewAABB(geom.NewVec(608, 628), geom.NewVec(612, 632)),
+			Height: 20,
+			Shape:  p.Shapes().Named("mill"),
+		},
+	}
+	p.Write().Casts(7, 10, given)
+	// either frame's lights
+	for range 2 {
+		if got := lightsOf(w, p).Casts[10].Blocks; !sameBlocks(got, want, corners) {
+			t.Fatalf("given a tower's and a mill's blocks, sector 10's set holds %v, want those "+
+				"they cast standing as entities, %v", got, want)
+		}
+	}
+	after := versionsOf(lightsOf(w, p))
+	for i := range after {
+		if raised := after[i] != before[i]; raised != (i == 10) {
+			t.Errorf("blocks given in sector 10, sector %d's version %d, was %d", i, after[i],
+				before[i])
+		}
+	}
+	gathers := light.Gathers(p)
+	p.Write().Casts(7, 10, slices.Clone(given))
+	if got := versionsOf(lightsOf(w, p)); !slices.Equal(got, after) ||
+		light.Gathers(p) != gathers {
+		t.Errorf("the same blocks given again, the versions are %v, were %v, gathered %d times "+
+			"more; want them standing, none gathered", got, after, light.Gathers(p)-gathers)
+	}
+
+	// the set holds another's beside, in one order whichever is given first
+	p.Write().Casts(9, 10, given[:1])
+	both := slices.Clone(lightsOf(w, p).Casts[10].Blocks)
+	p.Write().Casts(7, 10, nil)
+	if got := lightsOf(w, p).Casts[10]; len(got.Blocks) != 1 || got.Version == after[10] {
+		t.Errorf("the first's taken away, sector 10's set holds %d blocks at version %d; want "+
+			"the other's 1, the version raised from %d", len(got.Blocks), got.Version, after[10])
+	}
+	p.Write().Casts(9, 10, nil)
+	p.Write().Casts(9, 10, given[:1])
+	p.Write().Casts(7, 10, given)
+	if got := lightsOf(w, p).Casts[10].Blocks; len(both) != 3 || !slices.Equal(got, both) {
+		t.Errorf("given in the other order, sector 10's set holds %v, was %v", got, both)
+	}
+	p.Write().Casts(7, 10, nil)
+	p.Write().Casts(9, 10, nil)
+	for range 2 {
+		if lit := lightsOf(w, p); len(lit.Casts[10].Blocks) != 0 || len(blocksOf(lit)) != 1 {
+			t.Errorf("every block given taken away, sector 10's set holds %d blocks and %d stand "+
+				"in all; want none and the tower's", len(lit.Casts[10].Blocks), len(blocksOf(lit)))
+		}
+	}
+}
+
 // a piece of a deck 16 long and 8 wide over the box 4 a side at x, 500, or the handle of a deck
 // of three from x 500 to 548, its box round them, both 20 up and 2 thick, lying east
 type laid struct{ x float32 }

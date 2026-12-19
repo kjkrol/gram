@@ -12,17 +12,19 @@ import (
 // how thick its own are, world units
 const wallHalf = 0.15
 
-// walledCells visits the walls of the map's walled cells box may meet, for a body spanning
-// band: along each one's outline, within it, but where it meets a neighbour, its door; as high
-// as the room standing on it, or the wall built on it, else at every height
+// walledCells visits the walls of the walled cells box may meet, a map's or rooms hung on a
+// lattice, for a body spanning band: along each one's outline, within it, but where it meets a
+// neighbour, its door; as high as the room standing on it, or the wall built on it, else at
+// every height. False where visit said to stop.
 func (f *Field) walledCells(band collision.Band, box geom.AABB,
-	visit func(collide.FieldWall) bool) {
+	visit func(collide.FieldWall) bool) bool {
 	on := true
 	f.grid.CellsUnder(box, func(c cell.ID) {
-		if on && f.mapped.Walled(c) {
+		if on && f.walled.Walled(c) {
 			on = f.walledCell(c, band, visit)
 		}
 	})
+	return on
 }
 
 func (f *Field) walledCell(c cell.ID, band collision.Band,
@@ -70,14 +72,18 @@ func (f *Field) walledCell(c cell.ID, band collision.Band,
 		if twice < 0 {
 			in = geom.NewVec(-in.X, -in.Y)
 		}
-		// the doors in the edge, one after another along it
+		// the doors in the edge, one after another along it; an edge another walled cell is met
+		// across is its building's wall between two of its rooms, which the building stands
 		f.gaps = f.gaps[:0]
 		for k := range f.grid.Degree(c) {
-			p, q := f.mapped.Portal(c, k)
+			p, q := f.grid.Portal(c, k)
 			s, t := along(a, u, p), along(a, u, q)
 			if f32.Abs(off(a, u, p)) > doorOff || f32.Abs(off(a, u, q)) > doorOff ||
 				max(s, t) <= 0 || min(s, t) >= l {
 				continue
+			}
+			if n, ok := f.grid.Toward(c, k); ok && f.walled.Walled(n) {
+				s, t = 0, l
 			}
 			f.gaps = append(f.gaps, [2]float32{max(min(s, t), 0), min(max(s, t), l)})
 		}

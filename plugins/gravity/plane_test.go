@@ -3,6 +3,7 @@ package gravity_test
 import (
 	"testing"
 
+	"github.com/kjkrol/aabbworld"
 	"github.com/kjkrol/ceremony/act"
 	"github.com/kjkrol/gram/internal/f32"
 	"github.com/kjkrol/gram/plugins/gravity"
@@ -31,6 +32,21 @@ func TestPlane_ABodyAtRestStaysBorne(t *testing.T) {
 	}
 	if got := r.heard.given(); len(got) != 0 {
 		t.Errorf("at rest it landed %d times", len(got))
+	}
+}
+
+// a square unit of the board is round elsewhere; borne across the plane, round, it would roll off
+// every edge it stands on
+func TestPlane_ABodyStandsOnItsBox(t *testing.T) {
+	r := newRig(t, scene{level: room, bodies: []body{{x: 25, y: 29}}})
+	for range 3 {
+		r.tick()
+	}
+	if !r.q.Seek(r.ids[0]) {
+		t.Fatal("the body is gone")
+	}
+	if caps := r.base.At(r.q.Cursor()).Caps; caps&aabbworld.Round != 0 {
+		t.Errorf("Caps %v, want no Round", caps)
 	}
 }
 

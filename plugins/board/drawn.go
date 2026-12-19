@@ -215,5 +215,8 @@ func (m drawnMap) Heights() ground.Heights { return m.b.d.b.mapping.Heights() }
 func (m drawnMap) Dressing() look.Dressing { return m.b.d.b.mapping.Dressing() }
 
 func (m drawnMap) Top(c cell.ID) (corners [4]float32, level float32) {
+	if m.b.d.b.hung(c) {
+		return corners, 0
+	}
 	return m.b.d.b.mapping.Top(c, m.b.Kind(c).Height)
 }

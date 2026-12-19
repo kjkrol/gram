@@ -66,6 +66,77 @@ type Ground struct {
 	farNew  map[tileAt][]*part
 	// the lines from afar of the overview's tiles told anew, not drawn yet
 	linesNew map[[2]int][]mapfile.LinePiece
+	// how many times the coarsest step's tiles were told anew, and the lattice sampled off it
+	// as it stood then (Lattice)
+	farChanges uint64
+	sampled    sampled
+}
+
+// a lattice sampled off the ground from afar: its corners a side, how far apart, the heights
+// row by row and the count of the far tiles' changes it holds
+type sampled struct {
+	cols, rows int
+	cell       float32
+	heights    []float32
+	at         uint64
+}
+
+// latticeCells is how many cells the longer side of a level's Lattice runs in at the most.
+const latticeCells = 512
+
+// Lattice is the ground's heights over a square lattice from the level's origin, its longer
+// side latticeCells cells, as its coarsest step from afar tells them: the same wherever the
+// cameras look, sampled anew only as its tiles are told anew (FarChanges). Not to be changed.
+func (g *Ground) Lattice() (cols, rows int, cell float32, heights []float32) {
+	g.mu.Lock()
+	if s := g.sampled; s.heights != nil && s.at == g.farChanges {
+		g.mu.Unlock()
+		return s.cols, s.rows, s.cell, s.heights
+	}
+	far, at := g.far, g.farChanges
+	g.mu.Unlock()
+	w, h := g.level.Width, g.level.Height
+	cell = max(w, h) / latticeCells
+	cols, rows = int(f32.Ceil(w/cell))+1, int(f32.Ceil(h/cell))+1
+	// the far tiles' parts by the tile they cover, its side the coarsest tier's
+	side := g.side
+	if len(g.steps) > 0 {
+		side *= float32(int(1) << g.steps[len(g.steps)-1])
+	}
+	byTile := map[[2]int][]*part{}
+	for _, p := range far {
+		k := [2]int{p.from.col, p.from.row}
+		byTile[k] = append(byTile[k], p)
+	}
+	heights = make([]float32, 0, cols*rows)
+	for j := range rows {
+		for i := range cols {
+			q := geom.NewVec(min(float32(i)*cell, w-1e-3), min(float32(j)*cell, h-1e-3))
+			hq := float32(0)
+			if g.land == nil || g.land.Holds(q) {
+				for _, p := range byTile[[2]int{int(q.X / side), int(q.Y / side)}] {
+					if within(p.square, q) {
+						hq, _ = p.heightAt(q)
+						break
+					}
+				}
+			}
+			heights = append(heights, hq)
+		}
+	}
+	g.mu.Lock()
+	if g.farChanges == at {
+		g.sampled = sampled{cols: cols, rows: rows, cell: cell, heights: heights, at: at}
+	}
+	g.mu.Unlock()
+	return cols, rows, cell, heights
+}
+
+// FarChanges counts the times the coarsest step from afar was told anew.
+func (g *Ground) FarChanges() uint64 {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.farChanges
 }
 
 // tileAt is a tile of a tier at a column and row
@@ -657,6 +728,7 @@ func (g *Ground) retire() {
 		})
 		g.far = far
 		g.reading++
+		g.farChanges++
 	}
 	lines := g.linesNew
 	g.linesNew = nil

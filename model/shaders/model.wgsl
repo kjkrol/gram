@@ -22,6 +22,7 @@ const modelSurfaced: u32 = 1u;
 const modelGlows: u32 = 2u;
 const modelMarked: u32 = 4u;
 const modelHung: u32 = 8u;
+const modelGlazed: u32 = 16u;
 
 // modelAt is where the vertex whose first words are a lies.
 fn modelAt(a: vec4<u32>) -> vec3<f32> {
@@ -224,6 +225,26 @@ fn modelPut(joint: u32, row: i32, p: vec3<f32>, out: vec3<f32>) -> ModelPosed {
         m.out[r] = dot(line.xyz, out);
     }
     return m;
+}
+
+// modelGlass reports whether the vertex of the last word last is of a pane (Mesh.Glazed).
+fn modelGlass(last: u32) -> bool {
+    return ((last >> 24u) & modelGlazed) != 0u;
+}
+
+// modelRoom is the number of the room of the mesh's plan the vertex of the last word last lies
+// in, from 1; 0 where it lies in none.
+fn modelRoom(last: u32) -> u32 {
+    return (last >> 16u) & 0xffu;
+}
+
+// modelLamp is where the lamp of the room of that number hangs, off the middle of the mesh's
+// foot, its w how high over the room's floor; zeros of a room with none. The rooms' lamps
+// begin at the row first.
+fn modelLamp(room: u32, first: f32) -> vec4<f32> {
+    let row = i32(first) + i32(room) - 1;
+    return vec4<f32>(modelNumber(0, row), modelNumber(1, row), modelNumber(2, row),
+        modelNumber(3, row));
 }
 
 // modelRow is the row of the table a vertex of the last word last is posed by: pose, or bent

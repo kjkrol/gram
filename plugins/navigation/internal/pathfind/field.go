@@ -57,6 +57,9 @@ func (f *Field) Next(c cell.ID, l Level) (cell.ID, Level, bool) {
 	if !ok || f.next[s] == fieldEnd {
 		return 0, Either, false
 	}
+	if f.next[s]&flightNext != 0 {
+		return c, On(cell.Level(f.next[s] & levelMask)), true
+	}
 	n, ok := f.grid.Toward(c, int(f.next[s]>>levelBits))
 	if !ok {
 		return 0, Either, false
@@ -110,6 +113,10 @@ const (
 	levelBits = 2
 	levelMask = 1<<levelBits - 1
 )
+
+// the next of a step up or down a flight of steps within its cell, the level stepped onto under
+// it: past every direction's
+const flightNext = 0x80
 
 // the node of c on l, the cheapest of its levels for Either, where the fill reached it
 func (f *Field) at(c cell.ID, l Level) (int, bool) {
@@ -357,6 +364,27 @@ func (p *Finder) into(f *Field, t node, cost float32) {
 			}
 		}
 	}
+	if p.flightsOf(rt) != 0 {
+		p.flightsUp(f, t, rt, cost)
+	}
+}
+
+// flightsUp has each node of t's cell a flight of steps leads from to t go there if that is its
+// cheaper way, priced as flightsFrom prices it
+func (p *Finder) flightsUp(f *Field, t node, rt *read, cost float32) {
+	o, ok := p.grid.Ordinal(t.c)
+	if !ok {
+		return
+	}
+	p.flown = p.flightsInto(t, node{t.c, goal}, rt, p.flown[:0])
+	for _, step := range p.flown {
+		s := slotOf(len(f.cost)/cell.Levels, o, step.To.level)
+		if v := float32(float64(cost) + step.Cost); v < f.cost[s] {
+			f.storeyed = f.storeyed || step.To.level != ground
+			f.cost[s], f.next[s] = v, flightNext|t.level
+			f.front.push(int32(s), v, t.c)
+		}
+	}
 }
 
 // Walk writes the route from from to target, ending on its level end, for entity moving in
@@ -393,7 +421,10 @@ func (p *Finder) Walk(f *Field, entity uid.UID64, domain cell.Domain, body Body,
 		if w == fieldEnd {
 			break
 		}
-		c, _ := p.grid.Toward(at.c, int(w>>levelBits))
+		c := at.c
+		if w&flightNext == 0 {
+			c, _ = p.grid.Toward(at.c, int(w>>levelBits))
+		}
 		at = node{c, w & levelMask}
 		s, _ = f.node(at)
 		dst[n] = c

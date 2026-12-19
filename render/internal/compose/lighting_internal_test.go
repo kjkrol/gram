@@ -175,3 +175,21 @@ func TestLighting_LampsLightWhatTheyReachFarFromTheOrigin(t *testing.T) {
 		}
 	}
 }
+
+func TestLighting_LaysMoreShelterRowsThanAColumnHoldsBesideEachOther(t *testing.T) {
+	gputest.Need(t)
+	lt := &light.Lights{Sun: west, SheltersVersion: 1}
+	for k := range light.ShelterColumn + 100 {
+		lt.Shelters = append(lt.Shelters, light.Shelter{Floor: float32(k), Sky: 0.5})
+	}
+	c := NewComposer(items(func(*Frame) {}))
+	c.Light(func() *light.Lights { return lt })
+	cam := topDown()
+	c.DrawWorld(nil, cam)
+	g := c.lit.lamps[0]
+	if r := g.img.Bounds(); g.shelters != len(lt.Shelters) || r.Dx() != 2*light.ShelterTexels ||
+		r.Dy() != light.GridHigh+light.ShelterColumn {
+		t.Errorf("%d shelters laid in an image %v, want %d beside each other in two columns",
+			g.shelters, g.img.Bounds(), len(lt.Shelters))
+	}
+}

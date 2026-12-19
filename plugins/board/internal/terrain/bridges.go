@@ -28,9 +28,12 @@ func (t *Cells) keepBridges(sites []site, first bool) {
 		!slices.ContainsFunc(sites, func(s site) bool { return bridged(&s.built) }) {
 		return
 	}
-	at := map[cell.ID]int{}
+	at, all := map[cell.ID]int{}, map[cell.ID]int{}
 	for k, s := range sites {
-		if b := s.built; bridged(&b) {
+		all[s.cell] = k
+	}
+	for k, s := range sites {
+		if b := s.built; bridged(&b) && !t.landing(s.cell, &b, sites, all) {
 			at[s.cell] = k
 		}
 	}
@@ -68,6 +71,22 @@ func (t *Cells) keepBridges(sites []site, first bool) {
 			s.built.Floor, s.built.Rail = cell.Floor{}, cell.Rail{}
 		}
 	}
+}
+
+// landing reports whether b's band on c leads into a room of its storey: the landing before a
+// house's door, whose ground floor is the bridges' storey, no bridge's head
+func (t *Cells) landing(c cell.ID, b *cell.Built, sites []site, all map[cell.ID]int) bool {
+	for i := range t.grid.Degree(c) {
+		if !b.Floor.Links.Has(i) {
+			continue
+		}
+		n, ok := t.grid.Toward(c, i)
+		k, built := all[n]
+		if ok && built && sites[k].built.Storey(b.Floor.Storey).Room() {
+			return true
+		}
+	}
+	return false
 }
 
 func (t *Cells) span(c cell.ID, sites []site, at map[cell.ID]int, seen map[cell.ID]bool) []cell.ID {

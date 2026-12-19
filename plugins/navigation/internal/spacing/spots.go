@@ -124,6 +124,10 @@ func (s *spotSearch) on(p geom.Vec) (cell.ID, order.Level) {
 	if s.level == order.EitherLevel {
 		return c, order.EitherLevel
 	}
+	// a storey of rooms under another keeps the level asked: the spot is on its floor
+	if on := order.On(level); on != s.level && s.k.wholeFloor(c, s.level) {
+		return c, s.level
+	}
 	return c, order.On(level)
 }
 
@@ -169,12 +173,22 @@ func (k *BodyKeeping) placeClearOf(units []bodies.Member, at geom.Vec, target ce
 			if !ok {
 				break
 			}
-			if used[ci] || !k.fits(units[ui], c.spot, z, struck) {
+			if used[ci] || !k.fits(units[ui], c.spot, z, struck) ||
+				!k.offFlights(c.cell, c.level, c.spot, half) ||
+				!k.reached(c.cell, c.level, c.spot, half) {
 				continue
 			}
 			used[ci] = true
 			out[ui] = c
 			break
+		}
+	}
+	// those no place reached is left for stand round the one the board tells, never off its ways
+	if at, told := k.standOf(target, level); told {
+		for ui := range out {
+			if !out[ui].ok {
+				out[ui] = placed{spot: at, cell: target, level: level, ok: true}
+			}
 		}
 	}
 	way = k.wayOf(units, at)
@@ -295,7 +309,8 @@ func (k *BodyKeeping) fits(u bodies.Member, p geom.Vec, z world.Z, struck []bodi
 	}
 	gap := gapFor(half)
 	for _, b := range struck {
-		if b.Domain&u.Domain != 0 && !bodies.Apart(k.delta(p, b.At), half, b.Half, gap) {
+		if b.Domain&u.Domain != 0 &&
+			!bodies.Apart(k.delta(p, b.At), half, b.Half, u.Round && b.Round, gap) {
 			return false
 		}
 	}

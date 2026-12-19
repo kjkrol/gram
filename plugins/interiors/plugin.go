@@ -32,10 +32,11 @@ type Plugin struct {
 	// derived, found anew as the board's passage changes: the rooms by their cells' storeys
 	rooms   map[place]uid.UID64
 	roomsAt uint64 // one more than that passage; 0 none
-	// counted each step: the rooms an uncovered entity stands in, and the lamps of those under a
-	// shelter
+	// counted each step: the rooms an uncovered entity stands in; read as the rooms change, the
+	// lamps of those under a shelter, and how many times they were read
 	bared map[uid.UID64]bool
 	lamps map[uid.UID64][3]float32
+	relit uint64
 }
 
 // a cell's storey a room's floor lies on
@@ -91,3 +92,15 @@ func (r *Read) Bared(room uid.UID64) bool { return r.p.bared[room] }
 // Lamp is the light of the lamp of the room whose whole is room, its light.Shelter's, as the
 // last step found; zero, it has none.
 func (r *Read) Lamp(room uid.UID64) [3]float32 { return r.p.lamps[room] }
+
+// Relit counts the times the rooms' lamps were read anew, as rooms came and went or an effect
+// turned one: whoever keeps what it drew of them takes them anew as it moves.
+func (r *Read) Relit() uint64 { return r.p.relit }
+
+// Bare calls each with every room an entity drawn uncovered stands in, its whole, as the last
+// step found.
+func (r *Read) Bare(each func(room uid.UID64)) {
+	for room := range r.p.bared {
+		each(room)
+	}
+}

@@ -8,10 +8,12 @@ import (
 )
 
 // Hung is a part of the file hung on a hinge: where the Hinge lies and the Tip the part comes
-// down on the ground by, as the file is made.
+// down on the ground by, as the file is made. Upright, it is a door's leaf, turning about the
+// upright line through its hinge, with no tip.
 type Hung struct {
-	Hinge [3]float32
-	Tip   [3]float32
+	Hinge   [3]float32
+	Tip     [3]float32
+	Upright bool
 }
 
 // what the name of a node the file rests by begins with, in any case
@@ -61,8 +63,12 @@ func (r *reader) under(at, top int) bool {
 }
 
 // pivot is where the part turns and the level line it turns about, its tip rising as it turns
-// by more: the file's y is up
+// by more, or the upright line a leaf turns about: the file's y is up
 func (h Hung) pivot() (at, axis [3]float64) {
+	if h.Upright {
+		return [3]float64{float64(h.Hinge[0]), float64(h.Hinge[1]), float64(h.Hinge[2])},
+			[3]float64{0, 1, 0}
+	}
 	dx, dz := float64(h.Tip[0]-h.Hinge[0]), float64(h.Tip[2]-h.Hinge[2])
 	long := math.Hypot(dx, dz)
 	return [3]float64{float64(h.Hinge[0]), float64(h.Hinge[1]), float64(h.Hinge[2])},

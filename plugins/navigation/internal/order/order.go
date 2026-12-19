@@ -71,6 +71,9 @@ type MoveOrder struct {
 	// Way is the way its route led it as the traffic last drove it, a unit vector; zero before it
 	// drove.
 	Way geom.Vec
+	// SteppedOut says the unit has stepped out of the jambs' way of the door it came into its
+	// cell by, SteppedOff off the wall before the door it goes out by, till it goes into another.
+	SteppedOut, SteppedOff bool
 	// Pace is the share of its top speed the entity keeps walking far off (from L4) on the step of
 	// its Path from Paced[0] to Paced[1], as the planner prices it; zero, none read.
 	Pace  float32

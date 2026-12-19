@@ -73,7 +73,14 @@
 // bare of it and costs that ground, so a road is followed round its bend. A cell under a raised
 // deck has two levels, and a route goes by the unit's Z: onto the deck within its step, along it,
 // off it only onto a surface within the step, under it only where the unit fits; a step across a
-// railing is never planned. A
+// railing is never planned. A floor come onto by a flight of steps within its cell (cell.Stair)
+// is a step between two levels of that cell, priced as a slope as steep along the flight's
+// length (board.Read.Climb) and climbed through the hierarchy too: the unit walks to its foot,
+// along its line to its head and off it aside, far off as near, and across a room goes round
+// the flights it does not climb. Between two rooms it walks to before the doorway, through its
+// middle and past it (board.BoardRead.Doorway); a house's door is come to from as far out as
+// its leaf swings. A room hung on a lattice (grid.Roomed) is a cell as any, its house's door
+// one way more of the cell before it. A
 // step along a deck's band is planned only for a unit no wider across it than the band's lane
 // (board.BoardRead.Lane), onto a floor only for a unit it bears, through a wall's gap only for one
 // the gap fits (board.BoardRead.Limits). A unit bigger than a cell is planned where its footprint

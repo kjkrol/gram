@@ -10,7 +10,8 @@
 // the tags the board's rules read of them ([Keys]), how deep its sea lies, told to the
 // picture alone ([Sea]), and the land within its coastlines ([Land]). [Footprints] are the
 // buildings among its features: the rectangle of each area tagged building, its storeys and
-// its door, a point tagged entrance on its outline.
+// its door, a point tagged entrance on its outline, and how a model standing in one is turned
+// to open its own door there ([Footprint.Facing]).
 //
 // # Tiles
 //

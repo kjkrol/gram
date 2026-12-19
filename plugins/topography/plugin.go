@@ -275,10 +275,19 @@ func (g drawnGround) Version() uint64 { return g.p.drawnRelief().Version() }
 type lightRelief struct{ p *Plugin }
 
 func (r lightRelief) Lattice() (cols, rows int, cell float32, heights []float32, ok bool) {
+	if r.p.tiles != nil {
+		cols, rows, cell, heights = r.p.tiles.Lattice()
+		return cols, rows, cell, heights, true
+	}
 	return r.p.relief.Lattice()
 }
 
-func (r lightRelief) Version() uint64 { return r.p.relief.Version() }
+func (r lightRelief) Version() uint64 {
+	if r.p.tiles != nil {
+		return r.p.relief.Version() + r.p.tiles.FarChanges()
+	}
+	return r.p.relief.Version()
+}
 
 func (r lightRelief) GroundAt(at geom.Vec) float32 { return r.p.drawnRelief().GroundAt(at) }
 

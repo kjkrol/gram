@@ -53,6 +53,10 @@ func (t *Cells) run(f cell.Floor) (d int, through, ok bool) {
 	if t.lattice == nil {
 		return 0, false, false
 	}
+	// a lattice's directions under its doors: a band whose links lead past them is a porch's
+	if bits.Len32(uint32(f.Links)) > t.lattice.Directions() {
+		return 0, false, false
+	}
 	d = bits.TrailingZeros32(uint32(f.Links))
 	switch bits.OnesCount32(uint32(f.Links)) {
 	case 1:
@@ -63,12 +67,44 @@ func (t *Cells) run(f cell.Floor) (d int, through, ok bool) {
 	return 0, false, false
 }
 
-// q is seen from the cell's middle
-func (t *Cells) inBand(f cell.Floor, q geom.Vec) bool {
-	if t.lattice == nil {
+// q is seen from the middle of c; over a map's own cells a band runs from as far behind the
+// middle as it is half wide towards each neighbour its links name, half way to its middle: its
+// head the square of its width
+func (t *Cells) inBand(c cell.ID, f cell.Floor, q geom.Vec) bool {
+	half := f.Width / 2
+	if t.hung(c) {
+		// a porch's band before a door hung on a lattice runs out to the edges it shares
+		m := t.grid.CellCenter(c)
+		for i := range t.grid.Degree(c) {
+			if !f.Links.Has(i) {
+				continue
+			}
+			// on past the edge's middle by as far as it is half wide: a line from the middle
+			// meets the edge aslant, and the room beyond is its own cell
+			a, b := t.grid.Portal(c, i)
+			edge := geom.NewVec((a.X+b.X)/2-m.X, (a.Y+b.Y)/2-m.Y)
+			l := f32.Hypot(edge.X, edge.Y)
+			if l == 0 {
+				continue
+			}
+			k := 2 * (l + half) / l
+			if inStrip(geom.NewVec(k*edge.X, k*edge.Y), q, half+bandSlack) {
+				return true
+			}
+		}
 		return false
 	}
-	half := f.Width / 2
+	if t.lattice == nil {
+		if t.mapped == nil {
+			return false
+		}
+		for i := range t.grid.Degree(c) {
+			if f.Links.Has(i) && inStrip(t.grid.StepOf(c, i), q, half+bandSlack) {
+				return true
+			}
+		}
+		return false
+	}
 	if q.X*q.X+q.Y*q.Y <= half*half {
 		return true
 	}
@@ -85,6 +121,23 @@ func (t *Cells) inBand(f cell.Floor, q geom.Vec) bool {
 		}
 	}
 	return false
+}
+
+// bandSlack is how far past its edges a band of a map's own cells reaches, world units: its middle
+// and its neighbours' lie as the map has them, not square to the flight of steps ending on its
+// edge, which meets it so
+const bandSlack = 0.05
+
+// inStrip reports whether q lies within half either side of the way s from the middle, from half
+// behind it out to half of it
+func inStrip(s, q geom.Vec, half float32) bool {
+	l := f32.Hypot(s.X, s.Y)
+	if l == 0 {
+		return false
+	}
+	ux, uy := s.X/l, s.Y/l
+	along := q.X*ux + q.Y*uy
+	return along >= -half && along <= l/2 && f32.Abs(q.Y*ux-q.X*uy) <= half
 }
 
 // BandArea is how much of r the band f runs as covers, the middle of its cell at m. The round of
@@ -161,7 +214,7 @@ func (r *Read) DecksOver(c cell.ID, p geom.Vec, visit func(Deck) bool) {
 	if b := r.store.builtOf(i); b != nil {
 		for k := range uint8(cell.Storeys) {
 			f := *b.Storey(k)
-			if f.Allows != 0 && (!band(f) || t.inBand(f, q)) && !t.told(c, k) &&
+			if f.Allows != 0 && (!band(f) || t.inBand(c, f, q)) && !t.told(c, k) &&
 				!visit(Deck{Cell: c, Built: of(b, k)}) {
 				return
 			}
@@ -186,7 +239,7 @@ func (r *Read) DecksOver(c cell.ID, p geom.Vec, visit func(Deck) bool) {
 		off := t.grid.StepOf(c, j)
 		for k := range uint8(cell.Storeys) {
 			f := *b.Storey(k)
-			if band(f) && t.inBand(f, geom.NewVec(q.X-off.X, q.Y-off.Y)) &&
+			if band(f) && t.inBand(m, f, geom.NewVec(q.X-off.X, q.Y-off.Y)) &&
 				!visit(Deck{Cell: m, Built: of(b, k), Off: off}) {
 				return
 			}
@@ -391,7 +444,7 @@ func crosses(p, q, a, b geom.Vec) bool {
 
 // p may lie in c anywhere round a wrapping square grid
 func (t *Cells) local(c cell.ID, p geom.Vec) geom.Vec {
-	if sq, ok := t.grid.(*grids.Square); ok {
+	if sq, ok := grids.SquareOf(t.grid); ok {
 		size := float32(sq.CellSize)
 		x, y := f32.Floor(p.X/size), f32.Floor(p.Y/size)
 		if in, ok := sq.Fold(int64(x), int64(y)); ok && in == c {
@@ -414,7 +467,7 @@ func (r *Read) Lane(from, to cell.ID, d cell.Domain, level cell.Level) float32 {
 	for _, step := range [2][2]cell.ID{{from, to}, {to, from}} {
 		b := r.builtIn(step[0])
 		f := b.On(level)
-		if !band(f) || f.Allows&d == 0 || !r.ReachesOn(step[0], step[1], level) {
+		if !band(f) || f.Allows&d == 0 || !r.LeadsOutOn(step[0], step[1], level) {
 			continue
 		}
 		w := f.Width
@@ -426,15 +479,15 @@ func (r *Read) Lane(from, to cell.ID, d cell.Domain, level cell.Level) float32 {
 	return lane
 }
 
-// Reaches reports whether c's deck, the floor of its first storey, runs out towards its
+// LeadsOut reports whether c's deck, the floor of its first storey, runs out towards its
 // neighbour n: a band along its link to n, a whole floor across any edge, and through a corner
 // only along a link.
-func (r *Read) Reaches(c, n cell.ID) bool {
+func (r *Read) LeadsOut(c, n cell.ID) bool {
 	return r.reaches(r.builtIn(c).Floor, c, n)
 }
 
-// ReachesOn is Reaches of the floor making c's level.
-func (r *Read) ReachesOn(c, n cell.ID, level cell.Level) bool {
+// LeadsOutOn is LeadsOut of the floor making c's level.
+func (r *Read) LeadsOutOn(c, n cell.ID, level cell.Level) bool {
 	return r.reaches(r.builtIn(c).On(level), c, n)
 }
 
@@ -450,7 +503,7 @@ func (r *Read) reaches(f cell.Floor, c, n cell.ID) bool {
 			case f.Room() && f.Width == 0:
 				return f.Links.Has(i) &&
 					(f.Door.Width > 0 || r.builtIn(n).Storey(f.Storey).Allows != 0)
-			case band(f) || t.lattice != nil && t.lattice.Corner(i):
+			case band(f) || t.lattice != nil && !t.hung(c) && t.lattice.Corner(i):
 				return f.Links.Has(i)
 			}
 			return true
@@ -500,7 +553,7 @@ func (t *Cells) deck(c cell.ID, f cell.Floor) {
 	if f.Height > 0 && f.Thickness > 0 && (t.thinnest == 0 || f.Thickness < t.thinnest) {
 		t.thinnest = f.Thickness
 	}
-	if t.lattice == nil {
+	if t.lattice == nil || t.hung(c) {
 		return
 	}
 	for i := range t.lattice.Directions() {

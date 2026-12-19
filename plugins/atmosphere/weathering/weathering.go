@@ -74,12 +74,16 @@ type Weathering struct {
 	frozen          cell.Kind
 	water           cell.Name
 	swaying         map[cell.Name]bool
-	cells           []cell.ID
-	land            *air.Land
-	overheads       host.Rules[Overhead]
-	dice            uint64
-	laid            bool
-	still           bool
+	// the cells of a kind that sways, as of the board's changes swayAt: a room is a cell too
+	swayCells []cell.ID
+	swayAt    uint64
+	swayKnown bool
+	cells     []cell.ID
+	land      *air.Land
+	overheads host.Rules[Overhead]
+	dice      uint64
+	laid      bool
+	still     bool
 }
 
 // SetRunning has the weather work on the board, or not; off, the ground stays as it is. It is
@@ -350,13 +354,21 @@ func (w *Weathering) blow(cb *goke.CmdBuf, wind float32) {
 		return
 	}
 	brd := w.board.Read(0).Board()
-	brd.EachCell(func(c cell.ID) {
+	if !w.swayKnown || brd.Changes() != w.swayAt {
+		w.swayCells, w.swayAt, w.swayKnown = w.swayCells[:0], brd.Changes(), true
+		brd.EachCell(func(c cell.ID) {
+			if w.swaying[brd.Kind(c).Name] {
+				w.swayCells = append(w.swayCells, c)
+			}
+		})
+	}
+	for _, c := range w.swayCells {
 		if !w.swaying[brd.Kind(c).Name] {
-			return
+			continue
 		}
-		id, ok := w.board.Read(0).Board().CellEntity(c)
+		id, ok := brd.CellEntity(c)
 		if !ok {
-			return
+			continue
 		}
 		switch swaying := w.effects.Has(id, w.sway); {
 		case wind > swayAbove && !swaying:
@@ -364,5 +376,5 @@ func (w *Weathering) blow(cb *goke.CmdBuf, wind float32) {
 		case wind < swayBelow && swaying:
 			w.effects.Dispel(id, w.sway)
 		}
-	})
+	}
 }

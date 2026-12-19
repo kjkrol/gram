@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/kjkrol/gram/model"
 	"github.com/kjkrol/gram/plugins/board/grid"
 	"github.com/kjkrol/gram/plugins/board/mapfile"
 	"github.com/kjkrol/gram/plugins/mosaic"
@@ -41,7 +42,7 @@ func levelDir() (string, error) {
 		}
 		sum.Write(data)
 	}
-	for _, name := range []string{PierModel, RailModel} {
+	for _, name := range []string{PierModel, RailModel, CabinModel, FarmhouseModel, TowerModel} {
 		data, err := modelFiles.ReadFile("models/" + name + ".glb")
 		if err != nil {
 			return "", err
@@ -52,14 +53,19 @@ func levelDir() (string, error) {
 }
 
 // bakedBy is how the level's ground is baked: its roads from afar too, its bridges on piers and
-// between parapets of the models made for them. The roads built and razed while the demo runs
-// bake what they reach alike.
+// between parapets of the models made for them, its houses of models a cell a room. The roads
+// built and razed while the demo runs bake what they reach alike.
 func bakedBy() mosaic.Baking {
 	return mosaic.Baking{
 		Far:  FarApart,
 		Afar: func(string) bool { return true },
 		Pier: modelOf(PierModel),
 		Rail: modelOf(RailModel),
+		Models: map[string]model.Mesh{
+			CabinTag:     modelOf(CabinModel),
+			FarmhouseTag: modelOf(FarmhouseModel),
+			TowerTag:     modelOf(TowerModel),
+		},
 	}
 }
 

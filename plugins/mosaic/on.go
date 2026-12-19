@@ -51,7 +51,7 @@ const laidFar plane.Origin = 1 << 59
 
 // BandsRules is the version of the rules a level's roads laid as bands are baked by: a level
 // baked by another is baked anew.
-const BandsRules = 10
+const BandsRules = 11
 
 // onMesh is the triangles of the roads on the ground and the ground they take: each convex
 // piece of the plane the ground's own is cut out of
@@ -860,9 +860,10 @@ func (m *onMesh) ground(h *site.Hub) {
 	}
 }
 
-// plaza adds a square's or a car park's ground and the bank round it out to the ground, and
-// takes the ground under them
-func (m *onMesh) plaza(p *site.Plaza, under func(geom.Vec) (float32, bool)) {
+// plaza adds a square's or a car park's ground and, banked, the bank round it out to the ground,
+// else its edge down to the ground, and takes the ground under them; the ground under a model of
+// rooms is unbanked, its footing standing round it
+func (m *onMesh) plaza(p *site.Plaza, under func(geom.Vec) (float32, bool), banked bool) {
 	kind := shownAs(p.Kind)
 	for i, tr := range p.Middle {
 		hs := p.Highs[i]
@@ -887,8 +888,30 @@ func (m *onMesh) plaza(p *site.Plaza, under func(geom.Vec) (float32, bool)) {
 			}
 		}
 	}
-	// the way out at a corner: between its two edges' ways out, the plaza on their left
 	n := len(p.Outline)
+	if !banked {
+		// the ground's own edge round it, from where the ground lies up to it, so nothing is
+		// seen through under the footing standing round it
+		for i, a := range p.Outline {
+			c, j := p.Outline[(i+1)%n], (i+1)%n
+			d := c.Sub(a)
+			steps := max(int(f32.Hypot(d.X, d.Y)/bankStep+0.999), 1)
+			for q := range steps {
+				t0, t1 := float32(q)/float32(steps), float32(q+1)/float32(steps)
+				e0, e1 := a.Add(mul(d, t0)), a.Add(mul(d, t1))
+				z0 := p.Heights[i] + (p.Heights[j]-p.Heights[i])*t0
+				z1 := p.Heights[i] + (p.Heights[j]-p.Heights[i])*t1
+				h0, ok0 := under(e0)
+				h1, ok1 := under(e1)
+				if ok0 && ok1 {
+					m.face(Ground, e0, e1, [2]float32{min(h0, z0), min(h1, z1)},
+						[2]float32{z0, z1}, true)
+				}
+			}
+		}
+		return
+	}
+	// the way out at a corner: between its two edges' ways out, the plaza on their left
 	out := func(a, b geom.Vec) geom.Vec {
 		d := b.Sub(a)
 		l := f32.Hypot(d.X, d.Y)
@@ -976,7 +999,7 @@ func (k *baking) onGround(s lib.Mesh, kinds []Kind, core geom.AABB,
 	}
 	for i := range on.Plazas {
 		if p := &on.Plazas[i]; reaching(box, p.Outline...) {
-			laid(1, func() { add.plaza(p, held) })
+			laid(1, func() { add.plaza(p, held, !k.raised[i]) })
 		}
 	}
 	add.yield(by)

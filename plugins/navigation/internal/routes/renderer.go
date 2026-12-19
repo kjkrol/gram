@@ -263,7 +263,8 @@ func (r *Renderer) Publish() {
 			if r.routes {
 				u.center, u.dir, u.end = bases[i].Pos.Center(), bases[i].Vel.Dir,
 					r.point(o.Target, o.Spot, u.off)
-				m := bodies.Member{ID: cursor.IDs[i], Domain: domain, Pos: bases[i].Pos}
+				m := bodies.Member{ID: cursor.IDs[i], Domain: domain, Pos: bases[i].Pos,
+					Round: bases[i].Caps&aabbworld.Round != 0}
 				if zs != nil {
 					m.Z = zs[i]
 				}

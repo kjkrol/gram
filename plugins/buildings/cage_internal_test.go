@@ -1,12 +1,14 @@
 package buildings
 
 import (
+	"os"
 	"testing"
 
 	"github.com/kjkrol/aabbworld/geom"
 	"github.com/kjkrol/ceremony/command"
 	"github.com/kjkrol/gram/camera"
 	"github.com/kjkrol/gram/control"
+	"github.com/kjkrol/gram/model"
 	"github.com/kjkrol/gram/plugins/board"
 	"github.com/kjkrol/gram/plugins/board/cell"
 	"github.com/kjkrol/gram/plugins/board/grid"
@@ -48,8 +50,13 @@ func caged(t *testing.T) *Plugin {
 		c.parts = append(c.parts, part)
 		c.index(cellAt, 32, int32(len(c.parts)-1))
 	}
+	// its insides laid, as near
+	p.Res.Laid[0] = true
 	return p
 }
+
+// insideLaid is a cage's house whose insides are laid
+func insideLaid(int32) bool { return true }
 
 func TestCage_HoldsTheEyeOutOfASolidHouseUnderItsRoofAndLetsItOver(t *testing.T) {
 	p := caged(t)
@@ -95,10 +102,10 @@ func TestCage_LetsTheEyeIntoAHousesRoomAndByItsDoorAndHoldsItInItsWalls(t *testi
 		"in its plinth":               {[3]float32{128, 100, 7}, false, true},
 	} {
 		at, _ := board.CellAt(geom.NewVec(tc.at[0], tc.at[1]))
-		if got := c.freeIn(at, tc.at[0], tc.at[1], tc.at[2], shut); got != tc.free {
+		if got := c.freeIn(at, tc.at[0], tc.at[1], tc.at[2], shut, insideLaid); got != tc.free {
 			t.Errorf("%s, at %v, the house shut: free %v, want %v", name, tc.at, got, tc.free)
 		}
-		if got := c.freeIn(at, tc.at[0], tc.at[1], tc.at[2], open); got != tc.open {
+		if got := c.freeIn(at, tc.at[0], tc.at[1], tc.at[2], open, insideLaid); got != tc.open {
 			t.Errorf("%s, at %v, the house open: free %v, want %v", name, tc.at, got, tc.open)
 		}
 	}
@@ -113,6 +120,22 @@ func TestRead_GrainsTheWayNearARoomAlone(t *testing.T) {
 	}
 	if step, thin := p.read.Grain(64, 208); step != 0 || thin != 0 {
 		t.Errorf("by the solid house the grain is %v and %v, want none", step, thin)
+	}
+}
+
+func TestCage_HoldsTheEyeOutOfAHouseWhoseInsidesAreNotLaidWhole(t *testing.T) {
+	p := caged(t)
+	clear(p.Res.Laid)
+	for name, at := range map[string][3]float32{
+		"in its room": {128, 112, 15},
+		"in its door": {112, 127.75, 14},
+	} {
+		if p.read.Free(at[0], at[1], at[2]) {
+			t.Errorf("%s, at %v, its insides not laid: free, want the house whole", name, at)
+		}
+	}
+	if step, thin := p.read.Grain(128, 112); step != 0 || thin != 0 {
+		t.Errorf("by the house of no insides laid the grain is %v and %v, want none", step, thin)
 	}
 }
 
@@ -166,10 +189,111 @@ func TestSpec_AHousesWallsAreATwelfthOfAStoreyThickUnlessItSays(t *testing.T) {
 	if got := (Spec{Storey: 12, Wall: 2.5}).wall(); got != 2.5 {
 		t.Errorf("walls the kind says are 2.5 thick are %v", got)
 	}
-	for _, s := range []Spec{{Storey: 12}, {Storey: 12, Wall: 2.5}} {
-		if got := s.roomFloor(roomRow{}, cell.Gap{Width: 4}).Walls; got != s.wall() {
+	w := world.NewPlugin(world.Config{
+		Space:    world.SpaceCfg{Width: 256, Height: 256},
+		Entities: world.EntitiesCfg{MaxCount: 8, MinSize: 1, MaxSize: 64},
+		Heights:  true,
+	})
+	p := NewPlugin(w, board.NewPlugin(grid.DefaultGrids{}.Square(8, 8, 32),
+		&cell.MultipleOccupancy{}, w))
+	level := func(geom.Vec) float32 { return 0 }
+	for _, s := range []Spec{
+		{Storey: 12, Door: cell.Gap{Width: 4}},
+		{Storey: 12, Wall: 2.5, Door: cell.Gap{Width: 4}},
+	} {
+		h, err := p.houseOf(s, Row{Mid: [2]float32{48, 48}, Size: [2]float32{32, 32},
+			Door: [2]float32{48, 64}}, level)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := roomFloor(roomRow{Walls: h.walls}).Walls; got != s.wall() {
 			t.Errorf("a room's floor of %+v has walls %v thick on the board, want %v", s, got,
 				s.wall())
 		}
+	}
+}
+
+// modelCaged is the plugin's cage over a board of 8 x 8 cells of 32 on level ground at 0 holding
+// the house of two rooms (testdata/rooms.glb, a metre 4 units) at (80, 96) unturned: its west
+// room on the cell (2, 3) from (65, 96.4) to (95, 127) and 0.12 to 11.6 up, its east room on
+// (2, 2), its door through its east wall at (95.5, 112), 4 wide and 8 tall, and the doorway
+// between the rooms through the partition at (76, 96), 4 wide; its walls 12 tall
+func modelCaged(t *testing.T) *Plugin {
+	t.Helper()
+	w := world.NewPlugin(world.Config{
+		Space:    world.SpaceCfg{Width: 256, Height: 256},
+		Entities: world.EntitiesCfg{MaxCount: 8, MinSize: 1, MaxSize: 64},
+		Heights:  true,
+	})
+	brd := board.NewPlugin(grid.DefaultGrids{}.Square(8, 8, 32), &cell.MultipleOccupancy{}, w)
+	p := NewPlugin(w, brd)
+	glb, err := os.ReadFile("testdata/rooms.glb")
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec := modelled("rooms", Spec{Mesh: model.Must(glb).Scaled(4)})
+	row := Row{Mid: [2]float32{80, 96}}
+	l, ok := p.laidOut(spec, row)
+	if !ok {
+		t.Fatal("the house of two rooms stands no rooms on the board")
+	}
+	level := func(geom.Vec) float32 { return 0 }
+	c := &p.cage
+	c.stale, c.cells, c.low, c.high, c.rooms = false, map[cell.ID][]int32{}, 0, 50, true
+	c.halls = append(c.halls, modelHall(spec, l, level))
+	for _, part := range heldOf(spec, spec.of(row), level, nil, 0) {
+		c.parts = append(c.parts, part)
+		c.index(brd.Read(0).Board().CellAt, 32, int32(len(c.parts)-1))
+	}
+	p.Res.Laid[0] = true
+	return p
+}
+
+func TestCage_LetsALineOfSightIntoAnOpenModelsRoomAndStopsItAtAShutOnesWalls(t *testing.T) {
+	p := modelCaged(t)
+	c := &p.cage
+	shut := func(int32) bool { return false }
+	open := func(int32) bool { return true }
+	board := p.board.Read(0).Board()
+	free := func(at [3]float32, open func(int32) bool) bool {
+		in, _ := board.CellAt(geom.NewVec(at[0], at[1]))
+		return c.freeIn(in, at[0], at[1], at[2], open, insideLaid)
+	}
+	// a line of sight down into the west room through its roof
+	for z := float32(20); z > 6; z -= 0.25 {
+		at := [3]float32{80, 112, z}
+		if !free(at, open) {
+			t.Fatalf("the house open, a line of sight down into its room stops at %v", at)
+		}
+		if roof := z >= 11.75 && z < 12; free(at, shut) == roof {
+			t.Errorf("the house shut, at %v down into its room: free %v, want it stopped by "+
+				"its roof alone", at, !roof)
+		}
+	}
+	for name, tc := range map[string]struct {
+		at         [3]float32
+		free, open bool
+	}{
+		"in the west room":                  {[3]float32{80, 112, 6}, true, true},
+		"in the east room":                  {[3]float32{80, 80, 6}, true, true},
+		"in its east wall":                  {[3]float32{95.5, 120, 6}, false, true},
+		"in its door":                       {[3]float32{95.5, 112, 6}, true, true},
+		"in its wall over its door":         {[3]float32{95.5, 112, 9}, false, true},
+		"in the partition":                  {[3]float32{88, 96, 6}, false, true},
+		"in the doorway between the rooms":  {[3]float32{76, 96, 6}, true, true},
+		"in the partition over the doorway": {[3]float32{76, 96, 9}, false, true},
+		"under its floor":                   {[3]float32{80, 112, 0.05}, false, true},
+		"beside it":                         {[3]float32{100, 112, 6}, true, true},
+	} {
+		if got := free(tc.at, shut); got != tc.free {
+			t.Errorf("%s, at %v, the house shut: free %v, want %v", name, tc.at, got, tc.free)
+		}
+		if got := free(tc.at, open); got != tc.open {
+			t.Errorf("%s, at %v, the house open: free %v, want %v", name, tc.at, got, tc.open)
+		}
+	}
+	if step, thin := p.read.Grain(80, 112); thin <= 0 || thin > 1 || step != thin/2 {
+		t.Errorf("by the house the grain is %v and %v, want a step of half its walls' "+
+			"thinnest, its partition 0.8 thick", step, thin)
 	}
 }

@@ -540,6 +540,13 @@ func (s *sheets) fold(at place, parts []shot) {
 	s.bump(at.sector)
 }
 
+// again has the stretch at, folding with none of its parts kept, previewed before its sector is
+// photographed anew
+func (s *sheets) again(at place) {
+	s.bare = append(s.bare, at)
+	s.bump(at.sector)
+}
+
 // unfold lets go of the parts kept of the stretch at, at being photographed anew
 func (s *sheets) unfold(at place) {
 	if _, ok := s.folded[at]; ok {

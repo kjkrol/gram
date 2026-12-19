@@ -245,8 +245,8 @@ func TestFar_NoTreeFarOffWhileTheWorldsSheetsAreOpen(t *testing.T) {
 	g.zoom(0.3)
 	v := g.w.Write().NewView(raysOf{inRelief{g.cam}})
 	g.run(2)
-	if got := len(g.p.FarWants(v)); got != 8 {
-		t.Fatalf("the camera wants the far trees of %d sectors, want all 8", got)
+	if l := v.Level(width/2, height/2); l < lod.L4 || l > lod.L5 {
+		t.Fatalf("the grove seen at %v, want the strategic scale", l)
 	}
 	if got := g.p.FarPublish(); got > 0 {
 		t.Errorf("with the sheets open %d cameras draw trees far off, want none", got)

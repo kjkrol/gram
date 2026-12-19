@@ -40,6 +40,9 @@ type Hierarchy struct {
 	// over a grid of a map's own cells, nil over a lattice: the grid, whose squares its
 	// clusters are cut by, squareFold of them a coordinate's side
 	mapped grid.Mapped
+	// over a lattice rooms hang on, nil over any other grid: a room lies in its clusters where
+	// the lattice's cell its house opens onto does
+	roomed grid.Roomed
 	// by node slot, the classes standing on the node, a bit a class, h's graph holding no node
 	// none stands on; written by the builder alone, read by every Search
 	on   []uint8
@@ -82,7 +85,8 @@ func (p *Finder) NewHierarchy(key Key, side int, classes []Body) *Hierarchy {
 	h.across = (h.cols + h.side - 1) / h.side
 	h.on = make([]uint8, cell.Levels*p.grid.CellCount())
 	h.cells = make([]cell.ID, p.grid.CellCount())
-	if h.mapped != nil {
+	h.roomed, _ = grid.RoomedOf(p.grid)
+	if h.mapped != nil || h.roomed != nil {
 		p.grid.EachCell(func(c cell.ID) {
 			if o, ok := p.grid.Ordinal(c); ok {
 				h.cells[o] = c
@@ -220,7 +224,15 @@ func (h *Hierarchy) EachCell(k int, fn func(c cell.ID)) {
 				h.eachCentred(x, y, fn)
 				continue
 			}
-			fn(h.lattice.At(uint32(x), uint32(y)))
+			c := h.lattice.At(uint32(x), uint32(y))
+			fn(c)
+			for k := 0; h.roomed != nil; k++ {
+				r, ok := h.roomed.Anchored(c, k)
+				if !ok {
+					break
+				}
+				fn(r)
+			}
 		}
 	}
 }
@@ -236,12 +248,33 @@ func (h *Hierarchy) nodeOf(key int) node {
 
 // the Layout reads the grid and the nodes alone: every Search asks it at once
 func (h *Hierarchy) coords(n node) (int, int, bool) {
-	x, y, ok := h.lattice.Coords(n.c)
+	c := n.c
+	if h.roomed != nil {
+		a, ok := h.roomed.Anchor(c)
+		if !ok {
+			return 0, 0, false
+		}
+		c = a
+	}
+	x, y, ok := h.lattice.Coords(c)
 	return int(x), int(y), ok
 }
 
 func (h *Hierarchy) at(x, y int, buf []node) []node {
 	c := h.lattice.At(uint32(x), uint32(y))
+	buf = h.nodesOn(c, buf)
+	for k := 0; h.roomed != nil; k++ {
+		r, ok := h.roomed.Anchored(c, k)
+		if !ok {
+			break
+		}
+		buf = h.nodesOn(r, buf)
+	}
+	return buf
+}
+
+// nodesOn appends to buf the nodes of c some class stands on
+func (h *Hierarchy) nodesOn(c cell.ID, buf []node) []node {
 	if o, ok := h.grid.Ordinal(c); ok {
 		for l := range uint8(cell.Levels) {
 			if h.on[cell.Levels*o+int(l)] != 0 {
@@ -388,7 +421,7 @@ func (p *Finder) building(h *Hierarchy) {
 // lay reads which of h's classes stand on each node of h's cells, h then stale against the
 // board's passage as it is
 func (p *Finder) lay(h *Hierarchy) {
-	if h.mapped != nil {
+	if h.mapped != nil || h.roomed != nil {
 		for o, c := range h.cells {
 			p.standing(h, c, o)
 		}
@@ -438,7 +471,7 @@ func (p *Finder) Stale(h *Hierarchy, since uint64) int {
 		h.stale = 1
 	}
 	marked := 0
-	if h.mapped != nil {
+	if h.mapped != nil || h.roomed != nil {
 		for _, c := range h.cells {
 			if cells == nil || cells.CellPassage(c) > since {
 				marked += p.staleCell(h, c, cells != nil)
@@ -826,7 +859,7 @@ func (p *Finder) classedFrom(h *Hierarchy, from, prev node,
 			}
 		}
 	}
-	return buf
+	return p.classedFlights(h, from, prev, rf, stood, buf)
 }
 
 // classedInto is classedFrom seen from where its steps end: the steps into to, each from the
@@ -868,7 +901,7 @@ func (p *Finder) classedInto(h *Hierarchy, to, next node,
 			}
 		}
 	}
-	return buf
+	return p.classedFlightsInto(h, to, next, rt, buf)
 }
 
 // classedStep is step for every class of h: what the step from from onto rn's cell on level

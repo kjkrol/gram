@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kjkrol/aabbworld"
 	"github.com/kjkrol/aabbworld/geom"
 	"github.com/kjkrol/ceremony/comp"
 	"github.com/kjkrol/goke/v3"
@@ -29,10 +30,19 @@ func unitsWorld(
 	define func(units *board.Units[recruit]) kind.Of[recruit],
 ) (*goke.ECS, *world.Plugin, grid.Lattice) {
 	t.Helper()
+	return shapedWorld(t, board.Shape{Size: 20}, define)
+}
+
+func shapedWorld(
+	t *testing.T,
+	shape board.Shape,
+	define func(units *board.Units[recruit]) kind.Of[recruit],
+) (*goke.ECS, *world.Plugin, grid.Lattice) {
+	t.Helper()
 	grid := grid.DefaultGrids{}.Square(4, 4, 32)
 	w := world.NewPlugin(world.Config{
 		Space:    world.SpaceCfg{Width: 128, Height: 128},
-		Entities: world.EntitiesCfg{MaxCount: 4, MinSize: 20, MaxSize: 20},
+		Entities: world.EntitiesCfg{MaxCount: 4, MinSize: 10, MaxSize: 20},
 		Heights:  true,
 	})
 	m := motion.NewPlugin(w)
@@ -42,7 +52,7 @@ func unitsWorld(
 	brd.Write().Board().SetAll(cell.Kind{Pace: 1, Allows: cell.Land | cell.Water})
 	units := board.NewUnits[recruit](
 		brd,
-		board.Shape{Size: 20},
+		shape,
 		func(r recruit) geom.Vec { return grid.CellCenter(r.start) },
 	)
 	k := define(units)
@@ -124,6 +134,44 @@ func TestUnits_DeriveThePositionAndTheCellFromOnePoint(t *testing.T) {
 			"found %d units carrying every derived component and the collision defaults, want 1",
 			found,
 		)
+	}
+}
+
+func TestUnits_ASquareBodyIsRoundAnotherABox(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		shape board.Shape
+		round bool
+	}{
+		{"a square", board.Shape{Size: 20}, true},
+		{"a square told its width", board.Shape{Size: 20, Width: 20}, true},
+		{"a cart, longer than wide", board.Shape{Size: 20, Width: 10}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ecs, _, _ := shapedWorld(t, tc.shape,
+				func(units *board.Units[recruit]) kind.Of[recruit] {
+					units.Define("recruit", unit.Mover{Domain: cell.Land},
+						steering.Steering{MaxSpeed: 10})
+					return units.Named("recruit")
+				})
+			var base goke.Comp[world.Base]
+			var q *goke.Query
+			ecs.RegSys(goke.SystemFn{OnInit: func(si *goke.SysInit) {
+				q = si.NewQueryBuilder(&base).Build()
+			}})
+			found := 0
+			for q.All(); q.Next(); {
+				for _, b := range base.Slice(q.Cursor()) {
+					found++
+					if round := b.Caps&aabbworld.Round != 0; round != tc.round {
+						t.Errorf("round %v, want %v", round, tc.round)
+					}
+				}
+			}
+			if found != 1 {
+				t.Fatalf("found %d units, want 1", found)
+			}
+		})
 	}
 }
 

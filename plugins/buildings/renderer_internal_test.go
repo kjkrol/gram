@@ -105,7 +105,8 @@ func TestShaders_Compile(t *testing.T) {
 	gputest.Need(t)
 	for name, s := range map[string]*render.Shader{"solids": solidShader, "rooms": innerShader,
 		"leaves":      leafShader,
-		"rooms bared": baredShader} {
+		"rooms bared": baredShader,
+		"models":      modelShader} {
 		if err := s.Compile(); err != nil {
 			t.Errorf("%s: %v", name, err)
 		}

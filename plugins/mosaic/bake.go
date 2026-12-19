@@ -78,6 +78,12 @@ type Baking struct {
 	// its x along the deck's edge, its foot on the deck, repeated end to end; of no triangles,
 	// no railing. Piers and railings stand nearer than the strategic scale.
 	Rail model.Mesh
+	// Models are the models the level's buildings stand as, by what their building tag says
+	// they are: one whose plan has rooms is a walled cell a room of its ground floor, turned as
+	// it stands (mapfile.Footprint.Facing), the rooms either side of a door neighbours across it.
+	// The ground under it is laid level with its foot, and a porch before a door whose threshold
+	// stands over the ground is a cell of its own, for the steps a game lays there.
+	Models map[string]model.Mesh
 }
 
 // MainRoad reports whether a highway is a main road's: a motorway, a trunk road, a primary,
@@ -274,6 +280,8 @@ type baking struct {
 	beds     *beds
 	bedsLaid bedCount
 	boarded  map[[2]int32]bool
+	// the plazas under the buildings standing as models of rooms, raised to their feet, unbanked
+	raised map[int]bool
 }
 
 // baked is a cell of the game's as a window finds it, the board's group it is, 0 none, and its
@@ -310,7 +318,8 @@ func newBaking(m Map, n *roads.Network, width, height float32, b Baking) (*bakin
 // to be baked are laid with
 func bakingOver(m Map, n *roads.Network, width, height float32, b Baking,
 	board *site.Board) *baking {
-	k := &baking{m: m, n: n, b: b, width: width, height: height, board: board,
+	m, raised := m.raised(b)
+	k := &baking{m: m, n: n, b: b, width: width, height: height, board: board, raised: raised,
 		tiles: m.level, least: make([]geom.Vec, len(board.Cells)),
 		box: make([]geom.AABB, len(board.Cells)), has: make([]bool, len(board.Cells)),
 		cells: map[int][]baked{}, wider: map[int][4]int{}}

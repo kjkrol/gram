@@ -32,6 +32,7 @@ import (
 	"github.com/kjkrol/gram/plugins/board/look"
 	"github.com/kjkrol/gram/plugins/cameras/cameratest"
 	"github.com/kjkrol/gram/plugins/forest"
+	"github.com/kjkrol/gram/plugins/light"
 	"github.com/kjkrol/gram/plugins/motion"
 	"github.com/kjkrol/gram/plugins/world"
 	"github.com/kjkrol/gram/plugins/world/outline"
@@ -96,6 +97,8 @@ type woods struct {
 	rules func(p *forest.Plugin)
 	// a kind uncovered declared beside the trees, for them to give way to
 	walked bool
+	// a light the trees within the massed stands cast their shadows through
+	lit bool
 }
 
 var (
@@ -153,6 +156,7 @@ type grove struct {
 	w      *world.Plugin
 	board  *board.Plugin
 	p      *forest.Plugin
+	light  *light.Plugin
 	kinds  []string
 	cam    camera.Camera
 	update func(goke.RunCtx, time.Duration)
@@ -188,6 +192,13 @@ func newGrove(t *testing.T, f woods, lay func(b *board.Plugin)) *grove {
 // newGroveOver is newGrove on the ladder of levels ladder
 func newGroveOver(t *testing.T, f woods, lay func(b *board.Plugin), ladder lod.Ladder) *grove {
 	t.Helper()
+	return groveOf(t, f, lay, ladder, false)
+}
+
+// groveOf is newGroveOver, loaded from the quicksave where load says
+func groveOf(t *testing.T, f woods, lay func(b *board.Plugin), ladder lod.Ladder,
+	load bool) *grove {
+	t.Helper()
 	g := &grove{t: t}
 	for _, tr := range f.trees {
 		g.kinds = append(g.kinds, tr.name)
@@ -207,6 +218,9 @@ func newGroveOver(t *testing.T, f woods, lay func(b *board.Plugin), ladder lod.L
 		Plugins(func(w *world.Plugin) {
 			g.w = w
 			m := motion.NewPlugin(w)
+			if f.lit {
+				g.light = light.NewPlugin(w, light.Config{})
+			}
 			gr := grid.DefaultGrids{}.Square(cols, rows, cellSize)
 			g.board = board.NewPlugin(gr, &cell.MultipleOccupancy{}, w).
 				WithMotion(m, cell.DefaultHiking).
@@ -216,9 +230,15 @@ func newGroveOver(t *testing.T, f woods, lay func(b *board.Plugin), ladder lod.L
 				lay(g.board)
 			}
 			g.p = forest.NewPlugin(w, g.board)
+			if g.light != nil {
+				g.p.WithLight(g.light)
+			}
 			w.Write().Observe(g)
 			g.update = func(rc goke.RunCtx, d time.Duration) {
 				w.RunPlan(rc, d)
+				if g.light != nil {
+					g.light.RunPlan(rc, d)
+				}
 				m.RunPlan(rc, d)
 				g.board.RunPlan(rc, d)
 				g.p.RunPlan(rc, d)
@@ -235,6 +255,11 @@ func newGroveOver(t *testing.T, f woods, lay func(b *board.Plugin), ladder lod.L
 		}).
 		Update(func(rc goke.RunCtx, d time.Duration) { g.update(rc, d) })
 	g.eng = engine.NewEngine(oneStageGame{stage: st})
+	if load {
+		if err := g.eng.Load("", ""); err != nil {
+			t.Fatalf("Load: %v", err)
+		}
+	}
 	if err := g.eng.Init(); err != nil {
 		t.Fatalf("Init: %v", err)
 	}

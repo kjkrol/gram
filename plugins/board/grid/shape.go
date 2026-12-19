@@ -11,7 +11,8 @@ type Shape struct {
 	WrapX, WrapY bool
 }
 
-// ShapeOf is g's shape when it is one of DefaultGrids; false for any other.
+// ShapeOf is g's shape when it is one of DefaultGrids, a Roomed one's its lattice's; false for
+// any other.
 func ShapeOf(g Grid) (Shape, bool) {
 	switch gr := g.(type) {
 	case *grids.Square:
@@ -20,6 +21,10 @@ func ShapeOf(g Grid) (Shape, bool) {
 	case *grids.Hex:
 		return Shape{Hex: true, Cols: gr.Width, Rows: gr.Height, Cell: gr.Size, WrapX: gr.WrapX,
 			WrapY: gr.WrapY}, true
+	case roomed:
+		if l, ok := gr.Base().(Grid); ok {
+			return ShapeOf(l)
+		}
 	}
 	return Shape{}, false
 }

@@ -133,6 +133,32 @@ func (b Footprint) Outline() [4]geom.Vec {
 	}
 }
 
+// Facing is how a thing standing in the building is turned, degrees as Turn, its door at door in
+// its own frame off its middle: the quarter turn of Turn bringing that door nearest the
+// building's own, Turn itself where the building has none.
+func (b Footprint) Facing(door [2]float32) float32 {
+	if b.Wide <= 0 {
+		return b.Turn
+	}
+	best, near := b.Turn, f32.Inf(1)
+	for k := range 4 {
+		turn := b.Turn + float32(k)*90
+		sin, cos := f32.Sincos(turn * math.Pi / 180)
+		at := geom.NewVec(b.Mid.X+cos*door[0]-sin*door[1], b.Mid.Y+sin*door[0]+cos*door[1])
+		if d := f32.Hypot(at.X-b.Door.X, at.Y-b.Door.Y); d < near-facingSlack {
+			best, near = turn, d
+		}
+	}
+	if best > 180 {
+		best -= 360
+	}
+	return best
+}
+
+// how much nearer the building's door one turn of a thing's must bring its own than another,
+// metres, to be told the nearer
+const facingSlack = 1e-3
+
 // Sill is the door's threshold on the outline from end to end, and the way out across it;
 // false where the building has no door.
 func (b Footprint) Sill() (ends [2]geom.Vec, out geom.Vec, ok bool) {

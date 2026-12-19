@@ -6,6 +6,7 @@ import (
 	"github.com/kjkrol/goke/v3"
 	"github.com/kjkrol/gram/lod"
 	"github.com/kjkrol/gram/render"
+	"github.com/kjkrol/uid"
 )
 
 // Read reads the light's state, the same on every goroutine: the sources as the clock's last
@@ -63,6 +64,14 @@ func (w *Write) SetCoarseShadows(on bool) { w.p.Res.Settings.Coarse = on }
 // (Settings.AdaptiveShadows).
 func (w *Write) AdaptShadows(on bool) { w.p.Res.Settings.AdaptiveShadows = on }
 
+// Reshelter has the shelters taken anew once one changed in place, an opening shut or opened:
+// the light keeps what it took of them as they came and went alone.
+func (w *Write) Reshelter() { w.p.sheltering.told++ }
+
+// Casts has the entity of cast in sector the baked shadows of blocks, standing as no entity of
+// their own, in place of those it cast there before; none takes them away.
+func (w *Write) Casts(of uid.UID64, sector int, blocks []Block) { w.p.give(of, sector, blocks) }
+
 // SetLampShadows has the lamps seen close cast shadows, or none (Settings.LampShadows).
 func (w *Write) SetLampShadows(on bool) { w.p.Res.Settings.LampShadows = on }
 
@@ -113,7 +122,7 @@ func (l lighting) Mark(cur *goke.Cursor, i int) render.Shadowing {
 	}
 	if s := l.p.sheltered.Slice(cur); s != nil {
 		out.Cast = NoShadow
-		out.Shelter = l.p.sheltering.place(s[i].In) + 1
+		out.Shelter = l.p.sheltering.held(s[i].In)
 	}
 	return out
 }

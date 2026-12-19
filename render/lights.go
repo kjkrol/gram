@@ -70,6 +70,9 @@ type Opening = light.Opening
 // MaxOpenings is how many of a shelter's openings let the distant light in.
 const MaxOpenings = light.MaxOpenings
 
+// MaxShelters is how many shelters a frame lights under them at the most (light.MaxShelters).
+const MaxShelters = light.MaxShelters
+
 // LampsSeen are the lamps shining before a camera and those of them casting shadows
 // (light.LampsSeen).
 type LampsSeen = light.LampsSeen

@@ -4,7 +4,6 @@ import (
 	"github.com/kjkrol/aabbworld/collide"
 	"github.com/kjkrol/aabbworld/geom"
 	"github.com/kjkrol/gram/internal/f32"
-	"github.com/kjkrol/gram/plugins/board/cell"
 	"github.com/kjkrol/gram/plugins/collision"
 	"github.com/kjkrol/gram/plugins/world"
 )
@@ -16,19 +15,21 @@ const (
 )
 
 // a door's leaf as it stands swung off its wall: the wall it is to a body, how high it reaches
-// and the lowest of the buckets it lies in
+// and the lowest of the buckets it lies in; the jamb it hangs on and how wide it is
 type leafWall struct {
 	wall        collide.FieldWall
 	bottom, top float32
 	first       [2]int32
+	jamb        geom.Vec
+	wide        float32
 }
 
-// leaves are the leaves swung off their walls, by their door's cell and by the buckets of the
+// leaves are the leaves swung off their walls, by their door's key and by the buckets of the
 // plane they may reach, span a side: what the collision pushes bodies out of
 type leaves struct {
 	span  float32
-	walls map[cell.ID]leafWall
-	at    map[[2]int32][]cell.ID
+	walls map[uint64]leafWall
+	at    map[[2]int32][]uint64
 }
 
 var _ collision.Walled = (*leaves)(nil)
@@ -42,29 +43,42 @@ func (l *leaves) bucket(v float32) int32 { return int32(f32.Floor(v / l.span)) }
 
 // hang stands the leaf of h as far open as it has swung, or takes it down where it is shut
 func (l *leaves) hang(h *hinge) {
-	_, hung := l.walls[h.Cell]
+	_, hung := l.walls[h.Key]
 	if h.Turn <= 0 {
 		if hung {
-			l.each(h, func(k [2]int32) { l.at[k] = without(l.at[k], h.Cell) })
-			delete(l.walls, h.Cell)
+			l.each(h, func(k [2]int32) { l.at[k] = without(l.at[k], h.Key) })
+			delete(l.walls, h.Key)
 		}
 		return
 	}
 	if !hung {
-		l.each(h, func(k [2]int32) { l.at[k] = append(l.at[k], h.Cell) })
+		l.each(h, func(k [2]int32) { l.at[k] = append(l.at[k], h.Key) })
 	}
-	l.walls[h.Cell] = leafWall{
+	l.walls[h.Key] = leafWall{
 		wall: collide.FieldWall{
 			A:    h.Jamb,
 			B:    h.Jamb.Add(scaled(h.swung(), h.Wide)),
 			Half: leafHalf * h.Wide,
-			Cell: uint64(h.Cell),
+			Cell: h.Key,
 			Open: collide.EndB,
 		},
 		bottom: h.Floor,
 		top:    h.Floor + h.Tall,
 		first:  [2]int32{l.bucket(h.Jamb.X - h.Wide), l.bucket(h.Jamb.Y - h.Wide)},
+		jamb:   h.Jamb,
+		wide:   h.Wide,
 	}
+}
+
+// drop takes down the leaf of the door of that key, where one stands
+func (l *leaves) drop(key uint64) {
+	w, hung := l.walls[key]
+	if !hung {
+		return
+	}
+	h := hinge{Key: key, Jamb: w.jamb, Wide: w.wide}
+	l.each(&h, func(k [2]int32) { l.at[k] = without(l.at[k], key) })
+	delete(l.walls, key)
 }
 
 // each visits the buckets the leaf of h may reach as it swings
@@ -76,7 +90,7 @@ func (l *leaves) each(h *hinge, visit func([2]int32)) {
 	}
 }
 
-func without(ids []cell.ID, id cell.ID) []cell.ID {
+func without(ids []uint64, id uint64) []uint64 {
 	for i, v := range ids {
 		if v == id {
 			ids[i] = ids[len(ids)-1]

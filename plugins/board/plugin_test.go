@@ -186,10 +186,10 @@ func TestPlugin_DrawsItsGroundAndItsHoldsAndDressesTheGroundUnderASky(t *testing
 	if err := p.Install(ctx); err != nil {
 		t.Fatal(err)
 	}
-	want := []render.Source{p.renderer, p.holdsView}
+	want := []render.Source{p.renderer, p.holdsView, p.rings}
 	if !slices.Equal(ctx.drawn, want) || ctx.looks != 1 {
-		t.Fatalf("drew %v with %d looks, want the ground and the holds, one look", ctx.drawn,
-			ctx.looks)
+		t.Fatalf("drew %v with %d looks, want the ground, the holds and the rooms hung, one "+
+			"look", ctx.drawn, ctx.looks)
 	}
 	if _, ok := p.Read(0).Board().Map().Dressing().(look.GroundDressing); ok {
 		t.Error("under no sky the ground is dressed")

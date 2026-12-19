@@ -38,20 +38,29 @@
 // ([Mesh.Marks], [Mesh.MeanIn]). [Mesh.Rests] are the points its file says it rests on the ground
 // by, its nodes drawn in nothing and named from "rest": the model's own, and the tip a part hung on
 // it comes down on about its own origin ([Rests], [Bent], [BendReach]), for what stands it on
-// uneven ground.
+// uneven ground. [Mesh.Plan] is what its file says of its inside the same way, for whatever
+// stands the mesh as a house: its rooms, cube empties named from "room", on the storeys their
+// floors' heights put them on ([Plan.Storeys]); its doors, named from "door", the one its leaf
+// hangs in its entrance ([Plan.Entrance]); its flights of stairs ([Flight]), a cube named from
+// "stairs" their first leg, the points hung on it where they turn and their head; and its
+// lamps, points named from "lamp" ([Plan], [Span]). Its leaf, the part named from "leaf",
+// turns about the upright line through its own origin ([LeafReach]), and a part hung on a
+// room's cube is that room's wherever it lies. [Mesh.Glazed] names the materials of its panes,
+// for what draws it to see into it by, and [Mesh.Panes] are the boxes round them.
 //
 // # WGSL
 //
 // [WGSL] is the shader library reading a body's row and a mesh's vertices, registered by what draws
 // them (render.RegisterMaterials): a part met by a line of sight, painted and lit in tones, and a
 // vertex's place, way out and paint, put where a pose has its joints, with its surface at a pixel
-// and the light it throws back: the sun's gleam, and the sky and the ground a metal shows.
+// and the light it throws back: the sun's gleam, and the sky and the ground a metal shows; the
+// room of the plan it is of, whether it is a pane's and where that room's lamp hangs.
 //
 // # Vocabulary
 //
 // Shapes: [Body], [Part], [Shape] ([Spheroid], [Cone], [Box]), [Paint]; [Mesh], [Buffers], [Clip],
-// [Posed], [Rests], [Bent]. Made: [Read], [Must], [ReadFS], [MustFS], [Mesh.Scaled],
-// [Mesh.Footed], [Mesh.Coarser], [Mesh.Marked].
+// [Posed], [Rests], [Bent], [Plan], [Span], [Flight]. Made: [Read], [Must], [ReadFS],
+// [MustFS], [Mesh.Scaled], [Mesh.Footed], [Mesh.Coarser], [Mesh.Marked], [Mesh.Glazed].
 // Limits: [MaxParts], [MaxPaints], [TableWide], [VertexWords], [PoseNumbers], [PoseRate],
-// [FootSides], [BendReach].
+// [FootSides], [BendReach], [LeafReach], [MaxRooms].
 package model

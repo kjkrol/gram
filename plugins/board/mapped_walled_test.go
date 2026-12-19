@@ -184,7 +184,7 @@ func TestMapped_ARoomOnAWalledCellIsStoodInAndReachedByItsDoor(t *testing.T) {
 		t.Errorf("whoever stands before the house is on the cell %d's level %d (%v)", c, level,
 			ok)
 	}
-	if !brd.ReachesOn(1, 0, cell.OnDeck+walledRoom) {
+	if !brd.LeadsOutOn(1, 0, cell.OnDeck+walledRoom) {
 		t.Error("the room reaches out by its door nowhere")
 	}
 	if k := brd.KindAt(1, cell.OnGround); k.Allows != 0 {

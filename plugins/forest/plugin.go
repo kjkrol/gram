@@ -14,6 +14,7 @@ import (
 	"github.com/kjkrol/gram/plugin"
 	"github.com/kjkrol/gram/plugins/atmosphere/air"
 	"github.com/kjkrol/gram/plugins/board"
+	"github.com/kjkrol/gram/plugins/light"
 	"github.com/kjkrol/gram/plugins/world"
 	"github.com/kjkrol/gram/plugins/world/outline"
 	"github.com/kjkrol/gram/render"
@@ -34,6 +35,8 @@ type Plugin struct {
 	stands      Stands
 	far         Far
 	farTrees    *far
+	// which trees stand within the forests' massed stands
+	mass massing
 	// its trees as the level shows them
 	shown  *world.Feature
 	module *module
@@ -41,6 +44,8 @@ type Plugin struct {
 	reach  outline.Outline
 	sky    Sky
 	ground Ground
+	// what the trees within the massed stands cast their baked shadows through, none where nil
+	light *light.Plugin
 }
 
 var _ plugin.Plugin = (*Plugin)(nil)
@@ -85,7 +90,7 @@ func NewPluginWith(w *world.Plugin, brd *board.Plugin, cfg Config) *Plugin {
 		Shows: lod.Shown(lod.UpTo(lod.L3, standingForm), lod.UpTo(lod.L4, farForm),
 			lod.UpTo(lod.L5, thinnedForm)),
 	})
-	p.types.p, p.stands.p = p, p
+	p.types.p, p.stands.p, p.mass.p = p, p, p
 	p.Self = world.NewSelf(w, p)
 	p.farTrees = newFar(p)
 	w.Figures(trees{p: p})
@@ -96,6 +101,13 @@ func NewPluginWith(w *world.Plugin, brd *board.Plugin, cfg Config) *Plugin {
 // where it is not.
 func (p *Plugin) WithAir(sky Sky, ground Ground) *Plugin {
 	p.sky, p.ground = sky, ground
+	return p
+}
+
+// WithLight has the trees within the forests' massed stands, standing as no entity, cast through
+// l the baked shadows their entities would (light.Write.Casts).
+func (p *Plugin) WithLight(l *light.Plugin) *Plugin {
+	p.light = l
 	return p
 }
 
@@ -125,8 +137,10 @@ func (p *Plugin) RunPlan(ctx goke.RunCtx, d time.Duration) { p.module.RunPlan(ct
 
 // covered reports whether anything lies in the world, by its outline, within a crown's reach
 // of a place: no tree grows there
-func (p *Plugin) covered(at geom.Vec, crown float32) bool {
-	b := crownBox(at, crown)
+func (p *Plugin) covered(at geom.Vec, crown float32) bool { return p.covers(crownBox(at, crown)) }
+
+// covers reports whether anything lies in the world, by its outline, over the box b
+func (p *Plugin) covers(b geom.AABB) bool {
 	p.reach.Ring = append(p.reach.Ring[:0], b.TopLeft,
 		geom.NewVec(b.BottomRight.X, b.TopLeft.Y), b.BottomRight,
 		geom.NewVec(b.TopLeft.X, b.BottomRight.Y))

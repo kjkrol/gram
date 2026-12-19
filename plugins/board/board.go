@@ -23,6 +23,8 @@ type board struct {
 	grid.Grid
 	// the grid as a map laid it: its steps' slopes are its own; nil for a lattice
 	mapped grid.Mapped
+	// the grid as a lattice with rooms hung on it; nil for any other
+	roomed grid.Roomed
 	// who holds the cells, the plugin's, where a unit's level is read by its hold
 	occupancy cell.OccupancyRead
 
@@ -44,6 +46,7 @@ func NewBoard(g grid.Grid) (*BoardRead, *BoardWrite) {
 func newBoard(g grid.Grid) *board {
 	b := &board{Grid: g, cells: terrain.New(g)}
 	b.mapped, _ = grid.MappedOf(g)
+	b.roomed, _ = grid.RoomedOf(g)
 	b.read = BoardRead{Grid: g, b: b, cells: b.cells.Read()}
 	b.cells.Edge = b.read.edge
 	b.write.b = b
@@ -54,6 +57,9 @@ func newBoard(g grid.Grid) *board {
 	b.cells.Notify(b.field.Veil, b.field.Veils)
 	return b
 }
+
+// hung reports whether c is a number past a lattice's, a room hung there or one kept free
+func (b *board) hung(c cell.ID) bool { return b.roomed != nil && b.roomed.Hung(c) }
 
 // drawnBoard is the board as the frame drawn reads it.
 func (b *board) drawnBoard() drawnBoard { return drawnBoard{Grid: b.Grid, d: b.drawn} }
@@ -72,6 +78,14 @@ type BoardRead struct {
 	holder  uid.UID64
 	heldOn  cell.Level
 	heldBy  bool
+
+	// where one stands on a level of a cell its flights cover the middle of, as worked out
+	// since the cells' version standsFor
+	stands    map[standAt]stand
+	standsFor uint64
+	// what of a level of a cell is reached by whoever reaches so far from its middle, as worked
+	// out since standsFor too
+	reaches map[reachAt]reach
 }
 
 var _ cell.Terrain = (*BoardRead)(nil)
@@ -89,6 +103,12 @@ func (r *BoardRead) Shape() (grid.Shape, bool) { return grid.ShapeOf(r.Grid) }
 // Lattice is the board's grid as a lattice, its cells in columns and rows sharing their
 // directions; false for a grid of a map's own cells.
 func (r *BoardRead) Lattice() (grid.Lattice, bool) { return grid.LatticeOf(r.Grid) }
+
+// Roomed is the board's grid as a lattice with rooms hung on it; false for any other.
+func (r *BoardRead) Roomed() (grid.Roomed, bool) {
+	m, ok := r.Grid.(grid.Roomed)
+	return m, ok
+}
 
 // Mapped is the board's grid as a map laid it, its cells a level's own; false for a lattice.
 func (r *BoardRead) Mapped() (grid.Mapped, bool) {
@@ -131,7 +151,8 @@ func (r *BoardRead) LevelFor(p geom.Vec, feet, reach float32) (c cell.ID, level 
 }
 
 // LevelHeld is LevelFor for entity holding the cell held: over a map's own cells it keeps to a
-// ground it holds while the ground takes its feet, as the board's keep does.
+// ground it holds while the ground takes its feet, as the board's keep does, but in a walled
+// cell and on one a game's floor is laid over.
 func (r *BoardRead) LevelHeld(p geom.Vec, feet, reach float32, entity uid.UID64,
 	held cell.ID) (cell.ID, cell.Level, bool) {
 	r.holder, r.heldBy = entity, false
@@ -213,6 +234,122 @@ func (r *BoardRead) Dug() bool { return r.cells.Dug() }
 // Housed reports whether a room stands on the ground of any cell of the board.
 func (r *BoardRead) Housed() bool { return r.cells.Housed() }
 
+// Stairs reports whether a floor of any cell of the board is come onto by a flight of steps
+// (cell.Stair).
+func (r *BoardRead) Stairs() bool { return r.cells.Flights() }
+
+// Stair is the flight of steps c's floor of storey s is come onto by, the level of c it climbs
+// from (cell.Built.Below) and how high its foot and its head lie; false where none is.
+func (r *BoardRead) Stair(c cell.ID, s uint8) (st cell.Stair, under cell.Level, foot,
+	head float32, ok bool) {
+	f := r.cells.Flight(c, s)
+	if f == nil {
+		return st, cell.OnGround, 0, 0, false
+	}
+	b := r.built(c)
+	under = b.Below(s)
+	foot, head = r.flightEnds(c, f, b, s, under)
+	return *f, under, foot, head, true
+}
+
+// Doorway is where the room making c's level l opens by its way-th link into the room beside it
+// (cell.Doorways), its ends; false where it tells none.
+func (r *BoardRead) Doorway(c cell.ID, l cell.Level, way int) (a, b geom.Vec, ok bool) {
+	if l < cell.OnDeck || !r.cells.Doorways() {
+		return a, b, false
+	}
+	return r.cells.Doorway(c, uint8(l-cell.OnDeck), way)
+}
+
+// flightEnds are how high the foot and the head of st, the flight onto b's storey s of c from
+// its level under, lie: at the ground under the foot, or the floors' own heights there
+func (r *BoardRead) flightEnds(c cell.ID, st *cell.Stair, b *cell.Built, s uint8,
+	under cell.Level) (foot, head float32) {
+	m := r.CellCenter(c)
+	level := r.altitude(c)
+	fp, hp := st.Line[0], st.Line[st.Points-1]
+	fp.X, fp.Y, hp.X, hp.Y = fp.X+m.X, fp.Y+m.Y, hp.X+m.X, hp.Y+m.Y
+	sf := surfaces{r}
+	f := b.Storey(s)
+	head = sf.graded(c, *f, hp, level+f.Height)
+	if under != cell.OnGround {
+		u := b.Storey(uint8(under - cell.OnDeck))
+		return sf.graded(c, *u, fp, level+u.Height), head
+	}
+	if h := r.b.mapping.Heights(); h != nil {
+		return h.At(fp), head
+	}
+	return level, head
+}
+
+// OnStair is the flight of steps whoever has its feet at feet and steps reach high stands on at
+// p, the highest it stands on: its cell, the storey it leads onto, how far along its line p lies
+// and how high the flight is there; false where it stands on none.
+func (r *BoardRead) OnStair(p geom.Vec, feet, reach float32) (c cell.ID, s uint8, along,
+	height float32, ok bool) {
+	if !r.cells.Flights() {
+		return 0, 0, 0, 0, false
+	}
+	c, in := r.CellAt(p)
+	if !in {
+		return 0, 0, 0, 0, false
+	}
+	over, on := r.cells.FlightsOver(c, p)
+	height = f32.Inf(-1)
+	for k := range uint8(cell.Storeys) {
+		if on&(1<<k) == 0 {
+			continue
+		}
+		st, under, foot, head, _ := r.Stair(c, k)
+		h := r.stairAt(c, &st, under, foot, head, p, over[k])
+		if f32.Abs(h-feet) <= reach+reachSlack && h > height {
+			s, along, height, ok = k, over[k], h, true
+		}
+	}
+	return c, s, along, height, ok
+}
+
+// stairAt is how high st, the flight of c from its level under, its foot at foot and its head
+// at head, lies at p, along along its line: evenly up its line but over its landings, from the
+// ground under its foot's edge abreast of p where it climbs from the ground, so whoever steps
+// off its foot aside meets the ground as high as it stood
+func (r *BoardRead) stairAt(c cell.ID, st *cell.Stair, under cell.Level, foot, head float32,
+	p geom.Vec, along float32) float32 {
+	if h := r.b.mapping.Heights(); under == cell.OnGround && h != nil {
+		m := r.CellCenter(c)
+		fp, w := st.Line[0], st.Way(0)
+		fp.X, fp.Y = fp.X+m.X, fp.Y+m.Y
+		n := geom.NewVec(-w.Y, w.X)
+		half := st.Width / 2
+		across := min(max((p.X-fp.X)*n.X+(p.Y-fp.Y)*n.Y, -half), half)
+		foot = h.At(geom.NewVec(fp.X+n.X*across, fp.Y+n.Y*across))
+	}
+	return foot + (head-foot)*st.Climbed(along)/st.Climb()
+}
+
+// reachSlack is how far past the reach of its step whoever stands on a flight of steps may have
+// its feet, the rounding of heights to the centimetre
+const reachSlack = 1e-2
+
+// climb is the slope whoever at p, its feet at feet and stepping reach high, meets going the way
+// dir on the flight of steps it stands on: rising up its line, falling down it; false where it
+// stands on none
+func (r *BoardRead) climb(p geom.Vec, feet, reach float32, dir geom.Vec) (float64, bool) {
+	c, s, along, _, ok := r.OnStair(p, feet, reach)
+	if !ok {
+		return 0, false
+	}
+	st, _, foot, head, _ := r.Stair(c, s)
+	if st.Landed(along) {
+		return 0, true
+	}
+	slope := float64((head - foot) / st.Climb())
+	if way := st.Way(along); way.X*dir.X+way.Y*dir.Y < 0 {
+		slope = -slope
+	}
+	return slope, true
+}
+
 // NearDeck reports whether a Floor lies over any of the cell under p.
 func (r *BoardRead) NearDeck(p geom.Vec) bool {
 	c, ok := r.CellAt(p)
@@ -225,13 +362,13 @@ func (r *BoardRead) NarrowestDeck() float32 { return r.cells.Narrowest() }
 // ThinnestDeck is how thick the thinnest raised band's slab is; 0 for none.
 func (r *BoardRead) ThinnestDeck() float32 { return r.cells.Thinnest() }
 
-// Reaches reports whether c's Floor runs out towards its neighbour n; through a corner only
+// LeadsOut reports whether c's Floor runs out towards its neighbour n; through a corner only
 // along a link.
-func (r *BoardRead) Reaches(c, n cell.ID) bool { return r.cells.Reaches(c, n) }
+func (r *BoardRead) LeadsOut(c, n cell.ID) bool { return r.cells.LeadsOut(c, n) }
 
-// ReachesOn is Reaches of the floor making c's level.
-func (r *BoardRead) ReachesOn(c, n cell.ID, level cell.Level) bool {
-	return r.cells.ReachesOn(c, n, level)
+// LeadsOutOn is LeadsOut of the floor making c's level.
+func (r *BoardRead) LeadsOutOn(c, n cell.ID, level cell.Level) bool {
+	return r.cells.LeadsOutOn(c, n, level)
 }
 
 // Lane is how wide a body may be across the step from from to its neighbour to in d where a
@@ -361,7 +498,8 @@ func (r *BoardRead) rise(from, to cell.ID, level cell.Level) float64 {
 		return r.groundRise(from, to)
 	}
 	off := r.built(from)
-	if level == cell.OnGround && !off.Levelled() {
+	// the ground of a room or a porch hung on a lattice is the ground under it, no floor's
+	if level == cell.OnGround && (!off.Levelled() || r.b.hung(from) || r.b.hung(to)) {
 		return r.groundRise(from, to)
 	}
 	onto := r.built(to)
@@ -383,8 +521,7 @@ func (r *BoardRead) rise(from, to cell.ID, level cell.Level) float64 {
 	} else if f == (cell.Floor{}) {
 		return r.groundRise(from, to)
 	}
-	_, low := r.b.mapping.Top(from, 0)
-	_, high := r.b.mapping.Top(to, 0)
+	low, high := r.altitude(from), r.altitude(to)
 	a, b := r.CellCenter(from), r.CellCenter(to)
 	run := math.Hypot(float64(b.X-a.X), float64(b.Y-a.Y))
 	if run == 0 {
@@ -397,6 +534,9 @@ func (r *BoardRead) rise(from, to cell.ID, level cell.Level) float64 {
 // cells in relief the grid's at the step's steeper leg, whose ground the relief is (the rise
 // over the whole walk between two middles hides an embankment within one of them)
 func (r *BoardRead) groundRise(from, to cell.ID) float64 {
+	if r.b.hung(from) || r.b.hung(to) {
+		return 0
+	}
 	if r.b.mapped != nil && r.b.mapping.Heights() != nil {
 		return float64(r.b.mapped.Rise(from, to))
 	}
@@ -433,8 +573,13 @@ func (r *BoardRead) ledRise(from, to cell.ID, on cell.Level) float64 {
 // or the simple map on a board no plugin runs.
 func (r *BoardRead) Map() MapRead { return readMap{r} }
 
+// altitude is c's ground's level, whatever stands on it: none of a room hung, whose floors
+// stand as high as they are
 func (r *BoardRead) altitude(c cell.ID) float32 {
-	_, level := r.b.mapping.Top(c, 0) // the ground's level, whatever stands on it
+	if r.b.hung(c) {
+		return 0
+	}
+	_, level := r.b.mapping.Top(c, 0)
 	return level
 }
 
@@ -456,17 +601,45 @@ func (s surfaces) Surface(p geom.Vec, d cell.Domain, feet, step float32) (floor,
 	if !ok {
 		return floor, ceiling
 	}
+	// over a flight of steps the floor it leads onto is open, and so is the roof of a room it
+	// climbs out of
+	var holes, opens uint8
+	stair := f32.Inf(-1)
+	cut, cutRoof := f32.Inf(1), f32.Inf(1)
+	if s.r.cells.Flights() {
+		stair, holes, opens = s.stairs(c, p, d, feet, step)
+	}
 	s.r.cells.DecksOver(c, p, func(dk terrain.Deck) bool {
-		c, f := dk.Cell, dk.Built.Floor
+		dc, f := dk.Cell, dk.Built.Floor
+		walled := true
 		deck := dk.Top
 		if !dk.Told {
-			deck = s.graded(c, f, p, s.r.altitude(c)+f.Height)
+			deck = s.graded(dc, f, p, s.r.altitude(dc)+f.Height)
+		}
+		if holes != 0 && dc == c && !dk.Told {
+			if holes&(1<<f.Storey) != 0 {
+				// no floor, but the roof of the room whoever climbs comes up into
+				if roof := deck + f.Clear; f.Room() && !f32.IsInf(stair, -1) && feet < roof {
+					ceiling = min(ceiling, roof)
+				}
+				return true
+			}
+			walled = opens&(1<<f.Storey) == 0
 		}
 		if f.Room() {
 			// whoever has its feet in a room stands on its floor, whatever the ground does
 			if roof := deck + f.Clear; f.Allows&d != 0 && deck <= feet+step && feet < roof &&
 				deck > room {
-				room, ceiling = deck, min(ceiling, roof)
+				room = deck
+				if walled {
+					ceiling = min(ceiling, roof)
+				}
+			}
+			// the ground under a room standing on it is cut: whoever is left on it, the room laid
+			// round it, stands on the lowest floor
+			if f.Standing && f.Width == 0 && f.Allows&d != 0 && dc == c && !dk.Told &&
+				feet < deck && deck < cut {
+				cut, cutRoof = deck, deck+f.Clear
 			}
 			return true
 		}
@@ -478,10 +651,43 @@ func (s surfaces) Surface(p geom.Vec, d cell.Domain, feet, step float32) (floor,
 		}
 		return true
 	})
-	if !f32.IsInf(room, -1) {
+	switch {
+	case !f32.IsInf(room, -1):
 		floor = room
+	case !f32.IsInf(cut, 1) && floor < cut && f32.IsInf(stair, -1):
+		floor, ceiling = cut, min(ceiling, cutRoof)
 	}
-	return floor, ceiling
+	return max(floor, stair), ceiling
+}
+
+// stairs is the highest of c's flights of steps whoever moving in d with its feet at feet and
+// stepping step high stands on at p, -Inf for none; the storeys whose flights p lies on, a bit a
+// storey, and the storeys they climb from, a bit a storey
+func (s surfaces) stairs(c cell.ID, p geom.Vec, d cell.Domain, feet,
+	step float32) (stair float32, holes, opens uint8) {
+	stair = f32.Inf(-1)
+	over, on := s.r.cells.FlightsOver(c, p)
+	if on == 0 {
+		return stair, 0, 0
+	}
+	b := s.r.built(c)
+	for k := range uint8(cell.Storeys) {
+		if on&(1<<k) == 0 {
+			continue
+		}
+		st := s.r.cells.Flight(c, k)
+		under := b.Below(k)
+		foot, head := s.r.flightEnds(c, st, b, k, under)
+		if h := s.r.stairAt(c, st, under, foot, head, p, over[k]); b.Storey(k).Allows&d != 0 &&
+			h <= feet+step {
+			stair = max(stair, h)
+		}
+		holes |= 1 << k
+		if under != cell.OnGround {
+			opens |= 1 << (under - cell.OnDeck)
+		}
+	}
+	return stair, holes, opens
 }
 
 // graded is how high the band f of c, raised or sunk, its floor at level at c's middle, lies at
@@ -510,9 +716,10 @@ func (s surfaces) graded(c cell.ID, f cell.Floor, p geom.Vec, level float32) flo
 			return level
 		}
 		nb := r.built(n)
-		// at its end it comes out on the ground before it
+		// at its end it comes out on the ground before it, or onto a floor there: a room's lies
+		// at its cell's level where its threshold does
 		edge := r.edge(c, n)
-		if nf := nb.Storey(f.Storey); nf.Height != 0 && nf.Sunk() == f.Sunk() {
+		if nf := nb.Storey(f.Storey); (nf.Height != 0 || nf.Room()) && nf.Sunk() == f.Sunk() {
 			edge = (level + r.altitude(n) + nf.Height) / 2
 		}
 		return level + (edge-level)*min(2*along/l, 1)

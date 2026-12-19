@@ -58,6 +58,8 @@ type Part struct {
 	Blind bool
 	// Fine has the part drawn at the close and standard scales alone.
 	Fine bool
+	// the footing under a model: from the lowest ground under it up to its floor
+	footing bool
 }
 
 // Spec is a kind of building: its parts, the first its body, and what a building of it is where
@@ -78,7 +80,7 @@ type Spec struct {
 	// Roles are the roles a building of the kind plays beside BuildingRole.
 	Roles []string
 	// Door is how wide and tall a building's door is where its line of the map gives it one;
-	// zero, none does.
+	// zero, none does, and a model's is its file's (Mesh).
 	Door cell.Gap
 	// Reach is how far before its door a house is joined to what lies there (world.Socket);
 	// zero, to the middle of the cell the door opens onto.
@@ -106,12 +108,18 @@ type Spec struct {
 	// materials are marked (model.Mesh.Marked).
 	Washes []Wash
 	// Stone dresses the kind's plinths under their storeys, their corners and the frames of
-	// their doors and windows; zero, none is.
+	// their doors and windows, or a model's footing and its steps; zero, none is, a model's
+	// footing in its own colour darkened.
 	Stone color.RGBA
-	// Mesh stands a building of the kind as that model (model.Read), its front the way its line
-	// turns it, as large as it was made, in place of Parts: whole near, in its coarser mesh at
-	// L3, its boxes far off. It has no room.
+	// Mesh stands a building of the kind as that model (model.Read) in place of Parts, as large
+	// as it was made, its front the way its line turns it, on the highest ground under it over a
+	// footing: whole near, in its coarser mesh at L3, its boxes far off. Its door, its rooms,
+	// their storeys and their stairs are its file's (model.Plan), its rooms standing on the
+	// board's cells where each lies on whole ones.
 	Mesh model.Mesh
+	// Stairs is how high the steps before a model's door, of its footing's stone, may climb from
+	// the ground to the landing before its threshold, world units; zero, none are laid.
+	Stairs float32
 	// Clip is the clip of its Mesh's file the model goes round in; none, it stands still.
 	Clip string
 	// Clear is how high over its foot a model stops being in the way, world units: what of it
@@ -119,6 +127,90 @@ type Spec struct {
 	Clear float32
 	// the colour a model washed in each of its Washes is far off
 	washed []color.RGBA
+	// a model's door, as its plan tells it
+	hung modelDoor
+	// a model's plan and the boxes round its panes, as its file tells them
+	plan  model.Plan
+	panes []model.Span
+	// why the rooms of its ground floor hang on no lattice as entities keep them (fitsHung)
+	unhung error
+}
+
+// a model's door in the model's own frame: the middle of its threshold on the wall's outer
+// face with the way out, the jamb its leaf hangs on with the way the leaf runs shut, its floor
+// over the model's foot, and how wide and tall it is; leaf, it has one
+type modelDoor struct {
+	at, out   [2]float32
+	jamb, run [2]float32
+	floor     float32
+	wide      float32
+	tall      float32
+	leaf      bool
+	// which of the plan's doors it is, and the number of the plan's room it opens from, from 1;
+	// 0 of none
+	index int
+	room  int
+}
+
+// doorOf is the door of a model of that plan: the one of its doors its leaf hangs by, opening
+// across its thinner side away from the model's middle
+func doorOf(plan model.Plan) modelDoor {
+	index := plan.Entrance()
+	if index < 0 {
+		return modelDoor{}
+	}
+	door := plan.Doors[index]
+	// k the axis the door opens along, j the one its leaf runs along
+	k, j := 0, 1
+	if door.Max[0]-door.Min[0] > door.Max[1]-door.Min[1] {
+		k, j = 1, 0
+	}
+	mid := [2]float32{(door.Min[0] + door.Max[0]) / 2, (door.Min[1] + door.Max[1]) / 2}
+	d := modelDoor{
+		floor: door.Min[2],
+		wide:  door.Max[j] - door.Min[j],
+		tall:  door.Max[2] - door.Min[2],
+		leaf:  true,
+		index: index,
+	}
+	d.out[k], d.at[k], d.at[j] = 1, door.Max[k], mid[j]
+	if mid[k] < 0 {
+		d.out[k], d.at[k] = -1, door.Min[k]
+	}
+	d.jamb = [2]float32{plan.Hinge[0], plan.Hinge[1]}
+	d.run[j] = 1
+	if mid[j] < plan.Hinge[j] {
+		d.run[j] = -1
+	}
+	// the room just inside its threshold
+	var in [3]float32
+	in[k], in[j], in[2] = door.Min[k]-1e-3, mid[j], door.Min[2]+d.tall/2
+	if d.out[k] < 0 {
+		in[k] = door.Max[k] + 1e-3
+	}
+	for i, r := range plan.Rooms {
+		if r.Holds(in, min(r.Max[0]-r.Min[0], r.Max[1]-r.Min[1], r.Max[2]-r.Min[2])/50) {
+			d.room = i + 1
+			break
+		}
+	}
+	return d
+}
+
+// storeyed says why the plan of a model of the kind may not stand its rooms on the board: on
+// more storeys than a cell has, or more rooms than its instance tells the lamps of (lampsOf)
+func (s Spec) storeyed() error {
+	if !s.planned() {
+		return nil
+	}
+	if _, n := storeysOf(s.plan.Rooms); n > cell.Storeys {
+		return fmt.Errorf("its plan's rooms stand on %d storeys, a cell's %d at the most", n,
+			cell.Storeys)
+	}
+	if n := len(s.plan.Rooms); n > lampRooms {
+		return fmt.Errorf("its plan has %d rooms, %d at the most", n, lampRooms)
+	}
+	return nil
 }
 
 // footprint is the outline a building of the kind standing as a model takes of the ground
@@ -131,6 +223,46 @@ func (s Spec) footprint() [][2]float32 {
 	return s.Mesh.Footprint()
 }
 
+// walled is the ring of the walls of a model standing its rooms: the box round its ground
+// floor's rooms grown by the wall its door is in. What else of it stands beside them, a porch on
+// posts or eaves, is in no outline of the ground; nil of a model of no rooms.
+func (s Spec) walled() [][2]float32 {
+	d := s.hung
+	if !s.planned() || d.room == 0 {
+		return nil
+	}
+	storeys, _ := storeysOf(s.plan.Rooms)
+	lo := [2]float32{f32.Inf(1), f32.Inf(1)}
+	hi := [2]float32{f32.Inf(-1), f32.Inf(-1)}
+	for i, r := range s.plan.Rooms {
+		if storeys[i] == 0 {
+			lo = [2]float32{min(lo[0], r.Min[0]), min(lo[1], r.Min[1])}
+			hi = [2]float32{max(hi[0], r.Max[0]), max(hi[1], r.Max[1])}
+		}
+	}
+	k := 0
+	if d.out[1] != 0 {
+		k = 1
+	}
+	in := s.plan.Rooms[d.room-1]
+	thick := max(d.at[k]-in.Max[k], 0)
+	if d.out[k] < 0 {
+		thick = max(in.Min[k]-d.at[k], 0)
+	}
+	lo = [2]float32{lo[0] - thick, lo[1] - thick}
+	hi = [2]float32{hi[0] + thick, hi[1] + thick}
+	return [][2]float32{{lo[0], lo[1]}, {hi[0], lo[1]}, {hi[0], hi[1]}, {lo[0], hi[1]}}
+}
+
+// ground is the outline a building of the kind takes of the ground for the others: a model's
+// standing its rooms its walls', else its footprint
+func (s Spec) ground() [][2]float32 {
+	if w := s.walled(); w != nil {
+		return w
+	}
+	return s.footprint()
+}
+
 // meshed reports whether a building of the kind stands as a model
 func (s Spec) meshed() bool { return s.Mesh.Triangles() > 0 }
 
@@ -138,8 +270,11 @@ func (s Spec) meshed() bool { return s.Mesh.Triangles() > 0 }
 // middle, one storey as tall as the model, its parts the model's boxes in its mean colour
 func modelled(name string, spec Spec) Spec {
 	if spec.Door.Width > 0 {
-		panic(fmt.Sprintf("buildings: %q stands as a model, which has no room: no Door", name))
+		panic(fmt.Sprintf("buildings: %q stands as a model, whose door is its file's: no Door",
+			name))
 	}
+	spec.plan, spec.panes = spec.Mesh.Plan(), spec.Mesh.Panes()
+	spec.hung = doorOf(spec.plan)
 	_, tall := spec.Mesh.Size()
 	var hx, hy float32
 	for _, c := range spec.Mesh.Footprint() {
@@ -167,7 +302,40 @@ func modelled(name string, spec Spec) Spec {
 			Blind:  true,
 		})
 	}
+	spec.Parts = append(spec.Parts, footingOf(spec, hx, hy, mean))
 	return spec
+}
+
+// how high over a model's foot its walls are read for its footing, a share of its height: its
+// eaves overhang them higher up
+const footingUnder = 0.125
+
+// footingOf is the part a model of spec, its box hx and hy either side of its middle, stands on
+// where the ground falls away under it: the box round its walls' foot, in the kind's Stone or
+// its own mean colour darkened
+func footingOf(spec Spec, hx, hy float32, mean color.RGBA) Part {
+	_, tall := spec.Mesh.Size()
+	ring := spec.Mesh.FootprintUnder(footingUnder * tall)
+	if len(ring) < 3 {
+		ring = spec.Mesh.Footprint()
+	}
+	lo, hi := ring[0], ring[0]
+	for _, c := range ring {
+		lo = [2]float32{min(lo[0], c[0]), min(lo[1], c[1])}
+		hi = [2]float32{max(hi[0], c[0]), max(hi[1], c[1])}
+	}
+	stone := spec.Stone
+	if stone == (color.RGBA{}) {
+		stone = tinted(mean, 0.55, 0.55, 0.55)
+	}
+	return Part{
+		Size:    geom.NewVec(hi[0]-lo[0], hi[1]-lo[1]),
+		Off:     geom.NewVec((lo[0]+hi[0])/2/hx, (lo[1]+hi[1])/2/hy),
+		Walls:   stone,
+		Tiles:   stone,
+		Blind:   true,
+		footing: true,
+	}
 }
 
 // Row is a building of a level's file: where its middle stands and its length and width, world
@@ -189,7 +357,9 @@ type Row struct {
 type Types struct {
 	p     *Plugin
 	specs map[string]Spec
-	names []string
+	// the kinds in the order defined, a kind's place its number (Stood.Kind)
+	names   []string
+	numbers map[string]uint8
 	// whether a kind has a room
 	rooms bool
 }
@@ -199,12 +369,19 @@ type Types struct {
 func (t *Types) Define(name string, spec Spec) {
 	if spec.meshed() {
 		spec = modelled(name, spec)
+		if err := spec.storeyed(); err != nil {
+			panic(fmt.Sprintf("buildings: the model of %q: %v", name, err))
+		}
 	}
 	if spec.Storey <= 0 {
 		panic(fmt.Sprintf("buildings: %q needs a Storey", name))
 	}
 	if _, ok := t.specs[name]; ok {
 		panic(fmt.Sprintf("buildings: %q is defined twice", name))
+	}
+	if len(t.names) > math.MaxUint8 {
+		panic(fmt.Sprintf("buildings: %q is past the %d kinds a Stood tells apart", name,
+			math.MaxUint8+1))
 	}
 	if len(spec.Parts) == 0 {
 		spec.Parts = []Part{{}}
@@ -232,7 +409,14 @@ func (t *Types) Define(name string, spec Spec) {
 		ceremony.Plays(plays...),
 	}
 	if spec.meshed() && t.p.collides {
-		own = append(own, comp.Const(collision.OutlineOf(spec.footprint())))
+		outline := collision.OutlineOf(spec.footprint())
+		own = append(own, comp.Load(func(r Row) collision.Outline {
+			// a model standing its rooms on the board is walled by their floors, entered
+			if _, ok := t.p.laidOut(spec, r); ok {
+				return collision.Outline{}
+			}
+			return outline
+		}))
 	}
 	if l := t.p.light; spec.meshed() && l != nil {
 		l.Shapes().Define(name, spec.Mesh.Corners())
@@ -240,15 +424,46 @@ func (t *Types) Define(name string, spec Spec) {
 			comp.Const(light.Shadow{Cast: light.Baked, Shape: l.Shapes().Named(name)}))
 	}
 	kind.Define[Row](w.Kinds(), name, w.Roster().Spec(board.StandingTemplate, own...))
-	if spec.Door.Width > 0 {
+	if spec.Door.Width > 0 || spec.planned() {
 		t.roomsOf(name, spec)
 		t.rooms = true
 	}
+	if spec.hung.leaf {
+		t.hungOf(name, spec)
+	}
+	if spec.planned() {
+		if rooms, ok := hungOf(spec, spec.of(Row{}), flight{}); ok {
+			spec.unhung = fitsHung(rooms)
+		}
+	}
 	if t.specs == nil {
-		t.specs = map[string]Spec{}
+		t.specs, t.numbers = map[string]Spec{}, map[string]uint8{}
 	}
 	t.specs[name] = spec
+	t.numbers[name] = uint8(len(t.names))
 	t.names = append(t.names, name)
+}
+
+// renumbered is the number of the kind the names a game saved numbered kind, as the kinds are
+// numbered now; a name no kind is defined as panics
+func (t *Types) renumbered(saved []string, kind uint8) uint8 {
+	if int(kind) >= len(saved) {
+		return kind
+	}
+	n, ok := t.numbers[saved[kind]]
+	if !ok {
+		panic(fmt.Sprintf("buildings: the save stands a building of the kind %q, which this "+
+			"build no longer defines", saved[kind]))
+	}
+	return n
+}
+
+// Name is the name of the kind of building a Stood numbers kind; an unknown number panics.
+func (t *Types) Name(kind uint8) string {
+	if int(kind) >= len(t.names) {
+		panic(fmt.Sprintf("buildings: no kind of building is numbered %d", kind))
+	}
+	return t.names[kind]
 }
 
 // Named is the kind of building defined as name; an unknown name panics.
@@ -268,6 +483,9 @@ type standing struct {
 	dir   geom.Vec
 	walls float32
 	foot  [][2]float32
+	// based: its foot lies at base, the level the map maker baked under it
+	based bool
+	base  float32
 }
 
 func (s Spec) of(r Row) standing {
@@ -285,10 +503,26 @@ func (s Spec) of(r Row) standing {
 		floors = max(s.Floors, 1)
 	}
 	if s.meshed() {
-		b.size, floors, b.foot = s.Size, 1, s.footprint()
+		b.size, floors, b.foot = s.Size, 1, s.ground()
 	}
 	b.walls = float32(floors) * s.Storey
 	return b
+}
+
+// placed is where the point p of the building's own frame, off its middle, lies in the world
+func (b standing) placed(p [2]float32) geom.Vec { return b.mid.Add(b.turned(p)) }
+
+// turned is the way p of the building's own frame as the building is turned
+func (b standing) turned(p [2]float32) geom.Vec {
+	return geom.NewVec(b.dir.X*p[0]-b.dir.Y*p[1], b.dir.Y*p[0]+b.dir.X*p[1])
+}
+
+// local is where p of the world lies in the building's own frame, off its middle
+func (b standing) local(p geom.Vec) geom.Vec { return b.unturned(p.Sub(b.mid)) }
+
+// unturned is the way v of the world in the building's own frame
+func (b standing) unturned(v geom.Vec) geom.Vec {
+	return geom.NewVec(b.dir.X*v.X+b.dir.Y*v.Y, b.dir.X*v.Y-b.dir.Y*v.X)
 }
 
 // Outline is the kind of the outlines buildings lie in the world by (world.Read.Outlines).

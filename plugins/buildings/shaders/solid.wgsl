@@ -6,7 +6,9 @@
 // building with a room has its door and the windows of its room's storey open, where the ground
 // outside lies under their sills, and its body is left out where the eye stands in its room;
 // near, what lies over something uncovered gives way (U.SolidUncovering). Seen plainly
-// (U.SolidPainted) nothing opens, its door and those windows painted as the rest are.
+// (U.SolidPainted) nothing opens, its door and those windows painted as the rest are. A part
+// under a level lid may lean, its foot and its lid rising along its length (a stair's rail), and
+// taper, narrower at its near end than at its far one (a winder, a point at its near end).
 
 struct Solid {
     @builtin(position) clip: vec4<f32>,
@@ -55,6 +57,9 @@ fn vs_main(
     @location(4) e: vec4<f32>, // its roof's colour, the ground its storeys are counted from
     @location(5) f: vec4<f32>, // its door, as Solid.door
     @location(6) g: vec4<f32>, // its stone, as Solid.stone, its room's lamp over it
+    // how much higher it stands a unit along its length, how much wider its far end is than
+    // its middle, a share
+    @location(7) h: vec4<f32>,
 ) -> Solid {
     var across = array<f32, 6>(0.0, 1.0, 0.0, 1.0, 1.0, 0.0);
     var up = array<f32, 6>(0.0, 0.0, 1.0, 0.0, 1.0, 1.0);
@@ -85,7 +90,33 @@ fn vs_main(
     }
     let open = U.SolidOpen.x > 0.5;
     var stands = !open || (f.z > 0.0 && vid < 2u * wallVertices);
-    if open && vid < 2u * wallVertices {
+    let taper = h.y;
+    if taper > 0.0 && !far {
+        // tapered, all its walls and its lid: either long side, its far end, its near end
+        let k = vid / 6u;
+        let u = across[vid % 6u] * 2.0 - 1.0;
+        let v = up[vid % 6u];
+        if k < 2u {
+            let sign = 1.0 - 2.0 * f32(k);
+            p = vec3<f32>(a.xy + along * u * half.x + side * sign * half.y * (1.0 + taper * u),
+                mix(a.z, top, v));
+            n = vec3<f32>(normalize(side * sign * half.x - along * half.y * taper), 0.0);
+            wide = half.x;
+            at = vec2<f32>(u * wide, p.z - e.w);
+        } else if k < 4u {
+            let end = 5.0 - 2.0 * f32(k);
+            wide = half.y * (1.0 + taper * end);
+            p = vec3<f32>(a.xy + along * end * half.x + side * u * wide, mix(a.z, top, v));
+            n = vec3<f32>(along * end, 0.0);
+            at = vec2<f32>(u * wide, p.z - e.w);
+        } else {
+            let w = v * 2.0 - 1.0;
+            p = vec3<f32>(a.xy + along * u * half.x + side * w * half.y * (1.0 + taper * u),
+                top);
+            kind = 1.0;
+            wide = half.x;
+        }
+    } else if open && vid < 2u * wallVertices {
         let w = wallOf(vid / 6u, along, half);
         let u = across[vid % 6u] * 2.0 - 1.0;
         let v = up[vid % 6u];
@@ -176,6 +207,10 @@ fn vs_main(
         }
         wide = half.y;
     }
+    // leaning, its walls stay upright and its lid tilts
+    let lift = h.x * dot(p.xy - a.xy, along);
+    p.z += lift;
+    n = normalize(n - h.x * n.z * vec3<f32>(along, 0.0));
     var s: Solid;
     let from = p.xy - U.SolidEye.xy;
     s.clip = U.SolidViewProj * vec4<f32>(p.xy, p.z - U.SolidBend * dot(from, from), 1.0);
@@ -195,10 +230,10 @@ fn vs_main(
     }
     s.face = vec4<f32>(kind, c.z, bay, wide);
     // a vertex's share of the sun serves its face: the shade changes slowly over a building;
-    // one far off takes the relief's shade alone
-    var reached = groundShadeAt(p.xy, max(p.z - e.w, 0.0), 0.25 * c.z);
+    // one far off takes the relief's shade alone; near, a blind part too is lit by the lamps
+    var reached = groundShadeAt(p.xy, max(p.z - lift - e.w, 0.0), 0.25 * c.z);
     var lamps = vec3<f32>(0.0);
-    if c.w > 0.0 && !far {
+    if !far {
         if U.Cover > 0.0 && U.CloudsShadeFigures > 0.5 {
             reached *= 1.0 - cloudShade(cloudsShadeAt(p, 2.0 * wide));
         }

@@ -1,6 +1,7 @@
 package light
 
 import (
+	"github.com/kjkrol/aabbworld/geom"
 	"github.com/kjkrol/ceremony/effect"
 	"github.com/kjkrol/gram/render"
 )
@@ -32,3 +33,13 @@ type Shadow struct {
 func (Shadow) Knob() {}
 
 var _ effect.Knob = Shadow{}
+
+// Block is a thing standing with no entity of its own whose shadow the ground bakes as an
+// entity's of its box, Altitude and Height (Write.Casts); of a Shape, the shape's, turned as a
+// thing standing still is (world.TurnOf).
+type Block struct {
+	Box      geom.AABB
+	Altitude float32
+	Height   float32
+	Shape    Shape
+}

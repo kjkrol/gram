@@ -18,11 +18,13 @@ import (
 // kinds' table plus its turn in whole turns
 const treeFloats = 4
 
-// farPart is a field's part in a sector as the world cuts it, and the roles the field plays
+// farPart is a field's part in a sector as the world cuts it, the roles the field plays and its
+// middle, which a part it is given is laid off
 type farPart struct {
-	whole uid.UID64
-	box   geom.AABB
-	roles tag.Tags[cond.Roles]
+	whole  uid.UID64
+	box    geom.AABB
+	roles  tag.Tags[cond.Roles]
+	centre geom.Vec
 }
 
 // how many ranks a tree's place in its sector's list is told in: a share of the trees is those
@@ -61,6 +63,10 @@ type rankedTree struct {
 
 // rank is the tree's rank among its sector's, 0 to ranks
 func (t rankedTree) rank() uint32 { return uint32(t.key >> 40) }
+
+// stand is the tree's stand among those made, and plot its plot
+func (t rankedTree) stand() int { return int(t.key >> 32 & 0xFF) }
+func (t rankedTree) plot() int  { return int(uint32(t.key)) }
 
 // within is how many of l's trees a share's ranks hold: those ranked under upto
 func (l *farList) within(upto uint32) int {

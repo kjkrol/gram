@@ -22,6 +22,7 @@ type Member struct {
 	Leg    order.Leg
 	Domain cell.Domain
 	Pos    world.Position
+	Round  bool     // the circle inscribed in its box, as collision meets it
 	Vel    geom.Vec // world units a second
 	Facing geom.Vec // the way it faces, standing too
 	// the way off the units it touches, an axis at a time: -1, 0 or 1, and 0 between two
@@ -49,14 +50,14 @@ type Member struct {
 func (m Member) Centre() geom.Vec { return m.Pos.Center() }
 
 // BodyOf is the body a search for a route takes standing as z says over size, its box on the
-// ground, zero fitting any lane, weighing weight kg.
-func BodyOf(z world.Z, size geom.Vec, weight float32) pathfind.Body {
+// ground, zero fitting any lane, round the circle inscribed in it, weighing weight kg.
+func BodyOf(z world.Z, size geom.Vec, round bool, weight float32) pathfind.Body {
 	return pathfind.Body{Feet: z.Altitude, Step: z.Reach(), Height: z.Height, Size: size,
-		Weight: weight}
+		Round: round, Weight: weight}
 }
 
 // Body is m as a search for its route takes it.
-func (m Member) Body() pathfind.Body { return BodyOf(m.Z, m.Pos.Size, m.Weight) }
+func (m Member) Body() pathfind.Body { return BodyOf(m.Z, m.Pos.Size, m.Round, m.Weight) }
 
 // Levels reads the level a unit's sector is ticked at off its marks, optional columns of a query.
 type Levels struct {

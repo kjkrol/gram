@@ -29,6 +29,7 @@ type Cells struct {
 	grid      grid.Grid
 	lattice   grid.Lattice // the grid's directions shared by its cells, nil for a map's own
 	mapped    grid.Mapped  // a map's own cells, whose storeys it tells; nil for a lattice
+	roomed    grid.Roomed  // a lattice rooms hang on, nil for any other grid
 	square    uint64       // a square grid's cell count; 0 for any other grid
 	seed      *cell.TerrainMap
 	store     *store // nil before Setup
@@ -61,6 +62,19 @@ type Cells struct {
 	forks     []*Read
 	changed   func(c cell.ID) // after c changed
 	all       func()          // after every cell changed
+
+	// the floors come onto by a flight of steps, a board of none reading no flight; by ordinal,
+	// 1 + where flights holds the cell's flights, 0 for none, made with the first; the flights
+	// by storey of the cells flightAt names, and those cells in flights' order
+	stairs      int
+	flightAt    []int32
+	flights     [][cell.Storeys]cell.Stair
+	flightCells []cell.ID
+	// the rooms telling the doorways they open by, kept as the flights are
+	doored    int
+	doorAt    []int32
+	doors     [][cell.Storeys]cell.Doorways
+	doorCells []cell.ID
 }
 
 // New is the terrain of g's cells, every one of the zero kind until it is set.
@@ -71,8 +85,10 @@ func New(g grid.Grid) *Cells {
 	t.read.t = t
 	t.lattice, _ = grid.LatticeOf(g)
 	t.mapped, _ = grid.MappedOf(g)
-	if sq, ok := g.(*grids.Square); ok {
-		t.square = uint64(sq.Width) * uint64(sq.Height)
+	t.roomed, _ = grid.RoomedOf(g)
+	// a square grid's numbers are its ordinals, and so are those of the rooms hung on one
+	if _, ok := grids.SquareOf(g); ok {
+		t.square = uint64(g.CellCount())
 	}
 	bare := maphash.Comparable(t.hashing, passage{})
 	for i := range t.passage {
@@ -90,6 +106,9 @@ func (t *Cells) System(roster *kind.Roster, template *kind.Template,
 
 // Notify has changed called after a cell changes, all after every cell does at once.
 func (t *Cells) Notify(changed func(c cell.ID), all func()) { t.changed, t.all = changed, all }
+
+// hung reports whether c is a number past a lattice's, a room hung there or one kept free
+func (t *Cells) hung(c cell.ID) bool { return t.roomed != nil && t.roomed.Hung(c) }
 
 // Made reports whether the cells are entities yet.
 func (t *Cells) Made() bool { return t.store != nil }
@@ -218,7 +237,7 @@ func (r *Read) LevelFor(p geom.Vec, feet, reach float32,
 
 // Held is the cell and the level whoever is asked about holds, and how high the ground under it
 // lies, where it is known: on a map's own cells it keeps to the ground while the ground and a
-// storey there both take its feet.
+// storey of the map's there both take its feet.
 type Held struct {
 	Cell   cell.ID
 	Level  cell.Level
@@ -228,7 +247,7 @@ type Held struct {
 
 // LevelHeld is LevelFor for whoever holds held: on a map's own cells, of the storeys taking its
 // feet within a step of the highest, the one whose way it stands nearest, but the ground it
-// holds while that takes its feet too.
+// holds while that takes its feet too, on a cell no floor of a game's is laid over.
 func (r *Read) LevelHeld(p geom.Vec, feet, reach float32, ground func(cell.ID) float32,
 	held Held) (cell.ID, cell.Level, bool) {
 	t := r.t
@@ -237,7 +256,10 @@ func (r *Read) LevelHeld(p geom.Vec, feet, reach float32, ground func(cell.ID) f
 		return c, cell.OnGround, ok
 	}
 	if t.mapped != nil {
-		if held.Known && held.Level == cell.OnGround && f32.Abs(feet-held.Ground) <= reach {
+		// a walled cell's ground is shut, whatever ground was held coming in, and a floor laid
+		// over a cell, a landing come up to by steps, takes whoever stands on it
+		if held.Known && held.Level == cell.OnGround && !t.mapped.Walled(c) &&
+			f32.Abs(feet-held.Ground) <= reach && !r.laidOver(c) {
 			return c, cell.OnGround, true
 		}
 		return r.mappedLevel(c, p, feet, reach, ground)
@@ -250,7 +272,39 @@ func (r *Read) LevelHeld(p geom.Vec, feet, reach float32, ground func(cell.ID) f
 		}
 		return true
 	})
+	if f32.IsInf(top, -1) && ground != nil {
+		// the ground under a room standing on it is cut: whoever is left on it, the room laid
+		// round it, is in the room of its lowest floor, which the board's surface lifts it onto
+		low := f32.Inf(1)
+		r.DecksOver(c, p, func(d Deck) bool {
+			f := d.Built.Floor
+			if h := ground(c) + f.Height; d.Cell == c && !d.Told && f.Standing && f.Room() &&
+				f.Width == 0 && feet < h && h < low {
+				low, on = h, levelOf(f)
+			}
+			return true
+		})
+	}
 	return best, on, true
+}
+
+// laidOver reports whether c, a map's own cell, has a floor of a game's laid over it, one the
+// map tells none of
+func (r *Read) laidOver(c cell.ID) bool {
+	i, ok := r.t.Ordinal(c)
+	if !ok {
+		return false
+	}
+	b := r.store.builtOf(i)
+	if b == nil {
+		return false
+	}
+	for k := range uint8(cell.Storeys) {
+		if b.Storey(k).Allows != 0 && !r.t.told(c, k) {
+			return true
+		}
+	}
+	return false
 }
 
 // mappedLevel is the level whoever stands at p in c is on over a map's own cells: of the floors
@@ -342,8 +396,9 @@ func closed(k cell.Kind) cell.Kind {
 // the way to each neighbour its links name it runs to the mean of the two floors, or to the
 // ground it comes out on. ground gives a cell's level.
 func (r *Read) Dip(f cell.Floor, c cell.ID, ground func(cell.ID) float32) float32 {
-	// a map's storey is told its height where it is asked
-	if f.Height == 0 || f.Width <= 0 || f.Links == 0 || r.t.mapped != nil {
+	// a map's storey is told its height where it is asked, a porch's band before a door hung
+	// on a lattice lies level
+	if f.Height == 0 || f.Width <= 0 || f.Links == 0 || r.t.mapped != nil || r.t.hung(c) {
 		return 0
 	}
 	g := r.t.grid
@@ -502,6 +557,21 @@ func (t *Cells) SetAll(kind cell.Kind) {
 	} else {
 		t.store.setAll(kind)
 		t.version++
+	}
+	// the numbers kept for rooms hung on a lattice, none hung there yet, are no ground anyone
+	// stands on
+	if r := t.roomed; r != nil {
+		r.EachCell(func(c cell.ID) {
+			i, ok := t.Ordinal(c)
+			if _, room := r.Anchor(c); !ok || !r.Hung(c) || room {
+				return
+			}
+			if t.store == nil {
+				t.seed.Set(c, cell.Kind{})
+			} else {
+				t.store.groundOf(i).Kind = cell.Kind{}
+			}
+		})
 	}
 	t.touchAll()
 }
@@ -678,6 +748,8 @@ type passage struct {
 	width       float32
 	links       cell.Links
 	built       cell.Built
+	flights     [cell.Storeys]cell.Stair
+	doors       uint64
 }
 
 // stride is a kind as a step meets it
@@ -708,12 +780,16 @@ func (t *Cells) CellFingerprint(c cell.ID) uint64 {
 		return 0
 	}
 	p := t.passageAt(i, c)
-	return p.fingerprint()
+	var doors *[cell.Storeys]cell.Doorways
+	if t.doored > 0 && t.doorAt[i] > 0 {
+		doors = &t.doors[t.doorAt[i]-1]
+	}
+	return p.fingerprint(doors)
 }
 
 // fingerprint is p mixed into a number, the same on every run, field by field: a stride's kind
-// as a step meets it, the way, what is built
-func (p *passage) fingerprint() uint64 {
+// as a step meets it, the way, what is built, and the doorways told, where any are
+func (p *passage) fingerprint(doors *[cell.Storeys]cell.Doorways) uint64 {
 	h := fnv.New64a()
 	var buf [8]byte
 	u64 := func(v uint64) {
@@ -771,6 +847,32 @@ func (p *passage) fingerprint() uint64 {
 	f32(b.Wall.Gap.Height)
 	u64(uint64(b.Rail.Keeps))
 	f32(b.Rail.Height)
+	// past what a cell was fingerprinted by before flights led onto its floors
+	for k := range p.flights {
+		st := &p.flights[k]
+		if !st.Runs() {
+			continue
+		}
+		u64(uint64(k) | uint64(st.Points)<<8 | uint64(st.Landings)<<16)
+		f32(st.Width)
+		for _, q := range st.Line[:st.Points] {
+			f32(q.X)
+			f32(q.Y)
+		}
+	}
+	// past what a cell was fingerprinted by before its rooms told their doorways
+	if doors != nil {
+		for k := range doors {
+			d := &doors[k]
+			for _, w := range d.Ways[:min(int(d.Count), cell.MaxDoorways)] {
+				u64(uint64(k) | uint64(w.Way)<<8 | 1<<16)
+				f32(w.A.X)
+				f32(w.A.Y)
+				f32(w.B.X)
+				f32(w.B.Y)
+			}
+		}
+	}
 	return h.Sum64()
 }
 
@@ -787,6 +889,10 @@ func (t *Cells) passageAt(i int, c cell.ID) passage {
 		if b := t.store.builtOf(i); b != nil {
 			p.built = *b
 		}
+		if t.stairs > 0 && t.flightAt[i] > 0 {
+			p.flights = t.flights[t.flightAt[i]-1]
+		}
+		p.doors = t.doorsOf(i)
 	}
 	p.ground, p.way, p.wayName = strideOf(ground), strideOf(&way.Kind), way.Kind.Name
 	p.width, p.links = way.Width, way.Links

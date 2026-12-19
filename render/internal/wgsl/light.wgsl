@@ -114,6 +114,10 @@ fn lampLightIndoors(p: vec3<f32>) -> vec3<f32> {
 // carries its row and one more past the bits of its Taking and of givesWay (shelterOf).
 const shelterOpenings: u32 = 32u;
 const shelterHead: u32 = 12u;
+// how many texels a shelter's row holds, and how many rows a column of them holds under the
+// lamps, the next row the first of the column beside it
+const shelterTexels: u32 = 204u;
+const shelterColumn: u32 = 8064u;
 // how much of a hung lamp's light a surface gets whichever way it faces, thrown round, and how
 // much straight from it right under it
 const hungRound: f32 = 0.35;
@@ -133,7 +137,8 @@ fn hungLamp(p: vec3<f32>, n: vec3<f32>, at: vec3<f32>, over: f32) -> f32 {
 const shelterBit: u32 = 512u;
 
 fn shelterFloat(row: u32, k: u32) -> f32 {
-    let at = vec2<i32>(i32(k), lampCells + lampRows + i32(row));
+    let at = vec2<i32>(i32((row / shelterColumn) * shelterTexels + k),
+        lampCells + lampRows + i32(row % shelterColumn));
     return bitcast<f32>(pack4x8unorm(textureLoad(Lights, at, 0)));
 }
 

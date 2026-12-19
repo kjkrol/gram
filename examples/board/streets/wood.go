@@ -15,7 +15,8 @@ import (
 )
 
 // wood stands over a field of the meadow behind the houses: each sector of it come down to L3
-// plants its oaks and pines on the ground's own cells, none where a road or a building lies.
+// plants its oaks and pines on the ground's own cells, none where a road or a building lies, their
+// crowns closed; a tree with the wood all round stands as no entity but close up.
 type wood struct{}
 
 var (
@@ -36,8 +37,9 @@ const fieldSide = 16
 func (wood) Rules(p *forest.Plugin) {
 	p.Stands().Define(WoodRole, forest.Stand{
 		Cells:      []string{GroundCell},
-		PerHectare: 180,
+		PerHectare: 450,
 		Jitter:     0.5,
+		Massed:     true,
 		Mix: []forest.Share{
 			{Tree: OakKind, Weight: 3},
 			{Tree: PineKind},

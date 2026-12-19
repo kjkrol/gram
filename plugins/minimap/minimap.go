@@ -36,6 +36,11 @@ type minimap struct {
 	element *ui.Element
 	compass *ui.Element // nil until the scene asks for one
 	marks   *marksView
+	// the outline published last and the lines of sight through the screen's corners and the
+	// middle it was picked for: a pick runs the line through every house's walls near
+	sights   [18]float32
+	corners  [4][2]float32
+	outlined bool
 }
 
 // aim is where a minimap looks: the middle of its picture on the world, and the way up it
@@ -98,6 +103,30 @@ func (m *minimap) outline(dst *[4][2]float32) bool {
 		dst[k][0], dst[k][1] = m.ground(s[0], s[1])
 	}
 	return true
+}
+
+// outlineAgain is outline, picked again only where the camera's lines of sight through its
+// screen's corners or its middle moved since
+func (m *minimap) outlineAgain(dst *[4][2]float32) bool {
+	if m.of == nil {
+		return false
+	}
+	w, h := m.of.Viewport()
+	if w == 0 || h == 0 {
+		m.outlined = false
+		return false
+	}
+	var sights [18]float32
+	for k, s := range [4][2]float32{{0, 0}, {w, 0}, {w, h}, {0, h}} {
+		sights[4*k], sights[4*k+1] = m.of.Unproject(s[0], s[1], 0)
+		sights[4*k+2], sights[4*k+3] = m.of.Unproject(s[0], s[1], 1)
+	}
+	sights[16], sights[17] = m.middle()
+	if !m.outlined || sights != m.sights {
+		m.outlined, m.sights = m.outline(&m.corners), sights
+	}
+	*dst = m.corners
+	return m.outlined
 }
 
 func (m *minimap) middle() (float32, float32) {
@@ -257,7 +286,7 @@ func (v *marksView) publish(now time.Time, marked bool) {
 		b.outlined = false
 		return
 	}
-	b.outlined = v.m.outline(&b.outline)
+	b.outlined = v.m.outlineAgain(&b.outline)
 	styles := v.m.p.w.Read(0).Styles()
 	if styles == nil {
 		return

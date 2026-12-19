@@ -8,6 +8,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/kjkrol/aabbworld"
 	"github.com/kjkrol/aabbworld/geom"
 	"github.com/kjkrol/goke/v3"
 	"github.com/kjkrol/gram/internal/f32"
@@ -264,7 +265,7 @@ func (c *Coordinator) asking(cursor *goke.Cursor, i int, level lod.Level) bodies
 	movers, bases, zs := c.mover.Slice(cursor), c.base.Slice(cursor), c.z.Slice(cursor)
 	m := bodies.Member{Domain: unit.DomainAt(movers, i), Level: level}
 	if bases != nil {
-		m.Pos = bases[i].Pos
+		m.Pos, m.Round = bases[i].Pos, bases[i].Caps&aabbworld.Round != 0
 	}
 	if zs != nil {
 		m.Z = zs[i]
@@ -379,6 +380,7 @@ func (c *Coordinator) member(q *goke.Query, id uid.UID64) (bodies.Member, *order
 		Order: o, Level: c.levels.Of(cur)}
 	if b := c.base.At(cur); b != nil {
 		m.Pos, m.Vel, m.Facing = b.Pos, b.Vel.Delta(), b.Vel.Dir
+		m.Round = b.Caps&aabbworld.Round != 0
 	}
 	if z := c.z.At(cur); z != nil {
 		m.Z = *z

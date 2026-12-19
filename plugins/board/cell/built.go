@@ -26,8 +26,8 @@ type Floor struct {
 	// Walls is how thick a Standing room's walls stand inside its cells' edges; zero, a
 	// sixteenth of a cell. A dug room's stand outside them, in the rock.
 	Walls float32
-	// Door is the opening of a room in the middle of each edge its Links lead out by to no floor
-	// of its storey: a zero Width is shut.
+	// Door is the opening of a room in the middle of each edge its Links lead out by, to no floor
+	// of its storey or onto a band of it, a landing before the door: a zero Width is shut.
 	Door   Gap
 	Links  Links
 	Allows Domain
@@ -38,6 +38,9 @@ type Floor struct {
 	// Standing has the room stand on the ground at any height, built, the ground cut where it
 	// rises into it (a house's); without, a room is dug under the ground, the ground its roof.
 	Standing bool
+	// Inward has the leaf in a room's Door swing into the room, off its walls' inner face;
+	// without, it swings out of it.
+	Inward bool
 }
 
 // Level is the level of its cell f makes: the ground's where it lies on it, but for a room
@@ -130,6 +133,15 @@ func (b *Built) Storey(s uint8) *Floor {
 
 // Storeys is how many storeys a cell has.
 const Storeys = Levels - 1
+
+// Below is the level of b's cell under its storey s, which a Stair onto it climbs from: the
+// storey before it where its floor makes a level, else the ground.
+func (b *Built) Below(s uint8) Level {
+	if s > 0 && s <= Storeys && b.Storey(s-1).Level() != OnGround {
+		return OnDeck + Level(s-1)
+	}
+	return OnGround
+}
 
 // Levelled reports whether a floor of b gives its cell a level beyond the ground's.
 func (b *Built) Levelled() bool {

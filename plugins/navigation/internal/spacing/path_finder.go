@@ -234,8 +234,8 @@ func (p *Finder) tilesRound(target cell.ID, dom, costs cell.Domain) []cell.ID {
 // what a search asks of the terrain beyond its kinds, by assertion: a board's read answering by
 // another signature would be searched as though nothing stood on it
 var _ interface {
-	Reaches(c, n cell.ID) bool
-	ReachesOn(c, n cell.ID, level cell.Level) bool
+	LeadsOut(c, n cell.ID) bool
+	LeadsOutOn(c, n cell.ID, level cell.Level) bool
 	Fenced(from, to cell.ID, d cell.Domain, level cell.Level) bool
 	Lane(from, to cell.ID, d cell.Domain, level cell.Level) float32
 	Limits(c cell.ID, d cell.Domain, level cell.Level) (float32, cell.Gap)
@@ -285,8 +285,14 @@ func (l BoardLevels) Ground(p geom.Vec) float32 {
 
 func (l BoardLevels) Over(p geom.Vec) (under float32, ok bool) {
 	brd := l.Read.Board()
+	flights := brd.Stairs()
 	brd.DecksOver(p, func(c cell.ID, f cell.Floor) {
 		if f.Height <= 0 || f.Room() {
+			return
+		}
+		if _, under, _, _, ok := brd.Stair(c, f.Storey); flights && ok && under == cell.OnGround {
+			// come onto by a flight from its cell's ground, which is walked to the flight's
+			// foot: a landing, no roof over it
 			return
 		}
 		_, level := brd.Map().Top(c)
@@ -309,4 +315,31 @@ func (l BoardLevels) Held(entity uid.UID64, c cell.ID) (on cell.Level, ok bool) 
 
 func (l BoardLevels) KindAt(c cell.ID, level cell.Level) cell.Kind {
 	return l.Read.Board().KindAt(c, level)
+}
+
+// the finder steps up and down the board's flights by assertion: a signature changed on one
+// side alone would leave every flight unclimbed
+var _ pathfind.Stairs = BoardLevels{}
+
+func (l BoardLevels) Stairs() bool { return l.Read.Board().Stairs() }
+
+func (l BoardLevels) Flights(c cell.ID) (on uint8) {
+	brd := l.Read.Board()
+	for s := range uint8(cell.Storeys) {
+		if _, _, _, _, ok := brd.Stair(c, s); ok {
+			on |= 1 << s
+		}
+	}
+	return on
+}
+
+func (l BoardLevels) Flight(c cell.ID, s uint8) (length, climb, rise, width float32,
+	under cell.Level) {
+	st, under, foot, head, _ := l.Read.Board().Stair(c, s)
+	return st.Length(), st.Climb(), head - foot, st.Width, under
+}
+
+func (l BoardLevels) Climb(c cell.ID, k cell.Kind, level cell.Level, d cell.Domain,
+	slope float64) float64 {
+	return l.Read.Climb(c, k, level, d, slope)
 }

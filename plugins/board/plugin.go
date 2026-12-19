@@ -78,6 +78,7 @@ type Plugin struct {
 	grids       command.Queue[Grid]
 	holds       command.Queue[Holds]
 	holdsView   *occupancy.View
+	rings       *hungRings
 	kept        *plugin.Kept[Settings]
 	laid        *plugin.Kept[Laid]
 	bridges     Bridges
@@ -133,6 +134,7 @@ func NewPlugin(g grid.Grid, occupancy cell.Occupancy, worldPlugin *world.Plugin)
 	}
 	p.rules = moments.New(brd.Grid, brd.cells, worldPlugin.Read(0).Tick, brd.read.ledRise,
 		brd.read.altitude)
+	p.rules.Climb = brd.read.climb
 	if t := worldPlugin.Kinds().DefineTag[unit.States](unit.EnteredName); t != unit.Entered {
 		panic(fmt.Sprintf("board: the units' markers have tags of their own before %q",
 			unit.EnteredName))
@@ -152,6 +154,7 @@ func NewPlugin(g grid.Grid, occupancy cell.Occupancy, worldPlugin *world.Plugin)
 		worldPlugin.Sheets()
 	}
 	p.holdsView = p.newHoldsView()
+	p.rings = p.newHungRings()
 	p.board.occupancy = occupancy
 	return p
 }
@@ -195,7 +198,7 @@ func (p *Plugin) Install(ctx plugin.Installer) error {
 	p.module.step = p.module.simulate
 	ctx.UseModule(p.module)
 	ctx.Hosts(p.rules.Hosts()...)
-	ctx.Draws(p.renderer, p.holdsView)
+	ctx.Draws(p.renderer, p.holdsView, p.rings)
 	ctx.Looks(p.dress)
 	p.reads = parallel.NewReads(&p.read, ctx.Pool())
 	return nil

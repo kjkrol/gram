@@ -1,10 +1,12 @@
 package wgsl
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
 	"github.com/kjkrol/gram/render/internal/gpu"
+	"github.com/kjkrol/gram/render/internal/light"
 )
 
 func TestRegisterImage_RefusesATwiceGivenANameTooManyAndALateOne(t *testing.T) {
@@ -48,6 +50,23 @@ func TestSourceWith_DeclaresTheImagesAndHandsEachMaterialToItsEntry(t *testing.T
 		"fn fs_main() {}"} {
 		if !strings.Contains(src, want) {
 			t.Errorf("the source lacks %q", want)
+		}
+	}
+}
+
+func TestLight_ReadsTheSheltersRowsWhereTheFramesImageLaysThem(t *testing.T) {
+	src, err := library.ReadFile("light.wgsl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		fmt.Sprintf("const shelterTexels: u32 = %du;", light.ShelterTexels),
+		fmt.Sprintf("const shelterColumn: u32 = %du;", light.ShelterColumn),
+		fmt.Sprintf("const lampCells: i32 = %d;", light.GridCells),
+		fmt.Sprintf("const lampRows: i32 = %d;", light.GridHigh-light.GridCells),
+	} {
+		if !strings.Contains(string(src), want) {
+			t.Errorf("light.wgsl lacks %q", want)
 		}
 	}
 }

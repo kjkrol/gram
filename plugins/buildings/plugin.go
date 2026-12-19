@@ -66,26 +66,43 @@ type Plugin struct {
 	kept         *plugin.Kept[Resources]
 	// the outlines the buildings standing lie in the world by
 	lots []outline.Lot
-	// derived of the doors' entities each step: how far open the door of the room's cell has
-	// swung, 0 shut to 1
-	turn map[cell.ID]float32
+	// derived of the doors' entities each step: how far open the door of that key (hinge.Key)
+	// has swung, 0 shut to 1, and how many times one changed
+	turn  map[uint64]float32
+	turns uint64
 	// those of them neither shut nor open, for the frame's leaves
-	swinging map[cell.ID]float32
+	swinging map[uint64]float32
 	// the leaves swung off their walls, as bodies are pushed out of them
 	leaves *leaves
+	// the walls of the models standing their rooms beyond their floors
+	fences *fences
 	// whether a collision plugin stops bodies by the models' outlines
 	collides bool
 	// the light a model's shadow is cast by its shape in; nil, by its box
 	light *light.Plugin
 	// the models of the kinds standing as one, readied as the looks are declared
 	models map[string]*stoodModel
+	// a game was loaded since the last step: whether a laid sector is held close is asked from
+	// the next on, once the world has held its sectors anew
+	restored bool
+	// the buildings standing by the sector their middles lie in, in the order they were stood:
+	// an index of their entities (Stood), made anew of them after a load
+	built map[int][]building
+	// the order the next building stood takes
+	order uint32
+	// the names of the kinds by the numbers a game saved carries them by (Stood.Kind)
+	saved []string
 }
 
-// Resources is the state of buildings, saved with the game whole: the buildings standing, by
-// the sector their middles lie in, and the settings.
+// Resources is the state of buildings, saved with the game whole beside their entities (Stood,
+// Hung): the settings; the buildings whose rooms hang on a lattice at the next step, by their
+// order (Stood.Order), and the cells of the rooms of those taken down, let go then; and the
+// sectors whose buildings' insides are laid, held at the close scale (world.Read.CloseSectors).
 type Resources struct {
-	Stood    map[int][]Stood
 	Settings Settings
+	Hanging  []uint32
+	Down     []cell.ID
+	Laid     map[int]bool
 }
 
 // Settings are the buildings' settings: whether a house a unit stands in stays whole before a
@@ -95,10 +112,21 @@ type Settings struct {
 	Shut, ShutBehind bool
 }
 
-// Stood is a building standing: its kind and its line.
+// Stood is a building standing, an entity of its own: its kind (Types.Name), where and how it
+// stands as its line says (Row) and the order it was stood in, which a sector's are told in.
 type Stood struct {
-	Kind string
-	Row  Row
+	Floors int
+	Mid    [2]float32
+	Size   [2]float32
+	Door   [2]float32
+	Turn   float32
+	Order  uint32
+	Kind   uint8
+}
+
+// Row is the line the building s stands as.
+func (s Stood) Row() Row {
+	return Row{Mid: s.Mid, Size: s.Size, Turn: s.Turn, Floors: s.Floors, Door: s.Door}
 }
 
 var (
@@ -114,10 +142,13 @@ func NewPlugin(w *world.Plugin, brd *board.Plugin) *Plugin {
 		panic("buildings: the world has no heights (world.Config.Heights): a solid stands " +
 			"on a ground in relief")
 	}
-	p := &Plugin{worldPlugin: w, board: brd, Res: Resources{Stood: map[int][]Stood{}},
-		turn: map[cell.ID]float32{}, swinging: map[cell.ID]float32{}}
+	p := &Plugin{worldPlugin: w, board: brd,
+		Res:  Resources{Laid: map[int]bool{}},
+		turn: map[uint64]float32{}, swinging: map[uint64]float32{}, built: map[int][]building{}}
 	p.leaves = &leaves{span: 4 * brd.Read(0).Board().Grid.CellSpan(),
-		walls: map[cell.ID]leafWall{}, at: map[[2]int32][]cell.ID{}}
+		walls: map[uint64]leafWall{}, at: map[[2]int32][]uint64{}}
+	p.fences = &fences{p: p, stale: true, span: 4 * brd.Read(0).Board().Grid.CellSpan(),
+		at: map[[2]int32][]int32{}, bySector: map[int][]fence{}, due: map[int]bool{}}
 	p.kept = plugin.Keep(&p.Res)
 	p.types.p, p.read.p, p.write.p = p, p, p
 	p.cage.stale = true
@@ -149,16 +180,19 @@ func (p *Plugin) WithRooms(rooms *interiors.Plugin) *Plugin {
 }
 
 // WithCollision has c push bodies out of the leaves of the doors swung off their walls and out
-// of the buildings standing as models, by their outlines (collision.Outline).
+// of the buildings standing as models, by their outlines (collision.Outline), or by the walls of
+// the rooms they stand on the board and the sides of the steps before them.
 func (p *Plugin) WithCollision(c *collision.Plugin) *Plugin {
 	c.WithWalls(p.leaves)
+	c.WithWalls(p.fences)
 	c.WithOutlines()
 	p.collides = true
 	return p
 }
 
 // WithLight has a building standing as a model cast its baked shadow by the model's own shape
-// (light.Shapes, its kind's name the shape's), in place of the box round it.
+// (light.Shapes, its kind's name the shape's), in place of the box round it, and the light take
+// a room's shelter anew as its door swings shut or open.
 func (p *Plugin) WithLight(l *light.Plugin) *Plugin {
 	p.light = l
 	return p
@@ -192,18 +226,30 @@ func (p *Plugin) RunPlan(ctx goke.RunCtx, d time.Duration) {
 
 func (p *Plugin) EventHandler() control.EventHandler { return nil }
 
-// Serializable is the plugin's Resources, kept whole; a building raised is an entity, saved as
-// any.
-func (p *Plugin) Serializable() plugin.Serializable { return p.kept }
+// Serializable is the plugin's Resources, kept whole, and the names of its kinds of buildings; a
+// building standing, a room it hangs and a building raised are entities, saved as any.
+func (p *Plugin) Serializable() plugin.Serializable { return kinds{p} }
 
-// Restore takes the Resources loaded and has the buildings laid anew.
+// Restore takes the Resources loaded, the buildings of a game left let go, those loaded found
+// once the entities are (PostLoad).
 func (p *Plugin) Restore() {
-	p.kept.Restore()
-	if p.Res.Stood == nil {
-		p.Res.Stood = map[int][]Stood{}
+	if r, ok := p.roomed(); ok {
+		for _, all := range p.built {
+			for _, b := range all {
+				r.Unhang(b.hung)
+			}
+		}
 	}
-	p.solids.stale, p.cage.stale = true, true
+	clear(p.built)
+	p.order = 0
+	p.kept.Restore()
+	if p.Res.Laid == nil {
+		p.Res.Laid = map[int]bool{}
+	}
+	p.restored = true
+	p.solids.stale, p.cage.stale, p.fences.stale = true, true, true
 	clear(p.turn)
+	p.turns++
 	clear(p.swinging)
 	p.leaves.clear()
 	p.outlined()
@@ -217,7 +263,7 @@ func (p *Plugin) outlined() {
 		outlines.Lift(l)
 	}
 	p.lots = p.lots[:0]
-	for _, all := range p.Res.Stood {
+	for _, all := range p.built {
 		for _, b := range all {
 			spec := p.types.Named(b.Kind)
 			p.lots = append(p.lots, outlines.Lay(spec.of(b.Row).outline(p.outlineKind)))
@@ -245,11 +291,27 @@ func (p *Plugin) raise() {
 		}
 		mid := geom.NewVec((st.Box.TopLeft.X+st.Box.BottomRight.X)/2,
 			(st.Box.TopLeft.Y+st.Box.BottomRight.Y)/2)
-		for _, b := range p.Res.Stood[st.Sector] {
-			at := p.types.specs[b.Kind].of(b.Row).mid
-			part := world.SpawnPartIn(i.Command.in, kind.EntryOf(b.Kind, b.Row), at.Sub(mid))
+		ground := p.boardGround()
+		for n, b := range p.built[st.Sector] {
+			spec := p.types.specs[b.Kind]
+			at := spec.of(b.Row)
+			part := world.SpawnPartIn(i.Command.in, kind.EntryOf(b.Kind, b.Row), at.mid.Sub(mid))
 			part.Outlined = true
 			carrier.PutFrom(i.Entity, part)
+			if !spec.hung.leaf {
+				continue
+			}
+			if _, laid := p.laidOut(spec, b.Row); laid {
+				// its door is laid with its rooms, near
+				continue
+			}
+			foot := p.footOf(spec, at, ground)
+			steps := p.steps(spec, at, foot, ground, nil)
+			row := spec.hungAt(at, foot, steps, st.Sector, n)
+			door := world.SpawnPartIn(i.Command.in, kind.EntryOf(doorName(b.Kind), row),
+				row.At.Sub(mid))
+			door.Outlined = true
+			carrier.PutFrom(i.Entity, door)
 		}
 	})
 }

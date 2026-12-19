@@ -33,7 +33,9 @@ type Mesh struct {
 	// hinge till it rests too, nil of a file with none.
 	Rests [][3]float32
 	Hung  *Hung
-	rig   *rig
+	// Plan is what the file says of its inside, empty of a file that says nothing.
+	Plan Plan
+	rig  *rig
 }
 
 // Surface is what a surface painted from an image is beside its colours, nil what it has none
@@ -78,6 +80,11 @@ type Vertex struct {
 	Material int
 	Marked   bool
 	Hung     bool
+	// Glazed, it is of a pane: left out where the mesh is drawn open, painted where it is not.
+	Glazed bool
+	// Room is the number, from 1, of the room of the file's plan its node hangs on, at any
+	// depth: of that room wherever it lies; 0 of a node hung on none.
+	Room int
 }
 
 const (
@@ -197,6 +204,8 @@ type reader struct {
 	hangs []int
 	rest  []mat4
 	hinge int
+	// the number, from 1, of the plan's room each node drawn in nothing told as one is
+	rooms map[int]int
 	// of a file that moves: its rig, which nodes a clip or a hinge moves and the joints made so
 	// far, by skin and its joint or by node
 	rig     *rig
@@ -235,6 +244,9 @@ func Read(data []byte, file func(uri string) ([]byte, error)) (*Mesh, error) {
 		return nil, err
 	}
 	if err := r.rests(); err != nil {
+		return nil, err
+	}
+	if err := r.plan(); err != nil {
 		return nil, err
 	}
 	if len(r.doc.Skins) > 0 || len(r.doc.Animations) > 0 || r.hinge >= 0 {
@@ -607,6 +619,7 @@ func (r *reader) primitive(p primitive, m mat4, node int) error {
 		}
 	}
 	normal := m.normal()
+	room := r.roomOf(node)
 	first := uint32(len(r.out.Vertices))
 	for i := range count {
 		raw := [3]float32{at[3*i], at[3*i+1], at[3*i+2]}
@@ -621,6 +634,7 @@ func (r *reader) primitive(p primitive, m mat4, node int) error {
 			Metal:    mat.metal,
 			Material: of,
 			Hung:     r.hinge >= 0 && r.under(node, r.hinge),
+			Room:     room,
 		}
 		var out [3]float32
 		if outs != nil {

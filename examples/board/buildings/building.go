@@ -1,6 +1,7 @@
 package main
 
 import (
+	"image/color"
 	"time"
 
 	"github.com/kjkrol/aabbworld/geom"
@@ -19,7 +20,8 @@ import (
 // homes is the kinds of buildings of the village, their sizes in metres as in life: a cottage
 // under a hipped roof, a shed, a house of a street under a gabled one, a hall under a flat one
 // with a room on it, each with a door where its line gives it one, a chapel with its tower
-// under a pyramid, and a mill, a well and a fountain standing as their models.
+// under a pyramid, and a mill, a well, a fountain, cabins, a house of two rooms, a farmhouse
+// and a tower of two storeys, huts and a house of flats standing as their models.
 type homes struct{}
 
 var (
@@ -172,15 +174,92 @@ func (homes) Define(p *buildings.Plugin) {
 	})
 	p.Types().Define(WellKind, buildings.Spec{Mesh: mesh(WellKind), Clear: m(2)})
 	p.Types().Define(FountainKind, buildings.Spec{Mesh: mesh(FountainKind), Clear: m(2)})
-	// one model, each cabin's lime and chimney washed a colour of its own
+	// one model, each cabin's lime and chimney washed a colour of its own, seen into by its
+	// panes, its door the model's own leaf, swinging into its room
 	p.Types().Define(CabinKind, buildings.Spec{
-		Mesh:  mesh(CabinKind).Marked("lime", "chimney"),
-		Clear: m(2),
+		Mesh:    mesh(CabinKind).Marked("lime", "chimney").Glazed("glass"),
+		Clear:   m(2),
+		Stone:   stoneColor,
+		Stairs:  m(1.5),
+		Reach:   yard,
+		Step:    doorstep,
+		Shut:    true,
+		Swing:   swing,
+		Inward:  true,
+		Doorway: door,
 		Washes: []buildings.Wash{
 			{Colour: limeColor, Share: 1},
 			{Colour: creamColor, Share: 1},
 			{Colour: ochreColor, Share: 1},
 			{Colour: pinkColor, Share: 1},
+		},
+	})
+	// a farmhouse of two storeys on two cells, two rooms on each, its stairs inside straight, and a
+	// tower of two storeys on one, too high a storey for straight stairs: they wind round a corner
+	for name, wash := range map[string]color.RGBA{FarmhouseKind: creamColor, TowerKind: limeColor} {
+		marked := []string{"lime"}
+		if name == FarmhouseKind {
+			marked = append(marked, "chimney")
+		}
+		p.Types().Define(name, buildings.Spec{
+			Mesh:    mesh(name).Marked(marked...).Glazed("glass"),
+			Clear:   m(2),
+			Stone:   stoneColor,
+			Stairs:  m(1.5),
+			Reach:   yard,
+			Step:    doorstep,
+			Shut:    true,
+			Swing:   swing,
+			Inward:  true,
+			Doorway: door,
+			Washes:  []buildings.Wash{{Colour: wash, Share: 1}},
+		})
+	}
+	// a hut of one room, two to a cell, its door open from the start for whoever is sent in
+	p.Types().Define(HutKind, buildings.Spec{
+		Mesh:    mesh(HutKind).Marked("lime").Glazed("glass"),
+		Clear:   m(2),
+		Stone:   stoneColor,
+		Stairs:  m(1.5),
+		Reach:   yard,
+		Step:    doorstep,
+		Swing:   swing,
+		Inward:  true,
+		Doorway: door,
+		Washes: []buildings.Wash{
+			{Colour: pinkColor, Share: 1},
+			{Colour: creamColor, Share: 1},
+		},
+	})
+	// a house of flats, two storeys of a stair hall and two flats of two rooms, up a stair of two
+	// flights over a landing
+	p.Types().Define(FlatsKind, buildings.Spec{
+		Mesh:    mesh(FlatsKind).Marked("lime", "chimney").Glazed("glass"),
+		Clear:   m(2),
+		Stone:   stoneColor,
+		Stairs:  m(1.5),
+		Reach:   yard,
+		Step:    doorstep,
+		Shut:    true,
+		Swing:   swing,
+		Inward:  true,
+		Doorway: door,
+		Washes:  []buildings.Wash{{Colour: creamColor, Share: 1}},
+	})
+	// a house of two rooms on two cells, entered by its door into one and a doorway between them
+	p.Types().Define(LodgeKind, buildings.Spec{
+		Mesh:    mesh(LodgeKind).Marked("lime", "chimney").Glazed("glass"),
+		Clear:   m(2),
+		Stone:   stoneColor,
+		Stairs:  m(1.5),
+		Reach:   yard,
+		Step:    doorstep,
+		Shut:    true,
+		Swing:   swing,
+		Inward:  true,
+		Doorway: door,
+		Washes: []buildings.Wash{
+			{Colour: ochreColor, Share: 1},
 		},
 	})
 }

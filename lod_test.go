@@ -28,14 +28,19 @@ var unpaced = map[string]struct {
 		"the board's cells weather, and a cell is no entity of the space: no sector marks it"},
 	"plugins/board/internal/moments.cellSystem": {1,
 		"the cells with rules: a cell is no entity of the space"},
-	"plugins/board/internal/terrain.builtSystem": {1,
-		"what stands on the cells is a fact of passage, exact at every level"},
+	"plugins/board/internal/terrain.builtSystem": {3,
+		"what stands on the cells is a fact of passage, exact at every level: walked as its " +
+			"blocks change, an effect turns one of it or a cell is touched, the blocks and " +
+			"those under an effect looked at a step"},
 	"plugins/board/internal/terrain.entitySystem": {1,
 		"the cells' states are facts of passage, exact at every level"},
 	"plugins/bridges.storeySystem": {1,
 		"by change: as the grid lays a map's storeys anew, the decks standing for them"},
 	"plugins/buildings.doors": {2,
 		"the floors and the roofs of the houses whose door turned this step, and only then"},
+	"plugins/buildings.raiseSystem": {6,
+		"the rooms of a house taken down, as it is, and of the sectors gone from the close " +
+			"scale, as they go; the houses' entities and their rooms', as a game is loaded"},
 	"plugins/cameras.cameraSystem": {1,
 		"on a command: the entity a camera is told to follow by its label"},
 	"plugins/collision.collisionSystem": {1,
@@ -44,8 +49,12 @@ var unpaced = map[string]struct {
 		"as a talk begins: who is talking already, wherever"},
 	"plugins/forest.fellSystem": {1,
 		"by change: as the outlines' counts move, the trees of the sectors they moved in"},
-	"plugins/interiors.insideSystem": {3,
-		"the rooms' handles: found anew as the board's passage changes, their lamps read a step"},
+	"plugins/forest.massSystem": {2,
+		"by change: the trees of a forest's stretch as it comes back from the close scale or " +
+			"its trees within it change with the outlines; every tree once a game is loaded"},
+	"plugins/interiors.insideSystem": {5,
+		"the rooms' handles: found anew as the board's passage changes, their lamps read anew " +
+			"as their blocks change or an effect turns one, the blocks looked at a step"},
 	"plugins/motion.moveSystem": {1,
 		"hands the space every box where it lies, which the paced movement left there"},
 	"plugins/navigation/internal/routing.System": {2,

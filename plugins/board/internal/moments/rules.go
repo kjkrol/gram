@@ -3,6 +3,7 @@ package moments
 import (
 	"log"
 
+	"github.com/kjkrol/aabbworld/geom"
 	"github.com/kjkrol/ceremony/host"
 	"github.com/kjkrol/goke/v3"
 	"github.com/kjkrol/gram/plugins/board/cell"
@@ -30,6 +31,9 @@ type Rules struct {
 	// Log, when set, has a line written once for each unit fallen where its domain may not be.
 	Log  *log.Logger
 	told map[uid.UID64]bool
+	// Climb, when set, is the slope whoever at p, its feet at feet and stepping reach high,
+	// meets going the way dir on the flight of steps it stands on; false where it stands on none.
+	Climb func(p geom.Vec, feet, reach float32, dir geom.Vec) (float64, bool)
 }
 
 // New is the rules of the board over g with its cells, run in the Ticks tick makes. rise is how

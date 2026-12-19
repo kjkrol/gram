@@ -35,7 +35,8 @@
 // Mix growing at the height of the ground there. A forest plants the same trees each time, and
 // the world previews them into its sheets before anyone comes near. A Stand's When has an effect
 // of the forest's choose between two stands; [Stands.Felled] tells a forest folding short of its
-// trees.
+// trees. The trees within a massed Stand, standing as no entity, cast the baked shadows their
+// entities would through the light of [Plugin.WithLight].
 //
 // # Far off
 //

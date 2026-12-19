@@ -5,9 +5,13 @@ import (
 	"fmt"
 	"slices"
 	"time"
+	"unsafe"
 
 	"github.com/kjkrol/aabbworld"
 	"github.com/kjkrol/aabbworld/geom"
+	"github.com/kjkrol/ceremony/effect"
+	cgoke "github.com/kjkrol/ceremony/goke"
+	"github.com/kjkrol/ceremony/tag"
 	"github.com/kjkrol/goke/v3"
 	"github.com/kjkrol/gram/entity"
 	"github.com/kjkrol/gram/internal/f32"
@@ -28,17 +32,39 @@ type builtSystem struct {
 	rail  goke.OptComp[cell.Rail]
 	base  goke.OptComp[entity.Base]
 	lie   goke.OptComp[entity.Lie]
+	stair goke.OptComp[cell.Stair]
+	doors goke.OptComp[cell.Doorways]
+	// those under an effect, which may turn their floors, walls and railings in place
+	altered   *goke.Query
+	alteredOn goke.Comp[cell.On]
+	marks     goke.OptComp[tag.Tags[effect.States]]
+	// the query's blocks as last walked, and how many times it was walked
+	blocks []block
+	walks  uint64
 
 	now, last []site
 	raw       []site // as the entities have it, before the rules
 	walked    []site // as the entities were last walked, in the walk's order
 	checked   uint64
 	laid      bool // after the first gathering a broken bridge no longer panics
+	// the flights of steps walked this step, as last walked, and as last laid
+	flown, flownWalked, flownLast []flightSite
+	// the doorways told this step, as last walked, and as last laid
+	doored, dooredWalked, dooredLast []doorwaySite
 }
 
 type site struct {
 	cell  cell.ID
 	built cell.Built
+}
+
+// a block of entities as a walk found it: where its ids lay and how many, its archetype and its
+// table's version
+type block struct {
+	ids  *uid.UID64
+	n    int
+	arch uint32
+	ver  uint32
 }
 
 // BuiltSystem gathers what the entities standing on the cells build onto the cells' entities
@@ -50,8 +76,10 @@ func (t *Cells) BuiltSystem(space func() *aabbworld.Space) goke.System {
 func (s *builtSystem) Init(si *goke.SysInit) {
 	s.query = si.NewQueryBuilder(&s.on).
 		Optional(&s.floor).Optional(&s.wall).Optional(&s.rail).
-		Optional(&s.base).Optional(&s.lie).
+		Optional(&s.base).Optional(&s.lie).Optional(&s.stair).Optional(&s.doors).
 		Build()
+	s.altered = si.NewQueryBuilder(&s.alteredOn).Optional(&s.marks).
+		With(goke.Include[cgoke.Active]()).Build()
 	st := s.cells.store
 	for st.builts.All(); st.builts.Next(); {
 		cur := st.builts.Cursor()
@@ -70,20 +98,36 @@ func (s *builtSystem) Init(si *goke.SysInit) {
 }
 
 func (s *builtSystem) Update(*goke.CmdBuf, time.Duration) {
-	s.now = s.now[:0]
+	if s.quiet() {
+		return
+	}
+	s.walks++
+	s.now, s.flown, s.doored = s.now[:0], s.flown[:0], s.doored[:0]
+	s.blocks = s.blocks[:0]
 	for s.query.All(); s.query.Next(); {
 		cur := s.query.Cursor()
+		s.blocks = append(s.blocks, s.blockOf(cur))
 		ons, floors, walls := s.on.Slice(cur), s.floor.Slice(cur), s.wall.Slice(cur)
 		rails := s.rail.Slice(cur)
 		if floors == nil && walls == nil && rails == nil {
 			continue
 		}
 		s.lay(floors, rails, s.base.Slice(cur), s.lie.Slice(cur))
+		stairs, doors := s.stair.Slice(cur), s.doors.Slice(cur)
 		for i := range ons {
 			var b cell.Built
 			if floors != nil {
 				s.storeyed(cur.IDs[i], floors[i])
 				*b.Storey(floors[i].Storey) = floors[i]
+				if stairs != nil && stairs[i].Runs() && floors[i].Allows != 0 &&
+					floors[i].Level() != cell.OnGround {
+					s.flown = append(s.flown, flightSite{cell: ons[i].Cell,
+						storey: floors[i].Storey, stair: stairs[i], id: cur.IDs[i]})
+				}
+				if doors != nil && doors[i].Count > 0 && floors[i].Room() {
+					s.doored = append(s.doored, doorwaySite{cell: ons[i].Cell,
+						storey: floors[i].Storey, doorways: doors[i]})
+				}
 			}
 			if walls != nil {
 				b.Wall = walls[i]
@@ -91,7 +135,7 @@ func (s *builtSystem) Update(*goke.CmdBuf, time.Duration) {
 			if rails != nil {
 				b.Rail = rails[i]
 			}
-			s.refuse(cur.IDs[i], b)
+			s.refuse(cur.IDs[i], ons[i].Cell, b)
 			for k := range uint8(cell.Storeys) {
 				if f := b.Storey(k); f.Allows == 0 {
 					*f = cell.Floor{}
@@ -108,6 +152,9 @@ func (s *builtSystem) Update(*goke.CmdBuf, time.Duration) {
 			}
 		}
 	}
+	// the flights first: what a cell's passage is counted by as its floors are set reads them
+	s.flights()
+	s.doorways()
 	// the same pieces walked in the same order over the same cells gather to the same: with
 	// thousands standing for good (a map's bridges and tunnels) the sort was most of a step
 	if s.laid && s.cells.version == s.checked && slices.Equal(s.now, s.walked) {
@@ -174,6 +221,48 @@ func (s *builtSystem) Update(*goke.CmdBuf, time.Duration) {
 	s.checked = s.cells.version
 }
 
+// quiet reports whether nothing the walk reads has changed since it last ran: no entity standing
+// on a cell came, went or moved between blocks, no effect turned one, the cells were not
+// touched; what turns a floor, a wall or a railing in place otherwise touches its cell
+func (s *builtSystem) quiet() bool {
+	if !s.laid || s.cells.version != s.checked {
+		return false
+	}
+	n := 0
+	for s.query.All(); s.query.Next(); {
+		if n >= len(s.blocks) || s.blocks[n] != s.blockOf(s.query.Cursor()) {
+			return false
+		}
+		n++
+	}
+	if n != len(s.blocks) {
+		return false
+	}
+	for s.altered.All(); s.altered.Next(); {
+		for _, m := range s.marks.Slice(s.altered.Cursor()) {
+			if m.Has(effect.Changed) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func (s *builtSystem) blockOf(cur *goke.Cursor) block {
+	snap := s.query.ChunkSnapshot()
+	return block{ids: unsafe.SliceData(cur.IDs), n: len(cur.IDs), arch: uint32(snap.ArchID),
+		ver: snap.TableVer}
+}
+
+// Walks is how many times what stands on the cells was walked: none in a step nothing of it
+// changed.
+func (t *Cells) Walks() uint64 {
+	if t.standing == nil {
+		return 0
+	}
+	return t.standing.walks
+}
+
 func (s *builtSystem) lay(floors []cell.Floor, rails []cell.Rail, bases []entity.Base,
 	lies []entity.Lie) {
 	if floors == nil || lies == nil {
@@ -213,7 +302,7 @@ func (s *builtSystem) storeyed(id uid.UID64, f cell.Floor) {
 	}
 }
 
-func (s *builtSystem) refuse(id uid.UID64, b cell.Built) {
+func (s *builtSystem) refuse(id uid.UID64, c cell.ID, b cell.Built) {
 	f, gap := b.Floor, b.Wall.Gap
 	for k := range uint8(cell.Storeys) {
 		if g := b.Storey(k); g.Allows != 0 {
@@ -241,15 +330,17 @@ func (s *builtSystem) refuse(id uid.UID64, b cell.Built) {
 		panic(fmt.Sprintf("board: entity %d's floor is %v wide", id, f.Width))
 	case f.Width > 0 && f.Links == 0:
 		panic(fmt.Sprintf("board: entity %d's floor is a band running nowhere: give it Links", id))
-	case f.Width > 0 && f.Width > s.widest(f.Links):
+	case f.Width > 0 && f.Width > s.widest(c, f.Links):
 		panic(fmt.Sprintf("board: entity %d's floor is %v wide, its cell lets it be %v", id,
-			f.Width, s.widest(f.Links)))
+			f.Width, s.widest(c, f.Links)))
 	}
 }
 
-func (s *builtSystem) widest(links cell.Links) float32 {
+// widest is how wide a band of c running along links may be: its ways are no lattice's
+// directions where c hangs on one
+func (s *builtSystem) widest(c cell.ID, links cell.Links) float32 {
 	g := s.cells.lattice
-	if s.cells.mapped != nil {
+	if s.cells.mapped != nil || s.cells.hung(c) {
 		return f32.Inf(1) // a map's storey is as wide as its ways
 	}
 	if g == nil {

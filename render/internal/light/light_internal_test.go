@@ -74,3 +74,25 @@ func TestLamp_LaysAShadowAwayFromItLongerTheNearerAndTheTallerTheThing(t *testin
 		t.Error("past the lamp's reach it casts a shadow")
 	}
 }
+
+func TestShelterRows_LieInColumnsUnderTheLampsAsManyAsTheFloatOfATakingNames(t *testing.T) {
+	for _, c := range []struct{ n, columns, wide, high int }{
+		{0, 0, GridWide, GridHigh},
+		{1, 1, GridWide, GridHigh + 1},
+		{ShelterColumn, 1, GridWide, GridHigh + ShelterColumn},
+		{ShelterColumn + 1, 2, 2 * ShelterTexels, GridHigh + ShelterColumn},
+		{MaxShelters, 5, 5 * ShelterTexels, GridHigh + ShelterColumn},
+	} {
+		if got := ShelterColumns(c.n); got != c.columns {
+			t.Errorf("%d shelters lie in %d columns, want %d", c.n, got, c.columns)
+		}
+		if w, h := ShelterWide(c.n), ShelterHigh(c.n); w != c.wide || h != c.high {
+			t.Errorf("%d shelters' image is %d by %d, want %d by %d", c.n, w, h, c.wide, c.high)
+		}
+	}
+	// a thing's Taking carries its shelter and one more past 512 in a float32's 24 bits
+	if MaxShelters+1 > 1<<24/512 || ShelterHigh(MaxShelters) > 8192 {
+		t.Errorf("%d shelters past what a Taking's float names exactly or an image of %d rows",
+			MaxShelters, ShelterHigh(MaxShelters))
+	}
+}

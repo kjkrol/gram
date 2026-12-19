@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/kjkrol/aabbworld"
 	"github.com/kjkrol/aabbworld/geom"
 	"github.com/kjkrol/ceremony/command"
 	cgoke "github.com/kjkrol/ceremony/goke"
@@ -91,6 +92,8 @@ func (s *planeSystem) Update(cb *goke.CmdBuf, d time.Duration) {
 			s.coll.Slice(cur)
 		s.walking.ids, s.walking.speeds = cur.IDs, s.walking.speeds[:0]
 		for i := range cur.IDs {
+			// borne across the plane a body stands on its box; round, it would roll off every edge
+			bases[i].Caps &^= aabbworld.Round
 			s.normals = s.normals[:0]
 			if colls != nil {
 				for _, c := range colls[i].Contacts() {

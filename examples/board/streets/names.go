@@ -12,9 +12,13 @@ const (
 	HouseKind  = "house"
 	BarnKind   = "barn"
 	ShedKind   = "shed"
-	WoodKind   = "wood"
-	OakKind    = "oak"
-	PineKind   = "pine"
+	// the houses standing as models, each its rooms on cells of their own
+	CabinKind     = "cabin"
+	FarmhouseKind = "farmhouse"
+	TowerKind     = "tower"
+	WoodKind      = "wood"
+	OakKind       = "oak"
+	PineKind      = "pine"
 )
 
 const (
@@ -24,10 +28,21 @@ const (
 
 const PlayerSide = "player"
 
-// the models the level's bridges are baked of
+// what the level's map tags the buildings standing as models
 const (
-	PierModel = "pier"
-	RailModel = "rail"
+	CabinTag     = "cabin"
+	FarmhouseTag = "farmhouse"
+	TowerTag     = "tower"
+)
+
+// the models the level's bridges are baked of, and its houses standing as models, whose rooms
+// are baked a cell each
+const (
+	PierModel      = "pier"
+	RailModel      = "rail"
+	CabinModel     = "cabin"
+	FarmhouseModel = "farmhouse"
+	TowerModel     = "tower"
 )
 
 // the kinds of road the road tool lays, sections of the level's table
