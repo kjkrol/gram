@@ -8,9 +8,9 @@ require (
 	github.com/gogpu/gputypes v0.9.1
 	github.com/gogpu/naga v0.22.4
 	github.com/gogpu/wgpu v0.34.15
-	github.com/kjkrol/aabbworld v1.21.4
+	github.com/kjkrol/aabbworld v1.22.0
 	github.com/kjkrol/ceremony v0.4.0
-	github.com/kjkrol/goke/v3 v3.9.1
+	github.com/kjkrol/goke/v3 v3.10.0
 	github.com/kjkrol/hpastar v1.6.3
 	github.com/kjkrol/mosaic v0.2.1
 	github.com/kjkrol/uid v1.3.1

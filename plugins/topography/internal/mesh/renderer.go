@@ -89,8 +89,14 @@ const forgetAfter = 600
 // a coarser one till that is read, so no frame lacks ground.
 type Renderer struct {
 	ground *Ground
-	cfg    Config
-	frame  uint64
+	// the ground's Lattice for the frame's shaders (render.GroundHeights), as of the far tiles'
+	// count of changes heightsAt less one
+	heights   *render.Image
+	heightsAt uint64
+	low, span float32
+	encoded   []byte
+	cfg       Config
+	frame     uint64
 	// by camera, the meshes its last Compose drew and its sectors' word to the ground from afar
 	seen map[camera.Camera]*sight
 	// the sectors' words drawn last, and the image they are written in, a band each
@@ -263,6 +269,7 @@ func (r *Renderer) Compose(f *render.Frame, cam camera.Camera) {
 	if grid == nil || grid.Len() == 0 {
 		return
 	}
+	r.heightsTo(f)
 	r.frame++
 	key := camera.OriginOf(cam)
 	s := r.seen[key]
@@ -877,4 +884,35 @@ func (r *Renderer) depthsImage() *render.Image {
 	r.deep = render.NewImage(sea.Columns, sea.Rows)
 	r.deep.SubImage(image.Rect(0, 0, sea.Columns, sea.Rows)).WritePixels(pix)
 	return r.deep
+}
+
+// heightsTo hands the frame the ground's heights off its Lattice, the image written anew only
+// as the far tiles change: what reads the ground's heights reads them over a map's own cells too
+func (r *Renderer) heightsTo(f *render.Frame) {
+	cols, rows, cell, heights := r.ground.Lattice()
+	if cols < 2 || rows < 2 {
+		return
+	}
+	if v := r.ground.FarChanges() + 1; r.heights == nil || r.heightsAt != v {
+		if r.heights == nil || r.heights.Bounds().Dx() != cols || r.heights.Bounds().Dy() != rows {
+			if r.heights != nil {
+				r.heights.Deallocate()
+			}
+			r.heights = render.NewImage(cols, rows)
+		}
+		r.heightsAt = v
+		low, high := float32(math.Inf(1)), float32(math.Inf(-1))
+		for _, h := range heights {
+			low, high = min(low, h), max(high, h)
+		}
+		r.low, r.span = low, max(high-low, 1)
+		r.encoded = r.encoded[:0]
+		for _, h := range heights {
+			e := uint32(min(max((h-r.low)/r.span, 0), 1)*65535 + 0.5)
+			r.encoded = append(r.encoded, byte(e>>8), byte(e&255), 0, 255)
+		}
+		r.heights.WritePixels(r.encoded)
+	}
+	f.GroundHeights(render.GroundHeights{Image: r.heights, Corners: [2]int{cols, rows}, Cell: cell,
+		Low: r.low, Span: r.span})
 }

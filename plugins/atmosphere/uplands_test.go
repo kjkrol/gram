@@ -62,6 +62,13 @@ func newUplands(t *testing.T, covered float32, shower effect.Spec) *uplands {
 // uplandsFrom is newUplands, read back from the save in the working directory when load
 func uplandsFrom(t *testing.T, covered float32, shower effect.Spec, load bool) *uplands {
 	t.Helper()
+	return uplandsOver(t, covered, shower, load, grid.DefaultGrids{}.Square(20, 15, 32))
+}
+
+// uplandsOver is uplandsFrom over the grid g of 20 by 15 cells of 32
+func uplandsOver(t *testing.T, covered float32, shower effect.Spec, load bool,
+	g grid.Grid) *uplands {
+	t.Helper()
 	u := &uplands{}
 	grey := weather.State{Name: "grey", Clouds: [2]float32{0.9, 0.9}, Billow: [2]float32{1, 1},
 		Damp: 0.8, Lasts: [2]time.Duration{time.Hour, time.Hour}}
@@ -70,8 +77,7 @@ func uplandsFrom(t *testing.T, covered float32, shower effect.Spec, load bool) *
 			Entities: world.EntitiesCfg{MaxCount: 4, MinSize: 1, MaxSize: 20}, Heights: true}).
 		Plugins(func(made *world.Plugin) {
 			u.w = made
-			u.b = board.NewPlugin(grid.DefaultGrids{}.Square(20, 15, 32), &cell.MultipleOccupancy{},
-				made)
+			u.b = board.NewPlugin(g, &cell.MultipleOccupancy{}, made)
 			u.a = atmosphere.NewPlugin(made, nil, atmosphere.Config{
 				Climate: climate.Config{Weathers: []weather.State{grey}, Start: "grey"},
 			}).WithWeathering(u.b, weathering.Config{})
@@ -151,6 +157,48 @@ func TestWeathering_TellsEveryCellOfTheAirOverItOnceASecond(t *testing.T) {
 	if o.Low < 0.85 || o.Air.Damp < 0.75 || o.ID == 0 || o.Reach != 0 {
 		t.Errorf("a cell heard %+v, want the grey's low clouds 0.9, damp 0.8, its entity, its "+
 			"flat ground reaching nowhere", o)
+	}
+}
+
+func TestWeathering_ARoomHungOnALatticeTakesTheWeatherOfItsCellsWalkedAsNoCellOfItsOwn(
+	t *testing.T) {
+	g := grid.DefaultGrids{}.Roomed(grid.DefaultGrids{}.Square(20, 15, 32), 100)
+	room := []grid.Room{{
+		Ring: []geom.Vec{
+			geom.NewVec(100, 100),
+			geom.NewVec(140, 100),
+			geom.NewVec(140, 140),
+			geom.NewVec(100, 140),
+		},
+		Mid: geom.NewVec(120, 120),
+		Ways: []grid.RoomWay{{A: geom.NewVec(140, 110), B: geom.NewVec(140, 130), Width: 20,
+			Into: -1}},
+	}}
+	hung, err := g.Hang(room, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	u := uplandsOver(t, 2, effect.Spec{}, false, g)
+	u.run(time.Second / 2)
+	u.heard = nil
+	u.run(time.Second)
+	cells := map[cell.ID]int{}
+	for _, o := range u.heard {
+		cells[o.Cell]++
+	}
+	for c := range cells {
+		if g.Hung(c) {
+			t.Fatalf("the number %v kept for rooms (%v a room hung) heard of the air over it, "+
+				"want none of them", c, c == hung[0])
+		}
+	}
+	knobs := 0
+	for u.cells.All(); u.cells.Next(); {
+		knobs += len(u.cells.Cursor().IDs)
+	}
+	if len(cells) != 20*15 || knobs != 20*15 {
+		t.Errorf("in a second %d of the 300 cells of the lattice heard of the air over them and %d "+
+			"cells carry its knob, want every one and none past them", len(cells), knobs)
 	}
 }
 

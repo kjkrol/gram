@@ -1,6 +1,7 @@
 package pathfind
 
 import (
+	"math"
 	"reflect"
 
 	"github.com/kjkrol/aabbworld/geom"
@@ -84,6 +85,51 @@ type Finder struct {
 	placing placing
 	// whether the roads' cells lie over the ground's own (grid.Mapped's Overlaid)
 	overlaid bool
+	// the cells walled round, a map's buildings' or the rooms hung on a lattice, nil for none;
+	// the lattice the rooms hang on, nil for any other grid
+	walled walledCells
+	roomed grid.Roomed
+
+	// the flights of steps the levels tell, nil for none; whether one leads onto a floor of the
+	// board as the search began; a fill's steps up and down a cell's flights. Last, as a field
+	// added before the hot ones moves them.
+	stairs   Stairs
+	flighted bool
+	flown    []graph.Transition[node]
+	// where the board tells rooms open into those beside them, nil where it tells none
+	doorways doorwayed
+}
+
+// walledCells are the cells walled round a grid has: entered by their ways alone
+type walledCells interface{ Walled(c cell.ID) bool }
+
+// hung reports whether a step between a and b leads into a room or a porch hung on a lattice or
+// out of one, across an edge of its own width
+func (p *Finder) hung(a, b cell.ID) bool {
+	return p.roomed != nil && (p.roomed.Hung(a) || p.roomed.Hung(b))
+}
+
+// doored reports whether a step between a and b leads into a room hung on a lattice or out of
+// one: by a door or a doorway alone
+func (p *Finder) doored(a, b cell.ID) bool {
+	return p.roomed != nil && (p.roomed.Walled(a) || p.roomed.Walled(b))
+}
+
+// doorStepped reports whether the step from from onto rn's cell on level, rf from's cell, goes
+// by doorStep, into or out of a room hung on a lattice whose floor stands; over the ground of a
+// room standing no floor, its house's insides not laid, it goes as any step, by the grid's ways
+func (p *Finder) doorStepped(from node, rf, rn *read, level uint8) bool {
+	return p.doored(rf.c, rn.c) && (from.level != ground || level != ground || p.floored(rf) ||
+		p.floored(rn))
+}
+
+// floored reports whether r's cell is a room hung on a lattice standing a floor
+func (p *Finder) floored(r *read) bool {
+	if p.levels == nil || !p.roomed.Walled(r.c) {
+		return false
+	}
+	p.storeysOf(r)
+	return r.storeys != 0
 }
 
 // kerbMost is how high a step from a cell to a neighbour on the ground's level stands at the
@@ -141,8 +187,8 @@ type ways interface {
 }
 
 type built interface {
-	Reaches(c, n cell.ID) bool
-	ReachesOn(c, n cell.ID, level cell.Level) bool
+	LeadsOut(c, n cell.ID) bool
+	LeadsOutOn(c, n cell.ID, level cell.Level) bool
 	Fenced(from, to cell.ID, d cell.Domain, level cell.Level) bool
 }
 
@@ -181,11 +227,12 @@ type Storey struct {
 }
 
 // Body is whoever a route is planned for: where its feet are, how high it steps up, how tall it
-// is, its box on the ground, across and down, and its weight in kg. A zero Size fits any lane and
-// any gap, a zero Weight any floor.
+// is, its box on the ground, across and down, round the circle inscribed in it, and its weight in
+// kg. A zero Size fits any lane and any gap, a zero Weight any floor.
 type Body struct {
 	Feet, Step, Height float32
 	Size               geom.Vec
+	Round              bool
 	Weight             float32
 }
 
@@ -208,10 +255,18 @@ func New(g grid.Grid, terrain cell.Terrain, pacing Pacing, occupancy cell.Occupa
 	p := &Finder{grid: g, terrain: terrain, occupancy: occupancy, span: g.CellSpan()}
 	p.lattice, _ = grid.LatticeOf(g)
 	p.mapped, _ = grid.MappedOf(g)
+	p.roomed, _ = grid.RoomedOf(g)
 	p.overlaid = p.mapped != nil && p.mapped.Overlaid()
+	switch {
+	case p.mapped != nil:
+		p.walled = p.mapped
+	case p.roomed != nil:
+		p.walled = p.roomed
+	}
 	p.paces(pacing)
 	p.ways, _ = terrain.(ways)
 	p.built, _ = terrain.(built)
+	p.doorways, _ = terrain.(doorwayed)
 	p.lanes, _ = terrain.(lanes)
 	p.limits, _ = terrain.(limits)
 	p.passing, _ = terrain.(passing)
@@ -320,9 +375,11 @@ func (p *Finder) Reads(terrain cell.Terrain, pacing Pacing, levels Levels) {
 		clear(p.flats)
 	}
 	p.terrain, p.levels = terrain, levels
+	p.stairs, _ = levels.(Stairs)
 	p.paces(pacing)
 	p.ways, _ = terrain.(ways)
 	p.built, _ = terrain.(built)
+	p.doorways, _ = terrain.(doorwayed)
 	p.lanes, _ = terrain.(lanes)
 	p.limits, _ = terrain.(limits)
 	p.passing, _ = terrain.(passing)
@@ -387,6 +444,7 @@ func nodeAt(count, s int) (o int, level uint8) {
 // WithLevels has the Finder plan over the raised floors levels say.
 func (p *Finder) WithLevels(levels Levels) *Finder {
 	p.levels = levels
+	p.stairs, _ = levels.(Stairs)
 	p.stepped = p.leveledFrom
 	p.leveled = hpastar.NewSolver(graph.Implicit[node]{
 		Forward:   p.stepped,
@@ -614,6 +672,12 @@ func (p *Finder) Steps(domain cell.Domain, body Body, from, to cell.ID) (onto ce
 	at := node{from, p.levelOf(rf, body)}
 	c := p.flanks(from, to)
 	for _, level := range p.levelsOf(rt) {
+		if p.doorStepped(at, rf, rt, level) {
+			if _, ok := p.doorStep(at, rf, rt, level, body); ok {
+				return cell.Level(level), true
+			}
+			continue
+		}
 		if p.mapped != nil && (at.level != ground || level != ground) {
 			if _, ok := p.storeyStep(at, rf, rt, level, body); ok {
 				return cell.Level(level), true
@@ -817,7 +881,7 @@ func (p *Finder) leveledFrom(from, prev node,
 			}
 		}
 	}
-	return buf
+	return p.flightsFrom(from, prev, rf, buf)
 }
 
 // alighted is what the step off from's storey onto the ground of its i-th neighbour, a cell a
@@ -846,7 +910,7 @@ func (p *Finder) alighted(from node, rf *read, i int, cost float64) float64 {
 
 // sill is the middle of the stretch c shares with its i-th neighbour, a walled cell's door
 func (p *Finder) sill(c cell.ID, i int) geom.Vec {
-	a, b := p.mapped.Portal(c, i)
+	a, b := p.grid.Portal(c, i)
 	return geom.NewVec((a.X+b.X)/2, (a.Y+b.Y)/2)
 }
 
@@ -867,6 +931,9 @@ func (p *Finder) storeyed(r *read) bool { return len(p.levelsOf(r)) > 1 }
 // step is what the step from from onto rn's cell on level costs, rf from's cell, c the corner
 // it cuts and cut whether that is cut off; false where the step is refused
 func (p *Finder) step(from node, rf, rn *read, level uint8, c corner, cut bool) (float64, bool) {
+	if p.doorStepped(from, rf, rn, level) {
+		return p.doorStep(from, rf, rn, level, p.body)
+	}
 	if p.mapped != nil && (from.level != ground || level != ground) {
 		return p.storeyStep(from, rf, rn, level, p.body)
 	}
@@ -920,7 +987,7 @@ func (p *Finder) leveledInto(to, next node,
 				Cost: in.prices[k]})
 		}
 	}
-	return buf
+	return p.flightsInto(to, next, rt, buf)
 }
 
 // the steps into a node from one of its neighbours, a level of the neighbour's each
@@ -953,7 +1020,7 @@ func (p *Finder) stepsInto(t node, rt *read, i int, n cell.ID) stepsIn {
 // so does a passage between a map's own cells narrower than it, but as squeezes has it; the
 // cells round a body bigger than a cell are its footprint's to take
 func (p *Finder) fits(from, n cell.ID, level uint8, body Body) bool {
-	if body.Size == (geom.Vec{}) || p.lanes == nil && p.lattice != nil {
+	if body.Size == (geom.Vec{}) || p.lanes == nil && p.lattice != nil && !p.hung(from, n) {
 		return true
 	}
 	lane := p.laneOf(from, n, level)
@@ -967,12 +1034,24 @@ func (p *Finder) laneOf(from, n cell.ID, level uint8) float32 {
 	if p.lanes != nil {
 		lane = p.lanes.Lane(from, n, p.domain, cell.Level(level))
 	}
-	if p.lattice == nil { // a lattice's passages have no bound
+	// a lattice's passages have no bound, but a door's or a doorway's of a room hung on one; a
+	// doorway the board tells on the level its own
+	if p.lattice == nil || p.hung(from, n) {
 		if way, ok := grid.Way(p.grid, from, n); ok {
 			lane = min(lane, p.grid.PassageWidth(from, way))
+			if p.doorways != nil {
+				if a, b, told := p.doorways.Doorway(from, cell.Level(level), way); told {
+					lane = min(lane, f32.Hypot(b.X-a.X, b.Y-a.Y))
+				}
+			}
 		}
 	}
 	return lane
+}
+
+// doorwayed is where the board tells a room opens into the room beside it, by assertion
+type doorwayed interface {
+	Doorway(c cell.ID, l cell.Level, way int) (a, b geom.Vec, ok bool)
 }
 
 // fitsLane is fits with the step's lane read
@@ -984,10 +1063,10 @@ func (p *Finder) fitsLane(lane float32, from, n cell.ID, body Body) bool {
 	if !ok {
 		return true
 	}
-	if p.lattice == nil {
+	if p.lattice == nil || p.hung(from, n) {
 		return p.squeezes(from, way, lane, body)
 	}
-	return breadth(p.grid.StepOf(from, way), body.Size) <= lane
+	return body.breadth(p.grid.StepOf(from, way)) <= lane
 }
 
 // squeezes says whether body passes from from to its way-th neighbour through a passage lane
@@ -996,11 +1075,16 @@ func (p *Finder) fitsLane(lane float32, from, n cell.ID, body Body) bool {
 // passage's middle takes it
 func (p *Finder) squeezes(from cell.ID, way int, lane float32, body Body) bool {
 	a, b := p.grid.Portal(from, way)
-	if lane > 0 && breadth(geom.NewVec(a.Y-b.Y, b.X-a.X), body.Size) <= lane {
+	if lane > 0 && body.breadth(geom.NewVec(a.Y-b.Y, b.X-a.X)) <= lane {
 		return true
 	}
 	mid := geom.NewVec((a.X+b.X)/2, (a.Y+b.Y)/2)
 	half := geom.NewVec(body.Size.X/2, body.Size.Y/2)
+	if body.Round {
+		// the circle's points on the box's diagonals
+		r := min(half.X, half.Y) * math.Sqrt2 / 2
+		half = geom.NewVec(r, r)
+	}
 	for _, d := range squeezed {
 		c, ok := p.grid.CellAt(geom.NewVec(mid.X+d.X*half.X, mid.Y+d.Y*half.Y))
 		if !ok || !p.enterable(p.at(c)) || p.blocked != nil && p.blocked(c) {
@@ -1013,9 +1097,12 @@ func (p *Finder) squeezes(from cell.ID, way int, lane float32, body Body) bool {
 // the places of a body's box, its middle and corners, by halves of its size from the middle
 var squeezed = [...]geom.Vec{{}, {X: -1, Y: -1}, {X: 1, Y: -1}, {X: 1, Y: 1}, {X: -1, Y: 1}}
 
-// breadth is how wide a box of size is across a step along s
-func breadth(s, size geom.Vec) float32 {
-	return (size.X*f32.Abs(s.Y) + size.Y*f32.Abs(s.X)) / f32.Hypot(s.X, s.Y)
+// breadth is how wide b's box, or its circle, is across a step along s
+func (b Body) breadth(s geom.Vec) float32 {
+	if b.Round {
+		return min(b.Size.X, b.Size.Y)
+	}
+	return (b.Size.X*f32.Abs(s.Y) + b.Size.Y*f32.Abs(s.X)) / f32.Hypot(s.X, s.Y)
 }
 
 // a storey reaches through a corner only along its link, a sunk one any way only along one
@@ -1039,12 +1126,12 @@ func (p *Finder) along(from node, rf, rn *read, level uint8) bool {
 	if from.level == ground && level == ground {
 		return p.decked(from.c, rn.c) && !p.raised(rf) && !p.raised(rn)
 	}
-	return (from.level == ground || p.built.ReachesOn(from.c, rn.c, cell.Level(from.level))) &&
-		(level == ground || p.built.ReachesOn(rn.c, from.c, cell.Level(level)))
+	return (from.level == ground || p.built.LeadsOutOn(from.c, rn.c, cell.Level(from.level))) &&
+		(level == ground || p.built.LeadsOutOn(rn.c, from.c, cell.Level(level)))
 }
 
 func (p *Finder) decked(from, n cell.ID) bool {
-	return p.built != nil && (p.built.Reaches(from, n) || p.built.Reaches(n, from))
+	return p.built != nil && (p.built.LeadsOut(from, n) || p.built.LeadsOut(n, from))
 }
 
 func (p *Finder) fenced(from, n cell.ID, level uint8) bool {
@@ -1136,8 +1223,8 @@ func (p *Finder) passes(from node, rf, rn *read, level uint8, body Body, c corne
 	}
 	// a deck running on climbs as a ramp, and meets the ground at the edge of the cell it
 	// begins or ends by, one without its level: the pacing judges the slope; a floor's top is
-	// its middle's
-	if p.along(from, rf, rn, level) && (from.level != ground && level != ground ||
+	// its middle's. A floor running on is of its storey: a house's storeys lead into theirs
+	if p.along(from, rf, rn, level) && (from.level != ground && level == from.level ||
 		from.level == ground && !p.has(rf, level) ||
 		level == ground && !p.has(rn, from.level)) {
 		return true
@@ -1158,7 +1245,7 @@ func (p *Finder) mouthed(r, n *read) bool {
 	}
 	p.storeysOf(n)
 	for s := range uint8(cell.Storeys) {
-		if r.sunk&^n.sunk&(1<<s) != 0 && p.built.ReachesOn(r.c, n.c, cell.Level(s+1)) {
+		if r.sunk&^n.sunk&(1<<s) != 0 && p.built.LeadsOutOn(r.c, n.c, cell.Level(s+1)) {
 			return true
 		}
 	}
@@ -1320,7 +1407,7 @@ func (p *Finder) storeyStep(from node, rf, rn *read, level uint8, body Body) (fl
 	length, _, width, ok := p.mapped.StoreyLeg(from.c, from.level, i, level)
 	if !ok || !p.occupancy.CanEnter(rn.c, cell.Level(level), p.entity, p.domain) ||
 		!p.roomy(rn, level, &body) ||
-		body.Size != (geom.Vec{}) && breadth(p.grid.StepOf(from.c, i), body.Size) > width ||
+		body.Size != (geom.Vec{}) && body.breadth(p.grid.StepOf(from.c, i)) > width ||
 		p.limited && !p.within(from, rf, rn, level, body) {
 		return 0, false
 	}
@@ -1339,15 +1426,30 @@ func (p *Finder) storeyStep(from node, rf, rn *read, level uint8, body Body) (fl
 }
 
 // doorStep is step between a room standing on a map's walled cell and the ground before its
-// door: only where the room reaches out there, by a door the body fits, priced by the walk
-// from middle to middle and paced as any step
+// door, the floor before it or the room beside it on its storey: only where the room reaches out
+// there, by a door the body fits, from the ground where no floor of the room's storey stands
+// before the door, a landing, and its threshold lies within the body's step of that ground,
+// priced by the walk from middle to middle and paced as any step
 func (p *Finder) doorStep(from node, rf, rn *read, level uint8, body Body) (float64, bool) {
-	room, out, on := rn.c, from.c, level
-	if from.level != ground {
-		room, out, on = from.c, rn.c, from.level
+	room, out, on, in, before := rn.c, from.c, level, rn, rf
+	// off a landing into the room beside it the room's door says, shut or open
+	if from.level != ground && (level == ground || !p.walled.Walled(rn.c) ||
+		p.walled.Walled(from.c)) {
+		room, out, on, in, before = from.c, rn.c, from.level, rf, rn
 	}
-	if (from.level != ground) == (level != ground) || p.built == nil ||
-		!p.built.ReachesOn(room, out, cell.Level(on)) ||
+	beside := from.level != ground && from.level == level
+	if !beside && p.has(before, on) {
+		return 0, false
+	}
+	if !beside && body.Step > 0 && p.levels != nil {
+		if i, ok := grid.Way(p.grid, room, out); ok && p.walled.Walled(room) &&
+			f32.Abs(p.floorOf(in, on).Top-p.levels.Ground(p.sill(room, i))) >
+				body.Step+reachSlack {
+			return 0, false
+		}
+	}
+	if !beside && (from.level != ground) == (level != ground) || p.built == nil ||
+		!p.built.LeadsOutOn(room, out, cell.Level(on)) ||
 		!p.occupancy.CanEnter(rn.c, cell.Level(level), p.entity, p.domain) ||
 		!p.fits(from.c, rn.c, level, body) ||
 		p.limited && !p.within(from, rf, rn, level, body) {

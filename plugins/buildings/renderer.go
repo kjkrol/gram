@@ -4,6 +4,7 @@ import (
 	"embed"
 	"image/color"
 	"maps"
+	"slices"
 	"time"
 
 	"github.com/kjkrol/aabbworld/geom"
@@ -36,12 +37,15 @@ var solidUniforms = []render.Uniform{
 	{Name: "SolidOpen", Size: 4},
 	{Name: "SolidBays", Size: 1},
 	{Name: "SolidPose", Size: 1},
+	{Name: "SolidLamps", Size: 1},
+	{Name: "SolidRoomFrom", Size: 4},
+	{Name: "SolidRoomTo", Size: 4},
 }
 
 var (
 	solidShader = render.NewMeshShaderWith("buildings solids",
 		render.Files(shaders, "shaders/common.wgsl", "shaders/solid.wgsl"),
-		solidUniforms).Instanced(7)
+		solidUniforms).Instanced(8)
 	innerShader = render.NewMeshShaderWith("buildings rooms",
 		render.Files(shaders, "shaders/common.wgsl", "shaders/interior.wgsl"),
 		solidUniforms).Instanced(6)
@@ -59,7 +63,7 @@ var (
 // walls, their ends at its corners, the reveals of its door, its threshold and the top of its
 // wall cut low past it; and, bared, the first three
 const (
-	solidFloats   = 28
+	solidFloats   = 32
 	solidVertices = 30
 	leafFloats    = 12
 	leafVertices  = 6
@@ -120,6 +124,15 @@ type solids struct {
 	// the rooms of the stock published whose doors have swung past half open, hung anew in
 	// place at the swap
 	hung []int
+	// the stock last held up against the doors and the rooms, the doors' turns and the
+	// interiors' lamps read then, and its rooms by their wholes: a solid's its place among the
+	// stock's rooms, a model's -1 less its place among the rooms of models
+	held             *stock
+	turnsAt, relitAt uint64
+	byRoom           map[uid.UID64]int
+	// the models' doors of the stock published swung since they were laid, and the rows their
+	// leaves hang in now, drawn so in the Swap
+	swung []swungLeaf
 
 	// the sectors the camera composed last sees, and the ranges of those in the layer drawn
 	sectors []seen
@@ -142,8 +155,31 @@ type stock struct {
 	roomsIn map[int]render.InstanceRange
 	// the most bays a wall of a room has
 	bays int
-	// the buildings standing as models, a kind's after another's
-	models []modelStock
+	// the buildings standing as models, a kind's after another's, and their doors; the rooms of
+	// those standing them on the board, and those rooms as the shader of the bared takes them
+	models   []modelStock
+	leaves   []laidLeaf
+	roomed   []stoodRoom
+	roomedIn *render.Instances
+}
+
+// a room of a model standing on the board as laid: the sector it stands in, one of its cells and
+// the storey of theirs it is on, how strongly its lamp burned, which of the stock's models its
+// building is of and where it is kept among them, its box in the model's own frame with how far
+// in of its sides a face still lies on them, and its box in the world as an inside's instance,
+// kept at in among the rooms
+type stoodRoom struct {
+	sector   int
+	cell     cell.ID
+	storey   uint8
+	lamp     float32
+	stock    int
+	at       int
+	from, to [4]float32
+	inner    [innerFloats]float32
+	in       int
+	// its building's kind, till its stock is packed
+	kind string
 }
 
 func (s *stock) release() {
@@ -151,9 +187,17 @@ func (s *stock) release() {
 	if s.inside != nil {
 		s.inside.Release()
 	}
+	if s.roomedIn != nil {
+		s.roomedIn.Release()
+	}
 	for i := range s.models {
 		s.models[i].kept.Release()
 	}
+}
+
+type swungLeaf struct {
+	leaf int
+	row  float32
 }
 
 // a building's room as laid: the sector it stands in, the cell its door opens from, the instance
@@ -174,12 +218,13 @@ type laidRoom struct {
 }
 
 // rooms is a frame's rooms: those an uncovered entity stands in, by their place among the
-// stock's, and the settings saying before which cameras they open
+// stock's, the solids' and the models', and the settings saying before which cameras they open
 type rooms struct {
 	bared    []int
+	roomed   []int
 	settings Settings
-	// how far open the doors neither shut nor open have swung, by the cell each opens off
-	swinging map[cell.ID]float32
+	// how far open the doors neither shut nor open have swung, by their keys (hinge.Key)
+	swinging map[uint64]float32
 }
 
 // a sector's parts as a camera sees them and the insides of its rooms, the box they stand in and
@@ -215,28 +260,96 @@ func (r *solids) Publish() {
 		st = r.shown
 	}
 	fr := &r.frames[r.frame^1]
-	fr.bared, fr.settings = fr.bared[:0], r.p.Res.Settings
+	fr.bared, fr.roomed, fr.settings = fr.bared[:0], fr.roomed[:0], r.p.Res.Settings
 	if fr.swinging == nil {
-		fr.swinging = map[cell.ID]float32{}
+		fr.swinging = map[uint64]float32{}
 	}
 	clear(fr.swinging)
 	maps.Copy(fr.swinging, r.p.swinging)
-	if st == nil || r.p.rooms == nil {
+	if st == nil {
+		return
+	}
+	fresh := st != r.held
+	if fresh || r.p.turns != r.turnsAt {
+		r.turned(st)
+	}
+	r.held, r.turnsAt = st, r.p.turns
+	if r.p.rooms == nil {
 		return
 	}
 	read := r.p.rooms.Read(0)
+	if fresh || read.Relit() != r.relitAt {
+		r.relit(st)
+	}
+	r.relitAt = read.Relit()
+	read.Bare(func(id uid.UID64) {
+		switch k, ok := r.byRoom[id]; {
+		case !ok:
+		case k >= 0:
+			fr.bared = append(fr.bared, k)
+		default:
+			fr.roomed = append(fr.roomed, -1-k)
+		}
+	})
+	// in the stock's order, as they were found before
+	slices.Sort(fr.bared)
+	slices.Sort(fr.roomed)
+}
+
+// turned notes the doors of the stock st swung since it was laid, held up against how the doors
+// hang now: the models' leaves posed anew, the rooms whose doors passed half open hung anew
+func (r *solids) turned(st *stock) {
+	for k := range st.leaves {
+		l := &st.leaves[k]
+		turn, hung := r.p.turn[l.key]
+		if !hung {
+			continue
+		}
+		if row := st.models[l.stock].of.leafRow(turn, l.way); row != l.row {
+			r.swung = append(r.swung, swungLeaf{leaf: k, row: row})
+		}
+	}
+	for k, room := range st.rooms {
+		if turn, hung := r.p.turn[uint64(room.cell)]; hung && (turn < 0.5) != room.shut {
+			r.hung = append(r.hung, k)
+		}
+	}
+}
+
+// relit holds the rooms of the stock st up against the interiors' rooms: the stock laid anew
+// where a room's lamp burns other than it was laid with, the rooms found by their wholes
+func (r *solids) relit(st *stock) {
+	read := r.p.rooms.Read(0)
+	if r.byRoom == nil {
+		r.byRoom = map[uid.UID64]int{}
+	}
+	clear(r.byRoom)
 	for k, room := range st.rooms {
 		id, ok := read.At(room.cell, RoomStorey)
 		if r.lampOf(id, ok) != room.lamp {
 			r.stale = true
 		}
-		if turn, hung := r.p.turn[room.cell]; hung && (turn < 0.5) != room.shut {
-			r.hung = append(r.hung, k)
-		}
-		if ok && read.Bared(id) {
-			fr.bared = append(fr.bared, k)
+		if ok {
+			r.byRoom[id] = k
 		}
 	}
+	for k, room := range st.roomed {
+		id, ok := read.At(room.cell, room.storey)
+		if r.lampOf(id, ok) != room.lamp {
+			r.stale = true
+		}
+		if ok {
+			r.byRoom[id] = -1 - k
+		}
+	}
+}
+
+// roomLamp is how strongly the lamp of the room on c's storey storey burns, as lampOf
+func (r *solids) roomLamp(c cell.ID, storey uint8) float32 {
+	if r.p.rooms == nil {
+		return 1
+	}
+	return r.lampOf(r.p.rooms.Read(0).At(c, storey))
 }
 
 // lampOf is how strongly the lamp of the room id burns, its shelter's against the plugin's own,
@@ -265,28 +378,72 @@ func (r *solids) lay() {
 	roomsIn := map[int]render.InstanceRange{}
 	bays := 1
 	models := map[string]map[int][]float32{}
-	for k, all := range r.p.Res.Stood {
+	var leaves []laidLeaf
+	var roomed []stoodRoom
+	roomInsides := map[int][]float32{}
+	for k, all := range r.p.built {
 		firstRoom := len(rooms)
 		for n, b := range all {
 			spec := r.p.types.specs[b.Kind]
 			if spec.meshed() {
-				at := spec.of(b.Row)
+				at := r.p.stood(spec, spec.of(b.Row))
 				coarse[k] = lay(coarse[k], spec, at, heights.At, 0, false, nil, 0, false)
+				fine[k] = lay(fine[k], spec, at, heights.At, 0, true, nil, 0, false)
+				foot := solidsOf(spec, at, heights.At, nil)[0].foot
+				var laid *layout
+				if l, ok := r.p.laidOut(spec, b.Row); ok {
+					laid = &l
+				}
+				if spec.hung.leaf {
+					steps := r.p.steps(spec, at, foot, heights.At, laid)
+					fine[k] = layStairs(fine[k], spec, steps)
+				}
 				if r.p.models[b.Kind] == nil {
 					continue
 				}
 				if models[b.Kind] == nil {
 					models[b.Kind] = map[int][]float32{}
 				}
-				foot := solidsOf(spec, at, heights.At, nil)[0].foot
 				wr, wg, wb := float32(1), float32(1), float32(1)
 				if i := spec.washAt(at); i >= 0 {
 					wr, wg, wb = straight(spec.Washes[i].Colour, color.RGBA{})
 				}
-				models[b.Kind][k] = append(models[b.Kind][k],
+				var row float32
+				if spec.hung.leaf {
+					l := laidLeaf{key: freeDoor(k, n), kind: b.Kind, sector: k,
+						at: len(models[b.Kind][k]) / modelFloats, way: spec.hung.way(spec.Inward)}
+					if laid != nil {
+						l.key = uint64(laid.door)
+					}
+					turn, hung := r.p.turn[l.key]
+					if !hung && !spec.Shut {
+						turn = 1
+					}
+					l.row = r.p.models[b.Kind].leafRow(turn, l.way)
+					row = l.row
+					leaves = append(leaves, l)
+				}
+				shares := make([]float32, len(spec.plan.Rooms))
+				for i := range shares {
+					shares[i] = 1
+				}
+				if laid != nil {
+					for _, room := range laid.rooms {
+						storey := laid.boardStorey(room.storey)
+						lamp := r.roomLamp(room.cells[0], storey)
+						shares[room.index] = lamp
+						s := stoodOf(room, foot, k, b.Kind, len(models[b.Kind][k])/modelFloats,
+							len(roomInsides[k])/innerFloats)
+						s.lamp, s.storey = lamp, storey
+						roomed = append(roomed, s)
+						roomInsides[k] = append(roomInsides[k], s.inner[:]...)
+					}
+				}
+				lamps := lampsOf(shares)
+				models[b.Kind][k] = append(append(models[b.Kind][k],
 					at.mid.X, at.mid.Y, foot, at.walls,
-					at.dir.X, at.dir.Y, 0, 0,
-					wr, wg, wb, 0)
+					at.dir.X, at.dir.Y, row, 0,
+					wr, wg, wb, float32(spec.hung.room)), lamps[:]...)
 				continue
 			}
 			seed := float32((k*7919+n*104729)%1000) / 1000
@@ -297,11 +454,7 @@ func (r *solids) lay() {
 				}
 			}
 			if h != nil {
-				h.lamp = 1
-				if r.p.rooms != nil {
-					id, ok := r.p.rooms.Read(0).At(h.door, RoomStorey)
-					h.lamp = r.lampOf(id, ok)
-				}
+				h.lamp = r.roomLamp(h.door, h.storey)
 			}
 			at := spec.of(b.Row)
 			first, far := len(fine[k])/solidFloats, len(coarse[k])/solidFloats
@@ -332,7 +485,9 @@ func (r *solids) lay() {
 		first := true
 		for _, parts := range [2][]float32{fine[k], coarse[k]} {
 			for i := 0; i < len(parts); i += solidFloats {
-				low, top := parts[i+2], parts[i+3]+parts[i+8]
+				// a rail leans half its length up and down off its middle
+				lean := f32.Abs(parts[i+solidLean]) * parts[i+4]
+				low, top := parts[i+2]-lean, parts[i+3]+parts[i+8]+lean
 				if first {
 					span, first = [2]float32{low, top}, false
 				}
@@ -352,8 +507,26 @@ func (r *solids) lay() {
 			continue
 		}
 		stood, in := render.PackInstances(modelFloats, models[name])
+		for i := range leaves {
+			if l := &leaves[i]; l.kind == name {
+				l.stock, l.at = len(r.next.models), l.at+in[0][l.sector].First
+			}
+		}
+		for i := range roomed {
+			if s := &roomed[i]; s.kind == name {
+				s.stock, s.at = len(r.next.models), s.at+in[0][s.sector].First
+			}
+		}
 		r.next.models = append(r.next.models,
 			modelStock{of: r.p.models[name], kept: stood, at: in[0]})
+	}
+	r.next.leaves = leaves
+	if len(roomed) > 0 {
+		inside, in := render.PackInstances(innerFloats, roomInsides)
+		for i := range roomed {
+			roomed[i].in += in[0][roomed[i].sector].First
+		}
+		r.next.roomed, r.next.roomedIn = roomed, inside
 	}
 	if len(rooms) > 0 {
 		inside, in := render.PackInstances(innerFloats, insides)
@@ -381,12 +554,18 @@ func (r *solids) Swap() {
 		r.shown.hang(k)
 	}
 	r.hung = r.hung[:0]
+	for _, l := range r.swung {
+		r.shown.swing(l.leaf, l.row)
+	}
+	r.swung = r.swung[:0]
 }
 
-// where a part's and a room's floats keep the door's height, which says how it hangs
+// where a part's and a room's floats keep the door's height, which says how it hangs, and where
+// a part's keep its lean
 const (
 	solidDoor = 23
 	innerDoor = 11
+	solidLean = 28
 )
 
 // hang has the door of the room k drawn hanging the other way, shut or open, in place: its
@@ -412,6 +591,29 @@ const (
 	lampStep   = 2
 	lampShares = 64
 )
+
+// stoodOf is the room r of a model's plan standing on the board, its model's foot at foot, the
+// building of the kind kind standing in the sector its at-th there, its inside the in-th there
+func stoodOf(r planRoom, foot float32, sector int, kind string, at, in int) stoodRoom {
+	s := r.span
+	by := min(s.Max[0]-s.Min[0], s.Max[1]-s.Min[1], s.Max[2]-s.Min[2]) / 50
+	floor, ceiling := foot+s.Min[2], foot+s.Max[2]
+	var inner [innerFloats]float32
+	copy(inner[:], []float32{
+		(r.lo.X + r.hi.X) / 2, (r.lo.Y + r.hi.Y) / 2, floor, ceiling,
+		(r.hi.X - r.lo.X) / 2, (r.hi.Y - r.lo.Y) / 2, 1, 0,
+	})
+	return stoodRoom{
+		sector: sector,
+		cell:   r.cells[0],
+		at:     at,
+		from:   [4]float32{s.Min[0], s.Min[1], s.Min[2], 0},
+		to:     [4]float32{s.Max[0], s.Max[1], s.Max[2], by},
+		inner:  inner,
+		in:     in,
+		kind:   kind,
+	}
+}
 
 // leaf is the leaf of the door of h of a building of spec as its shader takes it, shut: the
 // jamb it hangs on, its floor and its height, the way it runs shut, its width, how far open it
@@ -440,6 +642,13 @@ func lay(dst []float32, spec Spec, b standing, at func(geom.Vec) float32, seed f
 		if part.Fine && !whole {
 			continue
 		}
+		// near a model is drawn itself, its footing alone a part
+		if spec.meshed() && whole && !part.footing {
+			continue
+		}
+		if part.footing && s.eaves-s.foot < footingLeast*spec.Storey {
+			continue
+		}
 		bay := spec.Bay
 		if part.Blind {
 			bay = 0
@@ -447,7 +656,7 @@ func lay(dst []float32, spec Spec, b standing, at func(geom.Vec) float32, seed f
 			bay = bayOf(bay, blind)
 		}
 		walls := part.Walls
-		if i := spec.washAt(b); i >= 0 && spec.meshed() {
+		if i := spec.washAt(b); i >= 0 && spec.meshed() && !part.footing {
 			walls = spec.washed[i]
 		}
 		wr, wg, wb := straight(walls, spec.washOf(b))
@@ -460,7 +669,7 @@ func lay(dst []float32, spec Spec, b standing, at func(geom.Vec) float32, seed f
 			}
 		}
 		var dressed float32
-		if spec.Stone != (color.RGBA{}) {
+		if spec.Stone != (color.RGBA{}) && (part.footing || !spec.meshed()) {
 			dressed = 1
 		}
 		if h != nil && k == 0 {
@@ -474,7 +683,36 @@ func lay(dst []float32, spec Spec, b standing, at func(geom.Vec) float32, seed f
 			wr, wg, wb, seed,
 			tr, tg, tb, s.ground,
 			door[0], door[1], door[2], door[3],
-			sr, sg, sb, dressed)
+			sr, sg, sb, dressed,
+			0, 0, 0, 0)
+	}
+	return dst
+}
+
+// how much darker than their stone the rails of a model's steps are
+const railShade = 0.3
+
+// layStairs appends to dst the steps f before the door of a building of spec, of its footing's
+// stone, and their rails
+func layStairs(dst []float32, spec Spec, f flight) []float32 {
+	stone := spec.Parts[len(spec.Parts)-1].Walls
+	for i, all := range [2][]solid{f.steps, f.rails} {
+		c := stone
+		if i > 0 {
+			c = tinted(stone, railShade, railShade, railShade)
+		}
+		r, g, b := straight(c, c)
+		for _, s := range all {
+			dst = append(dst,
+				s.mid.X, s.mid.Y, s.foot, s.eaves,
+				s.half.X, s.half.Y, s.dir.X, s.dir.Y,
+				0, 0, spec.Storey, 0,
+				r, g, b, 0,
+				r, g, b, s.ground,
+				0, 0, 0, 0,
+				r, g, b, 0,
+				s.lean, s.taper, 0, 0)
+		}
 	}
 	return dst
 }
@@ -484,12 +722,24 @@ func lay(dst []float32, spec Spec, b standing, at func(geom.Vec) float32, seed f
 type solid struct {
 	mid, half                        geom.Vec
 	foot, eaves, rise, ridge, ground float32
+	// of a stair's: the way its length runs, how much higher it stands a unit along it, and how
+	// much wider its far end is than its middle, a share
+	dir         geom.Vec
+	lean, taper float32
 }
+
+// how far the ground must fall away under a model for a footing to stand under it, in storeys
+const footingLeast = 0.02
+
+// how far past its edges a model's footing stands on the level ground the map maker laid under
+// it, world units: proud of the ground's edge there, down to the ground past it
+const footingOut = 0.05
 
 // solidsOf are the parts of the building b of spec standing on the ground at, one a part: their
 // foot at the lowest of the ground under its body's corners, its storeys counted from the
 // highest, or from the floor of its room where it has one (h); a part standing wholly over its
-// body stands on the body's roof, where its walls would stand in the room
+// body stands on the body's roof, where its walls would stand in the room. A model's boxes
+// stand from the highest ground, its footing under them from the lowest under its own corners
 func solidsOf(spec Spec, b standing, at func(geom.Vec) float32, h *house) []solid {
 	side := geom.NewVec(-b.dir.Y, b.dir.X)
 	foot, ground := at(b.mid), at(b.mid)
@@ -502,9 +752,12 @@ func solidsOf(spec Spec, b standing, at func(geom.Vec) float32, h *house) []soli
 	if h != nil {
 		foot, ground = min(foot, h.floor), h.floor
 	}
+	low := foot
+	if b.based {
+		ground = b.base
+	}
 	if spec.meshed() {
-		// a model's boxes stand from its foot, as it does
-		ground = foot
+		foot = ground
 	}
 	out := make([]solid, 0, len(spec.Parts))
 	for k, part := range spec.Parts {
@@ -524,6 +777,25 @@ func solidsOf(spec Spec, b standing, at func(geom.Vec) float32, h *house) []soli
 			rise:   part.Pitch * size.Y / 2,
 			ground: ground,
 		}
+		if part.footing {
+			s.foot, s.eaves = low, ground
+			// round a model the map maker laid level ground under, proud of the ground's edge
+			// there, down to the ground as it lies past its edges, along them too
+			out, ats := float32(0), [3]float32{-1, 1, 0}
+			if b.based {
+				out = footingOut
+				s.half = s.half.Add(geom.NewVec(out, out))
+			}
+			for _, sx := range ats {
+				for _, sy := range ats {
+					if (sx == 0 || sy == 0) && !b.based || sx == 0 && sy == 0 {
+						continue
+					}
+					s.foot = min(s.foot, at(off(s.mid, b.dir, side, sx*s.half.X,
+						sy*s.half.Y)))
+				}
+			}
+		}
 		switch part.Roof {
 		case Flat:
 			s.rise = 0
@@ -532,7 +804,7 @@ func solidsOf(spec Spec, b standing, at func(geom.Vec) float32, h *house) []soli
 		case Hip:
 			s.ridge = max(size.X-size.Y, 0) / 2
 		}
-		if k > 0 {
+		if k > 0 && !part.footing {
 			body := out[0]
 			q := s.mid.Sub(body.mid)
 			along, across := q.X*b.dir.X+q.Y*b.dir.Y, q.X*side.X+q.Y*side.Y

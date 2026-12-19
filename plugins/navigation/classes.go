@@ -12,7 +12,9 @@ import (
 func (p *Plugin) classify() {
 	var kinds []pathfind.Kind
 	for _, k := range p.boardPlugin.UnitKinds() {
-		body := bodies.BodyOf(k.Z(), k.Shape.Box(geom.Vec{}).Size, k.Mover.Weight)
+		size := k.Shape.Box(geom.Vec{}).Size
+		// a square body is round, as the board gives it the world
+		body := bodies.BodyOf(k.Z(), size, size.X == size.Y, k.Mover.Weight)
 		kinds = append(kinds, pathfind.Kind{Domain: k.Mover.Domain, Body: body})
 	}
 	p.classes.Set(kinds)

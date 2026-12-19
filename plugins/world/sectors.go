@@ -68,6 +68,11 @@ type sectors struct {
 	keenOf   goke.Comp[sector.Keen]
 	// by sector: the level it is ticked at, every one Omitted as a game begins
 	level []lod.Level
+	// by sector: whether it is held at the close scale, and the clock's time a sector held but
+	// ticked coarser leaves it at, zero while ticked at it; the sectors held, in order
+	close  []bool
+	leaves []time.Duration
+	closes []int
 	// the levels switched off: every sector ticked at Standard
 	unbanded bool
 	// the level every sector is ticked at with no observer, the ladder's Unobserved
@@ -115,6 +120,8 @@ func newSectors(w *module) *sectors {
 	s.grid = sector.NewGrid(space.Width, space.Height, space.Edges.WrapsX(), space.Edges.WrapsY(),
 		side)
 	s.level = make([]lod.Level, s.grid.Len())
+	s.close = make([]bool, s.grid.Len())
+	s.leaves = make([]time.Duration, s.grid.Len())
 	s.keen = make([]lod.Level, s.grid.Len())
 	s.sleep = make([][]uid.UID64, s.grid.Len())
 	s.restart()
@@ -286,6 +293,8 @@ func (s *sectors) Update(cb *goke.CmdBuf, _ time.Duration) {
 		s.keep()
 	}
 	s.woke = s.woke[:0]
+	now, wait := s.w.clock.Read().Time(), s.ladder.FoldAfter()
+	held := false
 	for i, from := range s.level {
 		to := lod.Standard
 		if !s.unbanded {
@@ -295,6 +304,25 @@ func (s *sectors) Update(cb *goke.CmdBuf, _ time.Duration) {
 			s.level[i] = to
 			if from == lod.Omitted {
 				s.woke = append(s.woke, i)
+			}
+		}
+		switch {
+		case to < lod.Standard:
+			s.leaves[i] = 0
+			held = held || !s.close[i]
+			s.close[i] = true
+		case !s.close[i]:
+		case s.leaves[i] == 0:
+			s.leaves[i] = now + wait
+		case now >= s.leaves[i]:
+			s.close[i], s.leaves[i], held = false, 0, true
+		}
+	}
+	if held {
+		s.closes = s.closes[:0]
+		for i, c := range s.close {
+			if c {
+				s.closes = append(s.closes, i)
 			}
 		}
 	}
@@ -770,6 +798,9 @@ func (s *sectors) restart() {
 		for i := range s.level {
 			s.level[i] = lod.Omitted
 		}
+		clear(s.close)
+		clear(s.leaves)
+		s.closes = s.closes[:0]
 		clear(s.owners)
 		s.asleep = false
 	}

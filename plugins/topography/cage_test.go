@@ -198,3 +198,62 @@ func TestCage_IsFreeInARoomStandingOnTheGroundWhereverTheGroundLies(t *testing.T
 		}
 	}
 }
+
+func TestCage_IsFreeInEveryRoomOfAHouseOfStoreysSolidUnderTheLowest(t *testing.T) {
+	w := topotest.NewWorld(0)
+	b, grid := topotest.LevelBoard(w)
+	p := topography.NewPlugin(w, b, nil, topography.Config{})
+	// the ground climbs 12 northward across the house's cell (1, 1): its ground floor 4 up, 6
+	// of room over it, its upper one at 12, 6 of room
+	p.Write().Relief().SetHeights(func(q geom.Vec) float32 { return (64 - q.Y) * 12 / 32 })
+	house := grid.At(1, 1)
+	rooms := board.NewEntities(b, board.Shape{Size: 16}, func(f cell.Floor) cell.ID {
+		return house
+	})
+	rooms.Define("room", comp.Load(func(f cell.Floor) cell.Floor {
+		f.Height -= p.Write().Relief().Altitude(house)
+		return f
+	}))
+	for _, f := range []cell.Floor{
+		{Allows: cell.Land, Height: 4, Storey: 1, Clear: 6, Standing: true},
+		{Allows: cell.Land, Height: 12, Storey: 2, Clear: 6, Standing: true},
+	} {
+		w.Write().Seed(rooms.Named("room").Entry(f))
+	}
+	ctx := topotest.NewInstallCtx()
+	for _, install := range []func() error{
+		func() error { return w.Install(ctx) },
+		func() error { return b.Install(ctx) },
+		func() error { return p.Install(ctx) },
+	} {
+		if err := install(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := w.Populate(); err != nil {
+		t.Fatal(err)
+	}
+	ctx.ECS().Setup(ctx.Systems()...)
+	ctx.ECS().SetPlan(func(rc goke.RunCtx, d time.Duration) {
+		w.RunPlan(rc, d)
+		b.RunPlan(rc, d)
+		p.RunPlan(rc, d)
+		rc.Sync()
+		w.Write().Clock().Replay(rc, d)
+	})
+	ctx.ECS().Tick(time.Second / 60)
+	cage := p.Read(0)
+	for name, c := range map[string]struct {
+		x, y, z float32
+		free    bool
+	}{
+		"in the ground floor's room under the slope's ground": {48, 36, 8, true},
+		"in the ground floor's room":                          {48, 60, 5, true},
+		"in the upper room":                                   {48, 60, 14, true},
+		"under the ground floor":                              {48, 60, 2, false},
+	} {
+		if got := cage.Free(c.x, c.y, c.z); got != c.free {
+			t.Errorf("%s at (%v, %v, %v): free %v, want %v", name, c.x, c.y, c.z, got, c.free)
+		}
+	}
+}

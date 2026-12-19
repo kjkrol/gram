@@ -180,10 +180,10 @@ type fenced struct {
 	a, b geom.Vec
 }
 
-func (f fenced) Reaches(c, n cell.ID) bool { return false }
+func (f fenced) LeadsOut(c, n cell.ID) bool { return false }
 
-func (f fenced) ReachesOn(c, n cell.ID, _ cell.Level) bool {
-	return f.Reaches(c, n)
+func (f fenced) LeadsOutOn(c, n cell.ID, _ cell.Level) bool {
+	return f.LeadsOut(c, n)
 }
 
 func (f fenced) Fenced(from, to cell.ID, d cell.Domain, level cell.Level) bool {
@@ -267,14 +267,14 @@ func (w causeway) KindAt(c cell.ID, level cell.Level) cell.Kind {
 	return w.terrain.Kind(c)
 }
 
-func (w causeway) Reaches(c, n cell.ID) bool {
+func (w causeway) LeadsOut(c, n cell.ID) bool {
 	cx, cy, _ := w.g.Coords(c)
 	nx, ny, _ := w.g.Coords(n)
 	return w.on(c) && int(nx)-int(cx) == int(ny)-int(cy)
 }
 
-func (w causeway) ReachesOn(c, n cell.ID, _ cell.Level) bool {
-	return w.Reaches(c, n)
+func (w causeway) LeadsOutOn(c, n cell.ID, _ cell.Level) bool {
+	return w.LeadsOut(c, n)
 }
 
 func (w causeway) Fenced(cell.ID, cell.ID, cell.Domain, cell.Level) bool { return false }

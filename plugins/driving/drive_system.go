@@ -242,6 +242,10 @@ func (s *driveSystem) enter(places []tag.Tags[unit.States], i int, id uid.UID64)
 	}
 }
 
+// how far past a room's roof the head of whoever is driven under it may reach, world units: the
+// rounding of heights to the centimetre
+const roofSlack = 1e-2
+
 type walker struct {
 	id     uid.UID64
 	pos    world.Position
@@ -285,6 +289,18 @@ func (s *driveSystem) open(w walker, heading geom.Vec) (cell.ID, bool) {
 		return ahead, false
 	case w.z == nil && !s.board.Kind(ahead).Admits(w.domain):
 		return ahead, false
+	}
+	if w.z != nil && w.z.Height > 0 && s.surfaces != nil {
+		if sf := s.surfaces(); sf != nil {
+			// no taller than the room over where its edge comes next: one taller is stopped
+			// under its roof, up a flight of steps too
+			edge := (reach - driveMargin) * driveEdge
+			near := geom.NewVec(centre.X+heading.X*edge, centre.Y+heading.Y*edge)
+			if floor, ceiling := sf.Surface(near, w.domain, w.z.Altitude, w.z.Reach()); floor+
+				w.z.Height > ceiling+roofSlack {
+				return ahead, false
+			}
+		}
 	}
 	kind, level := s.board.Kind(ahead), cell.OnGround
 	if w.z != nil {

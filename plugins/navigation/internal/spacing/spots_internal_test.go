@@ -73,7 +73,8 @@ func checkApart(t *testing.T, got []placed, side float32) {
 	for i := range got {
 		for j := i + 1; j < len(got); j++ {
 			d := geom.NewVec(got[j].spot.X-got[i].spot.X, got[j].spot.Y-got[i].spot.Y)
-			if !bodies.Apart(d, geom.NewVec(side/2, side/2), geom.NewVec(side/2, side/2), 0) {
+			if !bodies.Apart(d, geom.NewVec(side/2, side/2), geom.NewVec(side/2, side/2), false,
+				0) {
 				t.Errorf("spots %v and %v overlap", got[i].spot, got[j].spot)
 			}
 		}
@@ -219,5 +220,102 @@ func TestPlace_KnowsOnlyWhoeverItStruck(t *testing.T) {
 			"the unit stands at %v, want the next lattice point round the point, the flyer's too",
 			got.spot,
 		)
+	}
+}
+
+// flownTerrain has a flight leave no place on any floor but the one the board tells
+type flownTerrain struct {
+	*cell.TerrainMap
+	stand geom.Vec
+}
+
+func (f flownTerrain) Stand(cell.ID, cell.Level) (geom.Vec, bool) { return f.stand, true }
+
+func (flownTerrain) OffFlights(cell.ID, cell.Level, geom.Vec, float32) bool { return false }
+
+func TestPlace_OneUnitSentToAFloorTakesThePlaceTheBoardTellsAsItIs(t *testing.T) {
+	r := newPlaceRig()
+	target := r.at(3, 2)
+	m := r.grid.CellCenter(target)
+	stand := geom.NewVec(m.X+9, m.Y-7)
+	r.keep.terrain = flownTerrain{r.terrain, stand}
+	var got []order.MoveOrder
+	r.keep.Orders(r.units(1, 10), order.MoveTo{Cell: target, Level: order.On(cell.OnDeck)},
+		func(_ bodies.Member, o order.MoveOrder) { got = append(got, o) })
+	if len(got) != 1 || got[0].Target != target || got[0].Spot != stand {
+		t.Fatalf("one unit sent to the floor is ordered %+v, want to %v at %v", got, target, stand)
+	}
+}
+
+func TestStepRound_ASideIsTakenByTheWayTheRouteLeadsAndNoneOffWhatItLeadsAway(t *testing.T) {
+	r := newPlaceRig()
+	u := r.units(1, 10)[0]
+	at := u.Centre()
+	// struck from the east, its route leading on south-east, its goal's straight line north
+	o := order.MoveOrder{Way: geom.NewVec(0.8, 0.6), Spot: geom.NewVec(at.X, at.Y-60)}
+	r.keep.stepRound(u, &o, geom.NewVec(-1, 0), true)
+	if o.Aside != geom.NewVec(0, 1) || o.AsideFor == 0 {
+		t.Errorf("struck across its way, it steps %v for %v, want south, the way it is led",
+			o.Aside, o.AsideFor)
+	}
+	// struck by a wall at its back, its way leading off it
+	o = order.MoveOrder{Way: geom.NewVec(0, -1), Spot: geom.NewVec(at.X, at.Y+60)}
+	r.keep.stepRound(u, &o, geom.NewVec(0, -1), true)
+	if o.AsideFor != 0 || o.Struck != (geom.Vec{}) {
+		t.Errorf("struck by what its way leads off, it steps %v for %v", o.Aside, o.AsideFor)
+	}
+}
+
+// pocketed is a terrain whose floor of the cell at is reached from its ways west of x alone, the
+// rest past a flight, its place told west of it
+type pocketed struct {
+	*cell.TerrainMap
+	at    cell.ID
+	x     float32
+	stand geom.Vec
+}
+
+func (f pocketed) Stand(c cell.ID, _ cell.Level) (geom.Vec, bool) { return f.stand, c == f.at }
+
+func (pocketed) OffFlights(cell.ID, cell.Level, geom.Vec, float32) bool { return true }
+
+func (f pocketed) LeadsIn(c cell.ID, _ cell.Level, p geom.Vec, _ float32) bool {
+	return c != f.at || p.X < f.x
+}
+
+func TestPlace_FourSentToAFloorStandWhereItsWaysLeadNeverPastItsFlight(t *testing.T) {
+	r := newPlaceRig()
+	target := r.at(3, 2)
+	m := r.grid.CellCenter(target)
+	r.keep.terrain = pocketed{r.terrain, target, m.X - 4, geom.NewVec(m.X-10, m.Y)}
+	var got []order.MoveOrder
+	r.keep.Orders(r.units(4, 10), order.MoveTo{Cell: target, Level: order.On(cell.OnDeck)},
+		func(_ bodies.Member, o order.MoveOrder) { got = append(got, o) })
+	if len(got) != 4 {
+		t.Fatalf("four sent to the floor are given %d orders", len(got))
+	}
+	for _, o := range got {
+		if o.Target == target && o.Spot.X >= m.X-4 {
+			t.Errorf("one is sent past the flight, to %v", o.Spot)
+		}
+	}
+}
+
+// flightBound is a terrain whose floors are reached nowhere but on the place told
+type flightBound struct{ pocketed }
+
+func (flightBound) LeadsIn(cell.ID, cell.Level, geom.Vec, float32) bool { return false }
+
+func TestPlace_OnesNoPlaceReachedLeftForStandRoundThePlaceTheBoardTells(t *testing.T) {
+	r := newPlaceRig()
+	target := r.at(3, 2)
+	m := r.grid.CellCenter(target)
+	stand := geom.NewVec(m.X-10, m.Y)
+	r.keep.terrain = flightBound{pocketed{r.terrain, target, 0, stand}}
+	spots, _ := r.keep.placeClearOf(r.units(4, 10), stand, target, order.On(cell.OnDeck), nil)
+	for _, p := range spots {
+		if !p.ok || p.cell != target || p.spot != stand {
+			t.Errorf("one sent to the floor is placed at %v in %v (%v)", p.spot, p.cell, p.ok)
+		}
 	}
 }

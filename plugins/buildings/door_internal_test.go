@@ -11,18 +11,22 @@ import (
 	"github.com/kjkrol/ceremony/command"
 	"github.com/kjkrol/ceremony/cond"
 	"github.com/kjkrol/goke/v3"
+	"github.com/kjkrol/gram/camera"
 	"github.com/kjkrol/gram/control"
 	"github.com/kjkrol/gram/entity/kind"
 	"github.com/kjkrol/gram/game"
 	"github.com/kjkrol/gram/game/stage"
 	"github.com/kjkrol/gram/internal/engine"
 	"github.com/kjkrol/gram/internal/f32"
+	"github.com/kjkrol/gram/lod"
 	"github.com/kjkrol/gram/plugins/board"
 	"github.com/kjkrol/gram/plugins/board/cell"
 	"github.com/kjkrol/gram/plugins/board/grid"
+	"github.com/kjkrol/gram/plugins/cameras/cameratest"
 	"github.com/kjkrol/gram/plugins/collision"
 	"github.com/kjkrol/gram/plugins/world"
 	"github.com/kjkrol/gram/plugins/world/outline"
+	"github.com/kjkrol/gram/plugins/world/sector"
 )
 
 const (
@@ -99,6 +103,13 @@ func (cottages) Define(p *Plugin) {
 	})
 }
 
+// nearSight is a camera seeing a world at the close scale of its ladder, its rooms laid
+type nearSight struct{ cam camera.Camera }
+
+var _ sector.Observers = nearSight{}
+
+func (n nearSight) Observers(each func(cam camera.Camera)) { each(n.cam) }
+
 func TestDoor_IsToldOfItsSocketAndHangsShutWhereItIsBarredOrItsLeafSays(t *testing.T) {
 	var (
 		w      *world.Plugin
@@ -108,14 +119,21 @@ func TestDoor_IsToldOfItsSocketAndHangsShutWhereItIsBarredOrItsLeafSays(t *testi
 		orders heards
 		update func(goke.RunCtx, time.Duration)
 	)
+	cam := cameratest.Showing(cameratest.NewFromSpace(512, 256, 0))
+	cam.SetViewport(100, 100)
+	cam.ZoomIn(8, 0, 0)
 	st := stage.New("doors").
 		World(world.Config{
 			Space:    world.SpaceCfg{Width: 512, Height: 256},
 			Entities: world.EntitiesCfg{MaxCount: 64, MinSize: 1, MaxSize: 64},
 			Heights:  true,
+			Sectors:  world.SectorsCfg{Buckets: 1},
+			// the close scale from 4 shown pixels a unit
+			LOD: lod.Ladder{Scales: [lod.Levels - 1]float32{6, 4, 2, 1}},
 		}).
 		Plugins(func(wp *world.Plugin) {
 			w = wp
+			w.Write().Observe(nearSight{cam})
 			brd = board.NewPlugin(grid.DefaultGrids{}.Square(16, 8, 32),
 				&cell.MultipleOccupancy{}, w)
 			brd.Write().Board().SetAll(cell.Kind{Pace: 1, Allows: cell.Land})
@@ -201,13 +219,13 @@ func TestDoor_IsToldOfItsSocketAndHangsShutWhereItIsBarredOrItsLeafSays(t *testi
 	}
 	// half a second's swing
 	run(40)
-	if !leads(3) || leads(11) || p.turn[cellAt(brd, 11)] != 0 {
+	if !leads(3) || leads(11) || p.turn[uint64(cellAt(brd, 11))] != 0 {
 		t.Fatalf("the doors lead out: %v, %v; want the barred one's swung shut", leads(3),
 			leads(11))
 	}
 	// the open door's leaf stands out of its wall, a wall to a body, told once to a box over
 	// several of the buckets it lies in; the shut one's is none
-	open, barred := p.leaves.walls[cellAt(brd, 3)], p.leaves.walls[cellAt(brd, 11)]
+	open, barred := p.leaves.walls[uint64(cellAt(brd, 3))], p.leaves.walls[uint64(cellAt(brd, 11))]
 	if barred.wall.Half != 0 || open.wall.Half == 0 ||
 		f32.Abs(open.wall.A.X-open.wall.B.X) > 1e-3 || open.wall.A.Y == open.wall.B.Y {
 		t.Fatalf("the leaves stand as walls %v and %v, want the open one's square to its wall "+
@@ -225,7 +243,7 @@ func TestDoor_IsToldOfItsSocketAndHangsShutWhereItIsBarredOrItsLeafSays(t *testi
 		t.Fatalf("the building gone, the houses heard %v, want one cleared", got)
 	}
 	run(40)
-	if !leads(11) || p.turn[cellAt(brd, 11)] != 1 {
+	if !leads(11) || p.turn[uint64(cellAt(brd, 11))] != 1 {
 		t.Fatal("cleared, the door stays shut")
 	}
 }

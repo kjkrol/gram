@@ -40,6 +40,9 @@ func (m readMap) Heights() ground.Heights { return m.r.b.mapping.Heights() }
 func (m readMap) Dressing() look.Dressing { return m.r.b.mapping.Dressing() }
 
 func (m readMap) Top(c cell.ID) (corners [4]float32, level float32) {
+	if m.r.b.hung(c) {
+		return corners, 0
+	}
 	return m.r.b.mapping.Top(c, m.r.Kind(c).Height)
 }
 

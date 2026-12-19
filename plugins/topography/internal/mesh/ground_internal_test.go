@@ -716,3 +716,27 @@ func TestATileToldAnewIsReadInPlaceOfTheLevelsOwn(t *testing.T) {
 	g.retire()
 	check("from afar its own again", geom.NewVec(400, 200), afar)
 }
+
+func TestTheLatticeIsTheGroundFromAfarSampledWhateverMeshIsRead(t *testing.T) {
+	g, err := New(keepLevel(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	read(t, g, unit{0, 0, false, 0})
+	cols, rows, cell, heights := g.Lattice()
+	if cols != latticeCells+1 || rows != latticeCells/2+1 || cell != 1 ||
+		len(heights) != cols*rows {
+		t.Fatalf("the lattice is %d by %d corners %v apart (%d heights), want %d by %d, 1 apart",
+			cols, rows, cell, len(heights), latticeCells+1, latticeCells/2+1)
+	}
+	for _, at := range [][2]int{{0, 0}, {10, 20}, {300, 200}, {511, 255}} {
+		x, y := float32(at[0])*cell, float32(at[1])*cell
+		if got := heights[at[1]*cols+at[0]]; !near(got, afar(x, y)) {
+			t.Errorf("the lattice at (%v, %v) is %v, want the ground from afar's %v", x, y, got,
+				afar(x, y))
+		}
+	}
+	if _, _, _, again := g.Lattice(); &again[0] != &heights[0] {
+		t.Error("the lattice is sampled anew though the ground from afar is as it was")
+	}
+}

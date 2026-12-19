@@ -34,7 +34,9 @@
 // (render.Taking), all unless it says. A kind declaring none casts a Patch taking all; what the
 // board stands is Baked. A Baked shadow is its entity's box's, or, of a [Shadow.Shape], that of a
 // shape's triangles ([Plugin.Shapes], [Shapes.Define] by name: a model's, model.Mesh.Corners),
-// stood on the entity's foot and turned as it is headed. The shade of the ground — the relief's
+// stood on the entity's foot and turned as it is headed. What stands as no entity of its own (a
+// tree within a massed stand) is cast by one in its sector ([Write.Casts] of [Block]s). The shade
+// of the ground — the relief's
 // shadows over a [Relief] the topography gives ([Plugin.OverRelief]), level ground without one, and
 // the Baked blocks' on either — is baked by render on the GPU as the sun moves, a strip a frame,
 // and handed to every frame (render.GroundShade) for whoever draws the ground and what stands on it

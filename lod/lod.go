@@ -56,16 +56,17 @@ type Ladder struct {
 	// pixel spans at L4's threshold (a sector's side over 64 without one). The world raises it so
 	// the sheet spans 4096 texels a side at most.
 	Texel float32
-	// Fold is how many seconds an aggregate's sector lies at Strategic or coarser before it
-	// folds, zero for 3: a hold past the levels' own, so one on the edge of L3 and L4 does not
-	// flicker.
+	// Fold is how many seconds a sector lies past a scale before what came of it there goes, zero
+	// for 3: an aggregate's at Strategic or coarser before it folds, one held at the close scale
+	// at Standard or coarser before it is no more. It is a hold past the levels' own, so a sector
+	// on the edge of two scales does not flicker.
 	Fold float32
 	// Unfolds is how many stretches of aggregates the world unfolds in a step at most, those
 	// nearest an observer first; zero for 16.
 	Unfolds int
 }
 
-// FoldAfter is how long an aggregate's sector lies at Strategic or coarser before it folds: Fold
+// FoldAfter is how long a sector lies past a scale before what came of it there goes: Fold
 // seconds, 3 for none.
 func (l Ladder) FoldAfter() time.Duration {
 	if l.Fold == 0 {

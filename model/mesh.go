@@ -39,8 +39,9 @@ type Posed struct {
 	Steps int
 }
 
-// Bent is where the poses of a mesh's hung part (Rests) lie in a Buffers' Poses: Steps+1 rows
-// from First, evenly from the part let down by Reach radians to it raised by as much.
+// Bent is where the poses of a mesh's hung part (Rests, a Plan's leaf) lie in a Buffers' Poses:
+// Steps+1 rows from First, evenly from the part turned back by Reach radians to it turned on
+// by as much: let down and raised, a leaf swung either way.
 type Bent struct {
 	First int
 	Steps int
@@ -81,7 +82,7 @@ func (m Mesh) Rests() Rests {
 	for _, at := range m.mesh.Rests {
 		out.Points = append(out.Points, m.frame.point(at))
 	}
-	if h := m.mesh.Hung; h != nil {
+	if h := m.mesh.Hung; h != nil && !h.Upright {
 		out.Hung, out.Hinge, out.Tip = true, m.frame.point(h.Hinge), m.frame.point(h.Tip)
 	}
 	return out
@@ -89,12 +90,12 @@ func (m Mesh) Rests() Rests {
 
 // Buffers is a Mesh as a GPU keeps it: its Vertices, VertexWords words each as its WGSL reads
 // them (WGSL), its triangles' Indices into them and the Pixels of the image they are painted
-// from, Width by Height of four bytes, the alpha apart from the colours. Surface and Glow are
+// from, Width by Height of four bytes, the alpha apart from the colours, and Surface and Glow,
 // images as large, nil of a mesh whose file has none: how its ways out are bent with how rough
-// and of what metal it is, and what it shines with of itself. Of a mesh that moves,
-// Poses is the table it is posed by, a row a pose and PoseNumbers float32 a joint, each in four
-// bytes, PoseNumbers*Joints wide and Rows tall: the first row the mesh as it is made, then
-// its Clips', then those its hung part is Bent in.
+// and of what metal it is, and what it shines with of itself. Of a mesh that moves or hangs
+// lamps, Poses is the table it is posed by, a row a pose and PoseNumbers float32 a joint, each in
+// four bytes, PoseNumbers*Joints wide and Rows tall: the first row the mesh as it is made, then
+// its Clips', those its hung part is Bent in and its rooms' Lamps.
 type Buffers struct {
 	Vertices []uint32
 	Indices  []uint32
@@ -108,6 +109,10 @@ type Buffers struct {
 	Rows     int
 	Clips    []Posed
 	Bent     Bent
+	// Lamps is the row of Poses the lamps of the mesh's plan begin at, a row a room in the
+	// plan's order: where the lamp hanging in it lies and how high over the room's floor, or
+	// zeros of a room with none.
+	Lamps int
 }
 
 // VertexWords is how many 32-bit words a vertex of a Buffers is; PoseNumbers how many numbers
@@ -230,10 +235,14 @@ func (m Mesh) poses() ([]pose, []Posed, Bent) {
 		}
 	}
 	var bent Bent
-	if m.mesh.Hung != nil {
-		bent = Bent{First: len(rows), Steps: bendSteps, Reach: BendReach}
+	if h := m.mesh.Hung; h != nil {
+		reach := float64(BendReach)
+		if h.Upright {
+			reach = LeafReach
+		}
+		bent = Bent{First: len(rows), Steps: bendSteps, Reach: float32(reach)}
 		for s := 0; s <= bendSteps; s++ {
-			by := BendReach * (2*float64(s)/bendSteps - 1)
+			by := reach * (2*float64(s)/bendSteps - 1)
 			rows = append(rows, told(m.mesh.Bent(by)))
 		}
 	}
@@ -258,13 +267,17 @@ const (
 )
 
 // the bits over a vertex's gloss and metal (model.wgsl): its image has a surface of its own,
-// and a glow, its material is marked, and it is of the mesh's hung part
+// and a glow, its material is marked, it is of the mesh's hung part, and of a pane
 const (
 	modelSurfaced = 1
 	modelGlows    = 2
 	modelMarked   = 4
 	modelHung     = 8
+	modelGlazed   = 16
 )
+
+// where a vertex's last word keeps the number of the room of the plan it lies in, from 1
+const modelRoomShift = 16
 
 // Read is the mesh of a glTF 2.0 file kept whole in one .glb, as Blender exports it: a metre
 // of the file a world unit, its front, which looks out of Blender's front view, the way the
@@ -409,6 +422,28 @@ func (m Mesh) Marked(materials ...string) Mesh {
 		if v.Material >= 0 && marked[v.Material] {
 			v.Marked, v.Cut = true, 0
 		}
+	}
+	return out
+}
+
+// Glazed is the mesh with its materials of those names its panes: left out where whatever
+// draws the mesh draws it open, to be seen into, and painted where it does not. It panics on a
+// name the file has no material of.
+func (m Mesh) Glazed(materials ...string) Mesh {
+	glazed := make([]bool, len(m.mesh.Materials))
+	for _, name := range materials {
+		at := slices.Index(m.mesh.Materials, name)
+		if at < 0 {
+			panic(fmt.Sprintf("model: Glazed: no material %q among the file's %q", name,
+				m.mesh.Materials))
+		}
+		glazed[at] = true
+	}
+	out := m
+	out.mesh.Vertices = slices.Clone(m.mesh.Vertices)
+	for i := range out.mesh.Vertices {
+		v := &out.mesh.Vertices[i]
+		v.Glazed = v.Material >= 0 && glazed[v.Material]
 	}
 	return out
 }
@@ -778,6 +813,7 @@ func (m Mesh) Buffers() (Buffers, error) {
 		Height:   h,
 	}
 	rows, clips, bent := m.poses()
+	rows, out.Lamps = m.lamps(rows)
 	if len(rows) == 0 {
 		return out, nil
 	}
@@ -803,11 +839,13 @@ func (m Mesh) words(at [][4]float32) ([]uint32, []uint32, error) {
 	type told struct {
 		vertex uint32
 		shift  [2]float32
+		room   uint32
 	}
 	var words, indices []uint32
 	kept := map[told]uint32{}
-	put := func(v gltf.Vertex, shift [2]float32, i uint32) uint32 {
-		key := told{vertex: i, shift: shift}
+	rooms := m.Plan().Rooms
+	put := func(v gltf.Vertex, shift [2]float32, i uint32, room uint32) uint32 {
+		key := told{vertex: i, shift: shift, room: room}
 		if n, ok := kept[key]; ok {
 			return n
 		}
@@ -846,6 +884,9 @@ func (m Mesh) words(at [][4]float32) ([]uint32, []uint32, error) {
 		if v.Hung {
 			surface |= modelHung
 		}
+		if v.Glazed {
+			surface |= modelGlazed
+		}
 		words = append(words,
 			math.Float32bits(v.At[0]), math.Float32bits(v.At[1]), math.Float32bits(v.At[2]),
 			folded(v.Out),
@@ -853,7 +894,7 @@ func (m Mesh) words(at [][4]float32) ([]uint32, []uint32, error) {
 			uint32(encoded(v.Colour[0]))|uint32(encoded(v.Colour[1]))<<8|
 				uint32(encoded(v.Colour[2]))<<16|flags<<24,
 			joints, weights,
-			share(v.Gloss)|share(v.Metal)<<8|surface<<24)
+			share(v.Gloss)|share(v.Metal)<<8|room<<modelRoomShift|surface<<24)
 		kept[key] = n
 		return n
 	}
@@ -879,14 +920,62 @@ func (m Mesh) words(at [][4]float32) ([]uint32, []uint32, error) {
 				}
 			}
 		}
+		room := roomOf(rooms, c)
 		for k := range 3 {
-			indices = append(indices, put(c[k], shift, m.mesh.Indices[t+k]))
+			indices = append(indices, put(c[k], shift, m.mesh.Indices[t+k], room))
 		}
 	}
 	if len(indices) == 0 {
 		return nil, nil, errors.New("nothing of it shows")
 	}
 	return words, indices, nil
+}
+
+// MaxRooms is how many rooms of a mesh's plan its vertices tell apart.
+const MaxRooms = 255
+
+// roomOf is the number of the room, from 1, the triangle c is of: the one its part hangs on in
+// the file, else the one it lies in whole, within a fiftieth of the room's least side; 0 where
+// it lies in none
+func roomOf(rooms []Span, c [3]gltf.Vertex) uint32 {
+	if n := c[0].Room; n > 0 && n <= min(len(rooms), MaxRooms) && c[1].Room == n &&
+		c[2].Room == n {
+		return uint32(n)
+	}
+	for n, r := range rooms[:min(len(rooms), MaxRooms)] {
+		by := min(r.Max[0]-r.Min[0], r.Max[1]-r.Min[1], r.Max[2]-r.Min[2]) / 50
+		if r.Holds(c[0].At, by) && r.Holds(c[1].At, by) && r.Holds(c[2].At, by) {
+			return uint32(n + 1)
+		}
+	}
+	return 0
+}
+
+// lamps are rows with a row more a room of the mesh's plan, in the first joint's numbers
+// where the room's lamp hangs and how high over its floor, and the row they begin at; rows as
+// they are of a plan with no lamp
+func (m Mesh) lamps(rows []pose) ([]pose, int) {
+	plan := m.Plan()
+	if len(plan.Lamps) == 0 || len(plan.Rooms) == 0 {
+		return rows, 0
+	}
+	joints := 1
+	if len(rows) > 0 {
+		joints = len(rows[0])
+	}
+	first := len(rows)
+	for _, r := range plan.Rooms[:min(len(plan.Rooms), MaxRooms)] {
+		row := make(pose, joints)
+		for _, at := range plan.Lamps {
+			if r.Holds(at, 0) {
+				row[0].lin[0] = at
+				row[0].off[0] = at[2] - r.Min[2]
+				break
+			}
+		}
+		rows = append(rows, row)
+	}
+	return rows, first
 }
 
 // share is a share of one in a byte

@@ -9,7 +9,8 @@
 // [Of], typed by its row: Entry builds one [Entry] for world.Write.Seed with the row checked by
 // the compiler, ID is the [ID] every entity of the kind carries, SpriteID the atlas slot its
 // entities are drawn from. A world.Position and a world.Velocity must each appear once in a
-// Spec, or Define panics by name; so does a Load over a row type other than the kind's.
+// Spec, or Define panics by name; so does a Load over a row type other than the kind's. An
+// aabbworld.Capability in a Spec is what its entities start with in world.Base.Caps.
 //
 // # Roster
 //

@@ -5,6 +5,7 @@ import (
 	"math"
 	"time"
 
+	"github.com/kjkrol/aabbworld"
 	"github.com/kjkrol/aabbworld/geom"
 	"github.com/kjkrol/ceremony"
 	"github.com/kjkrol/ceremony/command"
@@ -206,6 +207,7 @@ func (s *System) members(by issuer, fn func(bodies.Member)) {
 	}
 	if b := s.selfBase.At(cur); b != nil {
 		m.Pos, m.Vel, m.Facing = b.Pos, b.Vel.Delta(), b.Vel.Dir
+		m.Round = b.Caps&aabbworld.Round != 0
 	}
 	if z := s.selfZ.At(cur); z != nil {
 		m.Z = *z
@@ -248,6 +250,7 @@ func (s *System) selectedMembers(by command.Issuer, fn func(bodies.Member)) {
 			}
 			if bases != nil {
 				m.Pos, m.Vel, m.Facing = bases[i].Pos, bases[i].Vel.Delta(), bases[i].Vel.Dir
+				m.Round = bases[i].Caps&aabbworld.Round != 0
 			}
 			if zs != nil {
 				m.Z = zs[i]
@@ -280,6 +283,10 @@ func (s *System) march(cb *goke.CmdBuf, cmd order.March, by issuer) {
 }
 
 func (s *System) carryOut(cb *goke.CmdBuf, cmd order.MoveTo, in order.Formation, by issuer) {
+	// a level no cell has is no goal
+	if cmd.Level > order.On(cell.Levels-1) {
+		return
+	}
 	var aim uid.UID64
 	var aimed bool
 	if !cmd.To.Nobody() {

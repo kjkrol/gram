@@ -45,7 +45,7 @@ func (s *System) headFar(w *walker, changed bool, d time.Duration) stepped {
 		return onward
 	}
 	// waiting on a search that found nothing, as on cells
-	if o.Waited == 0 || o.Retry == 0 {
+	if o.Waited == 0 || o.Retry == 0 || changed {
 		o.Ask = order.AskRoute
 		return asking
 	}
@@ -61,6 +61,9 @@ func (s *System) headFar(w *walker, changed bool, d time.Duration) stepped {
 // next, each step at the share of its top speed the planner prices it at, through whatever stands
 // there, till it stands at its goal
 func (s *System) tailFar(w *walker, d time.Duration) {
+	if s.flightStep(w, d) {
+		return
+	}
 	o, st, p := w.o, w.st, &w.o.Path
 	have := w.base.Pos.Center()
 	reach := lookaheadReach(st, float32(d.Seconds()))
@@ -74,7 +77,10 @@ func (s *System) tailFar(w *walker, d time.Duration) {
 		if k == int(p.Length) || p.Steps[k] == target && k+1 >= int(p.Length) {
 			break
 		}
-		p.Index = uint16(k + 1)
+		p.Index, o.SteppedOut, o.SteppedOff = uint16(k+1), false, false
+		if s.flightStep(w, d) {
+			return
+		}
 	}
 	for s.lattice != nil && p.Index < p.Length {
 		c := p.Steps[p.Index]
@@ -85,7 +91,9 @@ func (s *System) tailFar(w *walker, d time.Duration) {
 			s.unwrap(have, s.place(order.At(p), w.off)), reach) {
 			break
 		}
-		p.Index++
+		if p.Index++; s.flightStep(w, d) {
+			return
+		}
 	}
 	waypoint, final := target, true
 	switch {
@@ -95,7 +103,7 @@ func (s *System) tailFar(w *walker, d time.Duration) {
 	case p.Length > 0 && p.Steps[p.Length-1] != target:
 		return // spent short of its goal: the rest asked the next step, its way kept meanwhile
 	}
-	end := s.goal(target, o.Spot, w.off)
+	end := s.goal(target, targetLevel(o, w.on), o.Spot, w.off)
 	want := s.unwrap(have, s.place(waypoint, w.off))
 	if final {
 		want = s.unwrap(have, end)
@@ -103,7 +111,8 @@ func (s *System) tailFar(w *walker, d time.Duration) {
 	var route []geom.Vec // on a map's own cells, the walk on
 	if s.lattice == nil {
 		var first int
-		route, first = s.walkInto(have, s.walkFrom(w), p, target, end, reach)
+		route, first = s.walkInto(have, s.walkFrom(w), w.on, p, target, end, reach,
+			bodyOf(w.base), &o.SteppedOut, &o.SteppedOff)
 		if !final {
 			want = route[first]
 		}
@@ -134,7 +143,8 @@ func (s *System) tailFar(w *walker, d time.Duration) {
 		s.driveFar(w, have, route, s.steering(reach), speed)
 	case o.Queued > 0 && passed(have, want, from, reach):
 		order.Advance(o)
-		s.route = append(s.route[:0], s.unwrap(have, s.goal(o.Target, o.Spot, w.off)))
+		s.route = append(s.route[:0], s.unwrap(have, s.goal(o.Target, targetLevel(o, w.on),
+			o.Spot, w.off)))
 		s.driveFar(w, have, s.route, reach, speed)
 	case o.Queued > 0:
 		s.route = append(s.route[:0], want)

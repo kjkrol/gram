@@ -17,6 +17,7 @@ type module struct {
 	p      *Plugin
 	felled goke.Runnable
 	fell   *fellSystem
+	massed goke.Runnable
 	step   clock.Block
 	built  bool
 }
@@ -27,6 +28,7 @@ func (m *module) RegSystems(ecs *goke.ECS) {
 	}
 	m.fell = &fellSystem{p: m.p}
 	m.felled = ecs.RegSys(m.fell)
+	m.massed = ecs.RegSys(&massSystem{p: m.p})
 	m.step = m.simulate
 	m.built = true
 }
@@ -35,7 +37,16 @@ func (m *module) RunPlan(ctx goke.RunCtx, d time.Duration) {
 	clock.Simulate(m.p.worldPlugin.Write().Clock(), ctx, d, m.step)
 }
 
-func (m *module) simulate(ctx goke.RunCtx, step time.Duration) { ctx.Run(m.felled, step) }
+func (m *module) simulate(ctx goke.RunCtx, step time.Duration) {
+	ctx.Run(m.felled, step)
+	ctx.Run(m.massed, step)
+}
+
+// PostLoad has the trees within the massed stands that stand as entities found anew of those a
+// game loaded.
+func (m *module) PostLoad() goke.System {
+	return goke.SystemFn{OnInit: func(*goke.SysInit) { m.p.mass.restored = true }}
+}
 
 func (m *module) SetupSystems() []goke.System { return nil }
 

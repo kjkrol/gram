@@ -48,6 +48,14 @@
 // Load bears no heavier body (unit.Mover.Weight); a Wall's [Gap] lets through whom it keeps off
 // where the body fits, the cell admitting them.
 //
+// A [Stair] beside a Floor on its entity is the flight of steps that floor is come onto by from
+// the level of its cell under it ([Built.Below]): its line from its foot to its head within the
+// cell, straight or turning by quarter turns, of winders or over landings it runs level on
+// ([StairPoints], Stair.Landings), rising evenly along the rest, its floor open over it;
+// [Stair.Check] says what keeps one from being walked. A house's storeys are joined so, a
+// flight a cell. [Doorways] beside a room's Floor say where its links into its storey's rooms
+// open ([Doorway], up to [MaxDoorways]); without them each opens across the middle of its edge.
+//
 // # Now
 //
 // [Now] is the cell at a step as a rule gets it, run for every cell playing a role that obeys
@@ -61,5 +69,5 @@
 // # Vocabulary
 //
 // Moments, for a role's rules: [Now] (every cell a step; places board.Around). Knobs, for an
-// effect's Alter: [Ground], [Floor], [Wall], [Rail].
+// effect's Alter: [Ground], [Floor], [Wall], [Rail]. Beside a Floor: [Stair], [Doorways].
 package cell

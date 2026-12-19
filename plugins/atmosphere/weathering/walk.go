@@ -11,6 +11,7 @@ import (
 	"github.com/kjkrol/gram/clock"
 	"github.com/kjkrol/gram/plugins/atmosphere/air"
 	"github.com/kjkrol/gram/plugins/board/cell"
+	"github.com/kjkrol/gram/plugins/board/grid"
 	"github.com/kjkrol/uid"
 )
 
@@ -24,12 +25,19 @@ type system struct {
 	last   time.Duration
 	begun  bool
 
-	cells   *goke.Query
-	cols    *cgoke.Columns
-	plot    goke.Comp[cell.Plot]
-	wring   goke.Comp[Wring]
-	bare    *goke.Query // the cells without their knob yet
-	wringID goke.CompID
+	cells    *goke.Query
+	cols     *cgoke.Columns
+	plot     goke.Comp[cell.Plot]
+	wring    goke.Comp[Wring]
+	bare     *goke.Query // the cells without their knob yet
+	barePlot goke.Comp[cell.Plot]
+	wringID  goke.CompID
+	// the lattice rooms hang on and how many numbers it keeps for them: a room hung takes the
+	// weather of the cell it hangs on, walked as no cell of its own
+	rooms grid.Roomed
+	kept  int
+	// every cell of the ground carries its knob, the bare looked for no more
+	dressed bool
 	walked  int       // of the cells, this second
 	walks   int       // seconds walked
 	heights []float32 // the cells', in the order walked, each worked out anew every few seconds
@@ -49,8 +57,15 @@ type system struct {
 
 func (s *system) Init(si *goke.SysInit) {
 	s.wringID = si.RegComp[Wring]()
-	var plot goke.Comp[cell.Plot]
-	s.bare = si.NewQueryBuilder(&plot).Exclude(goke.Exclude[Wring]()).Build()
+	s.bare = si.NewQueryBuilder(&s.barePlot).Exclude(goke.Exclude[Wring]()).Build()
+	if r, ok := grid.RoomedOf(s.w.board.Read(0).Board().Grid); ok {
+		s.rooms = r
+		r.EachCell(func(c cell.ID) {
+			if r.Hung(c) {
+				s.kept++
+			}
+		})
+	}
 	qb := si.NewQueryBuilder(&s.plot, &s.wring)
 	s.cols = cgoke.NewColumns(qb)
 	s.w.overheads.Bind(s.cols)
@@ -67,19 +82,33 @@ func (s *system) Update(cb *goke.CmdBuf, d time.Duration) {
 		s.w.second(cb)
 	}
 	s.last = now
+	s.dress(cb)
+	s.walk(d)
+}
+
+// dress has every cell of the ground carry its knob, once: the board's cells are made as it is
+// set up, and a room hung on a lattice gets none
+func (s *system) dress(cb *goke.CmdBuf) {
+	if s.dressed {
+		return
+	}
+	s.dressed = true
 	for s.bare.All(); s.bare.Next(); {
-		for _, e := range s.bare.Cursor().IDs {
-			cb.AddOne(e, s.wringID, Wring{})
+		cur := s.bare.Cursor()
+		plots := s.barePlot.Slice(cur)
+		for i, e := range cur.IDs {
+			if s.rooms == nil || !s.rooms.Hung(plots[i].Cell) {
+				cb.AddOne(e, s.wringID, Wring{})
+			}
 		}
 	}
-	s.walk(d)
 }
 
 // as many of the board's cells as d's share of a second of game time: their rules of an
 // Overhead heard, and noted on the land, which turns them in once all are walked
 func (s *system) walk(d time.Duration) {
 	brd := s.w.board.Read(0).Board()
-	n := int(math.Ceil(float64(brd.CellCount()) * d.Seconds()))
+	n := int(math.Ceil(float64(brd.CellCount()-s.kept) * d.Seconds()))
 	heights := s.w.board.Read(0).Heights()
 	rules := !s.w.overheads.Empty()
 	s.air = s.w.air()

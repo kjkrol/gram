@@ -19,6 +19,7 @@ type Body struct {
 	ID        uid.UID64
 	At        geom.Vec // the middle of its box
 	Half      geom.Vec
+	Round     bool     // the circle inscribed in its box, as collision meets it
 	Vel       geom.Vec // world units a second
 	Domain    cell.Domain
 	Moving    bool
@@ -61,6 +62,7 @@ func (b Body) Member() Member {
 				2*b.Half.Y,
 			),
 		},
+		Round:    b.Round,
 		Vel:      b.Vel,
 		Facing:   b.Facing,
 		Z:        b.Z,
@@ -71,6 +73,14 @@ func (b Body) Member() Member {
 		MaxSpeed: b.MaxSpeed,
 		Level:    b.Level,
 	}
+}
+
+// Extent is how far b reaches from its middle along the unit vector u.
+func (b Body) Extent(u geom.Vec) float32 {
+	if b.Round {
+		return min(b.Half.X, b.Half.Y)
+	}
+	return b.Half.X*f32.Abs(u.X) + b.Half.Y*f32.Abs(u.Y)
 }
 
 // Alive says b is under way: it moves, or trails someone itself.
@@ -188,7 +198,11 @@ func BoxAt(c, half geom.Vec) geom.AABB {
 }
 
 // Apart reports whether two boxes of half sizes ha and hb, the second d = b − a off the first,
-// stand gap or more apart on either axis.
-func Apart(d, ha, hb geom.Vec, gap float32) bool {
+// stand gap or more apart on either axis, or the circles inscribed in them where round.
+func Apart(d, ha, hb geom.Vec, round bool, gap float32) bool {
+	if round {
+		r := min(ha.X, ha.Y) + min(hb.X, hb.Y) + gap
+		return d.X*d.X+d.Y*d.Y >= r*r
+	}
 	return f32.Abs(d.X) >= ha.X+hb.X+gap || f32.Abs(d.Y) >= ha.Y+hb.Y+gap
 }

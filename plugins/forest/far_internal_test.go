@@ -57,7 +57,8 @@ func TestFar_ASmallerShareDrawsTheFirstOfTheTreesALargerOneDraws(t *testing.T) {
 	r := &far{laid: []*farLaid{3: {parts: []farList{{trees: trees, upto: ranks}}}}}
 	var was []float32
 	for _, share := range []float32{1, 0.7, 0.4, 0.1} {
-		data := r.gathered([]farWant{{sector: 3, share: share, grow: 1 / f32.Sqrt(share)}})
+		data := r.gathered([]farWant{{sector: 3, share: share, grow: 1 / f32.Sqrt(share),
+			every: true}})
 		var drawn []float32
 		for k := 0; k < len(data); k += drawnFloats {
 			drawn = append(drawn, data[k])

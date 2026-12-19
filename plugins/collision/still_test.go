@@ -29,6 +29,7 @@ type standing struct {
 	houses kind.Of[placed]
 	plates kind.Of[placed]
 	walker kind.Of[placed]
+	balls  kind.Of[placed]
 
 	ecs      *goke.ECS
 	all      *goke.Query
@@ -63,9 +64,17 @@ func newStanding(cfg world.Config) *standing {
 		comp.Const(collision.Collider{}),
 		comp.Const(collision.Physics{}),
 	})
+	kind.Define[placed](s.w.Kinds(), "ball", kind.Spec{
+		sized(10),
+		comp.Load(func(p placed) world.Velocity { return p.vel }),
+		comp.Const(aabbworld.Round),
+		comp.Const(collision.Collider{}),
+		comp.Const(collision.Physics{}),
+	})
 	s.houses = kind.Named[placed](s.w.Kinds(), "house")
 	s.plates = kind.Named[placed](s.w.Kinds(), "plate")
 	s.walker = kind.Named[placed](s.w.Kinds(), "walker")
+	s.balls = kind.Named[placed](s.w.Kinds(), "ball")
 	return s
 }
 
@@ -265,6 +274,28 @@ func TestStill_ColliderOffAndOnAThingStandingForGood(t *testing.T) {
 	edit = func(cb *goke.CmdBuf) { cb.AddOne(plate, collider, collision.Collider{}) }
 	if n, _ := s.ticks(1); n != 1 {
 		t.Errorf("%d contacts the tick the plate's Collider went back on, want 1", n)
+	}
+}
+
+func TestStill_ARoundBodyStaysRoundFarOffAndLookedAt(t *testing.T) {
+	cfg := world.Config{
+		Space:    world.SpaceCfg{Width: 4096, Height: 512},
+		Entities: world.EntitiesCfg{MaxCount: 8, MinSize: 10, MaxSize: 40},
+		Sectors:  world.SectorsCfg{Buckets: 2},
+		LOD:      lod.Ladder{Scales: [lod.Levels - 1]float32{0, 0, 0.5, 0.4, 0.3}, Sight: 600},
+	}
+	at := newObservers(4096, 512, 100, 256)
+	s := newStanding(cfg)
+	s.w.Write().Observe(at)
+	s.start(t, s.balls.Entry(placed{x: 2232, y: 250}))
+	s.ticks(2)
+	if ball, _ := s.of(t, 10); ball.Caps != aabbworld.Round {
+		t.Errorf("far off the ball's Caps %v, want Round alone", ball.Caps)
+	}
+	at.look(2200, 256)
+	s.ticks(2)
+	if ball, _ := s.of(t, 10); ball.Caps != aabbworld.CanCollide|aabbworld.Round {
+		t.Errorf("looked at, the ball's Caps %v, want CanCollide|Round", ball.Caps)
 	}
 }
 

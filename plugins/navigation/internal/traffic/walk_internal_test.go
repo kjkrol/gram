@@ -1,10 +1,12 @@
 package traffic
 
 import (
+	"math"
 	"slices"
 	"testing"
 
 	"github.com/kjkrol/aabbworld/geom"
+	"github.com/kjkrol/gram/internal/f32"
 )
 
 // a unit standing past the start of its walk is led on from where it stands; a way on another
@@ -23,5 +25,27 @@ func TestAWalkIsRejoinedShortOfWhereItGoesOntoAnotherLevel(t *testing.T) {
 	if passed != 0 || got[0] != decked[0] {
 		t.Errorf("beside the deck beyond the cell, rejoined %v passing %d, want the walk whole",
 			got, passed)
+	}
+}
+
+// a box keeps square to the world, reaching corner first across a wall turned 45 degrees; a round
+// body reaches its radius any way
+func TestABodyReachesAcrossAWallAsItsShapeSays(t *testing.T) {
+	slant := geom.NewVec(math.Sqrt2/2, math.Sqrt2/2)
+	boxed, round := body{size: geom.NewVec(2, 2)}, body{size: geom.NewVec(2, 2), round: true}
+	for _, tc := range []struct {
+		name string
+		b    body
+		u    geom.Vec
+		want float32
+	}{
+		{"a box square on", boxed, geom.NewVec(1, 0), 1},
+		{"a box aslant", boxed, slant, math.Sqrt2},
+		{"round square on", round, geom.NewVec(1, 0), 1},
+		{"round aslant", round, slant, 1},
+	} {
+		if got := tc.b.across(tc.u); f32.Abs(got-tc.want) > 1e-5 {
+			t.Errorf("%s: reaches %v, want %v", tc.name, got, tc.want)
+		}
 	}
 }

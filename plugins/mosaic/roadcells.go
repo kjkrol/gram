@@ -72,6 +72,8 @@ type roading struct {
 	beside []grounded
 	// full counts the neighbours left out for want of room
 	full int
+	// the models the buildings stand as by their tags, nil those whose plans have no rooms
+	plans map[string]*housed
 }
 
 // grounded is a road's cell and the ground's own beside a stretch of its edge
@@ -108,10 +110,10 @@ func (k *baking) roadCells(ground []*baked, next uint32) []*baked {
 	for i := range on.Hubs {
 		r.hub(&on.Hubs[i])
 	}
-	var built []*roadCell
+	var built []doorway
 	for i := range on.Plazas {
 		if p := &on.Plazas[i]; p.Building >= 0 {
-			built = append(built, r.building(p))
+			built = append(built, r.building(p, i, &on.Buildings[p.Building]))
 		} else {
 			r.plaza(p, i)
 		}
@@ -122,8 +124,8 @@ func (k *baking) roadCells(ground []*baked, next uint32) []*baked {
 	r.meet()
 	r.past()
 	// the doors before the roads' sides: one of the ground's cells full meets fewer of these
-	for i, c := range built {
-		r.door(c, &on.Buildings[i])
+	for _, d := range built {
+		r.door(d)
 	}
 	r.grounds()
 	out := make([]*baked, len(r.cells))
@@ -587,28 +589,53 @@ func (r *roading) plaza(p *site.Plaza, q int) {
 }
 
 // building is the one cell of the ground under a building: walled, a neighbour of none yet
-func (r *roading) building(p *site.Plaza) *roadCell {
+func (r *roading) building(p *site.Plaza, q int, b *mapfile.Footprint) doorway {
+	if h, ok := r.housedOf(b); ok {
+		if c, sill, out := r.house(p, h); c != nil {
+			d := doorway{c: c, sill: sill, out: out, ok: out != geom.Vec{}}
+			if d.ok {
+				d.porch = r.porch(p, q, h, sill, out)
+			}
+			return d
+		}
+	}
 	c := r.add(mapfile.Cell{Kind: uint8(site.Building), Stretch: -1, Strip: -1, Junction: -1,
 		Piece: int32(p.Building), Walled: true, Anchor: p.Outline[0]},
 		[][]geom.Vec{slices.Clone(p.Outline)}, [][]float32{slices.Clone(p.Heights)}, nil, -1)
 	if c != nil {
 		c.walled = true
 	}
-	return c
+	d := doorway{c: c}
+	d.sill, d.out, d.ok = b.Sill()
+	return d
 }
 
-// door makes a building's cell and the cell before its door neighbours across its sill: a
-// road's, a footway's or a square's lying there, else the ground's own
-func (r *roading) door(c *roadCell, b *mapfile.Footprint) {
-	sill, out, ok := b.Sill()
-	if c == nil || !ok {
+// doorway is a building's cell its door opens out of, the door's sill from end to end and the
+// way out across it, ok, it has one; and the porch laid before it, if any
+type doorway struct {
+	c     *roadCell
+	sill  [2]geom.Vec
+	out   geom.Vec
+	ok    bool
+	porch *roadCell
+}
+
+// door makes the cell a building's door opens out of and the cell before it neighbours across
+// its sill: a road's, a footway's or a square's lying there, else the ground's own
+func (r *roading) door(d doorway) {
+	if d.c == nil || !d.ok {
 		return
 	}
-	before := b.Door.Add(mul(out, roadBeside))
-	if o := r.at(before, c); o != nil {
-		r.link(c.b, o.b, sill[:])
+	if d.porch != nil {
+		r.link(d.c.b, d.porch.b, d.sill[:])
+		r.surround(d.porch)
+		return
+	}
+	before := mul(d.sill[0].Add(d.sill[1]), 0.5).Add(mul(d.out, roadBeside))
+	if o := r.at(before, d.c); o != nil {
+		r.link(d.c.b, o.b, d.sill[:])
 	} else if g := r.under(before); g != nil {
-		r.link(c.b, g, sill[:])
+		r.link(d.c.b, g, d.sill[:])
 	}
 }
 

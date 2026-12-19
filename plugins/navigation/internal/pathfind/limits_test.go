@@ -193,6 +193,36 @@ func TestFind_AGapIsPassedEitherWayAlike(t *testing.T) {
 	}
 }
 
+// a gap as wide as a body is passed slantwise by a round one alone, a box reaching across it
+// corner to corner
+func TestFind_AGapAsWideAsABodyIsPassedSlantwiseByARoundOne(t *testing.T) {
+	g := grid.DefaultGrids{}.Square(5, 5, 10)
+	terrain := limitedTerrain{TerrainMap: openTerrain(), gaps: map[cell.ID]cell.Gap{}}
+	gap := g.At(2, 2)
+	terrain.Set(gap, cell.Kind{Pace: 1, Allows: cell.Land, Solid: true})
+	terrain.gaps[gap] = cell.Gap{Width: gapWidth}
+	f := New(g, terrain, nil, &cell.MultipleOccupancy{}).WithLevels(flat{terrain})
+	for _, tc := range []struct {
+		name string
+		body Body
+		want int
+	}{
+		{"a box", Body{Size: geom.NewVec(gapWidth, gapWidth)}, 4},
+		{"round", Body{Size: geom.NewVec(gapWidth, gapWidth), Round: true}, 8},
+	} {
+		through := 0
+		for i := range g.Directions() {
+			n, _ := g.Toward(gap, i)
+			if _, ok := f.Steps(cell.Land, tc.body, n, gap); ok {
+				through++
+			}
+		}
+		if through != tc.want {
+			t.Errorf("%s: %d ways into the gap, want %d", tc.name, through, tc.want)
+		}
+	}
+}
+
 // a corner is cut past a gap whom it lets through whichever way it turns, as collision does
 func TestFind_ACornerIsCutPastAGapWhomItLetsThrough(t *testing.T) {
 	g := grid.DefaultGrids{}.Square(5, 5, 10)

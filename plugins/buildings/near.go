@@ -41,14 +41,29 @@ type near struct {
 	// without them
 	open, openIn, whole []render.InstanceRange
 	holes               []render.InstanceRange
-	// the models drawn of a kind in a form
-	stood           []render.InstanceRange
+	// the models drawn of a kind in a form, and without those drawn apart
+	stood, cutStood []render.InstanceRange
 	cutParts, cutIn []render.InstanceRange
 	cutPlain        []render.InstanceRange
+	// the rooms of the models an uncovered entity stands in, by their place among the stock's:
+	// open before cam, then shut before it; their models drawn apart, each once, where those of
+	// a kind lie among its models, and where the one drawn apart lies
+	roomed, roomedShut []int
+	apart              []apart
+	parted             []render.InstanceRange
+	one                [1]render.InstanceRange
 	// the leaves of the doors of the houses drawn: of those open, of those shut round an
 	// uncovered entity, and of the rest
 	leavesOpen, leavesWhole, leaves []float32
 	d                               drawer
+}
+
+// a model drawn apart round a room of it an uncovered entity stands in: which of the stock's
+// models it is of, where it is kept among them, the room by its place among the stock's, and
+// whether it opens round it
+type apart struct {
+	stock, at, room int
+	open            bool
 }
 
 // Overlies: drawn among the figures over the ground's layers (render.Overlying).
@@ -58,6 +73,7 @@ func (n *near) Overlies() {}
 // rooms.
 func (n *near) Compose(f *render.Frame, cam camera.Camera) {
 	n.sectors, n.bared, n.shut = n.sectors[:0], n.bared[:0], n.shut[:0]
+	n.roomed, n.roomedShut = n.roomed[:0], n.roomedShut[:0]
 	s := n.s
 	st := s.shown
 	if st == nil || len(st.fine) == 0 && len(st.models) == 0 {
@@ -99,8 +115,17 @@ func (n *near) Compose(f *render.Frame, cam camera.Camera) {
 			n.shut = append(n.shut, k)
 		}
 	}
+	for _, k := range fr.roomed {
+		switch {
+		case !n.sees(st.roomed[k].sector):
+		case open:
+			n.roomed = append(n.roomed, k)
+		default:
+			n.roomedShut = append(n.roomedShut, k)
+		}
+	}
 	f.DrawCutout()
-	if len(n.bared) > 0 {
+	if len(n.bared) > 0 || len(n.roomed) > 0 {
 		f.DrawUncovered()
 	}
 }
@@ -163,8 +188,9 @@ func (n *near) Draw(t render.Target, cam camera.Camera, u render.Uniforms) {
 	n.cutParts = cut(n.cutParts, n.fine, n.holes)
 	n.cutPlain = cut(n.cutPlain, n.plain, n.holes)
 	n.hang()
+	n.part(cam, &tr, w, h)
 	if len(n.cutParts) > 0 || len(n.cutPlain) > 0 || len(st.models) > 0 {
-		if (n.gives || len(n.bared) > 0) && t.Uncovered != nil {
+		if (n.gives || len(n.bared) > 0 || len(n.roomed) > 0) && t.Uncovered != nil {
 			x0, y0, x1, y1 := within(t, w, h)
 			n.d.set("SolidUncovering", 1)
 			n.d.set("SolidUncoveredIn", x0, y0, x1, y1)
@@ -187,6 +213,7 @@ func (n *near) Draw(t render.Target, cam camera.Camera, u render.Uniforms) {
 		n.d.opts.ReadDepth = nil
 		n.d.set("SolidUncovering", 0)
 	}
+	n.drawApart(t)
 	if len(n.whole) > 0 {
 		// a house shut round an uncovered entity in its room stands whole, giving way to none
 		n.d.opts.Kept, n.d.opts.Instances = st.kept, nil
@@ -235,7 +262,7 @@ func (n *near) hang() {
 				continue
 			}
 			leaf := room.leaf
-			if turn, ok := fr.swinging[room.cell]; ok {
+			if turn, ok := fr.swinging[uint64(room.cell)]; ok {
 				leaf[7] = turn
 			} else if !room.shut {
 				leaf[7] = 1
@@ -299,34 +326,54 @@ func cut(dst, spans, holes []render.InstanceRange) []render.InstanceRange {
 // grows the rectangle of the viewport w by h they lie in by each, as tr lays it
 func (n *near) drawBared(t render.Target, tr *camera.Transform, w, h float32) {
 	st := n.s.shown
-	if len(n.bared) == 0 || st == nil || st.inside == nil {
+	if st == nil {
 		return
 	}
-	n.floors = n.floors[:0]
-	for _, k := range n.bared {
-		n.floors = render.JoinSpan(n.floors, render.InstanceRange{First: st.rooms[k].at, Count: 1})
+	if len(n.bared) > 0 && st.inside != nil {
+		n.floors = n.floors[:0]
+		for _, k := range n.bared {
+			n.floors = render.JoinSpan(n.floors,
+				render.InstanceRange{First: st.rooms[k].at, Count: 1})
+		}
+		n.d.opts.Kept, n.d.opts.Instances = st.inside, nil
+		n.d.opts.Vertices, n.d.opts.Spans = baredVertices, n.floors
+		t.Screen.DrawMesh(nil, baredShader, &n.d.opts)
+		for _, k := range n.bared {
+			grow(t.UncoveredIn, &st.rooms[k].inner, tr, w, h)
+		}
 	}
-	n.d.opts.Kept, n.d.opts.Instances = st.inside, nil
-	n.d.opts.Vertices, n.d.opts.Spans = baredVertices, n.floors
-	t.Screen.DrawMesh(nil, baredShader, &n.d.opts)
-	in := t.UncoveredIn
+	if len(n.roomed) > 0 && st.roomedIn != nil {
+		n.floors = n.floors[:0]
+		for _, k := range n.roomed {
+			n.floors = render.JoinSpan(n.floors,
+				render.InstanceRange{First: st.roomed[k].in, Count: 1})
+		}
+		n.d.opts.Kept, n.d.opts.Instances = st.roomedIn, nil
+		n.d.opts.Vertices, n.d.opts.Spans = baredVertices, n.floors
+		t.Screen.DrawMesh(nil, baredShader, &n.d.opts)
+		for _, k := range n.roomed {
+			grow(t.UncoveredIn, &st.roomed[k].inner, tr, w, h)
+		}
+	}
+}
+
+// grow grows the rectangle in of a viewport w by h by the box of the room whose inside is b, as
+// tr lays it; none where in is nil
+func grow(in *[4]float32, b *[innerFloats]float32, tr *camera.Transform, w, h float32) {
 	if in == nil {
 		return
 	}
-	for _, k := range n.bared {
-		b := st.rooms[k].inner[:]
-		along, side := geom.NewVec(b[6], b[7]), geom.NewVec(-b[7], b[6])
-		for _, c := range [8][3]float32{{-1, -1, 0}, {1, -1, 0}, {-1, 1, 0}, {1, 1, 0},
-			{-1, -1, 1}, {1, -1, 1}, {-1, 1, 1}, {1, 1, 1}} {
-			x := b[0] + along.X*c[0]*b[4] + side.X*c[1]*b[5]
-			y := b[1] + along.Y*c[0]*b[4] + side.Y*c[1]*b[5]
-			px, py, ok := onScreen(tr, x, y, b[2]+c[2]*(b[3]-b[2]), w, h)
-			if !ok {
-				continue
-			}
-			in[0], in[1] = min(in[0], px), min(in[1], py)
-			in[2], in[3] = max(in[2], px), max(in[3], py)
+	along, side := geom.NewVec(b[6], b[7]), geom.NewVec(-b[7], b[6])
+	for _, c := range [8][3]float32{{-1, -1, 0}, {1, -1, 0}, {-1, 1, 0}, {1, 1, 0},
+		{-1, -1, 1}, {1, -1, 1}, {-1, 1, 1}, {1, 1, 1}} {
+		x := b[0] + along.X*c[0]*b[4] + side.X*c[1]*b[5]
+		y := b[1] + along.Y*c[0]*b[4] + side.Y*c[1]*b[5]
+		px, py, ok := onScreen(tr, x, y, b[2]+c[2]*(b[3]-b[2]), w, h)
+		if !ok {
+			continue
 		}
+		in[0], in[1] = min(in[0], px), min(in[1], py)
+		in[2], in[3] = max(in[2], px), max(in[3], py)
 	}
 }
 

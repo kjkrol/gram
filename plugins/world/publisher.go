@@ -101,7 +101,9 @@ func (s *renderer) Init(si *goke.SysInit) {
 	s.rules.Bind(qb)
 	s.renderQuery = qb.Build()
 	s.stretches = si.NewQueryBuilder(&s.stretch).Build()
-	s.handles = si.NewQueryBuilder(&s.handleBase).Include(goke.Include[Whole]()).Build()
+	// a handle drawn by its own plugin, its pieces with it, is no home the world draws by
+	s.handles = si.NewQueryBuilder(&s.handleBase).Include(goke.Include[Whole]()).
+		Exclude(goke.Exclude[Unseen]()).Build()
 }
 
 // Publish settles every entity some camera sees as the rules say, for the frame drawn next.

@@ -44,6 +44,10 @@ type Stand struct {
 	// When is what the forest must hold for the stand to plant, an effect of its own say; always
 	// where it is nil.
 	When cond.Cond
+	// Massed has a tree the forest's massed stands grow trees all round drawn by the plugin, no
+	// entity, but where its sector is seen at the close scale; none of its kinds stops a body.
+	// Such a tree casts its entity's baked shadow through the light of Plugin.WithLight.
+	Massed bool
 }
 
 // Share is a kind of tree in a Stand's Mix: its name on the Types, its Weight against the others
@@ -71,6 +75,10 @@ type Stands struct {
 func (s *Stands) Define(name string, stand Stand, rules ...act.Rule) {
 	pl := s.planting(name, stand)
 	pl.when = stand.When != nil
+	if pl.massed && pl.when {
+		panic(fmt.Sprintf("forest: stand %q is massed and plants as an effect says: the trees "+
+			"within it are drawn by the plugin, which reads no effect", name))
+	}
 	s.made = append(s.made, pl)
 	all := make([]act.Rule, 0, len(pl.plots)+len(rules))
 	for k := range pl.plots {
@@ -93,12 +101,19 @@ func (s *Stands) Felled(stand Stand) cond.Word[world.Fold] {
 	})
 }
 
-// check panics where a stand mixes in a kind of tree the types never defined
+// check panics where a stand mixes in a kind of tree the types never defined, or a massed one a
+// Solid kind
 func (s *Stands) check(t *Types) {
 	for _, pl := range s.made {
 		for _, sh := range pl.mix {
-			if _, ok := t.specs[sh.Tree]; !ok {
+			spec, ok := t.specs[sh.Tree]
+			if !ok {
 				panic(fmt.Sprintf("forest: stand %q mixes in %q, which is no kind of tree", pl.name,
+					sh.Tree))
+			}
+			if pl.massed && spec.Solid {
+				panic(fmt.Sprintf("forest: stand %q is massed and mixes in %q, which is Solid: "+
+					"a tree within the stand is no entity and would stop no body", pl.name,
 					sh.Tree))
 			}
 		}
@@ -120,6 +135,9 @@ type planting struct {
 	// the role planting so, and whether it plants only while an effect of the forest's holds
 	role tag.Tag[cond.Roles]
 	when bool
+	// whether its trees within the forest stand as no entity, and how far apart its plots lie
+	massed  bool
+	spacing float32
 }
 
 func (s *Stands) planting(name string, stand Stand) *planting {
@@ -152,7 +170,7 @@ func (s *Stands) planting(name string, stand Stand) *planting {
 		panic(fmt.Sprintf("forest: stand %q over a map's cells, no lattice's, tells its trees "+
 			"a hectare: PerHectare", name))
 	}
-	pl := &planting{p: s.p, name: name}
+	pl := &planting{p: s.p, name: name, massed: stand.Massed}
 	for _, c := range stand.Cells {
 		pl.cells = append(pl.cells, cell.Named(c))
 	}
@@ -174,6 +192,8 @@ func (s *Stands) planting(name string, stand Stand) *planting {
 	}
 	pl.share = uint64(min(f32.Round(density/(float32(k*k)/2)*(1<<16)), 1<<16))
 	pl.lay(sectorSide(s.p.worldPlugin), cw/float32(k), ch/float32(k), stand.Jitter)
+	// a plot's nearest lie a square across and a square down
+	pl.spacing = f32.Hypot(cw/float32(k), ch/float32(k))
 	return pl
 }
 
@@ -197,10 +217,15 @@ func (pl *planting) lay(side, qx, qy, jitter float32) {
 	}
 }
 
-// sows is when the k-th plot of a sector of the forest is sown: when holds, then the plot's word
+// sows is when the k-th plot of a sector of the forest is sown: when holds, then the plot's word;
+// a massed stand's tree within the forest stands as no entity, but in a preview for the sheets
 func (pl *planting) sows(k int, when cond.Cond) cond.Cond {
 	sown := cond.Self.If(cond.NewWord(fmt.Sprintf("plot %d", k), func(u world.Unfold) bool {
-		return pl.sown(u.ID, u.Sector, u.Box, k)
+		if !pl.sown(u.ID, u.Sector, u.Box, k) {
+			return false
+		}
+		return !pl.massed || pl.p.mass.previewing(u) || !pl.p.mass.deep(pl, u.ID, u.Sector,
+			u.Box, k)
 	}))
 	if when == nil {
 		return sown
@@ -233,8 +258,8 @@ func (pl *planting) plants(k int) act.Step {
 // the forest's seed
 func (pl *planting) sown(whole uid.UID64, sector int, box geom.AABB, k int) bool {
 	mid := middle(box)
-	return within(box, mid.Add(pl.plots[k])) && pl.grows(mid.Add(pl.shaken[k])) &&
-		pl.seed(whole, sector, k)&(1<<16-1) < pl.share
+	return within(box, mid.Add(pl.plots[k])) && pl.seed(whole, sector, k)&(1<<16-1) < pl.share &&
+		pl.grows(mid.Add(pl.shaken[k]))
 }
 
 // drawn is the share of the Mix whose tree stands on the k-th plot of the forest whole's part box
@@ -250,15 +275,41 @@ func (pl *planting) drawn(whole uid.UID64, sector int, box geom.AABB, k int) int
 	return pick(pl.mix, h, pl.seed(whole, sector, k)>>16)
 }
 
-// count is how many trees the forest whole's part box of sector holds as planted
+// count is how many trees the forest whole's part box of sector holds as planted, a massed
+// stand's those standing as entities
 func (pl *planting) count(whole uid.UID64, sector int, box geom.AABB) int {
 	n := 0
 	for k := range pl.plots {
-		if pl.sown(whole, sector, box, k) && pl.drawn(whole, sector, box, k) >= 0 {
+		if pl.sown(whole, sector, box, k) && pl.drawn(whole, sector, box, k) >= 0 &&
+			(!pl.massed || !pl.p.mass.deep(pl, whole, sector, box, k)) {
 			n++
 		}
 	}
 	return n
+}
+
+// spot is where the k-th plot's tree stands in the forest's part box
+func (pl *planting) spot(box geom.AABB, k int) geom.Vec { return middle(box).Add(pl.shaken[k]) }
+
+// reach is how far round its tree the forest's massed trees are asked for: a plot's spacing or
+// its widest crown, the larger
+func (pl *planting) reach() float32 { return max(pl.spacing, pl.widest()) }
+
+// grownAt reports whether one of its kinds grows on the ground's height at at
+func (pl *planting) grownAt(at geom.Vec) bool {
+	if !pl.banded {
+		return true
+	}
+	var h float32
+	if heights := pl.p.board.Read(0).Heights(); heights != nil {
+		h = heights.At(at)
+	}
+	for _, sh := range pl.mix {
+		if sh.grows(h) {
+			return true
+		}
+	}
+	return false
 }
 
 func (pl *planting) seed(whole uid.UID64, sector, k int) uint64 {

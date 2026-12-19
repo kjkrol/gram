@@ -133,6 +133,39 @@ func TestPreview_GoesAsTheFieldUnfoldsAndComesBackFromItsPartsAsItFolds(t *testi
 	}
 }
 
+func TestPreview_AFieldStandingForGoodFoldsAsItsRulesGiveItPreviewedAnew(t *testing.T) {
+	f := newFieldOf(t, &fieldStage{at: geom.NewVec(256, 256), fixed: true}, fieldLooks{})
+	f.sheeted(t, false)
+	for range 3 {
+		f.cycle()
+	}
+	previewed := f.w.SheetShots()
+	f.zoom(0.5)
+	f.cycle()
+	f.cycle()
+	f.plantedIn(t, 2, seenAtL4...)
+	f.zoom(0.25)
+	for range 2*int(foldAfter/frame) + 2 {
+		if f.cycle(); len(f.folded) > 0 {
+			break
+		}
+	}
+	if got := sectorsOf(f.folded); !slices.Equal(got, seenAtL4) {
+		t.Fatalf("folded sectors %v, want %v", got, seenAtL4)
+	}
+	for range 10 {
+		f.cycle()
+	}
+	if got := f.w.SheetShots(); !maps.Equal(got, previewed) {
+		t.Errorf("folded, the sheets keep %v parts by sector, want its rules' previewed anew, %v",
+			got, previewed)
+	}
+	if n := len(f.unfolded); n != 3*len(seenAtL4) {
+		t.Errorf("told %d Unfolds, want a preview, an unfolding and a preview again of each "+
+			"sector, %d", n, 3*len(seenAtL4))
+	}
+}
+
 func TestPreview_ASaveKeepsNoneAndALoadPreviewsAnew(t *testing.T) {
 	t.Chdir(t.TempDir())
 	was := newField(t, geom.NewVec(256, 256), fieldLooks{})

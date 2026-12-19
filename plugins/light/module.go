@@ -3,6 +3,7 @@ package light
 import (
 	"time"
 
+	cgoke "github.com/kjkrol/ceremony/goke"
 	"github.com/kjkrol/goke/v3"
 	"github.com/kjkrol/gram/plugins/world/sector"
 )
@@ -46,6 +47,8 @@ func (s *ownSun) Init(si *goke.SysInit) {
 		Optional(&p.blockStand).
 		Exclude(goke.Exclude[sector.L6]()).Build()
 	p.shelters = si.NewQueryBuilder(&p.shelterOf, &p.shelterZ).Build()
+	p.altered = si.NewQueryBuilder(&p.alteredOf, &p.alteredZ).
+		With(goke.Include[cgoke.Active]()).Build()
 }
 
 func (s *ownSun) Update(*goke.CmdBuf, time.Duration) {

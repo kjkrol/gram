@@ -1,6 +1,7 @@
 package light
 
 import (
+	"cmp"
 	"fmt"
 	"math"
 	"slices"
@@ -40,8 +41,8 @@ type Config struct {
 }
 
 // Relief is the ground's heights as the light lays its shadows on them, the topography's
-// (Plugin.OverRelief): a lattice over a square grid, false off one, the height anywhere, and a
-// count of the heights' changes.
+// (Plugin.OverRelief): a lattice over a square grid, sampled off the ground over a map's own
+// cells, false off both, the height anywhere, and a count of the heights' changes.
 type Relief interface {
 	Lattice() (cols, rows int, cell float32, heights []float32, ok bool)
 	GroundAt(p geom.Vec) float32
@@ -118,11 +119,16 @@ type Plugin struct {
 	stamps   [2]lightsStamp
 	stands   bool
 	gathers  int
-	// the shelters and their places
+	// the blocks of what stands as no entity (Write.Casts), by sector and the entity casting them
+	given []given
+	// the shelters and their places, and those under an effect
 	shelters   *goke.Query
 	shelterOf  goke.Comp[Shelter]
 	shelterZ   goke.Comp[world.Z]
 	sheltering shelters
+	altered    *goke.Query
+	alteredOf  goke.Comp[Shelter]
+	alteredZ   goke.Comp[world.Z]
 
 	coarses      command.Queue[CoarseShadows]
 	adapts       command.Queue[AdaptShadows]
@@ -274,12 +280,12 @@ func (p *Plugin) refresh() {
 				lamp.Spread = f32.Cos(s.Spread)
 			}
 			if under != nil {
-				lamp.Shelter = p.sheltering.place(under[i].In) + 1
+				lamp.Shelter = p.sheltering.held(under[i].In)
 			}
 			p.lamps = append(p.lamps, lamp)
 		}
 	}
-	p.spill()
+	p.restocked()
 }
 
 // shone is the distant light as its source scales it
@@ -297,6 +303,7 @@ func shone(sun Distant, s Source) Distant {
 func (p *Plugin) Publish() {
 	b := p.lights.Back()
 	b.Sun, b.Lamps = p.distant, append(b.Lamps[:0], p.lamps...)
+	p.spill(b)
 	b.Coarse = p.Res.Settings.Coarse
 	p.pick(b)
 	standing := p.standing(b)
@@ -419,10 +426,11 @@ type lightsStamp struct {
 
 // standing puts every Baked block on the ground into b's set of the sector its middle lies in, one
 // lying along (a bridge's handle) over its Lie from its Altitude down its Height, anything else
-// over its box from its Altitude up, and raises the version of each set standing other than at the
-// last publish; it reports whether any block stands. The blocks are gathered anew only as a chunk
-// of them came, went or moved or the world's Restills moved: in the frames between, b keeps
-// the blocks and the sets' versions it holds, no set walked.
+// over its box from its Altitude up, and those Write.Casts gave into their sector's, and raises
+// the version of each set standing other than at the last publish; it reports whether any block
+// stands. The blocks are gathered anew only as a chunk of them came, went or moved, the world's
+// Restills moved or Write.Casts changed them: in the frames between, b keeps the blocks and the
+// sets' versions it holds, no set walked.
 func (p *Plugin) standing(b *render.Lights) bool {
 	r := p.w.Read(0)
 	n := max(r.SectorsLen(), 1)
@@ -449,7 +457,7 @@ func (p *Plugin) standing(b *render.Lights) bool {
 			b.Casts[i].Blocks = b.Casts[i].Blocks[:0]
 			p.casts[i].now = 0
 		}
-		p.stands = p.blocks != nil && p.gather(b, r, n)
+		p.stands = p.gather(b, r, n)
 		p.gathers++
 		for i := range b.Casts {
 			c, was := &b.Casts[i], &p.casts[i]
@@ -488,10 +496,26 @@ func (p *Plugin) moved() bool {
 	return moved
 }
 
-// gather puts every Baked block into b's set of the sector its middle lies in, n of them, summing
-// their hashes; it reports whether any block stands
+// gather puts every Baked block into b's set of the sector its middle lies in, n of them, and
+// those Write.Casts gave into their sector's, summing their hashes; it reports whether any block
+// stands
 func (p *Plugin) gather(b *render.Lights, r *world.Read, n int) bool {
 	some, casts, sets := false, p.casts, b.Casts
+	for _, g := range p.given {
+		k := g.sector
+		if n == 1 {
+			k = 0
+		}
+		if k < 0 || k >= n {
+			continue
+		}
+		casts[k].now += g.sum
+		sets[k].Blocks = append(sets[k].Blocks, g.blocks...)
+		some = true
+	}
+	if p.blocks == nil {
+		return some
+	}
 	for p.blocks.All(); p.blocks.Next(); {
 		cur := p.blocks.Cursor()
 		bases, zs, lies := p.blockBase.Slice(cur), p.blockZ.Slice(cur), p.blockLie.Slice(cur)
@@ -501,15 +525,7 @@ func (p *Plugin) gather(b *render.Lights, r *world.Read, n int) bool {
 				continue
 			}
 			box, alt := bases[i].Pos.AABB, zs[i].Altitude
-			bl := render.Block{
-				X:      box.TopLeft.X + box.Size.X/2,
-				Y:      box.TopLeft.Y + box.Size.Y/2,
-				UX:     1,
-				Along:  box.Size.X / 2,
-				Wide:   box.Size.Y / 2,
-				Bottom: alt,
-				Top:    alt + zs[i].Height,
-			}
+			bl := upright(box.TopLeft, box.Size, alt, alt+zs[i].Height)
 			if as, ok := p.shapes.block(s.Shape, bases[i].Pos.Center(), bases[i].Vel.Dir,
 				alt); ok {
 				bl = as
@@ -565,6 +581,69 @@ func mixed(h uint64) uint64 {
 	h = (h ^ h>>30) * 0xbf58476d1ce4e5b9
 	h = (h ^ h>>27) * 0x94d049bb133111eb
 	return h ^ h>>31
+}
+
+// given is what an entity casts in a sector of what stands as no entity of its own (Write.Casts):
+// the blocks and the sum of their hashes
+type given struct {
+	sector int
+	of     uid.UID64
+	blocks []render.Block
+	sum    uint64
+}
+
+func byGiven(a, b given) int {
+	if a.sector != b.sector {
+		return cmp.Compare(a.sector, b.sector)
+	}
+	return cmp.Compare(a.of, b.of)
+}
+
+// give has of cast blocks in sector in place of what it cast there, the blocks gathered anew
+// where they changed
+func (p *Plugin) give(of uid.UID64, sector int, blocks []Block) {
+	g := given{sector: sector, of: of}
+	k, found := slices.BinarySearchFunc(p.given, g, byGiven)
+	if len(blocks) == 0 {
+		if found {
+			p.given = slices.Delete(p.given, k, k+1)
+			p.changes++
+		}
+		return
+	}
+	g.blocks = make([]render.Block, 0, len(blocks))
+	for _, b := range blocks {
+		size := b.Box.BottomRight.Sub(b.Box.TopLeft)
+		bl := upright(b.Box.TopLeft, size, b.Altitude, b.Altitude+b.Height)
+		if as, ok := p.shapes.block(b.Shape, geom.NewVec(bl.X, bl.Y), geom.Vec{},
+			b.Altitude); ok {
+			bl = as
+		}
+		g.blocks = append(g.blocks, bl)
+		g.sum += hashed(bl) + mixed(uint64(b.Shape))
+	}
+	switch {
+	case !found:
+		p.given = slices.Insert(p.given, k, g)
+	case p.given[k].sum == g.sum && len(p.given[k].blocks) == len(g.blocks):
+		return
+	default:
+		p.given[k] = g
+	}
+	p.changes++
+}
+
+// upright is the block of a box size from tl standing from bottom up to top
+func upright(tl, size geom.Vec, bottom, top float32) render.Block {
+	return render.Block{
+		X:      tl.X + size.X/2,
+		Y:      tl.Y + size.Y/2,
+		UX:     1,
+		Along:  size.X / 2,
+		Wide:   size.Y / 2,
+		Bottom: bottom,
+		Top:    top,
+	}
 }
 
 func lying(m, dir geom.Vec, lie world.Lie, bottom, top float32) render.Block {

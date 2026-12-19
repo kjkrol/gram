@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/kjkrol/aabbworld"
 	"github.com/kjkrol/aabbworld/geom"
 	"github.com/kjkrol/aabbworld/plane"
 	"github.com/kjkrol/ceremony/comp"
@@ -23,7 +24,8 @@ type Units[P any] struct {
 }
 
 // Shape is a unit's body: the side of its box, Width across it where the box is no square (0:
-// Size, square), and how tall it stands.
+// Size, square), and how tall it stands. A square body meets walls and other bodies as the
+// circle inscribed in its box (aabbworld.Round).
 type Shape struct{ Size, Width, Height float32 }
 
 // Box is the shape's box centred on c: Width across, Size down the screen.
@@ -94,6 +96,9 @@ func (u *Units[P]) Define(
 		comp.Const(world.Layers(mover.Domain)),
 		comp.Const(steering),
 		comp.Const(k.Z()), // Altitude is the board's to write
+	}
+	if box := k.Shape.Box(geom.Vec{}); box.Size.X == box.Size.Y {
+		own = append(own, comp.Const(aabbworld.Round))
 	}
 	spec := u.brd.worldPlugin.Roster().Spec(motion.UnitTemplate, append(own, extra...)...)
 	kind.Define[P](u.brd.worldPlugin.Kinds(), name, spec)

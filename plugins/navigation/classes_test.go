@@ -162,12 +162,12 @@ var (
 )
 
 // the kinds defined over the board are the classes: one a body of a domain, the kinds alike
-// one, each domain's apart, a body as the board gives its units
+// one, each domain's apart, a body as the board gives its units, round where square
 func TestNavigation_TheKindsOfUnitAreItsClasses(t *testing.T) {
 	cw := newClassedWorld(t, heavy, light, lithe, flying)
 	body := func(k classedKind) pathfind.Body {
 		return pathfind.Body{Step: 1.5 / 4, Height: 1.5, Size: geom.NewVec(k.side, k.side),
-			Weight: k.weight}
+			Round: true, Weight: k.weight}
 	}
 	land := []pathfind.Body{body(light), body(heavy)}
 	if got := cw.nav.classes.Of(cell.Land); !slices.Equal(got, land) {

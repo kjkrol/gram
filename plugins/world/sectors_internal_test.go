@@ -1175,6 +1175,54 @@ func TestSectors_PaceFromTheCloseLevelAnObserverSees(t *testing.T) {
 	}
 }
 
+func TestSectors_HoldTheCloseScaleTillTheyHaveLainCoarserTheLaddersFold(t *testing.T) {
+	ladder := sixLevels
+	// five of the rig's steps of a millisecond
+	ladder.Fold = 0.005
+	r := sectorWorld(t, ladder)
+	near := &sloped{Camera: cameratest.NewFromSpace(4096, 512, 0), near: 8, fall: 0.3}
+	// L2 short of x 1000
+	standard := &sloped{Camera: cameratest.NewFromSpace(4096, 512, 0), near: 2.5, fall: 0.3}
+	r.watch.cams = []camera.Camera{near}
+	r.run()
+	held := []int{0, 1, 2}
+	if got := r.p.read.CloseSectors(); !slices.Equal(got, held) {
+		t.Fatalf("seen near, the sectors at the close scale are %v, want %v", got, held)
+	}
+	// at the standard scale two steps, shorter than the Fold, near two, and over again
+	for k := range 12 {
+		r.watch.cams[0] = near
+		if k%4 < 2 {
+			r.watch.cams[0] = standard
+		}
+		r.run()
+		if got := r.p.read.CloseSectors(); !slices.Equal(got, held) {
+			t.Fatalf("step %d on the edge of the close scale, the sectors held at it are %v, "+
+				"want %v throughout", k, got, held)
+		}
+	}
+	r.watch.cams[0] = standard
+	for range 4 {
+		r.run()
+	}
+	if got := r.p.read.CloseSectors(); !slices.Equal(got, held) {
+		t.Fatalf("at the standard scale for less than the Fold, the sectors held at the close "+
+			"one are %v, want %v", got, held)
+	}
+	for range 2 {
+		r.run()
+	}
+	if got := r.p.read.CloseSectors(); len(got) != 0 {
+		t.Errorf("at the standard scale past the Fold, the sectors held at the close one are %v, "+
+			"want none", got)
+	}
+	plain := sectorWorldOf(t, 0, 0, lod.Ladder{})
+	plain.spawn(100)
+	if got := plain.p.read.CloseSectors(); len(got) != 0 {
+		t.Errorf("without sectors, the sectors held at the close scale are %v, want none", got)
+	}
+}
+
 func TestWithin_KeepsAQueryToTheSectorsOfOneScale(t *testing.T) {
 	r := closeWorld(t)
 	for k, want := range [][]float32{{100, 1100}, {1600}, {3100}} {

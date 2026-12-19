@@ -101,27 +101,37 @@ func (c *Classes) Planned(domain cell.Domain, body Body) Body {
 	return body
 }
 
-// byLimits orders bodies by their limits, a linear extension of holds: across, down, height,
-// weight, the step from the highest down
+// byLimits orders bodies by their limits, a linear extension of holds: across, down, round before
+// a box, height, weight, the step from the highest down
 func byLimits(a, b Body) int {
 	return cmp.Or(cmp.Compare(a.Size.X, b.Size.X), cmp.Compare(a.Size.Y, b.Size.Y),
-		cmp.Compare(a.Height, b.Height), cmp.Compare(a.Weight, b.Weight),
-		cmp.Compare(b.Step, a.Step))
+		cmp.Compare(boxed(a), boxed(b)), cmp.Compare(a.Height, b.Height),
+		cmp.Compare(a.Weight, b.Weight), cmp.Compare(b.Step, a.Step))
+}
+
+func boxed(b Body) int {
+	if b.Round {
+		return 0
+	}
+	return 1
 }
 
 // holds says whether every limit of class is at least as strict as body's: no narrower either
-// way, no lower, no lighter, stepping up no higher
+// way, a box where body is one, no lower, no lighter, stepping up no higher
 func holds(class, body Body) bool {
 	return class.Size.X >= body.Size.X && class.Size.Y >= body.Size.Y &&
-		class.Height >= body.Height && class.Weight >= body.Weight && class.Step <= body.Step
+		(body.Round || !class.Round) && class.Height >= body.Height &&
+		class.Weight >= body.Weight && class.Step <= body.Step
 }
 
-// merged is the class of a and b, no laxer than either: the larger of each limit, the lower step
+// merged is the class of a and b, no laxer than either: the larger of each limit, a box unless
+// both are round, the lower step
 func merged(a, b Body) Body {
 	return Body{
 		Step:   min(a.Step, b.Step),
 		Height: max(a.Height, b.Height),
 		Size:   geom.NewVec(max(a.Size.X, b.Size.X), max(a.Size.Y, b.Size.Y)),
+		Round:  a.Round && b.Round,
 		Weight: max(a.Weight, b.Weight),
 	}
 }

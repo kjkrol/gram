@@ -71,8 +71,8 @@ func (p *Plugin) FarWants(v *view.View) []FarWant {
 	r.refield()
 	var got []FarWant
 	for _, w := range r.want(v, nil) {
-		n := bits.OnesCount64(w.parts)
-		if w.parts == 0 {
+		n := bits.OnesCount64(w.parts | w.deep)
+		if w.every {
 			n = len(r.parts[w.sector])
 		}
 		got = append(got, FarWant{Sector: w.sector, Share: w.share, Grow: w.grow, Parts: n})
@@ -137,3 +137,30 @@ func (p *Plugin) FarLaidTo(sector int, share float32) (worked, trees int) {
 
 // TreesAsked is how many trees were asked whether something came to lie on them, ever.
 func (p *Plugin) TreesAsked() uint64 { return p.module.fell.asked }
+
+// FarDrawnBy is what the plugin draws of the trees the sectors v sees want, as it gathers them
+// to draw: their kinds, places and turns.
+func (p *Plugin) FarDrawnBy(v *view.View) []FarTree {
+	r := p.farTrees
+	r.refield()
+	ws := r.want(v, nil)
+	for _, w := range ws {
+		if r.laid[w.sector] == nil {
+			r.laid[w.sector] = r.newLaid(r.parts[w.sector])
+			r.kept++
+		}
+		r.lay(w.sector, r.parts[w.sector], r.laid[w.sector], w.upto())
+	}
+	data := r.gathered(ws)
+	var got []FarTree
+	for k := 0; k < len(data); k += drawnFloats {
+		row := math.Floor(float64(data[k+3]))
+		got = append(got, FarTree{
+			Kind: p.types.names[int(row)],
+			At:   geom.NewVec(data[k], data[k+1]),
+			Z:    data[k+2],
+			Turn: float32((float64(data[k+3]) - row) * 2 * math.Pi),
+		})
+	}
+	return got
+}

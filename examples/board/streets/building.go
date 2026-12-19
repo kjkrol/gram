@@ -47,6 +47,32 @@ func (homes) Define(p *buildings.Plugin) {
 		Door:  cell.Gap{Width: 2, Height: 2.6},
 		Reach: 4,
 	})
+	// a cabin of one room, a farmhouse of two storeys, two rooms on each and its stairs straight
+	// inside, and a tower of two storeys, its stairs winding: models made in Blender, a room
+	// each of the level's cells, their doors swinging in
+	for _, house := range [][2]string{
+		{CabinKind, CabinModel},
+		{FarmhouseKind, FarmhouseModel},
+		{TowerKind, TowerModel},
+	} {
+		marked := []string{"lime"}
+		if house[0] != TowerKind {
+			marked = append(marked, "chimney")
+		}
+		p.Types().Define(house[0], buildings.Spec{
+			Mesh:   modelOf(house[1]).Marked(marked...).Glazed("glass"),
+			Clear:  2,
+			Stone:  stoneColor,
+			Stairs: 1.5,
+			Reach:  2,
+			Inward: true,
+			Washes: []buildings.Wash{
+				{Colour: limeColor, Share: 1},
+				{Colour: creamColor, Share: 1},
+				{Colour: ochreColor, Share: 1},
+			},
+		})
+	}
 	p.Types().Define(ShedKind, buildings.Spec{
 		Storey: 2.4,
 		Floors: 1,

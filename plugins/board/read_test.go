@@ -38,7 +38,7 @@ func readAll(r *board.Read, g grid.Lattice, out []reading) {
 			built:   brd.Built(c),
 			way:     brd.Way(c),
 			along:   brd.Along(c, east),
-			reaches: brd.Reaches(c, east),
+			reaches: brd.LeadsOut(c, east),
 			fenced:  brd.Fenced(c, east, cell.Land, cell.OnDeck),
 			lane:    brd.Lane(c, east, cell.Land, cell.OnDeck),
 		}

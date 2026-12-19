@@ -9,6 +9,7 @@ import (
 
 	cgoke "github.com/kjkrol/ceremony/goke"
 
+	"github.com/kjkrol/aabbworld"
 	"github.com/kjkrol/ceremony/comp"
 	"github.com/kjkrol/ceremony/tag"
 	"github.com/kjkrol/goke/v3"
@@ -31,9 +32,9 @@ type Registry struct {
 	heights     bool
 }
 
-// Kind is a kind as the world spawns it. Position and Velocity are picked out of the Spec, since
-// they live in Base rather than in columns of their own; its Z, where it gives one (HasZ), is
-// picked out too and kept among the Comps.
+// Kind is a kind as the world spawns it. Position, Velocity and Caps, where it gives them, are
+// picked out of the Spec, since they live in Base rather than in columns of their own; its Z,
+// where it gives one (HasZ), is picked out too and kept among the Comps.
 type Kind struct {
 	Name     string
 	TypeID   kind.ID
@@ -41,6 +42,8 @@ type Kind struct {
 	Row      reflect.Type
 	Position comp.Template[entity.Position]
 	Velocity comp.Template[entity.Velocity]
+	Caps     comp.Template[aabbworld.Capability]
+	HasCaps  bool
 	Z        comp.Template[entity.Z]
 	HasZ     bool
 	Comps    []comp.Comp
@@ -101,6 +104,8 @@ func (k *Registry) Register(
 			r.Position, positions = t, positions+1
 		case comp.Template[entity.Velocity]:
 			r.Velocity, velocities = t, velocities+1
+		case comp.Template[aabbworld.Capability]:
+			r.Caps, r.HasCaps = t, true
 		case comp.Template[entity.Z]:
 			r.Z, r.HasZ = t, true
 			r.Comps = append(r.Comps, c)

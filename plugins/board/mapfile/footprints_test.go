@@ -1,6 +1,7 @@
 package mapfile_test
 
 import (
+	"math"
 	"testing"
 
 	"github.com/kjkrol/aabbworld/geom"
@@ -57,5 +58,32 @@ func TestFootprints_ARectangleIsABuildingItsEntranceItsDoor(t *testing.T) {
 		if !near {
 			t.Errorf("the shed's corner %d at %v is none of its outline's", i, c)
 		}
+	}
+}
+
+func TestFootprint_AThingStandsInItTurnedByQuartersToOpenItsDoorAtItsEntrance(t *testing.T) {
+	v := geom.NewVec
+	// 16 m by 8 turned 30 degrees round (50, 50), its entrance amid its wall on the y side
+	sin, cos := f32.Sincos(30 * math.Pi / 180)
+	along, across := v(cos, sin), v(-sin, cos)
+	b := mapfile.Footprint{Mid: v(50, 50), Size: v(16, 8), Turn: 30, Wide: 1.2,
+		Door: v(50+across.X*4-along.X*4, 50+across.Y*4-along.Y*4)}
+	// a thing's door 4 m west of its middle on its wall 4 m to its -y, as it was made
+	for _, c := range []struct {
+		door [2]float32
+		want float32
+	}{
+		{[2]float32{-4, 4}, 30},
+		{[2]float32{4, 4}, 120},
+		{[2]float32{4, -4}, -150},
+		{[2]float32{-4, -4}, -60},
+	} {
+		if got := b.Facing(c.door); f32.Abs(got-c.want) > 1e-3 {
+			t.Errorf("a door at %v faces the entrance turned %v, want %v", c.door, got, c.want)
+		}
+	}
+	b.Wide = 0
+	if got := b.Facing([2]float32{-4, -4}); got != 30 {
+		t.Errorf("a building of no entrance turns a thing %v, want its own 30", got)
 	}
 }

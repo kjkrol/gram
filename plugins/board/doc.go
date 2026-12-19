@@ -55,8 +55,18 @@
 // on into its storey or out by its Door, a Standing one inside its cells' edges as thick as its
 // Floor's Walls ([BoardRead.Rooms], [BoardRead.Dug],
 // [BoardRead.Housed]) ([BoardRead.KindAt], [BoardRead.KindFor],
-// [BoardRead.CellFor], [BoardRead.LevelFor]); one with a Width and Links is a
-// band ([BoardRead.DecksOver], [BoardRead.DecksAt], [BoardRead.Reaches]), its railings never
+// [BoardRead.CellFor], [BoardRead.LevelFor]). A Floor whose entity carries a cell.Stair is come
+// onto by that flight of steps within its cell from the level under it: whoever stands over the
+// flight stands on it, the floor open over it, paced as on a slope as steep ([Read.Climb]), and
+// routes run up and down it ([BoardRead.Stairs], [BoardRead.Stair], [BoardRead.OnStair]);
+// where a flight covers its cell's middle one stands on the storey at [BoardRead.Stand], a
+// walk across a room keeps off the flights it does not climb ([BoardRead.OffFlights],
+// [BoardRead.Bands]), and [BoardRead.LeadsIn] tells whether the ways into a floor lead to a
+// place on it. A room's Floor Inward has its door's leaf swing into the room. A room's links
+// into its storey open where its cell.Doorways say ([BoardRead.Doorway]). Over a lattice with rooms hung on it ([BoardRead.Roomed]) a house
+// standing anywhere has its rooms cells of their own, outlined with the grid. One
+// with a Width and Links is a
+// band ([BoardRead.DecksOver], [BoardRead.DecksAt], [BoardRead.LeadsOut]), its railings never
 // stepped across ([BoardRead.Fenced]); a step along it takes a body no wider than its
 // [BoardRead.Lane].
 // [BoardRead.Limits] is what a cell limits a body by beyond its kind, a floor's load and a wall's
@@ -65,6 +75,8 @@
 // ([NewUnits] panics past it): an odd one laid round the cell its unit is At, an even one from
 // it right and down, its unit standing on the corner its middle cells share (unit.Place).
 // [BoardRead.Railed] says whether a railing runs along a cell's own band.
+// A unit of a square Shape is round where its body meets a wall or another body, the circle
+// inscribed in its box (aabbworld.Round in its Base.Caps).
 // [Plugin.UnitKinds] lists the kinds of unit defined over the board ([UnitKind]).
 //
 // # Bridges
@@ -164,8 +176,9 @@
 // whose pieces stayed, lets the others go and stands what is new ([Complexes], [Relaid]).
 //
 // A walled cell of such a grid (grid.Mapped.Walled, a building's) is walled along its outline
-// but where it meets a neighbour, its door, as high as the room standing on it; its ground is
-// shut, so a place picked on its roof is its room's ([BoardRead.LevelFor]).
+// but where it meets a neighbour, its door, as high as the room standing on it, and where it
+// meets another walled cell, a room of the same building whose wall the building stands; its
+// ground is shut, so a place picked on its roof is its room's ([BoardRead.LevelFor]).
 //
 // A highway's line tagged bridge, tunnel or ford (any value but no) runs from the cell before
 // what it crosses to the cell after, three cells at least: no road is laid between its ends,
@@ -204,7 +217,8 @@
 // no lattice, are none: collision does not stand on them, only on their storeys' railings and
 // tubes' walls. Over a map's own cells a storey's floor stands for a storey its level keeps,
 // its height where a unit stands its way's (grid.Mapped.StoreysOn), and a unit on the ground
-// keeps to it while it takes its feet ([BoardRead.LevelHeld]). Its cell.Occupancy
+// keeps to it while it takes its feet, but in a walled cell and on a floor a game laid over a
+// cell, a landing before a door ([BoardRead.LevelHeld]). Its cell.Occupancy
 // tracks who holds each cell; the board has every unit hold the cell it stands on and lets go of
 // the holds of whoever left the world. A unit travelling the abstract graph (sector.Abstract)
 // holds none and keeps its whole pace, and an aggregate its parts stand for (world.Unfolded)

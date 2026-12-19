@@ -506,3 +506,54 @@ func TestPlugin_LaysEachShelterInTheFrameAndMarksWhoStandsUnderIt(t *testing.T) 
 		t.Error("the shelters, unchanged, laid at a new version")
 	}
 }
+
+func TestPlugin_TakesTheSheltersAnewAsTheyComeAndGoOrAsToldAndNotAQuietFrame(t *testing.T) {
+	var roofs *goke.Query
+	var roof goke.Comp[light.Shelter]
+	held := goke.SystemFn{OnInit: func(si *goke.SysInit) {
+		roofs = si.NewQueryBuilder(&roof).Build()
+	}}
+	window := light.Opening{A: geom.NewVec(520, 490), B: geom.NewVec(520, 510), Bottom: 1, Top: 3}
+	w, p, tick := litWorld(t, light.Config{}, func(w *world.Plugin, _ *light.Plugin) {
+		shelter := light.Shelter{Sky: 0.4, Lamp: [3]float32{0.5, 0.4, 0.3}}
+		shelter.Opens(window)
+		kind.Define[spot](w.Kinds(), "roof", kind.Spec{
+			comp.Load(func(s spot) world.Position {
+				return world.Position{AABB: plane.NewAABB(geom.NewVec(s.x-20, s.y-20), 4, 4)}
+			}),
+			comp.Const(world.Velocity{}),
+			comp.Const(world.Z{Altitude: 7, Height: 4}),
+			comp.Const(shelter),
+		})
+		w.Write().Seed(kind.Named[spot](w.Kinds(), "roof").Entry(spot{500, 500}))
+	}, held)
+	tick()
+	lit := lightsOf(w, p)
+	version, walks := lit.SheltersVersion, light.ShelterWalks(p)
+	for range 3 {
+		tick()
+		lightsOf(w, p)
+	}
+	if light.ShelterWalks(p) != walks || lightsOf(w, p).SheltersVersion != version {
+		t.Fatalf("quiet, the shelters were walked %d times more, laid at version %d after %d",
+			light.ShelterWalks(p)-walks, lightsOf(w, p).SheltersVersion, version)
+	}
+	// its window shut in place, as a door shuts its opening: told, it is taken anew
+	for roofs.All(); roofs.Next(); {
+		roof.Slice(roofs.Cursor())[0].Openings[0].Top = 1
+	}
+	p.Write().Reshelter()
+	tick()
+	lit = lightsOf(w, p)
+	if lit.SheltersVersion == version || lit.Shelters[0].Openings[0].Top != 1 {
+		t.Errorf("told, the shelter laid at version %d with its window %v high, want it laid "+
+			"anew, shut", lit.SheltersVersion, lit.Shelters[0].Openings[0].Top)
+	}
+	version = lit.SheltersVersion
+	w.Write().Spawn(kind.Named[spot](w.Kinds(), "roof").Entry(spot{300, 300}))
+	tick()
+	if lit = lightsOf(w, p); len(lit.Shelters) != 2 || lit.SheltersVersion == version {
+		t.Errorf("a second roof come, %d shelters laid at version %d after %d, want both anew",
+			len(lit.Shelters), lit.SheltersVersion, version)
+	}
+}

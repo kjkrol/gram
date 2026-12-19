@@ -7,8 +7,8 @@
 // the upright, leaning back as a body's card leans (shapeRow), or lying over its foot where the
 // eye looks down so steeply that the one from above is truer; in the frame's light and the shade
 // over its foot, its paint toned as the side of a ball facing the eye is on the mean, hazed as the
-// ground is, small on the screen its photograph's mean colour. It does not sway, casts no shadow
-// and gives way to nothing.
+// ground is, small on the screen its photograph's mean colour. It does not sway and casts no
+// shadow; it gives way to what the world uncovers as a tree does.
 
 struct FarCard {
     @builtin(position) clip: vec4<f32>,
@@ -212,13 +212,27 @@ fn vs_main(
     return c;
 }
 
+// farGivesWay reports whether the card's pixel px at depth gives way, within the rectangle of the
+// target the uncovered lie in (U.FarUncoveredIn).
+fn farGivesWay(px: vec2<f32>, depth: f32) -> bool {
+    if U.FarUncovering < 0.5 || px.x < U.FarUncoveredIn.x || px.y < U.FarUncoveredIn.y ||
+        px.x > U.FarUncoveredIn.z || px.y > U.FarUncoveredIn.w {
+        return false;
+    }
+    return givesWayAt(px, depth);
+}
+
 // fs_main is the card's photograph over the pixel in its light, turned to the Fog as hazed as
 // it is; what is less than half there is left out. The photograph is many texels a pixel far
 // off: four of the GPU's blends of four spread over the pixel's span of it, so a pixel shows
 // what the card holds there on the mean, not one speck of it.
 @fragment
 fn fs_main(c: FarCard) -> @location(0) vec4<f32> {
+    // the span before the first discard: fwidth runs in uniform flow alone
     let span = 0.25 * max(fwidth(c.uv), vec2<f32>(1.0));
+    if farGivesWay(c.clip.xy, c.clip.z) {
+        discard;
+    }
     let t = 0.25 * (imageSrc0Linear(c.uv + vec2<f32>(-span.x, -span.y))
         + imageSrc0Linear(c.uv + vec2<f32>(span.x, -span.y))
         + imageSrc0Linear(c.uv + vec2<f32>(-span.x, span.y))

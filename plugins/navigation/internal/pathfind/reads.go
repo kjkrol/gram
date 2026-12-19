@@ -19,6 +19,8 @@ type read struct {
 	// search's domain; their floors are kept apart (Finder.floors), a read being cleared a node
 	storeys, sunk uint8
 	levels        uint8
+	// the storeys of those come onto by a flight of steps, a bit a storey
+	flights uint8
 }
 
 const (
@@ -65,6 +67,7 @@ func (p *Finder) stepOn(c cell.ID, k cell.Kind, level uint8) step {
 func (p *Finder) begin(domain cell.Domain) {
 	p.domain = domain
 	p.limited = p.limits != nil && p.limits.Limited()
+	p.flighted = p.stairs != nil && p.stairs.Stairs()
 	if p.search++; p.search == 0 {
 		clear(p.reads)
 		p.search = 1
@@ -173,6 +176,9 @@ func (p *Finder) storeysOf(r *read) {
 		if r.storeys&(1<<s) != 0 && floors[s].Carries&p.domain != 0 {
 			r.levels |= 1 << s
 		}
+	}
+	if p.flighted {
+		r.flights = p.stairs.Flights(r.c) & r.levels
 	}
 }
 

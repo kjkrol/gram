@@ -106,7 +106,14 @@ func main() {
 			"doors opening inward onto it, one more back from it with a path to its door, a " +
 			"barn turned in the meadow behind them, a house cut into the hill's slope and a " +
 			"shed in a meadow, each as the level's map tells it: a walker sent into a house " +
-			"goes in by its door, one crossing the meadow goes round the walls. A wood of " +
+			"goes in by its door, one crossing the meadow goes round the walls. Across the " +
+			"street a cabin and a farmhouse of two storeys stand askew, and a tower on the " +
+			"hill's flank up steps before its door, models made in Blender each room of " +
+			"which is a cell of the level: " +
+			"a walker sent upstairs goes in by the door, through the doorway between two " +
+			"rooms and, the camera zoomed in close, a few houses across, or riding him, up " +
+			"the stairs, the house opening round the room he stands in; farther out a house " +
+			"stands whole, walked into onto its ground floor alone. A wood of " +
 			"oaks and pines grows behind the houses. The ground's own cells lie whole under " +
 			"the roads (F10 shows the board's grid, and the ground before every door: green " +
 			"where a road or a pavement meets it, white where none does, red where " +
@@ -187,11 +194,12 @@ func (a *arena) makePlugins(w *world.Plugin) {
 	}).WithPatcher(a.topography.Write())
 	a.bridges = bridges.NewPlugin(a.world, a.board, bridges.Config{})
 	a.tunnels = underground.NewPlugin(a.world, a.board, underground.Config{})
-	a.forest = forest.NewPlugin(a.world, a.board)
+	a.forest = forest.NewPlugin(a.world, a.board).WithLight(a.light)
 	a.interiors = interiors.NewPlugin(a.world, a.board)
 	a.buildings = buildings.NewPlugin(a.world, a.board).
 		WithRooms(a.interiors).
-		WithCollision(a.collision)
+		WithCollision(a.collision).
+		WithLight(a.light)
 	a.world.Write().Outlines().Fits(buildings.Door, roads.Outline)
 	a.selection = selection.NewPlugin(a.world)
 	a.driving = driving.NewPlugin(a.world, a.motion, a.selection).WithGround(a.board)

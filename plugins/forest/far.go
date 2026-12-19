@@ -7,6 +7,7 @@ import (
 	"math"
 	"slices"
 
+	"github.com/kjkrol/aabbworld/geom"
 	"github.com/kjkrol/ceremony/cond"
 	"github.com/kjkrol/ceremony/tag"
 	"github.com/kjkrol/goke/v3"
@@ -18,6 +19,7 @@ import (
 	"github.com/kjkrol/gram/plugins/world/sector"
 	"github.com/kjkrol/gram/plugins/world/view"
 	"github.com/kjkrol/gram/render"
+	"github.com/kjkrol/uid"
 )
 
 //go:embed shaders
@@ -36,6 +38,8 @@ var farShader = render.NewMeshShaderWith("forest far", render.Files(shaders, "sh
 		{Name: "FarHazeWay", Size: 3},
 		{Name: "FarSight", Size: 4},
 		{Name: "FarViewport", Size: 2},
+		{Name: "FarUncovering", Size: 1},
+		{Name: "FarUncoveredIn", Size: 4},
 	}).Instanced(2)
 
 // the mean colour of each of the kinds' photographs, a texel each, laid once
@@ -123,13 +127,17 @@ type far struct {
 	wants       [][]farWant
 	hazes       bool
 	hazed       bool
+	// whether the world's sheets stand for the trees far off, as last published
+	sheets bool
 
 	// what the first camera made draws and what is kept, as last published
 	counts farCounts
 
-	// what the camera composed last draws, and the frame's light on it
+	// what the camera composed last draws, the frame's light on it, and whether the trees give
+	// way to what the world uncovers before it
 	drawing *farDrawn
 	light   render.Light
+	gives   bool
 	opts    render.DrawMeshOptions
 	own     map[string][]float32
 	boxed   map[string]any
@@ -139,13 +147,15 @@ type far struct {
 type farThin struct{ scale, from, share, grow float32 }
 
 // farWant is a sector a camera draws far trees of: its share of them, how many times their size
-// they are drawn, which of its parts' trees (a bit a part, all where it is zero), and the scale it
-// is seen at
+// they are drawn, which of its parts' trees (every one's, or a bit a part, the trees within a
+// massed stand alone of those deep says), and the scale it is seen at
 type farWant struct {
 	sector int
 	share  float32
 	grow   float32
+	every  bool
 	parts  uint64
+	deep   uint64
 	scale  float32
 	level  lod.Level
 }
@@ -184,7 +194,12 @@ func (r *far) Publish() {
 	r.publish++
 	clear(r.next)
 	r.hazes = r.p.ground != nil && r.p.ground.Hazes()
-	if !r.ready() {
+	if len(r.p.stands.made) == 0 || !r.looked() {
+		return
+	}
+	albedo, _, _, _, perUnit := r.p.worldPlugin.Read(0).Sheet()
+	// over the world's sheets the trees within a massed stand alone, which no entity stands for
+	if r.sheets = albedo != nil || perUnit > 0; r.sheets && !r.p.mass.any() {
 		return
 	}
 	r.refield()
@@ -262,19 +277,6 @@ func (r *far) Report(line func(label, value string)) {
 		c.waiting))
 }
 
-// ready reports whether the forest draws far trees: stands planting, no sheet of what stands
-// open and the world's looks closed
-func (r *far) ready() bool {
-	if len(r.p.stands.made) == 0 {
-		return false
-	}
-	if albedo, _, _, _, perUnit := r.p.worldPlugin.Read(0).Sheet(); albedo != nil ||
-		perUnit > 0 {
-		return false
-	}
-	return r.looked()
-}
-
 // looked reports whether the world's looks are closed, the kinds' table read off them
 func (r *far) looked() bool {
 	if r.atlas == nil {
@@ -334,8 +336,16 @@ func (r *far) tableOf(wa *world.Atlas) *render.Image {
 }
 
 // refield cuts the fields anew by sector where they changed, letting go of the trees laid of
-// them
+// them, else of the sectors the outlines changed round
 func (r *far) refield() {
+	if !r.cut() {
+		r.replant()
+	}
+}
+
+// cut cuts the fields anew by sector where they changed, letting go of the trees laid of them,
+// and reports whether they did
+func (r *far) cut() bool {
 	read := r.p.worldPlugin.Read(0)
 	n, mix := 0, uint64(0)
 	for r.fields.All(); r.fields.Next(); {
@@ -345,8 +355,7 @@ func (r *far) refield() {
 		}
 	}
 	if n == r.nFields && mix == r.idsMix {
-		r.replant()
-		return
+		return false
 	}
 	r.nFields, r.idsMix = n, mix
 	clear(r.parts)
@@ -370,7 +379,7 @@ func (r *far) refield() {
 					r.parts = append(r.parts, make([][]farPart, pt.Sector+1-len(r.parts))...)
 				}
 				r.parts[pt.Sector] = append(r.parts[pt.Sector], farPart{whole: id, box: pt.Box,
-					roles: plays})
+					roles: plays, centre: bases[i].Pos.Center()})
 			}
 		}
 	}
@@ -380,6 +389,36 @@ func (r *far) refield() {
 	if len(r.thin) < len(r.parts) {
 		r.thin = append(r.thin, make([]farThin, len(r.parts)-len(r.thin))...)
 	}
+	return true
+}
+
+// partsIn are the fields' parts in sector i
+func (r *far) partsIn(i int) []farPart {
+	if i < 0 || i >= len(r.parts) {
+		return nil
+	}
+	return r.parts[i]
+}
+
+// part is the forest whole's part in sector, the fields cut anew where they changed
+func (r *far) part(whole uid.UID64, sector int) (farPart, bool) {
+	r.cut()
+	for _, pt := range r.partsIn(sector) {
+		if pt.whole == whole {
+			return pt, true
+		}
+	}
+	return farPart{}, false
+}
+
+// holds reports whether the forest whole stands over the world point at
+func (r *far) holds(whole uid.UID64, at geom.Vec) bool {
+	for _, pt := range r.partsIn(r.p.worldPlugin.Read(0).SectorOf(at.X, at.Y)) {
+		if pt.whole == whole && within(pt.box, at) {
+			return true
+		}
+	}
+	return false
 }
 
 // replant lets go of the trees laid of the sectors the outlines changed round, within a crown's
@@ -421,18 +460,29 @@ func (r *far) want(v *view.View, dst []farWant) []farWant {
 		}
 		parts := r.parts[i]
 		w := farWant{sector: i, share: 1, grow: 1, scale: v.Scale(i), level: level}
-		switch {
-		case at.Form == standingForm:
-			// the entities' but where the parts are not unfolded yet
-			for k, pt := range parts {
-				if !read.Unfolded(pt.whole, i) {
-					w.parts |= 1 << k
-				}
+		standing := at.Form == standingForm
+		if !standing && !r.sheets {
+			w.every = true
+		} else if len(parts) > 64 {
+			return
+		}
+		for k, pt := range parts {
+			unfolded := read.Unfolded(pt.whole, i)
+			switch {
+			case w.every:
+			case unfolded && r.p.mass.playedBy(pt.roles) && !r.p.mass.standing(pt, i):
+				// its massed stands' trees within it, which no entity stands for: at the
+				// strategic scale over the sheets only till it folds and they are previewed
+				w.deep |= 1 << k
+			case standing && !unfolded && !r.sheets:
+				// the entities' but where the parts are not unfolded yet
+				w.parts |= 1 << k
 			}
-			if w.parts == 0 || len(parts) > 64 {
-				return
-			}
-		case at.Form == thinnedForm && from > 0 && w.scale < from:
+		}
+		if !w.every && w.parts == 0 && w.deep == 0 {
+			return
+		}
+		if at.Form == thinnedForm && from > 0 && w.scale < from {
 			// worked out anew only as the scale it is seen at moves: every sector, every publish
 			t := &r.thin[i]
 			if t.scale != w.scale || t.from != from {
@@ -498,8 +548,17 @@ func (r *far) gather(cam camera.Camera, wants []farWant) *farDrawn {
 		mixIn(uint64(math.Float32bits(w.share)))
 		mixIn(uint64(math.Float32bits(w.grow)))
 		mixIn(w.parts)
+		mixIn(w.deep)
+		if w.every {
+			mixIn(1)
+		}
 		if l := r.laid[w.sector]; l != nil {
 			mixIn(l.gen)
+		}
+		for k, pt := range r.partsIn(w.sector) {
+			if w.deep&(1<<k) != 0 {
+				mixIn(r.p.mass.of(pt.whole, w.sector, pt.box).gen)
+			}
 		}
 	}
 	if was := r.shown[cam]; was != nil && was.sum == sum {
@@ -522,10 +581,19 @@ func (r *far) gathered(wants []farWant) []float32 {
 			continue
 		}
 		for k, part := range l.parts {
-			if w.parts != 0 && w.parts&(1<<k) == 0 {
+			deep := !w.every && w.parts&(1<<k) == 0
+			if deep && w.deep&(1<<k) == 0 {
 				continue
 			}
+			var e *massed
+			if deep {
+				pt := r.parts[w.sector][k]
+				e = r.p.mass.of(pt.whole, w.sector, pt.box)
+			}
 			for _, t := range part.trees[:part.within(w.upto())] {
+				if deep && !e.has(&r.p.mass, r.p.stands.made[t.stand()], t.plot()) {
+					continue
+				}
 				data = append(data, t.tree[:]...)
 				data = append(data, w.grow, 0, 0, 0)
 			}
@@ -575,6 +643,7 @@ func (r *far) Compose(f *render.Frame, cam camera.Camera) {
 		return
 	}
 	r.light = f.Lit(0, 0, 0, render.TakesAll&^render.TakesLamps).Light
+	r.gives = r.p.worldPlugin.Read(0).GivesWayDrawn(cam)
 	f.DrawCutout()
 }
 
@@ -625,10 +694,32 @@ func (r *far) Draw(t render.Target, cam camera.Camera, u render.Uniforms) {
 	}
 	r.set("FarSight", fog[:]...)
 	r.set("FarViewport", w, h)
+	r.set("FarUncovering", 0)
+	r.set("FarUncoveredIn", 0, 0, 0, 0)
+	r.opts.ReadDepth = nil
+	if r.gives && t.Uncovered != nil {
+		x0, y0, x1, y1 := uncoveredIn(t, w, h)
+		r.set("FarUncovering", 1)
+		r.set("FarUncoveredIn", x0, y0, x1, y1)
+		r.opts.ReadDepth = t.Uncovered
+	}
 	r.opts.Depth, r.opts.WriteDepth = t.Depth, true
 	r.opts.Images[0], r.opts.Images[1], r.opts.Images[2] = r.atlas.Atlas(), r.table, r.means
 	r.opts.Kept, r.opts.Vertices = r.drawing.inst, 6
 	t.Screen.DrawMesh(nil, farShader, &r.opts)
+}
+
+// uncoveredIn is the rectangle the uncovered lie in (render.Target.UncoveredIn, the pixels of a
+// viewport w by h), in the pixels of the target's texture; the whole of it where none is told
+func uncoveredIn(t render.Target, w, h float32) (x0, y0, x1, y1 float32) {
+	b := t.Screen.Bounds()
+	x, y := float32(b.Min.X), float32(b.Min.Y)
+	sx, sy := float32(b.Dx())/w, float32(b.Dy())/h
+	in := [4]float32{0, 0, w, h}
+	if t.UncoveredIn != nil {
+		in = *t.UncoveredIn
+	}
+	return x + in[0]*sx, y + in[1]*sy, x + in[2]*sx, y + in[3]*sy
 }
 
 // set puts the uniform name, boxed once

@@ -474,6 +474,17 @@ Madeira at 100 m a cell, gram's own examples till v0.22.0.
   tick, the floors' lookups cost 6–12 % of the navigation's tick on a board with none
   (measured 2026-11-16). A route that avoids a structure it should take: probe the steps one
   by one (a unit from head to head) before blaming the prices.
+- **A flight of steps within a cell** (`cell.Stair`, 2026-12-17, the user's word: stairs are a
+  flight inside one cell joining a floor to the level under it): a component beside the floor
+  on its entity, not a field of `cell.Floor` (a field would change every game's save and widen
+  every cell the walk reads). `terrain.flights` gathers them by cell into a table of their own
+  (`flightAt`, `Flights()` false on a board of none, so `OnStair`, `climb` and the finder's
+  questions cost nothing there) and fingerprints them into the cells' passage. Over the band
+  `surfaces.stairs` stands whoever is on it on the flight, the floor it leads onto open over it
+  but at its head; the standing pass paces it as a slope (`Read.Climb`) from as the unit's front
+  comes onto it, else a step's rise taken at a run lifted it in one tick. The pace is Tobler's
+  on that slope, about 12 % of the flat's up a house's stairs: whether stairs keep a pace of
+  their own is the user's to say.
 - No share exceeds 1 (`Define` refuses a kind admitting someone at no pace or above 1, `PaceOf`
   panics naming the kind): the planner's h, the grid's distance, rests on it.
 - `cell.DefaultHiking` is Tobler's hiking function cut at the flat: a descent never quicker than
@@ -845,6 +856,12 @@ Madeira at 100 m a cell, gram's own examples till v0.22.0.
   corners (the ground alone, never a deck): its figure is drawn flat at its altitude, so a slope
   under a corner higher than the middle showed through it. A body within a cell reads the ground
   under its middle alone.
+- **Over a ground laid as a mosaic the light's lattice is sampled** (`mesh.Ground.Lattice`,
+  2026-12-18): off the ground from afar, read whole as the level opens, so it does not move
+  with the meshes read; anew as the far tiles are (`FarChanges`). The mesh ground hands the
+  frame `GroundHeights` of it, which the shaders that drew by `groundNone` there now read. The
+  cost is the shade read a pixel of ground (`groundShadeOf`), as on a square ground, not the
+  bake.
 
 ## atmosphere
 
@@ -1004,6 +1021,21 @@ Madeira at 100 m a cell, gram's own examples till v0.22.0.
   the ground cell its step crosses keeps its route (`beside`), else it planned again from the
   carriageway and turned back for ever. A ground cell takes 30 neighbours at the most
   (`roadNears`): the bake links doors before the roads' sides.
+- **Flights of steps** (2026-12-17): `pathfind.flights` makes a floor come onto by a
+  `cell.Stair` a step between two levels of one cell, priced as a slope along the flight's length,
+  through the adapter's `Stairs` interface asserted in `spacing` (a signature changed on one side
+  alone leaves every flight unclimbed); `passes` lets a floor run on into a neighbour's only on
+  its own storey, and the clearance under a floor skips one come onto from the ground (a
+  landing, no roof). `traffic/flight.go` walks it: `flightEnds` skips the cell's middle on the
+  way onto a flight and off it, `alongFlight` walks the line, `offFlight`/`leaving` leave its
+  head aside past the rails; `walk.doorway` crosses between two rooms of a storey squarely through
+  the middle of their edge. **Along a flight a walk looks ahead as far as it turns at the paced
+  speed** (`flightStep`: the reach times `Mover.Share`): at the top speed a walker up a winding
+  flight cut the turn and the inner fence threw it back down. Every other walk keeps the reach
+  of its top speed: paced everywhere (tried 2026-12-17), navigation/square's wagon turned
+  tighter in the ford and went round the river twice, 32 s late. A route
+  drawn does not show the flight. A unit taller than a floor's `Clear` driven by hand up a flight
+  is not checked.
 - **Over a map's own cells** (stage W6b, 2026-11-27) a route is walked into each cell in turn as
   `grid.Into` tells it from where the unit stands, never by a cell's middle, the walk to the
   goal's place by `grid.Through` the last (`traffic.walkInto`); a lattice keeps `ahead`, middle
@@ -1200,6 +1232,19 @@ Madeira at 100 m a cell, gram's own examples till v0.22.0.
   ring widens to the largest extent plus one. Such a body keeps to one level. Known gaps: no side
   check on hex steps (under 1% overhang), neighbours' diagonal bands unseen, its footprint not
   held (one cell), traffic's route re-check and BodySpacing's spots reading kinds alone.
+- **A walk is built anew each tick from where the unit stands** (`traffic/walk.go`), so a step
+  it adds before the route (out of a door's jambs, `outOfDoor`; off the wall before a door,
+  `offDoor`) is put back before the unit as it turns and the unit circles till it happens to
+  stand right: each is done once an order (`MoveOrder.SteppedOut`, `SteppedOff`, done as the
+  lookahead reaches its point). Dropped (2026-12-18): a speed held under what the turn takes
+  (`v ≤ ω·D/(2 sin θ)`), which mended no loop and stalled crowds. A unit struck steps aside by
+  its order's `Way` and not at all off what the way leaves (`stepRound`); several sent to a
+  floor stand where its ways lead (`BoardRead.LeadsIn`), one takes the board's place as told.
+  Judge a walk by its turns a leg (the sum of the heading's changes) and by a recording of the
+  walk tick by tick, before any rule is proposed.
+- A unit of a square shape is round (`aabbworld.Round`, the circle inscribed): measured by its
+  radius against jambs, leaves, walls, flights and others, planned through a gap by its
+  diameter; a box's class holds a round one of its size.
 
 ## selection, players and owner
 
@@ -1589,7 +1634,7 @@ Madeira at 100 m a cell, gram's own examples till v0.22.0.
   The buildings are lines kept by sector in `Res.Stood` (`Write.Spawn` off a level's file,
   `Write.Stand` from a game's code), saved with the game; `Restore` lays them anew.
 - A building is drawn by the plugin's own Direct (`renderer.go`, `shaders/solid.wgsl`: an
-  instance a part, the vertices from `vertex_index`, five vec4, kept on the GPU a sector,
+  instance a part, the vertices from `vertex_index`, eight vec4, kept on the GPU a sector,
   `render.Instances`), at every level, from the lines, never from the entities, and is in no
   sheet (the user's word, 2026-11-12; CLAUDE.md). Its foot is the lowest ground under its
   body's corners, its storeys are counted from the highest; the buffers are laid in `Publish`
@@ -1695,13 +1740,91 @@ Madeira at 100 m a cell, gram's own examples till v0.22.0.
   (`light.Shadow.Shape`), is there only where its settlement's sector is unfolded, as every
   building's entity; a world's `MaxCount` reached, the spawn is refused without a word (the
   demo's fountain stood drawn, stopped no one and cast nothing at 64). A model's foot is the
-  lowest ground under its box's corners. Its wash (2026-12-16) rides its instance's third
-  vec4 and is multiplied into the paint by `modelMark`'s share, the far boxes taking
-  `Mesh.MeanIn` of each wash (`spec.washed`). In a marked material the image's alpha is the
+  highest ground under its box's corners (2026-12-16: at the lowest the hill cut its uphill
+  side), its last part a footing (`footingOf`, the box round its walls' foot) from the lowest
+  ground up to it, the one part of a model laid near too. Its wash (2026-12-16) rides its
+  instance's third vec4 and is multiplied into the paint by `modelMark`'s share, the far boxes
+  taking `Mesh.MeanIn` of each wash (`spec.washed`). In a marked material the image's alpha is the
   share of the picture's own colour, so `Marked` drops its cut and the world's L3 images take
   plain means of such a mesh (`smaller`, not weighted by alpha); Blender's exporter keeps an
   image's alpha only where the material's alpha is linked to it, and the picture's colours
   under a clear alpha must be the lime's white, never black.
+- **A model's inside and door** (2026-12-17): the file's plan (`model.Plan`: cube empties
+  `room*`, `door*`, `stairs*`, points `lamp*`, the part `leaf*` hung on an upright hinge) is
+  told the shader by the vertices (`modelRoom`, `modelGlass`, `modelHung` in the last word)
+  and by rows of the poses' table (`Buffers.Lamps`, a row a room), never a uniform array. A
+  triangle is of a room where it lies in it whole or its part hangs on the room's cube in the
+  file (`gltf.Vertex.Room`), else it is lit as an outside: the demos hang there the inner halves
+  of the reveals, the flights and the sides of the holes upstairs, which cross a room's box. A
+  pane whole is every other pixel glass (the cutout pass blends nothing), none of it seen from
+  within. A model's door has no `Spec.Door`: it is the plan's door its leaf hangs by (`doorOf`),
+  an entity of the kind `doorName`, a part spawned beside its building at `Raise` (`hungRow`,
+  its key `freeDoor(sector, n)`) or, where the model stands its rooms, a piece of its rooms'
+  whole keyed by its room's cell (`layModel`; `hinge.Key`: `p.turn`, `leaves` and the frames'
+  `swinging` go by it); the instance's float 6 is the row its leaf is posed in (`Meshed.Bent`,
+  patched in place by `stock.swing`; a positive turn about the upright swings a leaf running
+  along +y towards -x, `modelDoor.way`), its rooms' lamps a nibble each, six a float (the 24 bits a float32 holds
+  exactly) in float 7 and two more vec4 (`lampsOf`, `lampRooms` 32 over all storeys), the last
+  the room its door opens from (the leaf lit as that room).
+- **The steps before a model's door** (`stairs.go`, 2026-12-17, the user's word: straight where
+  they fit, winding only where no straight flight stands; along the wall where the path lies
+  that way; railed where long and steep): `Spec.stairs` tries straight, along the wall right,
+  left, then the winders, a shape refused where it falls past `Spec.Stairs`, lies over anything
+  standing for good (`surround.taken`), ends on water or a hole (`wet`: never on solid ground no
+  walker crosses, a town's block a house stands on, which took most of Funchal's steps away) or
+  before something barring the door; the one ending nearest
+  what the door is joined to wins, else the fewest steps. They are solid instances laid near,
+  leaning rails and tapering winders (the eighth vec4), the socket at their foot; they stop
+  neither a body nor the camera but where the house stands its rooms (`fences.go`).
+- **A model's rooms** (`plan.go`, `mapped.go`, 2026-12-17, the user's word: a room a cell, a
+  storey a level, stairs a flight within one cell): `laidOut` on a square lattice (turned by
+  quarters, each ground-floor room on whole cells, the door in the middle of an outer edge, each
+  flight in a cell of the rooms it joins), `laidOn` on a map's cells (a room on the walled cell
+  under its middle, the cell's middle kept by the bake, `CellCenter`); otherwise it stands as
+  before, door and lamps, no one inside. Storeys by floor heights (`storeysOf`), the top on
+  `RoomStorey`, those under it before. **The landing before the door is a band** (`Width > 0`)
+  linked towards the door, laid on the room's storey: a floor over a whole cell with no room
+  and no links the finder takes for a ramp from every neighbour's ground. **Nothing but
+  `fences` stops a body round a flight's hole**: one crossing the band otherwise than along it
+  falls onto the flight, so the fences stand both sides of each flight and the hole's foot
+  upstairs, and the walls between two rooms of one storey (on a map's cells the board leaves
+  the edge two walled cells share open: the building stands it, `shutOn`). On a lattice the
+  walk off a flight's head goes aside, past its rails, and on by the room's middle, or, where a
+  flight covers the middle (a stair hall's half turn), by the board's `Stand`: the place
+  farthest from walls and bands among those the floor's own ways reach (under a flight the
+  clearest place may lie past its head, come to by nothing but the flight). The house is cut
+  round the storey the feet stand on (`model.wgsl`, `SolidRoomFrom`/`SolidRoomTo`: nothing over
+  the room's top, the near walls low), so a model's walls must be closed at their foot; on a
+  flight a unit counts to the room below till its feet are a step under the upper floor.
+  `cage.go`'s `modelHall` is hollow in the rooms' boxes, the doors, the passages and the
+  flights' legs. On the streets demo the doors, doorways and flights are 1.5 m: a walker's box
+  does not turn with a house askew.
+- **A model's rooms hung on a lattice** (`hung.go`, `grid.Roomed`, 2026-12-17, the user's word:
+  walking into a house on a lattice is a change of the search graph alone, the board and the
+  map untouched): a model standing otherwise than `laidOut` takes has each ground-floor room
+  and its porch a kept number past the lattice's cells, in the HPA* cluster of the lattice
+  cell before its door, that cell one way more a door (32 ways a cell at the most). Hung as it
+  stands as a fact, not as its sector unfolds (`hangPending` at the first step for what `Spawn`
+  stood, `rehang` after a load); **many at once go through `HangAll`**: each `Hang` copies the
+  kept numbers' table behind its atomic pointer. The count of kept numbers is part of a save.
+  The outline of a model standing its rooms is its ground floor's walls (`Spec.walled`), never
+  the mesh's hull: eaves over the door barred its own threshold. A landing before a door whose
+  ground rooms lie on storey 1 is a band on the bridges' storey: `keepBridges` leaves out a
+  band linked into a room. A spot for a goal keeps the asked level wherever that level is a
+  room's floor over the whole cell (`wholeFloor`): aloft the top storey was taken. The walk
+  to a door starts as far out as the leaf swings (`doorClear`, `offDoor`), the way out told
+  by the room's middle, never the lattice cell's, which may lie inside the house; across a
+  room it rounds the bands of the flights it does not climb (`BoardRead.Bands`), their
+  corners drawn back into the room. A walker's box does not turn with a house: a 0.9 m door
+  at 45° passes a body up to about 0.63 m.
+- **A house's insides are laid at the close scale alone** (2026-12-18, the user's word: rooms,
+  storeys and stairs matter riding a unit; the tactical view ignores them): `raiseSystem.near`
+  over `world.Read.CloseSectors`, which the world holds past the levels' own by the ladder's
+  `Fold`, so a sector on the edge does not lay and take down. Farther off a house is whole to
+  the cameras and the routes, and a unit sent in stands on its ground floor. A building
+  standing is an entity (`Stood`), a hung room one (`Hung`): state in the ECS, found anew after
+  a load. Trap: a building that is no entity (a level's house under no settlement's `Raise`,
+  board/streets) gives the light nothing and casts no baked shadow.
 - **The buildings hold the cameras** (`Read`, `cage.go`): the parts as `lay` lays them, a room
   hollow within its walls' thickness, its door open through it, its windows glass; indexed by
   the board's cells and

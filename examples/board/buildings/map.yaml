@@ -43,12 +43,20 @@ board:
     - {kind: mill, mid: [864, 112], turn: 110}
     - {kind: well, mid: [688, 368], turn: 0}
     - {kind: fountain, mid: [720, 464], turn: 0}
-    # cabins of one model below the green, each washed a colour of its own
+    # cabins of one model below the green, each washed a colour of its own; the middle one
+    # square on a cell, its room entered up its steps
     - {kind: cabin, mid: [664, 528], turn: 82}
     - {kind: cabin, mid: [728, 536], turn: 95}
-    - {kind: cabin, mid: [792, 528], turn: 90}
+    - {kind: cabin, mid: [784, 528], turn: 90}
     - {kind: cabin, mid: [856, 540], turn: 104}
     - {kind: cabin, mid: [920, 532], turn: 86}
+    # cabins up the bank over the street, their steps down to it: straight out, round a turn
+    # and along the wall
+    - {kind: cabin, mid: [816, 264], turn: 105}
+    - {kind: cabin, mid: [864, 278], turn: 45}
+    - {kind: cabin, mid: [912, 274], turn: 30}
+    # a house of two rooms square on two cells, its door up the slope into its east room
+    - {kind: lodge, mid: [896, 464], turn: 270}
     - {kind: cottage, mid: [176, 400], size: [32, 32], turn: 180, floors: 1, door: [176, 384]}
     - {kind: townhouse, mid: [304, 400], size: [32, 32], turn: 0, floors: 2, door: [304, 384]}
     - {kind: townhouse, mid: [336, 400], size: [32, 32], turn: 0, floors: 3, door: [336, 384]}
@@ -66,6 +74,18 @@ board:
     - {kind: lantern, at: [29, 11]}
     - {kind: lantern, at: [20, 14]}
     - {kind: lantern, at: [18, 17]}
+    # a farmhouse of two storeys on two cells, its stairs inside straight along its back wall,
+    # and a tower of two storeys on a cell, its stairs winding round a corner within
+    - {kind: farmhouse, mid: [288, 496], turn: 270}
+    - {kind: tower, mid: [400, 496], turn: 270}
+    # a farmhouse turned askew off whole cells, its door up the slope, and two huts on one cell,
+    # each entered by its own door: their rooms hung on the board's cells
+    - {kind: farmhouse, mid: [96, 528], turn: 300}
+    - {kind: hut, mid: [168, 596], turn: 270}
+    - {kind: hut, mid: [184, 596], turn: 270}
+    # a house of flats east of the tower, its door toward the side street: a stair hall and two
+    # flats of two rooms a storey, up two flights over a landing
+    - {kind: flats, mid: [528, 496], turn: 350}
 relief:
   corners: |
     10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10.1 10.3 10.6 11.2 11.9 12.8 13.4 13.7 13.4 12.8 11.9 11.2 10.6
@@ -91,3 +111,9 @@ relief:
     0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
 units:
   - {kind: hero, name: hero, side: player, start: [14, 10]}
+  # villagers by the askew farmhouse and the huts, sent where a right click says
+  - {kind: villager, side: player, start: [4, 15], at: [130, 500]}
+  - {kind: villager, side: player, start: [5, 17], at: [168, 570]}
+  - {kind: villager, side: player, start: [6, 17], at: [200, 570]}
+  # and one on the street under the cabins up the bank, sent up their steps
+  - {kind: villager, side: player, start: [28, 10], at: [912, 336]}

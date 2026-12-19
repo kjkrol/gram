@@ -2,6 +2,7 @@ package topography
 
 import (
 	"github.com/kjkrol/aabbworld/geom"
+	"github.com/kjkrol/gram/internal/f32"
 	"github.com/kjkrol/gram/plugins/board/cell"
 )
 
@@ -15,6 +16,9 @@ func (r *Read) Free(x, y, z float32) bool {
 	free := !under
 	brd := r.board()
 	_, mapped := brd.Mapped()
+	// the rooms standing on the ground, one over another a house's storeys: free in any, solid
+	// under the lowest whatever the ground does
+	housed, inRoom, lowest := false, false, f32.Inf(1)
 	brd.DecksAt(at, func(_ cell.ID, f cell.Floor, deck float32) {
 		switch {
 		case f.Dug():
@@ -26,16 +30,18 @@ func (r *Read) Free(x, y, z float32) bool {
 				free = true
 			}
 		case f.Room():
-			// a room standing on the ground is free whatever the ground does, solid under it
-			if z >= deck && z < deck+f.Clear {
-				free = true
-			} else if z < deck {
-				free = false
-			}
+			housed, lowest = true, min(lowest, deck)
+			inRoom = inRoom || z >= deck && z < deck+f.Clear
 		case f.Height > 0 && z < deck && z >= deck-max(f.Thickness, 1e-3):
 			free = false
 		}
 	})
+	switch {
+	case inRoom:
+		return true
+	case housed && z < lowest:
+		return false
+	}
 	return free
 }
 

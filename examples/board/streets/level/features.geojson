@@ -3273,6 +3273,153 @@
      ]
     ]
    }
+  },
+  {
+   "type": "Feature",
+   "id": "model-cabin",
+   "properties": {
+    "building": "cabin"
+   },
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       124.873,
+       275.609
+      ],
+      [
+       127.609,
+       283.127
+      ],
+      [
+       135.127,
+       280.391
+      ],
+      [
+       132.391,
+       272.873
+      ],
+      [
+       124.873,
+       275.609
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "id": "model-cabin-door",
+   "properties": {
+    "entrance": "yes",
+    "width": "1.5"
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     131.368,
+     281.759
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "id": "model-farmhouse",
+   "properties": {
+    "building": "farmhouse"
+   },
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       178.851,
+       269.505
+      ],
+      [
+       176.114,
+       277.023
+      ],
+      [
+       191.149,
+       282.495
+      ],
+      [
+       193.886,
+       274.977
+      ],
+      [
+       178.851,
+       269.505
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "id": "model-farmhouse-door",
+   "properties": {
+    "entrance": "yes",
+    "width": "1.5"
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     187.391,
+     281.127
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "id": "model-tower",
+   "properties": {
+    "building": "tower"
+   },
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       553.316,
+       368.065
+      ],
+      [
+       546.065,
+       364.684
+      ],
+      [
+       542.684,
+       371.935
+      ],
+      [
+       549.935,
+       375.316
+      ],
+      [
+       553.316,
+       368.065
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "id": "model-tower-door",
+   "properties": {
+    "entrance": "yes",
+    "width": "1.5"
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     544.375,
+     368.31
+    ]
+   }
   }
  ]
 }

@@ -165,7 +165,7 @@ const lightsImages = 4
 // rows: laid anew where the window or a lamp moved, and where the shelters changed
 func (l *lighting) lamp(f *Frame, cam camera.Camera) {
 	l.grid = nil
-	n := len(l.now.Shelters)
+	n := min(len(l.now.Shelters), light.MaxShelters)
 	if len(l.burn) == 0 && n == 0 {
 		return
 	}
@@ -193,7 +193,7 @@ func (l *lighting) lamp(f *Frame, cam camera.Camera) {
 		if g.img != nil {
 			g.img.Deallocate()
 		}
-		g.img = gfx.NewImage(light.GridWide, light.GridHigh+n)
+		g.img = gfx.NewImage(light.ShelterWide(n), light.ShelterHigh(n))
 		g.shelters, g.sheltersAt, g.lampsDue = n, 0, true
 	}
 	if g.grid.Lay(l.burn, box) || g.pix == nil {
@@ -202,7 +202,7 @@ func (l *lighting) lamp(f *Frame, cam camera.Camera) {
 	}
 	if n > 0 && g.sheltersAt != l.now.SheltersVersion+1 {
 		g.sheltersAt = l.now.SheltersVersion + 1
-		g.rows = light.ShelterRows(g.rows[:0], l.now.Shelters)
+		g.rows = light.ShelterRows(g.rows[:0], l.now.Shelters[:n])
 		g.rowsDue = true
 	}
 	if g.lampsDue || g.rowsDue {
@@ -219,9 +219,13 @@ func (g *lightsImage) write(dst *gfx.Image) {
 	if g.lampsDue {
 		dst.SubImage(image.Rect(0, 0, light.GridWide, light.GridHigh)).WritePixels(g.pix)
 	}
-	if g.rowsDue {
-		dst.SubImage(image.Rect(0, light.GridHigh, light.ShelterTexels,
-			light.GridHigh+g.shelters)).WritePixels(g.rows)
+	// a column of rows at a time, each beside the one before
+	for c := 0; g.rowsDue && c < light.ShelterColumns(g.shelters); c++ {
+		from, to := c*light.ShelterColumn, min((c+1)*light.ShelterColumn, g.shelters)
+		row := 4 * light.ShelterTexels
+		dst.SubImage(image.Rect(c*light.ShelterTexels, light.GridHigh,
+			(c+1)*light.ShelterTexels, light.GridHigh+to-from)).
+			WritePixels(g.rows[from*row : to*row])
 	}
 	g.lampsDue, g.rowsDue = false, false
 }

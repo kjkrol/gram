@@ -2,10 +2,13 @@ package interiors
 
 import (
 	"time"
+	"unsafe"
 
 	"github.com/kjkrol/aabbworld/geom"
+	"github.com/kjkrol/ceremony/effect"
 	cgoke "github.com/kjkrol/ceremony/goke"
 	"github.com/kjkrol/ceremony/host"
+	"github.com/kjkrol/ceremony/tag"
 	"github.com/kjkrol/goke/v3"
 	"github.com/kjkrol/gram/clock"
 	"github.com/kjkrol/gram/lod"
@@ -44,7 +47,9 @@ func (m *module) simulate(ctx goke.RunCtx, step time.Duration) { ctx.Run(m.insid
 func (m *module) SetupSystems() []goke.System { return nil }
 
 func (m *module) LoadComps() []goke.CompToken {
-	return []goke.CompToken{goke.LoadComp[Room](), goke.LoadComp[Inside]()}
+	// the light's mark of whoever stands in a room, written here, for a world of no light
+	return []goke.CompToken{goke.LoadComp[Room](), goke.LoadComp[Inside](),
+		goke.LoadComp[light.Sheltered]()}
 }
 
 var _ goke.System = (*insideSystem)(nil)
@@ -66,6 +71,11 @@ type insideSystem struct {
 
 	wholes  *goke.Query
 	shelter goke.OptComp[light.Shelter]
+	// the rooms under an effect, which may turn their shelters in place, and the wholes' blocks
+	// as their lamps were last read
+	altered *goke.Query
+	marks   goke.OptComp[tag.Tags[effect.States]]
+	blocks  []block
 	pieces  *goke.Query
 	piece   goke.Comp[world.PieceOf]
 	on      goke.Comp[cell.On]
@@ -98,8 +108,12 @@ func (s *insideSystem) Init(si *goke.SysInit) {
 	s.cols = cgoke.NewColumns(qb)
 	s.p.entered.Bind(s.cols)
 	s.p.left.Bind(s.cols)
-	s.units = qb.With(s.p.worldPlugin.Pace(lod.Contact)).Build()
+	// every step wherever a room may stand or be taken down round it: whoever was in one taken
+	// down is out of it at once, never left in a room that is no more
+	s.units = qb.With(s.p.worldPlugin.Pace(lod.Steady)).Build()
 	s.wholes = si.NewQueryBuilder().With(goke.Include[Room]()).Optional(&s.shelter).Build()
+	s.altered = si.NewQueryBuilder().With(goke.Include[Room](), goke.Include[cgoke.Active]()).
+		Optional(&s.marks).Build()
 	s.pieces = si.NewQueryBuilder(&s.piece, &s.on, &s.floor).Build()
 	s.insideID = si.RegComp[Inside]()
 	s.shelterID = si.RegComp[light.Sheltered]()
@@ -116,14 +130,8 @@ func (s *insideSystem) Update(cb *goke.CmdBuf, d time.Duration) {
 		p.roomsAt = v
 		s.find()
 	}
-	clear(p.lamps)
-	for s.wholes.All(); s.wholes.Next(); {
-		cur := s.wholes.Cursor()
-		if shelters := s.shelter.Slice(cur); shelters != nil {
-			for i, id := range cur.IDs {
-				p.lamps[id] = shelters[i].Lamp
-			}
-		}
+	if s.relit() {
+		s.lamps()
 	}
 	hosted := !p.entered.Empty() || !p.left.Empty()
 	read := p.worldPlugin.Read(0)
@@ -160,6 +168,61 @@ func (s *insideSystem) Update(cb *goke.CmdBuf, d time.Duration) {
 			tick := s.tickOf.Of(s.units.Dt())
 			s.p.left.RunWhere(tick, s.cols.Row(cur), len(cur.IDs), s.leftAt, s.left)
 			s.p.entered.RunWhere(tick, s.cols.Row(cur), len(cur.IDs), s.enteredAt, s.entered)
+		}
+	}
+}
+
+// a block of entities as a walk found it: where its ids lay and how many, its archetype and its
+// table's version
+type block struct {
+	ids  *uid.UID64
+	n    int
+	arch uint32
+	ver  uint32
+}
+
+func blockOf(q *goke.Query) block {
+	cur, snap := q.Cursor(), q.ChunkSnapshot()
+	return block{ids: unsafe.SliceData(cur.IDs), n: len(cur.IDs), arch: uint32(snap.ArchID),
+		ver: snap.TableVer}
+}
+
+// relit reports whether the rooms' lamps may have changed since they were last read: a room
+// came or went, or an effect turned one's shelter
+func (s *insideSystem) relit() bool {
+	n := 0
+	for s.wholes.All(); s.wholes.Next(); {
+		if n >= len(s.blocks) || s.blocks[n] != blockOf(s.wholes) {
+			return true
+		}
+		n++
+	}
+	if n != len(s.blocks) {
+		return true
+	}
+	for s.altered.All(); s.altered.Next(); {
+		for _, m := range s.marks.Slice(s.altered.Cursor()) {
+			if m.Has(effect.Changed) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// lamps reads the rooms' lamps anew
+func (s *insideSystem) lamps() {
+	p := s.p
+	p.relit++
+	clear(p.lamps)
+	s.blocks = s.blocks[:0]
+	for s.wholes.All(); s.wholes.Next(); {
+		cur := s.wholes.Cursor()
+		s.blocks = append(s.blocks, blockOf(s.wholes))
+		if shelters := s.shelter.Slice(cur); shelters != nil {
+			for i, id := range cur.IDs {
+				p.lamps[id] = shelters[i].Lamp
+			}
 		}
 	}
 }

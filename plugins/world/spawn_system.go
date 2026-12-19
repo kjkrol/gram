@@ -321,6 +321,9 @@ func (w *module) spawnRows(by *spawner, rows []any, entries []kind.Entry, places
 				}
 			}
 			bases[i] = Base{Pos: pos, Vel: k.Velocity.Resolve(row), TypeID: k.TypeID}
+			if k.HasCaps {
+				bases[i].Caps = k.Caps.Resolve(row)
+			}
 			w.space.Place(&bases[i].Pos.AABB)
 			by.spawner.Write(cur, i, row)
 			index++

@@ -92,6 +92,10 @@ func houses(w *world.Plugin, c *collision.Plugin, brd *board.Plugin) []stander {
 	}
 }
 
+// settling is how many steps the world takes to hold its sectors at the close scale and the
+// houses there to lay their rooms
+const settling = 3
+
 func TestMapped_AWalkerGoesIntoAHouseByItsDoorAndRoundTheWallsInItsWay(t *testing.T) {
 	g := housed(t)
 	v := geom.NewVec
@@ -105,7 +109,9 @@ func TestMapped_AWalkerGoesIntoAHouseByItsDoorAndRoundTheWallsInItsWay(t *testin
 		t.Fatalf("the house's cell %d meets %d cells, the shed's %d meets %d", house,
 			g.Degree(house), shed, g.Degree(shed))
 	}
-	mw.ecs.Tick(time.Second / 60)
+	for range settling {
+		mw.ecs.Tick(time.Second / 60)
+	}
 	brd := mw.brd.Read(0).Board()
 	inside := v(106, 311)
 	// picked by its roof, the house's room is meant
@@ -190,7 +196,9 @@ func TestMapped_AHouseKeepsItsRoomAsTheBoardIsToldAnewWhereBridgesStand(t *testi
 	mw := newMappedWorldMade(t, g, []geom.Vec{geom.NewVec(106, 296)},
 		func(i int) command.Issuer { return command.Issuer(1 + i) }, bodysWalk, Hierarchy{},
 		housesByBridges)
-	mw.ecs.Tick(time.Second / 60)
+	for range settling {
+		mw.ecs.Tick(time.Second / 60)
+	}
 	brd := mw.brd.Read(0).Board()
 	inside := geom.NewVec(106, 311)
 	if _, on, ok := brd.LevelFor(inside, 6, 2); !ok || on == cell.OnGround {

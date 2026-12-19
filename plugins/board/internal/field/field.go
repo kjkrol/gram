@@ -38,7 +38,11 @@ type Field struct {
 	seen     []storey
 	// a map's own cells, walled along their storeys alone, and what is found of them by
 	// methods bound once
-	mapped  grid.Mapped
+	mapped grid.Mapped
+	// the cells walled round, a map's buildings' or the rooms hung on a lattice; nil for none
+	walled walledGrid
+	// a lattice with rooms hung on it; nil for any other
+	roomed  grid.Roomed
 	near    []storey
 	nearing func(c cell.ID, level uint8) bool
 	high    float32
@@ -53,19 +57,38 @@ type storey struct {
 
 // New is the ground of the board over g read through cells, its levels as altitude says.
 func New(g grid.Grid, cells *terrain.Read, altitude func(c cell.ID) float32) *Field {
-	sq, _ := g.(*grids.Square)
+	sq, _ := grids.SquareOf(g)
 	l, _ := grid.LatticeOf(g)
 	veils := make([]veil, g.CellCount())
 	m, _ := grid.MappedOf(g)
-	return &Field{grid: g, lattice: l, square: sq, cells: cells, altitude: altitude,
+	f := &Field{grid: g, lattice: l, square: sq, cells: cells, altitude: altitude,
 		veils: &veils, mapped: m}
+	f.walls()
+	return f
+}
+
+// walled are the cells walled round a field reads: entered across the stretches they share
+// with their neighbours alone
+type walledGrid interface{ Walled(c cell.ID) bool }
+
+// walls finds what of f's grid is walled round
+func (f *Field) walls() {
+	f.roomed, _ = grid.RoomedOf(f.grid)
+	switch {
+	case f.mapped != nil:
+		f.walled = f.mapped
+	case f.roomed != nil:
+		f.walled = f.roomed
+	}
 }
 
 // Fork is the same ground read through cells and altitude of another goroutine, with scratch of
 // its own.
 func (f *Field) Fork(cells *terrain.Read, altitude func(c cell.ID) float32) *Field {
-	return &Field{grid: f.grid, lattice: f.lattice, square: f.square, cells: cells,
+	fork := &Field{grid: f.grid, lattice: f.lattice, square: f.square, cells: cells,
 		altitude: altitude, veils: f.veils, mapped: f.mapped}
+	fork.walls()
+	return fork
 }
 
 // Version and Changes are the cells' counts: the cover's copies are kept by them.
@@ -284,6 +307,9 @@ func (f *Field) Walls(layers world.Layers, band collision.Band, box geom.AABB,
 	if !f.cells.Banded() && !f.cells.Rooms() {
 		return
 	}
+	if f.roomed != nil && !f.walledCells(band, box, visit) {
+		return
+	}
 	f.seen = f.seen[:0]
 	if sq := f.square; sq != nil {
 		size := float32(sq.CellSize)
@@ -304,6 +330,10 @@ func (f *Field) Walls(layers world.Layers, band collision.Band, box geom.AABB,
 	}
 	done := false
 	f.grid.CellsUnder(box, func(c cell.ID) {
+		// a room hung on the lattice is walled round its outline
+		if f.roomed != nil && f.roomed.Hung(c) {
+			return
+		}
 		done = done || !f.wallsOf(c, f.grid.CellCenter(c), layers, band, visit)
 	})
 }
@@ -481,8 +511,8 @@ func within(p, u, v geom.Vec, half float32) (lo, hi float32) {
 
 // rooms visits the walls of the rooms of whole cells on c, its middle at m, for a body at the
 // height of one's room: along every edge but where its links lead on into its storey, a band of
-// its storey coming in through it leaving its width of door, its own open door its width where
-// it leads out
+// its storey coming in through it leaving its width of door, or a standing room's own door, its
+// own open door its width where it leads out
 func (f *Field) rooms(c cell.ID, m geom.Vec, band collision.Band,
 	visit func(collide.FieldWall) bool) bool {
 	if f.lattice == nil {
@@ -515,6 +545,10 @@ func (f *Field) rooms(c cell.ID, m geom.Vec, band collision.Band,
 				switch {
 				case nf.Room() && nf.Width == 0 && fl.Links.Has(i):
 					continue
+				case nf.Width > 0 && nf.Links.Has(f.lattice.Opposite(i)) && fl.Links.Has(i) &&
+					fl.Door.Width > 0 && fl.Standing:
+					// a landing before a house's door: the door as wide as it is
+					door, jambs = fl.Door.Width/2, true
 				case nf.Room() && nf.Width > 0 && nf.Links.Has(f.lattice.Opposite(i)):
 					door = nf.Width/2 + rail
 				case nf.Allows == 0 && fl.Links.Has(i) && fl.Door.Width > 0 && fl.Standing:
@@ -723,17 +757,15 @@ func (f *Field) housed(c cell.ID) bool {
 // a body on band meets over its step
 func (f *Field) footed(c cell.ID, band collision.Band) bool {
 	b := f.cells.Built(c)
+	// up to its lowest room alone: a room over another, come onto by a flight, stands on it
+	floor := f32.Inf(1)
 	for k := range uint8(cell.Storeys) {
-		fl := b.Storey(k)
-		if !fl.Room() || !fl.Standing || fl.Width > 0 {
-			continue
-		}
-		floor := f.altitude(c) + fl.Height
-		if (collision.Band{Bottom: f32.Inf(-1), Top: floor}).Meets(band.Above()) {
-			return true
+		if fl := b.Storey(k); fl.Room() && fl.Standing && fl.Width == 0 {
+			floor = min(floor, f.altitude(c)+fl.Height)
 		}
 	}
-	return false
+	return !f32.IsInf(floor, 1) &&
+		(collision.Band{Bottom: f32.Inf(-1), Top: floor}).Meets(band.Above())
 }
 
 // underDecks is the solid band of c's ground no higher than the underside of the lowest deck

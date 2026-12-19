@@ -82,6 +82,8 @@ func (m *module) LoadComps() []goke.CompToken {
 		goke.LoadComp[cell.Floor](),
 		goke.LoadComp[cell.Wall](),
 		goke.LoadComp[cell.Rail](),
+		goke.LoadComp[cell.Stair](),
+		goke.LoadComp[cell.Doorways](),
 		goke.LoadComp[cgoke.Active](),
 		goke.LoadComp[tag.Tags[effect.States]](),
 		goke.LoadComp[tag.Tags[cond.Roles]](),

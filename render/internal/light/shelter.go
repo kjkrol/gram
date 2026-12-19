@@ -46,6 +46,24 @@ const MaxOpenings = 32
 // opening.
 const ShelterTexels = shelterHead + 6*MaxOpenings
 
+// ShelterColumn is how many shelters' rows a column of the image holds under the lamps, the next
+// shelter's row the first of the column beside it: the image no taller than 8192 texels
+// (light.wgsl's shelterColumn).
+const ShelterColumn = 8192 - GridHigh
+
+// MaxShelters is how many shelters a frame's image holds at the most, as many as the float of a
+// thing's Taking names exactly (light.wgsl's shelterOf).
+const MaxShelters = 32767
+
+// ShelterColumns is how many columns of rows n shelters take.
+func ShelterColumns(n int) int { return (n + ShelterColumn - 1) / ShelterColumn }
+
+// ShelterWide is how many texels wide the image of the lamps and of n shelters' rows is.
+func ShelterWide(n int) int { return max(GridWide, ShelterColumns(n)*ShelterTexels) }
+
+// ShelterHigh is how many texels high the image of the lamps and of n shelters' rows is.
+func ShelterHigh(n int) int { return GridHigh + min(n, ShelterColumn) }
+
 const shelterHead = 12
 
 // ShelterRows appends to dst the shelters' rows of the frame's Shelters image, a float32 a texel

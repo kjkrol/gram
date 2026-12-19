@@ -78,6 +78,15 @@ func (r *Read) Pace(from, to cell.ID, k cell.Kind, level cell.Level, d cell.Doma
 	return cell.PaceOf(r.p.mobility, s)
 }
 
+// Climb is the share of its top speed a unit moving in d keeps on a flight of steps of c onto
+// its kind k on level, rising slope: the pace on a slope that steep, however graded the kind.
+func (r *Read) Climb(c cell.ID, k cell.Kind, level cell.Level, d cell.Domain,
+	slope float64) float64 {
+	k.Graded = false
+	return cell.PaceOf(r.p.mobility, cell.Step{From: c, To: c, Level: level, Kind: k, Domain: d,
+		Slope: slope})
+}
+
 // Flat is Pace with no slope: the share on to's kind k on level, on the level.
 func (r *Read) Flat(to cell.ID, k cell.Kind, level cell.Level, d cell.Domain) float64 {
 	return cell.PaceOf(r.p.mobility, cell.Step{From: to, To: to, Level: level, Kind: k, Domain: d})

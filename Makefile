@@ -75,7 +75,8 @@ demo-board-streets: deps level-board-streets
 	$(GO) run ./examples/board/streets
 
 ## level-board-streets: bakes examples/board/streets's level into the user's cache where it does
-## not lie baked by these rules: its ground's meshes with its roads laid as bands over them
+## not lie baked by these rules: its ground's meshes with its roads laid as bands over them, its
+## houses of models a cell a room and a porch before a door over the ground
 level-board-streets:
 	$(GO) run ./examples/board/streets -bake
 demo-board-buildings: deps

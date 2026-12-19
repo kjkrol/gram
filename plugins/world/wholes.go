@@ -115,6 +115,8 @@ type wholes struct {
 	partZ    goke.OptComp[Z]
 	partLie  goke.OptComp[Lie]
 	partLook goke.OptComp[render.Appearance]
+	// whether the part stands for good
+	partFixed goke.OptComp[Fixed]
 
 	abstract *goke.Query
 	absCols  *cgoke.Columns
@@ -147,8 +149,10 @@ type wholes struct {
 	// a step's stretches folding, by whole and sector, found by a field's place or a point's whole
 	folding []folding
 	// by stretch folding, its parts as the sheets photograph them where they keep them, nil where
-	// they do not
+	// they do not, and whether a part of it moves: one whose parts all stand for good is kept as
+	// its rules give it, previewed anew, not as it stood
 	shots   [][]shot
+	moves   []bool
 	byPlace map[place]int
 	byWhole map[uid.UID64]int
 	bodies  []body
@@ -288,7 +292,7 @@ func (s *wholes) Init(si *goke.SysInit) {
 		Exclude(goke.Exclude[Field]()).Build()
 	s.loose = si.NewQueryBuilder(&s.looseOf, &s.looseBase).Exclude(goke.Exclude[Fixed]()).Build()
 	pb := si.NewQueryBuilder(&s.partOf, &s.partBase).Optional(&s.partZ).Optional(&s.partLie).
-		Optional(&s.partLook)
+		Optional(&s.partLook).Optional(&s.partFixed)
 	s.partCols = cgoke.NewColumns(pb)
 	s.foldings.Bind(s.partCols)
 	s.parts = pb.Build()
@@ -450,7 +454,8 @@ func (s *wholes) quiet(cur *goke.Cursor) bool {
 
 // finds the stretches of the field id standing over b, of the size f gives, in each sector it
 // covers: those standing are walked, those come to L3 or finer with none standing but one folded
-// the step before unfold, those coarser with none standing are bare to the sheets where kept
+// the step before unfold, those coarser with none standing or one folded the step before are bare
+// to the sheets where kept
 func (s *wholes) findField(id uid.UID64, b *Base, f Field, kept bool) {
 	if _, gone := s.w.despawned[id]; gone {
 		return
@@ -469,7 +474,8 @@ func (s *wholes) findField(id uid.UID64, b *Base, f Field, kept bool) {
 			s.holding[k].fine, s.holding[k].box = fine, p.Box
 		case fine:
 			s.unfolding = append(s.unfolding, piece{whole: id, sector: p.Sector, box: p.Box})
-		case k < 0 && kept:
+		case kept:
+			// none standing, or one folded the step before keeping none of its parts
 			s.bare(id, p)
 		}
 	}
@@ -695,6 +701,7 @@ func (s *wholes) fold(t host.Tick) {
 	for s.parts.All(); s.parts.Next(); {
 		cur := s.parts.Cursor()
 		of, bases := s.partOf.Slice(cur), s.partBase.Slice(cur)
+		fixed := s.partFixed.Present(cur)
 		s.walk.ids, s.walk.with = cur.IDs, s.walk.with[:0]
 		told := false
 		for i, id := range cur.IDs {
@@ -709,6 +716,7 @@ func (s *wholes) fold(t host.Tick) {
 				}
 				if s.shots[k] != nil {
 					s.snap(k, cur, i)
+					s.moves[k] = s.moves[k] || !fixed
 				}
 				told = true
 			}
@@ -718,8 +726,13 @@ func (s *wholes) fold(t host.Tick) {
 		}
 	}
 	for k, f := range s.folding {
-		if s.shots[k] != nil {
-			s.w.p.renderer.sheet.fold(place{whole: f.whole, sector: f.sector}, s.shots[k])
+		at := place{whole: f.whole, sector: f.sector}
+		switch {
+		case s.shots[k] == nil:
+		case s.moves[k]:
+			s.w.p.renderer.sheet.fold(at, s.shots[k])
+		default:
+			s.w.p.renderer.sheet.again(at)
 		}
 	}
 	s.gather()
@@ -740,9 +753,10 @@ func (s *wholes) fold(t host.Tick) {
 func (s *wholes) snapping() {
 	for len(s.shots) < len(s.folding) {
 		s.shots = append(s.shots, nil)
+		s.moves = append(s.moves, false)
 	}
 	for k, f := range s.folding {
-		s.shots[k] = nil
+		s.shots[k], s.moves[k] = nil, false
 		if !f.field || !s.walk.sheets || !s.all.Seek(f.whole) ||
 			!s.kept(s.look.At(s.all.Cursor())) {
 			continue

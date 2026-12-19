@@ -1,6 +1,7 @@
 package traffic
 
 import (
+	"slices"
 	"time"
 
 	"github.com/kjkrol/aabbworld"
@@ -32,6 +33,7 @@ type System struct {
 	grid       grid.Grid
 	lattice    grid.Lattice // nil for a map's own cells: no step there cuts a corner
 	mapped     grid.Mapped  // a map's own cells, whose storeys are walked along their ways
+	roomed     grid.Roomed  // a lattice rooms hang on, nil for any other grid
 	terrain    cell.Terrain
 	occupancy  cell.Occupancy
 	space      *aabbworld.Space
@@ -58,6 +60,8 @@ type System struct {
 	levels  bodies.Levels
 	route   []geom.Vec
 	walked  []geom.Vec // a walk the grid tells, apart from route
+	sill    []geom.Vec // a walk through a door, apart from route
+	squared []geom.Vec // a walk's places past a door, as it is led squarely through
 	rounds  rounds
 
 	owners      goke.OptComp[tag.Tags[owner.Family]]
@@ -102,6 +106,12 @@ type System struct {
 
 	terrainSeen uint64
 	span        float32 // a cell's, past which a unit's footprint may be laid off its middle
+	// whether a room hung on the lattice lies under a box (indoors), bound once
+	near     func(c cell.ID)
+	nearHung bool
+	// where the board has whoever goes to a level of a cell stand off its flights, nil while it
+	// has none
+	stands stands
 	// how many times the map's cells were laid anew when last seen
 	retold uint64
 
@@ -142,6 +152,7 @@ func NewSystem(
 		grid:       grid,
 		lattice:    latticeOf(grid),
 		mapped:     mappedOf(grid),
+		roomed:     roomedOf(grid),
 		span:       grid.CellSpan(),
 		terrain:    terrain,
 		occupancy:  occupancy,
@@ -149,6 +160,9 @@ func NewSystem(
 		keep:       spacing.NewCellKeeping(pathFinder, occupancy),
 	}
 	s.gathering, s.taken = s.gather, s.isTaken
+	if s.rounds.roomed = s.roomed; s.roomed != nil {
+		s.rounds.take, s.rounds.meet, s.near = s.rounds.ring, s.rounds.meeting, s.nearing
+	}
 	return s
 }
 
@@ -177,6 +191,64 @@ func mappedOf(g grid.Grid) grid.Mapped {
 	m, _ := grid.MappedOf(g)
 	return m
 }
+
+func roomedOf(g grid.Grid) grid.Roomed {
+	r, _ := grid.RoomedOf(g)
+	return r
+}
+
+// indoors has w, near a room hung on the lattice, walked as on a map's own cells, by the walk the
+// grid tells and passing a cell as it walks into it: a lattice's cell a door opens onto may have
+// its middle in the house. It returns the lattice to walk the next unit by.
+func (s *System) indoors(w *walker) grid.Lattice {
+	l := s.lattice
+	s.rounds.on, s.rounds.climbs = w.on, false
+	if p := &w.o.Path; s.rounds.flights != nil {
+		// the cell whose flight its route climbs or comes down next is not led round
+		for k := max(int(p.Index)-1, 0); k+1 < min(int(p.Length), int(p.Index)+maxAhead); k++ {
+			if p.Steps[k] == p.Steps[k+1] {
+				s.rounds.climb, s.rounds.climbs = p.Steps[k], true
+				break
+			}
+		}
+	}
+	s.rounds.skip, s.rounds.gate, s.rounds.aim = s.rounds.skip[:0], -1, -1
+	if s.roomed == nil || w.far {
+		return l
+	}
+	r := s.roomed
+	p, leg := &w.o.Path, &w.o.Leg
+	// the houses it stands in, which it is not led round; the one its walk goes into is led
+	// round up to the place before its way in (walkInto)
+	for _, c := range [2]cell.ID{w.actual, w.at.Cell} {
+		if h, ok := r.House(c); ok && !slices.Contains(s.rounds.skip, h) {
+			s.rounds.skip = append(s.rounds.skip, h)
+		}
+	}
+	if h, ok := r.House(w.o.Target); ok {
+		s.rounds.aim = h
+	}
+	near := len(s.rounds.skip) > 0 || s.rounds.aim >= 0 ||
+		leg.Active && (r.Hung(leg.From) || r.Hung(leg.To))
+	for k := max(int(p.Index)-1, 0); k < min(int(p.Length), int(p.Index)+maxAhead) && !near; k++ {
+		near = r.Hung(p.Steps[k])
+	}
+	if !near {
+		// by a house, its walk leads round it: a lattice's cell's middle may lie in it
+		at, half := w.base.Pos.Center(), s.span/2
+		s.nearHung = false
+		r.CellsUnder(geom.NewAABB(geom.NewVec(at.X-half, at.Y-half),
+			geom.NewVec(at.X+half, at.Y+half)), s.near)
+		near = s.nearHung
+	}
+	if near {
+		s.lattice = nil
+	}
+	return l
+}
+
+// nearing notes whether c is a room hung on the lattice (nearHung)
+func (s *System) nearing(c cell.ID) { s.nearHung = s.nearHung || s.roomed.Hung(c) }
 
 // WithKeeping has k keep the units apart.
 func (s *System) WithKeeping(k spacing.Keeping) *System {
@@ -226,6 +298,12 @@ func (s *System) Init(si *goke.SysInit) {
 
 func (s *System) Update(cb *goke.CmdBuf, d time.Duration) {
 	s.inherit(cb)
+	s.stands, s.rounds.flights = nil, nil
+	if b, ok := s.terrain.(stairs); ok && b.Stairs() {
+		s.stands, _ = s.terrain.(stands)
+		s.rounds.flights, _ = s.terrain.(banded)
+		s.rounds.grid = s.grid
+	}
 	changed := false
 	if v, ok := s.terrain.(interface{ Passage() uint64 }); ok && v.Passage() != s.terrainSeen {
 		s.terrainSeen, changed = v.Passage(), true
@@ -304,12 +382,14 @@ func (s *System) Update(cb *goke.CmdBuf, d time.Duration) {
 			if arrived != nil {
 				cb.RemoveCompOne(id, s.arrivedID)
 			}
+			lattice := s.indoors(&w)
 			switch s.head(&w, changed, d) {
 			case asking:
 				s.asked, s.askedIn = append(s.asked, id), append(s.askedIn, w.entered)
 			case onward:
 				s.tail(&w, d)
 			}
+			s.lattice = lattice
 			if w.arrived {
 				arrivedIDs = append(arrivedIDs, id)
 			}
@@ -389,7 +469,8 @@ func (s *System) begin(w *walker, z *world.Z, mover *unit.Mover, owners *tag.Tag
 	w.stoodAt, w.stood = w.actual, w.on
 	s.keepHeld(w, at, z)
 	w.m = bodies.Member{ID: w.id, Cell: w.current, From: w.current, Leg: w.o.Leg, Domain: w.domain,
-		Pos: w.base.Pos, Vel: w.base.Vel.Delta(), Facing: w.base.Vel.Dir, Order: w.o,
+		Pos: w.base.Pos, Round: w.base.Caps&aabbworld.Round != 0, Vel: w.base.Vel.Delta(),
+		Facing: w.base.Vel.Dir, Order: w.o,
 		Brake: w.st.Braking(), Share: 1, MaxSpeed: w.st.MaxSpeed, Level: w.level}
 	if pace != nil {
 		w.m.Share = pace.Share
@@ -559,8 +640,9 @@ func (s *System) head(w *walker, changed bool, d time.Duration) stepped {
 	s.keep.Ready(w.m, o)
 	if !leg.Active && (p.Length == 0 || p.Index >= p.Length) &&
 		(w.at.Cell != o.Target || !s.keep.On(w.m, o.Target, o.Level)) {
-		// waiting on a search that found nothing: the same answer till its Retry ends
-		if o.Waited == 0 || o.Retry == 0 {
+		// waiting on a search that found nothing: the same answer till its Retry ends or the
+		// board changes under it, a house's rooms laid
+		if o.Waited == 0 || o.Retry == 0 || changed {
 			o.Ask = order.AskRoute
 			return asking
 		}
@@ -642,13 +724,10 @@ func withinReach(self, other bodies.Body, d geom.Vec) bool {
 	if u == (geom.Vec{}) {
 		u = self.Facing
 	}
-	gap := d.X*u.X + d.Y*u.Y - extent(self.Half, u) - extent(other.Half, u)
+	gap := d.X*u.X + d.Y*u.Y - self.Extent(u) - other.Extent(u)
 	// a body's width, the gap the spacing keeps beside a body (spacing's gapFor)
 	return gap <= 2*max(self.Half.X, self.Half.Y)*spacing.SpacingGap
 }
-
-// the half of a box of half sizes h along the unit vector u
-func extent(h, u geom.Vec) float32 { return h.X*f32.Abs(u.X) + h.Y*f32.Abs(u.Y) }
 
 // walkOn has the units that asked the Routing go on with its answers, the same step
 func (s *System) walkOn(cb *goke.CmdBuf, d time.Duration) {
@@ -671,7 +750,9 @@ func (s *System) walkOn(cb *goke.CmdBuf, d time.Duration) {
 		w.o.Ask = order.AskNone
 		switch ask {
 		case order.AskNone:
+			lattice := s.indoors(&w)
 			s.tail(&w, d)
+			s.lattice = lattice
 		case order.NoPlace:
 			w.st.RequestSpeed(0)
 			s.arrive(&w)
@@ -701,9 +782,15 @@ func (s *System) tail(w *walker, d time.Duration) {
 		leg.From, leg.To = leg.To, leg.From
 		leg.FromOn, leg.ToOn = leg.ToOn, leg.FromOn
 	}
+	// a step up or down a flight within its cell is walked whole before it is passed
+	if s.flightEnds(w); s.flightStep(w, d) {
+		return
+	}
 
 	if s.lattice == nil {
-		s.catchUp(w)
+		if s.catchUp(w); s.flightStep(w, d) {
+			return
+		}
 		if !leg.Active && p.Length > 0 && p.Index >= p.Length && w.actual != target {
 			return // its route spent short of the goal: the next head asks the rest
 		}
@@ -752,8 +839,8 @@ func (s *System) tail(w *walker, d time.Duration) {
 	}
 
 	have := w.base.Pos.Center()
-	end := s.goal(target, o.Spot, w.off)
-	want := s.unwrap(have, s.place(waypoint, w.off))
+	end := s.goal(target, targetLevel(o, w.on), o.Spot, w.off)
+	want := s.unwrap(have, s.placeOn(waypoint, stepLevel(p, waypoint, w.on), w.off))
 	// the goal's cell met on the way, its deck over the goal under it, is a waypoint
 	final := waypoint == target && !order.Through(p, waypoint)
 	if final {
@@ -763,8 +850,14 @@ func (s *System) tail(w *walker, d time.Duration) {
 	reach := lookaheadReach(st, dt)
 	var route []geom.Vec // on a map's own cells, the walk on
 	if s.lattice == nil {
+		to, at := target, end
+		if leg.Active && p.Index >= p.Length && waypoint != target {
+			// a step held with no route planned yet, given anew mid-step, is walked out first
+			to, at = waypoint, want
+		}
 		var first int
-		route, first = s.walkInto(have, s.walkFrom(w), p, target, end, reach)
+		route, first = s.walkInto(have, s.walkFrom(w), w.on, p, to, at, reach,
+			bodyOf(w.base), &o.SteppedOut, &o.SteppedOff)
 		if !final {
 			want = route[first]
 		}
@@ -775,12 +868,16 @@ func (s *System) tail(w *walker, d time.Duration) {
 		o.Way = geom.NewVec(dx/dist, dy/dist)
 	}
 	watched := want
+	var bent []geom.Vec // the walk led round what stands, while nothing else is led round
 	// near its goal's place a unit goes straight at it: the walk might lead it along a line
 	// away and back; never through a wall
 	if s.lattice == nil && dist > 0 &&
-		(!final || dist > 2*reach+aheadSlack || s.walledOff(w.actual, have, target, end)) {
-		o.Way = wayOf(have, route, reach)
-		watched = s.walkedTo(have, route, want)
+		(!final || dist > 2*reach+aheadSlack || s.walledOff(w.actual, have, target, end) ||
+			s.ledRound(&w.m, have, end)) {
+		// led round what stands, a room's flights among it, as its walk is driven, its headway
+		// told along the way it is led: going round a house it comes no nearer along the walk
+		bent = s.roundWalk(&w.m, have, route)
+		o.Way, watched = wayOf(have, bent, reach), s.walkedTo(have, bent, want)
 	}
 	s.keep.Watch(w.m, o, waypoint, watched, d)
 
@@ -809,15 +906,17 @@ func (s *System) tail(w *walker, d time.Duration) {
 		if !passed(have, want, s.planeFrom(have, from, waypoint, want, w.off), reach) {
 			if s.lattice != nil {
 				route, _ = s.ahead(have, want, p, waypoint, target, end, w.off)
+				route = s.throughDoor(w, from, waypoint, have, route)
 			}
-			s.drive(w.m, st, w.base.Vel.Dir, have, route, s.steering(reach), st.MaxSpeed)
+			s.driveWalk(w.m, st, w.base.Vel.Dir, have, route, s.steering(reach), st.MaxSpeed)
 			return
 		}
 		if leg.Active && w.actual != leg.To {
 			// passed by the lookahead, not yet entered: the leg held, the next goal aimed
 			// at
 			next := o.Waypoints[0]
-			s.route = append(s.route[:0], s.unwrap(have, s.goal(next.Cell, next.Spot, w.off)))
+			s.route = append(s.route[:0], s.unwrap(have, s.goal(next.Cell,
+				goalLevel(next.Level, w.on), next.Spot, w.off)))
 			s.drive(w.m, st, w.base.Vel.Dir, have, s.route, reach, st.MaxSpeed)
 			return
 		}
@@ -828,14 +927,20 @@ func (s *System) tail(w *walker, d time.Duration) {
 			*leg = order.Leg{}
 		}
 		order.Advance(o)
-		s.route = append(s.route[:0], s.unwrap(have, s.goal(o.Target, o.Spot, w.off)))
+		s.route = append(s.route[:0], s.unwrap(have, s.goal(o.Target, targetLevel(o, w.on),
+			o.Spot, w.off)))
 		s.drive(w.m, st, w.base.Vel.Dir, have, s.route, reach, st.MaxSpeed)
 		return
 	}
 
 	if !final && s.lattice == nil {
-		// a waypoint is passed as the unit walks into its cell (catchUp)
-		s.drive(w.m, st, w.base.Vel.Dir, have, route, s.steering(reach), st.MaxSpeed)
+		// a waypoint is passed as the unit walks into its cell (catchUp); the walk led round
+		// once a tick
+		if bent != nil {
+			s.driveAlong(w.m, st, w.base.Vel.Dir, have, bent, s.steering(reach), st.MaxSpeed)
+			return
+		}
+		s.driveWalk(w.m, st, w.base.Vel.Dir, have, route, s.steering(reach), st.MaxSpeed)
 		return
 	}
 	if !final {
@@ -843,9 +948,10 @@ func (s *System) tail(w *walker, d time.Duration) {
 		if leg.Active {
 			from = leg.From
 		}
-		if !passed(have, want, s.unwrap(have, s.place(from, w.off)), reach) {
+		if !passed(have, want, s.unwrap(have, s.placeOn(from, w.on, w.off)), reach) {
 			route, _ := s.ahead(have, want, p, waypoint, target, end, w.off)
-			s.drive(w.m, st, w.base.Vel.Dir, have, route, reach, st.MaxSpeed)
+			s.drive(w.m, st, w.base.Vel.Dir, have, s.throughDoor(w, from, waypoint, have,
+				route), reach, st.MaxSpeed)
 			return
 		}
 		if leg.Active && w.actual != leg.To {
@@ -875,6 +981,18 @@ func (s *System) tail(w *walker, d time.Duration) {
 	}
 
 	if within := s.keep.Within(w.m); dist > within {
+		if s.lattice != nil {
+			// into the goal's cell by the door of a room standing on either, squarely
+			from := w.at.Cell
+			if leg.Active {
+				from = leg.From
+			}
+			s.route = append(s.route[:0], want)
+			if route := s.throughDoor(w, from, waypoint, have, s.route); len(route) > 1 {
+				s.drive(w.m, st, w.base.Vel.Dir, have, route, reach, st.MaxSpeed)
+				return
+			}
+		}
 		dir := s.heading(s.straight(&w.m, have, want), o.Way)
 		s.keep.Steer(w.m, st, dir, approach(st, dist, within)*turnFactor(w.base.Vel.Dir, dir))
 		return
@@ -933,6 +1051,7 @@ func (s *System) moveTo(w *walker, c cell.ID) {
 	}
 	w.at.Cell, w.at.Next = c, 0
 	w.o.Retry = 0 // from another cell, another search
+	w.o.SteppedOut, w.o.SteppedOff = false, false
 	if w.entered {
 		return
 	}
@@ -999,7 +1118,8 @@ func (s *System) standing(cb *goke.CmdBuf, cursor *goke.Cursor) {
 			continue
 		}
 		m := bodies.Member{ID: id, Cell: cells[i].Cell, From: cells[i].Cell,
-			Domain: unit.DomainAt(movers, i), Pos: bases[i].Pos, Vel: bases[i].Vel.Delta(),
+			Domain: unit.DomainAt(movers, i), Pos: bases[i].Pos,
+			Round: bases[i].Caps&aabbworld.Round != 0, Vel: bases[i].Vel.Delta(),
 			Facing: bases[i].Vel.Dir, Level: level}
 		if zs != nil {
 			m.Z = zs[i]
@@ -1304,6 +1424,7 @@ func (s *System) gather(dst []bodies.Body) []bodies.Body {
 				ID:     id,
 				At:     pos.Center(),
 				Half:   geom.NewVec(pos.Size.X/2, pos.Size.Y/2),
+				Round:  bases[i].Caps&aabbworld.Round != 0,
 				Vel:    bases[i].Vel.Delta(),
 				Domain: unit.DomainAt(movers, i),
 				Moving: orders != nil,
@@ -1327,7 +1448,8 @@ func (s *System) gather(dst []bodies.Body) []bodies.Body {
 			if orders != nil {
 				o := &orders[i]
 				b.GivingWay, b.Goal, b.LastGoal = o.GivingWay, o.Target, o.Queued == 0
-				b.Spot = s.goal(o.Target, o.Spot, s.offOf(pos.Size))
+				b.Spot = s.goal(o.Target, targetLevel(o, cell.OnGround), o.Spot,
+					s.offOf(pos.Size))
 				b.WaitedOut, b.Cornered = o.WaitedOut, o.Cornered
 				b.Trailing, b.TrailPace, b.Way = o.TrailFor > 0, o.TrailPace, o.Way
 				if o.Kept && !b.Trailing { // kept by its formation, it is one of a queue
@@ -1352,14 +1474,59 @@ func (s *System) gather(dst []bodies.Body) []bodies.Body {
 
 // goal is where a unit off its cells' middles by off stands on its goal c: at spot where it has
 // one
-func (s *System) goal(c cell.ID, spot, off geom.Vec) geom.Vec {
+func (s *System) goal(c cell.ID, l cell.Level, spot, off geom.Vec) geom.Vec {
 	if spot == (geom.Vec{}) {
+		if s.stands != nil {
+			return s.placeOn(c, l, off)
+		}
 		// added in place: a call to place or NewVec takes it past the inliner's budget
 		spot = s.grid.CellCenter(c)
 		spot.X += off.X
 		spot.Y += off.Y
 	}
 	return spot
+}
+
+// stands are where the board has whoever goes to a level of a cell stand, off the flights of
+// steps over its middle (board.BoardRead's), by assertion
+type stands interface {
+	Stand(c cell.ID, l cell.Level) (geom.Vec, bool)
+}
+
+// placeOn is place on c's level l: where the board has whoever goes there stand, off the
+// flights over its middle, else as place has it
+func (s *System) placeOn(c cell.ID, l cell.Level, off geom.Vec) geom.Vec {
+	if s.stands != nil {
+		if at, ok := s.stands.Stand(c, l); ok {
+			return geom.NewVec(at.X+off.X, at.Y+off.Y)
+		}
+	}
+	return s.place(c, off)
+}
+
+// targetLevel is the level of o's target it is led onto: its route's last step's, else its
+// order's, else on, where it stands
+func targetLevel(o *order.MoveOrder, on cell.Level) cell.Level {
+	if p := &o.Path; p.Length > 0 && p.Steps[p.Length-1] == o.Target {
+		return order.LevelAt(p, p.Length-1)
+	}
+	return goalLevel(o.Level, on)
+}
+
+// goalLevel is the cell's level l names, on where it names either
+func goalLevel(l order.Level, on cell.Level) cell.Level {
+	if l == order.EitherLevel {
+		return on
+	}
+	return cell.Level(l - order.OnGround)
+}
+
+// stepLevel is the level of p's step into c next, on where c is no step of it ahead
+func stepLevel(p *order.Path, c cell.ID, on cell.Level) cell.Level {
+	if p.Index < p.Length && p.Steps[p.Index] == c {
+		return order.LevelAt(p, p.Index)
+	}
+	return on
 }
 
 // place is where a unit off its cells' middles by off stands on c: on its middle, the corner of
@@ -1409,6 +1576,26 @@ func (s *System) drive(
 	reach, speed float32,
 ) {
 	at := lookahead(have, s.round(&m, have, route), reach)
+	if at == have {
+		s.keep.Steer(m, st, geom.Vec{}, speed)
+		return
+	}
+	dir := geom.NewVec(at.X-have.X, at.Y-have.Y)
+	s.keep.Steer(m, st, dir, speed*turnFactor(heading, dir))
+}
+
+// driveWalk is drive along the walk walkInto told last (roundWalk)
+func (s *System) driveWalk(m bodies.Member, st steering.Helm, heading, have geom.Vec,
+	route []geom.Vec, reach, speed float32) {
+	s.rounds.walked = true
+	s.drive(m, st, heading, have, route, reach, speed)
+	s.rounds.walked = false
+}
+
+// driveAlong is drive along route as it is, led round nothing
+func (s *System) driveAlong(m bodies.Member, st steering.Helm, heading, have geom.Vec,
+	route []geom.Vec, reach, speed float32) {
+	at := lookahead(have, route, reach)
 	if at == have {
 		s.keep.Steer(m, st, geom.Vec{}, speed)
 		return
@@ -1513,8 +1700,8 @@ func (s *System) reserveLeg(from, to order.Spot, id uid.UID64,
 }
 
 func (s *System) decked(from, to cell.ID) bool {
-	r, ok := s.terrain.(interface{ Reaches(c, n cell.ID) bool })
-	return ok && (r.Reaches(from, to) || r.Reaches(to, from))
+	r, ok := s.terrain.(interface{ LeadsOut(c, n cell.ID) bool })
+	return ok && (r.LeadsOut(from, to) || r.LeadsOut(to, from))
 }
 
 // headAnew has every unit under orders, however its sector is ticked, go for its goals anew once

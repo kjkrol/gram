@@ -20,25 +20,40 @@ import (
 	"github.com/kjkrol/gram/plugins/world/outline"
 )
 
-// RoomStorey is the storey of the board's cells a building's room is laid on: the last, the
-// first left to bridges and those between to what is dug under the ground.
+// RoomStorey is the storey of the board's cells a building's room is laid on, the top one's of a
+// model of storeys, those under it on the storeys before: the last, the first left to bridges
+// and those between to what is dug under the ground.
 const RoomStorey = cell.Storeys - 1
 
-// a room's piece on a cell: its floor as high over the cell's level as the room's, its links
-// into the room's other cells and out by its door
+// a room's piece on a cell: its floor as high over the cell's level as the room's on its storey
+// of the cell, its links into the room's other cells and out by its door, how much room it has
+// over it, how thick its walls stand inside the cell and its door; of a model's, the flight of
+// stairs it is come onto by from the storey under it, if any
 type roomRow struct {
-	At     cell.ID
-	Links  cell.Links
-	Height float32
+	At           cell.ID
+	Links        cell.Links
+	Height       float32
+	Clear, Walls float32
+	Door         cell.Gap
+	Storey       uint8
+	Stair        cell.Stair
+	Doorways     cell.Doorways
 }
 
-// a house's room whole: the box over its cells from its corner At, its floor and the light that
-// gets into it by its door and its windows
+// a house's room whole: the box over its cells from its corner At, its floor, how much room it
+// has over it and the light that gets into it by its door and its windows; the sector of its
+// building, held at the close scale as it is laid
 type houseRow struct {
 	At, Size geom.Vec
 	Floor    float32
+	Clear    float32
 	Shelter  light.Shelter
+	Sector   int32
 }
+
+// laid is the sector an entity of a building's rooms is laid with, taken down as the sector
+// leaves the close scale: a room's whole, its pieces going with it, and a landing
+type laid struct{ Sector int32 }
 
 // a house's door: the middle of the edge it opens across with the way out, the room's floor
 // there, and the cell of the room it opens off by which of its links
@@ -49,48 +64,67 @@ type doorRow struct {
 	Way     uint8
 }
 
-func roomName(name string) string  { return name + ".room" }
-func houseName(name string) string { return name + ".house" }
-func doorName(name string) string  { return name + ".door" }
+func roomName(name string) string { return name + ".room" }
 
-// roomsOf defines the kinds of the room of a building of the kind name with a door: its pieces,
-// a floor a cell as high as a storey, and their handle
+// flightName is the kind of a piece of a model's room come onto by a flight of stairs
+func flightName(name string) string { return name + ".flight" }
+func houseName(name string) string  { return name + ".house" }
+func doorName(name string) string   { return name + ".door" }
+
+// roomsOf defines the kinds of the rooms of a building of the kind name standing them: their
+// pieces, a floor a cell, and their handles; of a kind with a door (Spec.Door), its door too
 func (t *Types) roomsOf(name string, spec Spec) {
 	w, brd := t.p.worldPlugin, t.p.board
 	span := brd.Read(0).Board().Grid.CellSpan()
-	door := spec.Door
-	if door.Height <= 0 || door.Height > spec.Storey {
-		door.Height = spec.Storey
-	}
 	shape := board.Shape{Size: span, Height: spec.Storey}
 	if _, mapped := grid.MappedOf(brd.Read(0).Board().Grid); mapped {
 		// unseen, standing for a room as wide as its cell: as small as the world lets
 		shape.Size = max(float32(w.Res.Config.Entities.MinSize), 1)
 	}
 	pieces := board.NewEntities(brd, shape, func(r roomRow) cell.ID { return r.At })
-	pieces.Define(roomName(name),
-		comp.Load(func(r roomRow) cell.Floor { return spec.roomFloor(r, door) }),
+	piece := []comp.Comp{
+		comp.Load(func(r roomRow) cell.Floor {
+			f := roomFloor(r)
+			f.Inward = spec.Inward && f.Door.Width > 0
+			return f
+		}),
 		comp.Const(light.Shadow{Cast: light.NoShadow}),
 		// the building cuts sight, its room nothing more
 		comp.Const(vision.Transparency{Value: 1}),
 		// the plugin draws it with its building
 		comp.Const(world.Unseen{}),
-	)
+	}
+	if spec.meshed() {
+		piece = append(piece, comp.Load(func(r roomRow) cell.Doorways { return r.Doorways }))
+	}
+	pieces.Define(roomName(name), piece...)
+	if spec.meshed() {
+		pieces.Define(flightName(name), append(piece,
+			comp.Load(func(r roomRow) cell.Stair { return r.Stair }))...)
+	}
 	kind.Define[houseRow](w.Kinds(), houseName(name), kind.Spec{
 		comp.Load(func(r houseRow) world.Position {
 			return world.Position{AABB: plane.NewAABB(r.At, r.Size.X, r.Size.Y)}
 		}),
 		comp.Const(world.Velocity{}),
 		comp.Load(func(r houseRow) world.Z {
-			return world.Z{Altitude: r.Floor, Height: spec.Storey}
+			return world.Z{Altitude: r.Floor, Height: r.Clear}
 		}),
 		comp.Const(interiors.Room{}),
 		comp.Load(func(r houseRow) light.Shelter { return r.Shelter }),
+		comp.Load(func(r houseRow) laid { return laid{Sector: r.Sector} }),
 		comp.Const(light.Shadow{Cast: light.NoShadow}),
 		comp.Const(vision.Transparency{Value: 1}),
 		comp.Const(world.Fixed{}),
 		comp.Const(world.Whole{}),
+		// the plugin draws it with its building
+		comp.Const(world.Unseen{}),
 	})
+	if spec.meshed() {
+		t.landingOf(name, spec)
+		return
+	}
+	door := spec.doorway()
 	socket := w.Write().Outlines().SocketNamed(Door)
 	reach := spec.Reach
 	if reach <= 0 {
@@ -125,7 +159,7 @@ func (t *Types) roomsOf(name string, spec Spec) {
 		comp.Const(Leaf{Shut: spec.Shut}),
 		comp.Load(func(r doorRow) hinge {
 			h := spec.hinged(r.At, r.Out, r.Floor, door.Width, spec.doorTall())
-			h.Cell, h.Way, h.Swing = r.Cell, r.Way, spec.swing()
+			h.Key, h.Cell, h.Way, h.Swing = uint64(r.Cell), r.Cell, r.Way, spec.swing()
 			if spec.Shut {
 				h.Shut = true
 			} else {
@@ -140,29 +174,41 @@ func (t *Types) roomsOf(name string, spec Spec) {
 	}, spec.Doorway...))
 }
 
-// roomFloor is the floor of the piece r of the room of a building of the kind s, its door door:
-// its walls as thick as the kind's, so they stop a body where they are drawn
-func (s Spec) roomFloor(r roomRow, door cell.Gap) cell.Floor {
+// roomFloor is the floor of the piece r of a room: its walls as thick as its building's, so they
+// stop a body where they are drawn
+func roomFloor(r roomRow) cell.Floor {
 	return cell.Floor{
 		Allows:   cell.Land,
 		Height:   r.Height,
 		Pace:     1,
 		Graded:   true,
 		Links:    r.Links,
-		Storey:   RoomStorey,
-		Clear:    s.Storey,
-		Walls:    s.wall(),
+		Clear:    r.Clear,
+		Walls:    r.Walls,
 		Standing: true,
-		Door:     door,
+		Door:     r.Door,
+		Storey:   r.Storey,
 	}
 }
 
-// house is the room of the building b of the kind name, its line row, on the board: its cells,
-// the edge its door opens across and its floor, as high as the ground in the middle of that edge
+// doorway is the door of a building of the kind with one, as a room's floor takes it: no taller
+// than a storey
+func (s Spec) doorway() cell.Gap {
+	door := s.Door
+	if door.Height <= 0 || door.Height > s.Storey {
+		door.Height = s.Storey
+	}
+	return door
+}
+
+// house is the room of the building b of the kind name, its line row, on the board: its cells
+// and the storey of theirs it is on, the edge its door opens across and its floor, as high as
+// the ground in the middle of that edge
 type house struct {
 	spec   Spec
 	at     standing
 	cells  []cell.ID
+	storey uint8
 	door   cell.ID
 	way    int
 	doorAt geom.Vec // the middle of the edge it opens across
@@ -170,7 +216,23 @@ type house struct {
 	floor  float32
 	// how strongly its room's lamp burns, against the plugin's own
 	lamp float32
+	// how much room it has over its floor, how thick its walls stand inside its cells and its
+	// door, none where its building's opens out of another room
+	clear, walls float32
+	gap          cell.Gap
+	// of a model's room: the box round it in the world, the links of its cells into the rooms of
+	// its building beside it, by their order among its cells, the light that gets into it and the
+	// flights of stairs it is come onto by, by their cells
+	lo, hi  geom.Vec
+	inner   []cell.Links
+	shelter light.Shelter
+	stairs  map[cell.ID]cell.Stair
+	// of a model's room, where its cells open into the rooms beside them, by their order
+	doorways []cell.Doorways
 }
+
+// doored reports whether its building's door opens out of the room h
+func (h house) doored() bool { return h.gap.Width > 0 }
 
 // opening is the door of h of a building of spec, as the shaders take it: its middle, half its
 // width and its height
@@ -195,7 +257,8 @@ func (p *Plugin) houseOn(m grid.Mapped, spec Spec, row Row) (house, error) {
 		return h, fmt.Errorf("its kind has no door (Spec.Door)")
 	}
 	b := spec.of(row)
-	h.spec, h.at = spec, b
+	h.spec, h.at, h.storey = spec, b, RoomStorey
+	h.clear, h.walls, h.gap = spec.Storey, spec.wall(), spec.doorway()
 	c, ok := m.CellAt(b.mid)
 	if !ok || !m.Walled(c) {
 		return h, fmt.Errorf("a building with a door stands on a walled cell of the map's, " +
@@ -246,7 +309,8 @@ func (p *Plugin) houseOf(spec Spec, row Row, ground func(geom.Vec) float32) (hou
 			row.Turn)
 	}
 	b := spec.of(row)
-	h.spec, h.at = spec, b
+	h.spec, h.at, h.storey = spec, b, RoomStorey
+	h.clear, h.walls, h.gap = spec.Storey, spec.wall(), spec.doorway()
 	hx, hy := b.reach()
 	size := shape.Cell
 	x0, y0 := (b.mid.X-hx)/size, (b.mid.Y-hy)/size
@@ -380,7 +444,7 @@ func (p *Plugin) shutOf(h *house) bool {
 	if h == nil {
 		return false
 	}
-	if t, ok := p.turn[h.door]; ok {
+	if t, ok := p.turn[uint64(h.door)]; ok {
 		return t < 0.5
 	}
 	return h.spec.Shut
@@ -388,52 +452,22 @@ func (p *Plugin) shutOf(h *house) bool {
 
 func scaled(v geom.Vec, k float32) geom.Vec { return geom.NewVec(v.X*k, v.Y*k) }
 
-// lay seeds the room h of the building of the kind name on the ground ground gives: a floor on
-// each of its cells as high as its door's ground, over the cell's level, the mean of its
-// corners', into its other cells along the grid and out by its door
-func (p *Plugin) lay(name string, h house, ground func(geom.Vec) float32) {
+// lay lays the room h of the building of the kind name, of the sector, on the ground ground
+// gives: a floor on each of its cells as high as its door's ground, over the cell's level, the
+// mean of its corners', into its other cells along the grid and out by its door
+func (p *Plugin) lay(name string, h house, ground func(geom.Vec) float32, sector int) {
 	brd := p.board.Read(0).Board()
 	if _, mapped := grid.MappedOf(brd.Grid); mapped {
-		p.layOn(name, h, ground)
+		p.layOn(name, h, ground, sector)
 		return
 	}
 	g, ok := brd.Lattice() // a house stands on a square grid, or on a map's cell (houseOf)
 	if !ok {
 		return
 	}
-	in := make(map[cell.ID]bool, len(h.cells))
-	for _, c := range h.cells {
-		in[c] = true
-	}
-	var pieces []kind.Entry
-	half := g.CellSpan() / 2
-	lo, hi := g.CellCenter(h.cells[0]), g.CellCenter(h.cells[0])
-	for _, c := range h.cells {
-		var links cell.Links
-		for way := range g.Directions() {
-			if n, ok := g.Toward(c, way); ok && in[n] && !g.Corner(way) {
-				links |= 1 << way
-			}
-		}
-		if c == h.door && !h.spec.Shut {
-			links |= 1 << h.way
-		}
-		m := g.CellCenter(c)
-		level := float32(0)
-		for _, corner := range [4][2]float32{{-1, -1}, {1, -1}, {-1, 1}, {1, 1}} {
-			level += ground(geom.NewVec(m.X+corner[0]*half, m.Y+corner[1]*half)) / 4
-		}
-		pieces = append(pieces, kind.EntryOf(roomName(name),
-			roomRow{At: c, Links: links, Height: h.floor - level}))
-		lo = geom.NewVec(min(lo.X, m.X), min(lo.Y, m.Y))
-		hi = geom.NewVec(max(hi.X, m.X), max(hi.Y, m.Y))
-	}
-	whole := houseRow{
-		At:      geom.NewVec(lo.X-half, lo.Y-half),
-		Size:    geom.NewVec(hi.X-lo.X+2*half, hi.Y-lo.Y+2*half),
-		Floor:   h.floor,
-		Shelter: openings(h.spec, h.at, h, ground, p.blind(h.at)),
-	}
+	whole, pieces := roomOf(name, g, h, p.levels(ground))
+	whole.Shelter = openings(h.spec, h.at, h, ground, p.blind(h.at))
+	whole.Sector = int32(sector)
 	pieces = append(pieces, kind.EntryOf(doorName(name), doorRow{
 		At:    h.doorAt,
 		Out:   h.out,
@@ -441,12 +475,105 @@ func (p *Plugin) lay(name string, h house, ground func(geom.Vec) float32) {
 		Cell:  h.door,
 		Way:   uint8(h.way),
 	}))
-	p.worldPlugin.Write().SeedWhole(kind.EntryOf(houseName(name), whole), pieces...)
+	p.worldPlugin.Write().SpawnWhole(kind.EntryOf(houseName(name), whole), pieces...)
 }
 
-// layOn seeds the room h of the building of the kind name on the map's walled cell under it: a
-// floor over the cell's whole, out by its door
-func (p *Plugin) layOn(name string, h house, ground func(geom.Vec) float32) {
+// roomOf is the room h of a building of the kind name on the grid g, its cells' levels as level
+// gives them, as its whole and its pieces: a floor on each of its cells as high as its door's
+// ground, over the cell's level, into its other cells along a lattice, into the rooms beside it
+// its building says and out by its door
+func roomOf(name string, g grid.Grid, h house, level func(cell.ID) float32) (houseRow,
+	[]kind.Entry) {
+	in := make(map[cell.ID]bool, len(h.cells))
+	for _, c := range h.cells {
+		in[c] = true
+	}
+	var pieces []kind.Entry
+	half := g.CellSpan() / 2
+	lo, hi := g.CellCenter(h.cells[0]), g.CellCenter(h.cells[0])
+	lattice, isLattice := grid.LatticeOf(g)
+	for k, c := range h.cells {
+		var links cell.Links
+		for way := range g.Directions() {
+			if !isLattice {
+				break
+			}
+			if n, ok := g.Toward(c, way); ok && in[n] && !lattice.Corner(way) {
+				links |= 1 << way
+			}
+		}
+		if k < len(h.inner) {
+			links |= h.inner[k]
+		}
+		if c == h.door && h.doored() && !h.spec.Shut {
+			links |= 1 << h.way
+		}
+		m := g.CellCenter(c)
+		piece := roomName(name)
+		if _, flown := h.stairs[c]; flown {
+			piece = flightName(name)
+		}
+		row := roomRow{
+			At:     c,
+			Links:  links,
+			Height: h.floor - level(c),
+			Clear:  h.clear,
+			Walls:  h.walls,
+			Door:   h.gap,
+			Storey: h.storey,
+			Stair:  h.stairs[c],
+		}
+		if k < len(h.doorways) {
+			row.Doorways = h.doorways[k]
+		}
+		pieces = append(pieces, kind.EntryOf(piece, row))
+		lo = geom.NewVec(min(lo.X, m.X), min(lo.Y, m.Y))
+		hi = geom.NewVec(max(hi.X, m.X), max(hi.Y, m.Y))
+	}
+	row := houseRow{
+		At:    geom.NewVec(lo.X-half, lo.Y-half),
+		Size:  geom.NewVec(hi.X-lo.X+2*half, hi.Y-lo.Y+2*half),
+		Floor: h.floor,
+		Clear: h.clear,
+	}
+	if r, roomed := grid.RoomedOf(g); !isLattice || roomed && r.Hung(h.cells[0]) {
+		row.At, row.Size = h.lo, h.hi.Sub(h.lo)
+	}
+	return row, pieces
+}
+
+// levels are the levels of the board's cells a floor's height is counted over, on the ground
+// ground gives: a lattice's cell's the mean of its corners', a map's cell's the level's own
+func (p *Plugin) levels(ground func(geom.Vec) float32) func(cell.ID) float32 {
+	g := p.board.Read(0).Board().Grid
+	if m, ok := grid.MappedOf(g); ok {
+		return m.HeightOf
+	}
+	lattice, _ := grid.LatticeOf(g)
+	r, roomed := grid.RoomedOf(g)
+	return func(c cell.ID) float32 {
+		// a room hung on the lattice has no level of its own: its floor is as high as it is
+		if roomed && r.Hung(c) {
+			return 0
+		}
+		return levelOf(lattice, c, ground)
+	}
+}
+
+// levelOf is the level of c on the lattice g, the mean of the ground at its corners, as the board
+// counts a floor's height over it
+func levelOf(g grid.Lattice, c cell.ID, ground func(geom.Vec) float32) float32 {
+	m, half := g.CellCenter(c), g.CellSpan()/2
+	level := float32(0)
+	for _, corner := range [4][2]float32{{-1, -1}, {1, -1}, {-1, 1}, {1, 1}} {
+		level += ground(geom.NewVec(m.X+corner[0]*half, m.Y+corner[1]*half)) / 4
+	}
+	return level
+}
+
+// layOn lays the room h of the building of the kind name, of the sector, on the map's walled cell
+// under it: a floor over the cell's whole, out by its door
+func (p *Plugin) layOn(name string, h house, ground func(geom.Vec) float32, sector int) {
 	var links cell.Links
 	if !h.spec.Shut {
 		links = 1 << h.way
@@ -456,11 +583,20 @@ func (p *Plugin) layOn(name string, h house, ground func(geom.Vec) float32) {
 		At:      geom.NewVec(h.at.mid.X-hx, h.at.mid.Y-hy),
 		Size:    geom.NewVec(2*hx, 2*hy),
 		Floor:   h.floor,
+		Clear:   h.clear,
 		Shelter: openings(h.spec, h.at, h, ground, p.blind(h.at)),
+		Sector:  int32(sector),
 	}
-	p.worldPlugin.Write().SeedWhole(kind.EntryOf(houseName(name), whole),
-		kind.EntryOf(roomName(name),
-			roomRow{At: h.door, Links: links, Height: mapfile.FloorOver}),
+	p.worldPlugin.Write().SpawnWhole(kind.EntryOf(houseName(name), whole),
+		kind.EntryOf(roomName(name), roomRow{
+			At:     h.door,
+			Links:  links,
+			Height: mapfile.FloorOver,
+			Clear:  h.clear,
+			Walls:  h.walls,
+			Door:   h.gap,
+			Storey: RoomStorey,
+		}),
 		kind.EntryOf(doorName(name), doorRow{
 			At:    h.doorAt,
 			Out:   h.out,

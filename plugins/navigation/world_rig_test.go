@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kjkrol/aabbworld"
 	"github.com/kjkrol/aabbworld/plane"
 	"github.com/kjkrol/ceremony/command"
 	"github.com/kjkrol/ceremony/comp"
@@ -51,7 +52,8 @@ func asKinds(nav *Plugin) goke.System {
 					weight = movers[i].Weight
 				}
 				kinds = append(kinds, pathfind.Kind{Domain: unit.DomainAt(movers, i),
-					Body: bodies.BodyOf(place, bases[i].Pos.Size, weight)})
+					Body: bodies.BodyOf(place, bases[i].Pos.Size,
+						bases[i].Caps&aabbworld.Round != 0, weight)})
 			}
 		}
 		nav.classes.Set(kinds)

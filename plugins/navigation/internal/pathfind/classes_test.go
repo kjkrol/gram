@@ -109,6 +109,27 @@ func TestClasses_PastEightTheNearestMergeIntoAClassNoLaxerThanEither(t *testing.
 	}
 }
 
+// a round body is laxer than a box of its size: a box's class holds it, not the other way, and
+// the two merge into the box
+func TestClasses_ARoundBodyIsHeldByABoxsClass(t *testing.T) {
+	round := Body{Step: 0.5, Height: 2, Size: box(4), Round: true, Weight: 80}
+	square := round
+	square.Round = false
+	if !holds(square, round) || holds(round, square) {
+		t.Errorf("a box holds the round %v, the round holds the box %v; want true, false",
+			holds(square, round), holds(round, square))
+	}
+	if m := merged(round, square); m.Round {
+		t.Errorf("merged %+v, want a box", m)
+	}
+	if m := merged(round, round); !m.Round {
+		t.Errorf("two round merged %+v, want round", m)
+	}
+	if byLimits(round, square) >= 0 {
+		t.Error("the round comes after the box, want it first, the laxer")
+	}
+}
+
 func TestClasses_SetAgainLeavesNoneOfTheLast(t *testing.T) {
 	var c Classes
 	c.Set([]Kind{{cell.Land, Body{Size: box(4)}}, {cell.Water, Body{Size: box(8)}}})

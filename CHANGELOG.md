@@ -1,5 +1,170 @@
 # Changelog
 
+## Unreleased
+
+Houses of models: their rooms laid out on the board's cells, their storeys on the cells' levels,
+stairs inside walked up and down, steps before a door in three shapes with railings, a lamp a
+room, the house opening round the room and the storey stood on, on lattice boards and on the
+mosaic board.
+
+**Added**
+- **A model's plan** (`model`): `Mesh.Plan` is what a file says of its inside by nodes drawn in
+  nothing: its rooms, cube empties named from `room`, on the storeys their floors put them on
+  (`Plan.Storeys`); its doors, named from `door`, the one its leaf hangs in its entrance
+  (`Plan.Entrance`); its flights of stairs, a cube named from `stairs` their first leg and the
+  points hung on it where they turn and their head (`Flight.Line`, `Wide`); its lamps, points
+  named from `lamp` (`Plan`, `Span`, `Flight`). Its part named from `leaf` is a door's leaf,
+  turning about the upright line through its own origin by up to `LeafReach` either way, posed
+  as a hung part is (`Bent`). `Mesh.Glazed` names the materials of its panes (`Mesh.Panes`: the
+  boxes round them); a vertex tells the room it is of, the one it lies in or whose cube its part
+  hangs on (up to `MaxRooms`), and whether it is a pane's, and `Buffers.Lamps`
+  (`world.Meshed.Lamps`) is where the rooms' lamps lie in the table of poses (the WGSL's
+  `modelRoom`, `modelGlass`, `modelLamp`).
+- **A flight of steps within a cell** (`board`): a `cell.Stair` beside a `cell.Floor` on its
+  entity is the flight the floor is come onto by from the level of its cell under it
+  (`cell.Built.Below`), straight or turning by quarter turns of winders (`StairPoints`,
+  `Stair.Check`), rising evenly along its line. Whoever stands over it stands on it, the floor
+  open over it, paced as on a slope as steep from as its front comes onto it (`Read.Climb`); it
+  is saved with the game (`BoardRead.Stairs`, `Stair`, `OnStair`).
+- **Routes up and down a flight** (`navigation`): a floor come onto by a `cell.Stair` is a step
+  between two levels of its cell, priced as a slope along the flight's length and seen by the
+  hierarchy and the fields; a unit walks to its foot, along its line to its head and off it
+  aside, far off as near.
+- **A model's inside and its door** (`buildings`): what lies in a room of a model's plan is lit
+  as a room is, by a share of the day and from dusk by the lamp hanging there; its panes
+  (`model.Mesh.Glazed`) are glass it is seen into by where it stands whole, none of it from
+  within, and painted where it stands plainly, dark by day and lit as its lamps burn. A model
+  whose plan tells a door with a leaf has a door, its file's (`Spec.Door` stays refused beside a
+  `Spec.Mesh`): an entity standing with its building (`Spec.Doorway`, its socket `Door`), the
+  leaf swinging on its hinge as `Leaf`, `Spec.Shut`, `Swing` and `Inward` say and stopping a
+  body as a solid's does.
+- **Steps before a model's door** (`buildings`): where the ground lies under its threshold, a
+  landing and steps of its footing's stone lead down to it, no higher than `Spec.Stairs`, the
+  door's socket at their foot: straight out, along the wall either way or, where no straight
+  flight stands, round a quarter turn of winders; of those that stand clear of what stands for
+  good, on ground a step stands on, the one ending nearest what the door is joined to. They are
+  railed where they climb about a metre, a rail as thick as an arm on posts a metre over the
+  nosings, by the landing too.
+- **A model's rooms on the board** (`buildings`): a model whose plan has rooms and a door its
+  leaf hangs in, standing square to a square lattice on whole cells, stands each room a room of
+  the board (`interiors.Room` under a `light.Shelter`, lit through its panes and its door and by
+  the lamp its file hangs there), its walls stopping a body at the model's faces. Its storeys
+  stand on the storeys of their cells, three at the most, the plan's doors between two rooms
+  lead between their cells, and its flights are the `cell.Stair`s of the floors they lead onto,
+  a body kept off their sides and the holes they leave (`Plugin.WithCollision`); the steps
+  before its door are walked onto a landing on the board. The house opens round the room and the
+  storey an uncovered entity stands on, the storeys over it gone, and lets the cameras into its
+  rooms. `Types.Define` refuses a model of more than three storeys or of more than 32 rooms over
+  them all.
+- **Rooms hung on a lattice** (`board/grid`, `board`, `buildings`): `DefaultGrids.Roomed(lattice,
+  free)` is the lattice keeping `free` numbers past its cells for rooms hung on it (`grid.Roomed`,
+  `RoomedOf`, `BoardRead.Roomed`; `Room`, `RoomWay`): a room of a house standing anywhere over
+  the cells, turned any way, several houses to a cell, is a cell of its own, entered by its
+  house's door from the lattice's cell before the threshold, which has one way more a door, and
+  by doorways from the house's other rooms. A model with rooms standing otherwise than square on
+  whole cells is hung so as it is stood (`buildings.Stood.Hung`, `Rooms`), its porch a cell of
+  its own where its threshold stands over the ground, and walked as one on whole cells is;
+  routes are exact at every level of the ladder, and the rooms are saved with the game.
+- **Doorways where the file has them** (`board`, `navigation`): `cell.Doorways` beside a room's
+  `cell.Floor` says where each of its links into its storey's rooms opens (`Doorway`,
+  `BoardRead.Doorway`), a storey's own apart from the one under it; a walk goes to before a
+  doorway, through its middle and on past it.
+- **Flights over a landing** (`board`, `model`): a `cell.Stair`'s points may be landings
+  (`Stair.Landings`, `Landed`, `Climbed`, `Climb`; a plan's `model.Flight.Landing`, a point named
+  `landing` in the file), level between two straight flights, so a stair hall's two flights turn
+  back over one. A flight may cover its room's middle: `BoardRead.Stand` is where one stands on
+  such a storey, `OffFlights` and `Bands` what a walk across the room keeps off, a flight stepped
+  onto by its ends alone.
+- **On a board of a map's cells** (`mosaic`, `buildings`, `board/mapfile`):
+  `mosaic.Baking.Models` names the models a level's buildings stand as by their tag; one whose
+  plan has rooms is baked a walled cell a room of its ground floor, turned to open its door at
+  the map's entrance (`mapfile.Footprint.Facing`), the rooms either side of a door neighbours
+  across it, on ground laid level with the highest at its corners. A porch is baked before a
+  door whose threshold stands over the ground, a cell of its own the steps are laid on. The
+  model stands its rooms, storeys and flights on those cells, turned any way.
+- **A house's insides at the close scale alone** (`world`, `buildings`): a sector ticked at L0
+  or L1 is held at the close scale till it has lain coarser the ladder's `Fold`
+  (`world.Read.CloseSectors`), and a house's rooms, storeys, flights and doors are laid where
+  its sector is held so, in a settlement or not. Farther off the house is whole to the cameras
+  and the routes; a unit sent into it goes in by its door and stands on its ground floor.
+- **A building and its hung rooms are entities** (`buildings`): a building standing carries
+  `Stood` (its kind's number, `Types.Name`; its line, `Stood.Row`), a room of its ground floor
+  hung on a lattice `Hung` with its ways (`HungWay`); the lattice's rooms are found anew of them
+  after a load.
+- **A round unit** (`board`, `collision`, `navigation`): a unit of a square `Shape` is the circle
+  inscribed in its box (`aabbworld.Round` in its `Base.Caps`, a capability a kind's `Spec` now
+  starts its entities with) where it meets a wall, an outline or another body; navigation
+  measures it by its radius against walls, doors, flights and others and plans it through a gap
+  by its diameter at any angle.
+- **A door opening inward** (`board`): `cell.Floor.Inward` has the leaf in a room's `Door` swing
+  into the room, off its walls' inner face; a walk goes round the leaf on the side it opens to.
+- **Where a floor's ways lead** (`board`, `navigation`): `BoardRead.LeadsIn` tells whether a body
+  comes to a place on a cell's level from the ways into it, round its flights; several units
+  sent to a floor stand where they do, the rest round the place the board tells.
+- **A massed stand** (`forest`): a tree of a `Stand.Massed` with trees all round is drawn by the
+  plugin as a card giving way, no entity, but where its sector is seen at the close scale; a
+  road through the forest stands the trees at its edge as entities.
+- **Baked shadows of what is no entity** (`light`, `forest`): `light.Write.Casts` has an entity
+  cast in a sector the baked shadows of `light.Block`s; `forest.Plugin.WithLight` casts a
+  massed stand's trees so. `light.Write.Reshelter` has the shelters taken anew once one changed
+  in place; `interiors.Read.Relit` and `Bare` tell the rooms' lamps read anew and the rooms an
+  uncovered entity stands in.
+- **Shelters in columns** (`render`): a frame lights under `MaxShelters` shelters, laid in
+  columns of rows; those past them are lit as the open.
+- `examples/board/buildings`: a house of two rooms, a farmhouse of two storeys, its stairs
+  straight along its back wall, and a tower, its stairs winding round a corner, each railed with
+  a lamp in every room; cabins up a bank come up to by steps of each shape; a hut askew and two
+  to a cell, and a house of flats 14 m by 10 of ten rooms on two storeys, two flights over a
+  landing in its stair hall, hung on the lattice; villagers sent in by a click.
+  `examples/board/streets`: a cabin, a farmhouse and a tower on the hill's flank, up steps before
+  its door, of models whose rooms are cells of the level.
+
+**Fixed**
+- `topography`, `light`: a ground laid as a mosaic takes the baked shadows of its relief and of
+  what stands on it; the light was given no lattice there and dropped the bake.
+- `navigation`: a walker is led round a house hung on a lattice to the place before its door
+  from any side and out again, whatever the house's turn, between the houses of one cell and
+  round one of more corners than a ring keeps; it comes off the steps before a door by their
+  foot.
+- `navigation`: a unit come in by a door steps out of its jambs' way once, and off the wall
+  before the door it goes out by once (`MoveOrder.SteppedOut`, `SteppedOff`), where it circled
+  till it happened to stand right; struck, it steps aside to the side its way leads to and not
+  at all off what its way leaves.
+- `board`, `navigation`: a room's place to stand lies clear of its walls as thick as they are; a
+  flight's band ends square at its foot and head; one unit sent to a floor stands where the
+  board tells it to; a porch's middle lies where its landing reaches the steps' head.
+
+**Changed**
+- **A building of a model stands whole on a slope** (`buildings`): on the highest ground under
+  it, no longer the lowest, with a footing under it down to the ground where that falls away,
+  dressed in its kind's `Spec.Stone`, drawn at every level.
+- `topography`: the cage is free in every room standing on a cell, a house's storeys one over
+  another, and solid under the lowest alone.
+- `board`: over a map's own cells a unit holding the ground does not keep to it in a walled cell
+  or on a floor a game lays over a cell (`BoardRead.LevelHeld`); a band a game lays there runs
+  to each neighbour its links name; an edge two walled cells share is the building's wall, not
+  the board's.
+- `buildings`: a solid part's instance is eight vec4 where it was seven: a part may lean and
+  taper (a rail, a winder). A model standing its rooms is outlined by its ground floor's walls,
+  no longer by its whole mesh: its eaves and a porch on posts leave its threshold free.
+- `board`: while the grid is shown, the rooms and porches hung on a lattice are outlined in its
+  line at their ground floors.
+- `world`: a field whose parts all stand for good folds kept as its rules give it, its stretch
+  previewed anew before its sector is photographed again.
+- `navigation`: a `MoveTo` to a level no cell has is refused, the unit's order as it was.
+- Breaking: `BoardRead.Reaches` and `ReachesOn` are `LeadsOut` and `LeadsOutOn`: a floor leads
+  out towards a neighbour, as the ways into it lead in to a place (`LeadsIn`).
+- `mosaic.BandsRules` is 11: a level whose roads lie as bands, baked before, is baked anew.
+- `model`: `Mesh.Rests` tells no door's leaf as its hung part.
+- goke v3.10.0, aabbworld v1.22.0.
+
+**Improved**
+- Nothing walks every room a step: what stands on the cells, the rooms' lamps and the shelters
+  are taken anew as they change, the rooms' outlines drawn in the sectors seen; the weather
+  walks the ground's cells alone and the wind the cells of swaying kinds.
+- `navigation`: a unit's walk is led round what stands once a tick. `minimap`: an outline's
+  corners are picked again only as its camera's lines of sight move.
+
 ## v0.33.0 — 2026-12-16
 
 **Added**

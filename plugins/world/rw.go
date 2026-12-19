@@ -316,6 +316,11 @@ func (r *Read) Unfolded(whole uid.UID64, sector int) bool {
 	return false
 }
 
+// CloseSectors are the sectors held at the close scale, in order: each ticked at L0 or L1, and
+// held till it has lain coarser the ladder's Fold (lod.Ladder.FoldAfter); none in a world of no
+// sectors. The slice is the world's, read before the next tick.
+func (r *Read) CloseSectors() []int { return r.p.module.sectors.closes }
+
 // SectorSide is the side of the world's square sectors, in world units; 0 in a world of no
 // sectors.
 func (r *Read) SectorSide() float32 {

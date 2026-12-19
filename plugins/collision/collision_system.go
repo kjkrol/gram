@@ -188,7 +188,8 @@ func (f *solidField) Walls(id uid.UID64, box geom.AABB, visit func(collide.Field
 	sw := f.d.lookupSweep.At(cur)
 	if sw == nil {
 		if r, ok := f.field.(rested); ok {
-			r.rest(layers, band, box, visit)
+			round := f.d.lookupBase.At(cur).Caps&aabbworld.Round != 0
+			r.rest(layers, band, box, round, visit)
 			return
 		}
 		f.field.Walls(layers, band, box, visit)
@@ -416,7 +417,7 @@ func (d *collisionSystem) mark() (moved, stood bool) {
 				}
 				d.sweeping = true
 			}
-			if caps := collides(sweeps, physics, i); bases[i].Caps != caps {
+			if caps := collides(sweeps, physics, i, bases[i].Caps); bases[i].Caps != caps {
 				bases[i].Caps, changed = caps, true
 			}
 		}
@@ -429,14 +430,17 @@ func (d *collisionSystem) mark() (moved, stood bool) {
 	return moved, stood
 }
 
-func collides(sweeps []Sweep, physics []Physics, i int) aabbworld.Capability {
+// was's Round, the body's shape, is kept whatever it collides by
+func collides(sweeps []Sweep, physics []Physics, i int,
+	was aabbworld.Capability) aabbworld.Capability {
+	round := was & aabbworld.Round
 	switch {
 	case sweeps != nil, physics == nil:
-		return aabbworld.CanCollide | aabbworld.Sensor
+		return aabbworld.CanCollide | aabbworld.Sensor | round
 	case physics[i].immovable():
-		return aabbworld.CanCollide | aabbworld.Static
+		return aabbworld.CanCollide | aabbworld.Static | round
 	}
-	return aabbworld.CanCollide
+	return aabbworld.CanCollide | round
 }
 
 // far off a box collides with nothing, out of the pairs and the push from the ground
@@ -444,8 +448,8 @@ func (d *collisionSystem) still(bases []world.Base, colliders []Collider) bool {
 	changed := false
 	for i := range bases {
 		colliders[i].clearContacts()
-		if bases[i].Caps != aabbworld.Plain {
-			bases[i].Caps, changed = aabbworld.Plain, true
+		if plain := bases[i].Caps & aabbworld.Round; bases[i].Caps != plain {
+			bases[i].Caps, changed = plain, true
 		}
 	}
 	return changed
@@ -457,7 +461,7 @@ func (d *collisionSystem) stand(bases []world.Base, colliders []Collider, physic
 	changed := false
 	for i := range bases {
 		colliders[i].clearContacts()
-		if caps := collides(nil, physics, i); bases[i].Caps != caps {
+		if caps := collides(nil, physics, i, bases[i].Caps); bases[i].Caps != caps {
 			bases[i].Caps, changed = caps, true
 		}
 	}
@@ -700,7 +704,7 @@ func (d *collisionSystem) side(id uid.UID64) (contactSide, host.Marks, bool) {
 	if !d.seek(id) {
 		if d.all.Seek(id) {
 			cur := d.all.Cursor()
-			d.allBase.At(cur).Caps = aabbworld.Plain
+			d.allBase.At(cur).Caps &= aabbworld.Round
 			if d.allFixed.Present(cur) {
 				d.staleStill = true
 			} else {

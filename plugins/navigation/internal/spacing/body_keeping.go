@@ -217,10 +217,14 @@ func half(m bodies.Member) geom.Vec { return geom.NewVec(m.Pos.Size.X/2, m.Pos.S
 func (k *BodyKeeping) Orders(members []bodies.Member, cmd order.MoveTo, issue func(bodies.Member,
 	order.MoveOrder)) {
 	at := cmd.At
+	var spots []placed
 	if at == (geom.Vec{}) {
-		at = k.grid.CellCenter(cmd.Cell)
+		at = k.middleOf(cmd.Cell, cmd.Level)
+		spots = k.toldPlace(members, cmd.Cell, cmd.Level)
 	}
-	spots, _ := k.place(members, at, cmd.Cell, cmd.Level)
+	if spots == nil {
+		spots, _ = k.place(members, at, cmd.Cell, cmd.Level)
+	}
 	for i, p := range spots {
 		m := members[i]
 		if !p.ok {
@@ -264,13 +268,19 @@ func (k *BodyKeeping) Ready(m bodies.Member, o *order.MoveOrder) {
 
 func (k *BodyKeeping) placeAgain(m bodies.Member, o *order.MoveOrder, struck []bodies.Body) {
 	at := o.At
+	var spots []placed
 	if at == (geom.Vec{}) {
-		at = k.grid.CellCenter(o.Target)
+		at = k.middleOf(o.Target, o.Level)
+		if struck == nil {
+			spots = k.toldPlace([]bodies.Member{m}, o.Target, o.Level)
+		}
 	}
-	spots, _ := k.placeClearOf([]bodies.Member{m}, at, o.Target, o.Level, struck)
+	if spots == nil {
+		spots, _ = k.placeClearOf([]bodies.Member{m}, at, o.Target, o.Level, struck)
+	}
 	p := spots[0]
 	if !p.ok {
-		p = placed{spot: k.grid.CellCenter(o.Target), cell: o.Target, level: o.Level}
+		p = placed{spot: k.middleOf(o.Target, o.Level), cell: o.Target, level: o.Level}
 	}
 	if p.cell != o.Target || p.level != o.Level {
 		o.Path, o.Leg = order.Path{}, order.Leg{}
@@ -497,10 +507,13 @@ func (k *BodyKeeping) Pass(m bodies.Member, o *order.MoveOrder, other bodies.Bod
 	}
 }
 
-// square off the side of other m is least into, as collision parts two boxes; zero on top of
-// each other
+// square off the side of other m is least into, as collision parts two boxes, or along the line
+// between them, as it parts two round ones; zero on top of each other
 func (k *BodyKeeping) wayOff(m bodies.Member, other bodies.Body) geom.Vec {
 	d := k.delta(other.At, m.Centre())
+	if l := f32.Hypot(d.X, d.Y); m.Round && other.Round && l > 0 {
+		return geom.NewVec(d.X/l, d.Y/l)
+	}
 	h := half(m)
 	intoX := h.X + other.Half.X - f32.Abs(d.X)
 	intoY := h.Y + other.Half.Y - f32.Abs(d.Y)
@@ -515,11 +528,19 @@ func (k *BodyKeeping) wayOff(m bodies.Member, other bodies.Body) geom.Vec {
 }
 
 // head on, to the left of the way off, so two meeting head on pass; where round lets it, the
-// side its goal lies on, or the other where that side is refused, else it stands: two meeting on
-// a map's narrow strips, one stepping to the other's side walked beside it for good
+// side its way leads to (its goal's before it was led), or the other where that side is refused,
+// else it stands: two meeting on a map's narrow strips, one stepping to the other's side walked
+// beside it for good. What its way leads off is no obstacle and is stepped round by none: the
+// goal's straight line ran through the walls of a house its way leads out of by its stairs
 func (k *BodyKeeping) stepRound(m bodies.Member, o *order.MoveOrder, n geom.Vec, round bool) {
 	at := m.Centre()
-	goal := k.delta(at, k.goalOf(o))
+	goal := o.Way
+	if goal == (geom.Vec{}) {
+		goal = k.delta(at, k.goalOf(o))
+	} else if goal.X*n.X+goal.Y*n.Y >= 0 {
+		o.Struck = geom.Vec{}
+		return
+	}
 	aside := geom.NewVec(-n.Y, n.X)
 	l := f32.Hypot(goal.X, goal.Y)
 	if round && l > f32.Eps(max(f32.Abs(at.X), f32.Abs(at.Y))) &&
@@ -573,7 +594,81 @@ func (k *BodyKeeping) goalOf(o *order.MoveOrder) geom.Vec {
 	if o.Spot != (geom.Vec{}) {
 		return o.Spot
 	}
-	return k.grid.CellCenter(o.Target)
+	return k.middleOf(o.Target, o.Level)
+}
+
+// flighted is where the board has whoever goes to a level of a cell stand off the flights of
+// steps over its middle, and whether a place lies off them (board.BoardRead's), by assertion
+type flighted interface {
+	Stand(c cell.ID, l cell.Level) (geom.Vec, bool)
+	OffFlights(c cell.ID, l cell.Level, p geom.Vec, by float32) bool
+}
+
+// middleOf is where a unit sent to c's level stands with no spot of its own: where the board
+// has it stand off the flights over c's middle on that level, else on the middle
+func (k *BodyKeeping) middleOf(c cell.ID, level order.Level) geom.Vec {
+	if at, told := k.standOf(c, level); told {
+		return at
+	}
+	return k.grid.CellCenter(c)
+}
+
+// toldPlace is the place the board has one unit alone sent to c's level stand on, taken as it
+// is; nil for more units or none told: sought round on a grid, it lay past a flight, reached
+// from nowhere on that level
+func (k *BodyKeeping) toldPlace(units []bodies.Member, c cell.ID, level order.Level) []placed {
+	at, told := k.standOf(c, level)
+	if !told || len(units) != 1 {
+		return nil
+	}
+	return []placed{{spot: at, cell: c, level: level, ok: true}}
+}
+
+// standOf is where the board has a unit sent to c's level stand off the flights over c's
+// middle; false where it tells none
+func (k *BodyKeeping) standOf(c cell.ID, level order.Level) (geom.Vec, bool) {
+	if f, ok := k.terrain.(flighted); ok && level != order.EitherLevel {
+		return f.Stand(c, cell.Level(level-order.OnGround))
+	}
+	return geom.Vec{}, false
+}
+
+// wholeFloor reports whether c's level is a room's floor over the whole cell: every place of the
+// cell lies on it, another storey over it or not
+func (k *BodyKeeping) wholeFloor(c cell.ID, level order.Level) bool {
+	b, ok := k.terrain.(interface{ Built(c cell.ID) cell.Built })
+	if !ok || level == order.EitherLevel || level == order.OnGround {
+		return false
+	}
+	built := b.Built(c)
+	f := built.On(cell.Level(level - order.OnGround))
+	return f.Room() && f.Width == 0
+}
+
+// reaching is whether the ways into a level of a cell lead to a place round its flights of
+// steps (board.BoardRead's), by assertion
+type reaching interface {
+	LeadsIn(c cell.ID, l cell.Level, p geom.Vec, by float32) bool
+}
+
+// reached reports whether a box half across comes to p on c's level from the ways into it,
+// where its level is told
+func (k *BodyKeeping) reached(c cell.ID, level order.Level, p, half geom.Vec) bool {
+	f, ok := k.terrain.(reaching)
+	if !ok || level == order.EitherLevel {
+		return true
+	}
+	return f.LeadsIn(c, cell.Level(level-order.OnGround), p, max(half.X, half.Y))
+}
+
+// offFlights reports whether a box half across at p lies off the flights of steps of c's
+// level, where its level is told
+func (k *BodyKeeping) offFlights(c cell.ID, level order.Level, p, half geom.Vec) bool {
+	f, ok := k.terrain.(flighted)
+	if !ok || level == order.EitherLevel {
+		return true
+	}
+	return f.OffFlights(c, cell.Level(level-order.OnGround), p, max(half.X, half.Y))
 }
 
 // YieldLinger is how long a unit stands where it stepped aside before it goes on.
@@ -605,7 +700,8 @@ func (k *BodyKeeping) MayStep(m bodies.Member, _ cell.ID, _ cell.Level, heading 
 			continue
 		}
 		d := k.delta(c, b.At)
-		if d.X*heading.X+d.Y*heading.Y > 0 && !bodies.Apart(k.delta(ahead, b.At), h, b.Half, 0) {
+		if d.X*heading.X+d.Y*heading.Y > 0 &&
+			!bodies.Apart(k.delta(ahead, b.At), h, b.Half, m.Round && b.Round, 0) {
 			return false
 		}
 	}
@@ -634,7 +730,11 @@ func (k *BodyKeeping) asides(m bodies.Member, asker bodies.Body) [2]geom.Vec {
 	if side < 0 {
 		sign = -1
 	}
-	clear := spanAcross(asker.Half, across) + spanAcross(h, across) + gapFor(h)/4
+	reach := spanAcross(h, across)
+	if m.Round {
+		reach = min(h.X, h.Y)
+	}
+	clear := asker.Extent(across) + reach + gapFor(h)/4
 	var out [2]geom.Vec
 	for i, step := range [2]float32{sign * (clear - f32.Abs(side)), -sign * (clear +
 		f32.Abs(side))} {
@@ -656,7 +756,8 @@ func (k *BodyKeeping) open(m bodies.Member, p geom.Vec) (ground bool, in uid.UID
 	h := half(m)
 	for _, i := range k.index.Near(bodies.BoxAt(p, k.nearHalf(h))) {
 		b := &k.index.Bodies[i]
-		if b.ID != m.ID && b.Domain&m.Domain != 0 && !bodies.Apart(k.delta(p, b.At), h, b.Half, 0) {
+		if b.ID != m.ID && b.Domain&m.Domain != 0 &&
+			!bodies.Apart(k.delta(p, b.At), h, b.Half, m.Round && b.Round, 0) {
 			return true, b.ID, true
 		}
 	}
@@ -680,7 +781,8 @@ func (k *BodyKeeping) StepAside(m bodies.Member, of bodies.Body) (order.MoveOrde
 }
 
 func (k *BodyKeeping) OnGoal(self, other bodies.Body) bool {
-	return !bodies.Apart(k.delta(self.Spot, other.At), self.Half, other.Half, gapFor(self.Half))
+	return !bodies.Apart(k.delta(self.Spot, other.At), self.Half, other.Half,
+		self.Round && other.Round, gapFor(self.Half))
 }
 
 func (k *BodyKeeping) Settle(m bodies.Member, o *order.MoveOrder, other bodies.Body) bool {

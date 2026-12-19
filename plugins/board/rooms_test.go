@@ -165,7 +165,7 @@ func TestRoom_ReachedAlongItsLinksAndOutByItsDoorAlone(t *testing.T) {
 		{"out by the northern wall", h.a, h.g.At(2, 1), false},
 		{"out by the other cell's southern wall", h.b, h.g.At(3, 3), false},
 	} {
-		if got := brd.ReachesOn(c.from, c.to, inRoom); got != c.want {
+		if got := brd.LeadsOutOn(c.from, c.to, inRoom); got != c.want {
 			t.Errorf("%s: the room reaches %v, want %v", c.name, got, c.want)
 		}
 	}
@@ -173,7 +173,7 @@ func TestRoom_ReachedAlongItsLinksAndOutByItsDoorAlone(t *testing.T) {
 		t.Errorf("the room limits whoever walks it by %v, want its door %v", gap, frontDoor)
 	}
 	shut := housed(t, cell.Gap{}, grassKind)
-	if shut.read.Board().ReachesOn(shut.a, shut.g.At(2, 3), inRoom) {
+	if shut.read.Board().LeadsOutOn(shut.a, shut.g.At(2, 3), inRoom) {
 		t.Error("a room whose door is shut reaches out by it")
 	}
 }

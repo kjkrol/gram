@@ -72,7 +72,7 @@ func (p *Finder) through(gap cell.Gap, from, to cell.ID, body Body) bool {
 			a, b := p.grid.Portal(from, way)
 			step = geom.NewVec(a.Y-b.Y, b.X-a.X)
 		}
-		return breadth(step, body.Size) <= gap.Width
+		return body.breadth(step) <= gap.Width
 	}
 	return min(body.Size.X, body.Size.Y) <= gap.Width
 }

@@ -20,13 +20,16 @@ import (
 	"github.com/kjkrol/ceremony/command"
 	"github.com/kjkrol/ceremony/comp"
 	"github.com/kjkrol/goke/v3"
+	"github.com/kjkrol/gram/camera"
 	"github.com/kjkrol/gram/entity/kind"
+	"github.com/kjkrol/gram/lod"
 	"github.com/kjkrol/gram/plugin"
 	"github.com/kjkrol/gram/plugins/board"
 	"github.com/kjkrol/gram/plugins/board/cell"
 	"github.com/kjkrol/gram/plugins/board/grid"
 	"github.com/kjkrol/gram/plugins/board/mapfile"
 	"github.com/kjkrol/gram/plugins/board/unit"
+	"github.com/kjkrol/gram/plugins/cameras/cameratest"
 	"github.com/kjkrol/gram/plugins/collision"
 	"github.com/kjkrol/gram/plugins/driving"
 	"github.com/kjkrol/gram/plugins/mosaic"
@@ -253,8 +256,17 @@ func newMappedWorldMade(t testing.TB, g grid.Mapped, starts []geom.Vec,
 	}
 	if stood != nil {
 		cfg.Entities.MaxCount, cfg.Entities.MaxSize = len(starts)+64, 32
+		// what stands seen near, at the close scale, where a house's insides are laid
+		cfg.Sectors = world.SectorsCfg{Buckets: 1}
+		cfg.LOD = lod.Ladder{Scales: [lod.Levels - 1]float32{12, 6, 2, 1}}
 	}
 	w := world.NewPlugin(cfg)
+	if stood != nil {
+		cam := cameratest.Showing(cameratest.NewFromSpace(cfg.Space.Width, cfg.Space.Height, 0))
+		cam.SetViewport(100, 100)
+		cam.ZoomIn(16, 0, 0)
+		w.Write().Observe(&observed{cams: []camera.Camera{cam}})
+	}
 	m := motion.NewPlugin(w)
 	c := collision.NewPlugin(w, m)
 	brd := board.NewPlugin(g, &cell.MultipleOccupancy{}, w).
@@ -328,6 +340,10 @@ func newMappedWorldMade(t testing.TB, g grid.Mapped, starts []geom.Vec,
 		k := kind.Named[geom.Vec](w.Kinds(), fmt.Sprintf("walker%d", i))
 		kinds[i] = k.ID()
 		w.Write().Seed(k.Entry(at))
+	}
+	// the roles' rules to the hosts, as the engine has them once a Stage's Init returns
+	if err := ctx.Deliver(w.Kinds().Played()...); err != nil {
+		t.Fatal(err)
 	}
 	if err := w.Populate(); err != nil {
 		t.Fatal(err)

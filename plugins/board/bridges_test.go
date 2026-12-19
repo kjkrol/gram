@@ -159,7 +159,7 @@ func TestDecks_ABandSlantwiseCutsTheCorners(t *testing.T) {
 		{g.At(1, 1), g.At(2, 1), false},
 		{g.At(2, 1), g.At(1, 1), false},
 	} {
-		if got := brd.Reaches(c.from, c.to); got != c.reaches {
+		if got := brd.LeadsOut(c.from, c.to); got != c.reaches {
 			t.Errorf("from %v to %v it reaches %v, want %v", c.from, c.to, got, c.reaches)
 		}
 	}
@@ -256,7 +256,7 @@ func TestDecks_ABandOnAHexRunsFromEdgeToEdge(t *testing.T) {
 	if got := d.over(beside); got != nil {
 		t.Errorf("beside it: decks of %v, want none", got)
 	}
-	if !brd.Reaches(over[1], over[2]) || brd.Reaches(over[1], side) {
+	if !brd.LeadsOut(over[1], over[2]) || brd.LeadsOut(over[1], side) {
 		t.Error("the band reaches the wrong neighbours")
 	}
 	if brd.Fenced(over[1], over[2], cell.Land, cell.OnGround) {

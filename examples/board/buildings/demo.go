@@ -24,6 +24,7 @@ import (
 	"github.com/kjkrol/gram/plugins/interiors"
 	"github.com/kjkrol/gram/plugins/light"
 	"github.com/kjkrol/gram/plugins/motion"
+	"github.com/kjkrol/gram/plugins/navigation"
 	"github.com/kjkrol/gram/plugins/players"
 	"github.com/kjkrol/gram/plugins/selection"
 	"github.com/kjkrol/gram/plugins/telemetry"
@@ -41,11 +42,14 @@ const (
 	WorldHeight  = GridHeight * CellSize
 	ScreenWidth  = 1024
 	ScreenHeight = 640
-	MaxEntCount  = 128
+	MaxEntCount  = 256
 	StartZoom    = 4
-	// a building's box at the most, a turned hall's, and a sector's side in the space's buckets
-	LargestBox    = 72
+	// a building's box at the most, the askew farmhouse's, and a sector's side in the space's
+	// buckets
+	LargestBox    = 76
 	SectorBuckets = 1
+	// the rooms the board's lattice keeps cells for, of houses standing off whole cells
+	RoomsHung = 32
 )
 
 // a cell is 8 m across and everything on it as big as in life
@@ -68,6 +72,7 @@ type arena struct {
 	interiors  *interiors.Plugin
 	selection  *selection.Plugin
 	driving    *driving.Plugin
+	nav        *navigation.Plugin
 	cameras    *cameras.Plugin
 	players    *players.Plugin
 
@@ -84,11 +89,20 @@ func main() {
 			"own code; a mill on the hill, its sails going round, a well and a fountain stand " +
 			"as models made in Blender, stopping the hero by their outlines and casting " +
 			"their own shapes' shadows, and so does a row of cabins, one model washed a " +
-			"colour of each cabin's own. The hero walks on WSAD, the camera over it (= and - " +
+			"colour of each cabin's own, a house of two rooms, a doorway between them, and a " +
+			"farmhouse and a tower of two storeys, their stairs inside railed: straight in the " +
+			"farmhouse, winding round a corner in the tower, whose storey a straight flight " +
+			"would not fit. Cabins up the bank over the street are come up to by steps of " +
+			"stone, straight out, along the wall or round a turn, railed where they climb " +
+			"high. The hero walks on WSAD, the camera over it (= and - " +
 			"or the wheel " +
 			"zoom, the cursor in a corner turns), and in by a house's door onto its level " +
-			"floor, dug into the slope uphill: the house gives way over the room it stands " +
-			"in, the sun falls in by the windows and the door, and the plafond on the " +
+			"floor, dug into the slope uphill. The houses' insides are there only close: " +
+			"the camera zoomed in three times or more, a few houses across, or riding the " +
+			"hero; farther out a house stands whole and is walked into onto its ground floor " +
+			"alone. Close, the hero goes up its stairs onto the floor over it: the " +
+			"house gives way over the room it stands in, the storeys over it gone, the sun " +
+			"falls in by the windows and the door, and the plafond on the " +
 			"room's ceiling burns from dusk, as the street lamps by the road do. V rides " +
 			"the hero, behind him and in him: the camera stays out of the " +
 			"walls, and in a house it sees the room from inside or, behind him, through the " +
@@ -97,7 +111,17 @@ func main() {
 			"village they are bodies alone, their windows and doors painted flat, and no " +
 			"longer entities. A door hangs shut till the hero, come up to it, swings it open " +
 			"with Space, and shut again from either side; the cottage up the slope whose door a " +
-			"shed stands before stays shut. The sockets of the doors are shown on F10.",
+			"shed stands before stays shut. A farmhouse stands askew off the board's cells, and " +
+			"two huts on one cell: their rooms are cells of their own hung on the board's, " +
+			"each entered by its door from the ground before it, and so is every cabin turned " +
+			"askew, up the steps of the porch before its door where the ground falls away " +
+			"from it. A villager, clicked and sent by a right click, finds the way in by the " +
+			"door, up the steps and, close, the stairs and out again, and round a house it " +
+			"passes. " +
+			"East of the tower a house of flats, as large as one in life, has a stair hall " +
+			"and two flats of two rooms on each of its storeys, a lamp in each of its ten " +
+			"rooms, its doorways where its plan has them, upstairs elsewhere than below, and " +
+			"its stair two flights over a landing. The sockets of the doors are shown on F10.",
 		ScreenWidth: ScreenWidth, ScreenHeight: ScreenHeight, Resizable: true,
 		TargetTPS: TPS,
 	}
@@ -113,9 +137,10 @@ func main() {
 			Scale:   scale,
 			Sectors: world.SectorsCfg{Buckets: SectorBuckets},
 			LOD: lod.Ladder{
-				// whole from a metre of 14 pixels, bodies alone under 12: the camera drawn all
-				// the way out shows a metre in 10
-				Scales: [lod.Levels - 1]float32{0, 0, 3.4, 3, 0.1, 0},
+				// close from a metre of 20 pixels, the houses' insides laid there: the start's
+				// 16 zoomed in three times; whole from 14, bodies alone under 12: the camera
+				// drawn all the way out shows a metre in 10
+				Scales: [lod.Levels - 1]float32{8, 5, 3.4, 3, 0.1, 0},
 				Fold:   1,
 			},
 			Heights: true,
@@ -137,8 +162,9 @@ func (a *arena) makePlugins(w *world.Plugin) {
 	a.motion = motion.NewPlugin(a.world)
 	a.light = light.NewPlugin(a.world, light.Config{})
 	a.collision = collision.NewPlugin(a.world, a.motion)
-	grid := grid.DefaultGrids{}.Square(GridWidth, GridHeight, CellSize)
-	a.board = board.NewPlugin(grid, &cell.SingleOccupancy{}, a.world).
+	square := grid.DefaultGrids{}.Square(GridWidth, GridHeight, CellSize)
+	a.board = board.NewPlugin(grid.DefaultGrids{}.Roomed(square, RoomsHung),
+		&cell.SingleOccupancy{}, a.world).
 		WithMotion(a.motion, cell.DefaultHiking).
 		WithCollision(a.collision)
 	a.topography = topography.NewPlugin(a.world, a.board, a.light, topography.Config{})
@@ -149,6 +175,9 @@ func (a *arena) makePlugins(w *world.Plugin) {
 		WithLight(a.light)
 	a.selection = selection.NewPlugin(a.world)
 	a.driving = driving.NewPlugin(a.world, a.motion, a.selection).WithGround(a.board)
+	a.nav = navigation.NewPlugin(a.board, a.world, a.motion, a.selection, a.driving).
+		WithCollision(a.collision).
+		WithSpacing(navigation.BodySpacing)
 	a.cameras = cameras.NewPlugin(a.world, cameras.Config{
 		Turn:        true,
 		Tilt:        true,
@@ -160,7 +189,7 @@ func (a *arena) makePlugins(w *world.Plugin) {
 		Arm:         cameras.Arm{Pitch: 25, Distance: 1.5, Aim: 0.8, Tilts: true, Zooms: true},
 	})
 	a.players = players.NewPlugin(a.world, a.collision, a.cameras, a.board, a.topography,
-		a.buildings, a.selection, a.driving, a.light)
+		a.buildings, a.selection, a.nav, a.driving, a.light)
 	a.board.Write().ShowGrid(false)
 	outlines := a.world.Write().Outlines()
 	outlines.Kind(StreetOutline)
@@ -193,6 +222,7 @@ func (a *arena) definePlayer() error {
 		a.board.DefaultBindings(),
 		a.topography.DefaultBindings(),
 		a.selection.DefaultBindings(),
+		a.nav.DefaultBindings(),
 		a.light.DefaultBindings(),
 		a.cameras.Bindings(view),
 		walk.Bindings(),
@@ -216,7 +246,7 @@ func (a *arena) defineFigures() {
 	a.board.Surfaces(surface{})
 	// the doors' role before the hero's rules, which name it
 	a.buildings.Figures(homes{})
-	a.board.Figures(village{}, hero{}, lantern{})
+	a.board.Figures(village{}, hero{}, villager{}, lantern{})
 }
 
 func (a *arena) spawn() error {
@@ -241,6 +271,9 @@ func (a *arena) spawn() error {
 		board.Spawn[heroRow](level, board.Sides{
 			PlayerSide: {players.Give{To: a.player.ID}, selection.Allow{}},
 		}),
+		board.Spawn[villagerRow](level, board.Sides{
+			PlayerSide: {players.Give{To: a.player.ID}, selection.Allow{}},
+		}),
 	)
 }
 
@@ -261,6 +294,7 @@ func (a *arena) update(ctx goke.RunCtx, d time.Duration) {
 	a.board.RunPlan(ctx, d)
 	a.interiors.RunPlan(ctx, d)
 	a.topography.RunPlan(ctx, d)
+	a.nav.RunPlan(ctx, d)
 	a.driving.RunPlan(ctx, d)
 	a.selection.RunPlan(ctx, d)
 	a.cameras.RunPlan(ctx, d)

@@ -17,7 +17,10 @@
 // the head StoreyHead tells) and walked along their ways (StoreyInto, StoreyThrough). A cell of
 // it may be walled, a building's (Mapped.Walled): entered across the stretches it shares with
 // its neighbours alone, squarely by their middles, and a walk across a cell under it goes
-// round its corners, a metre off its walls.
+// round its corners, a metre off its walls. A [Roomed] lattice (DefaultGrids.Roomed,
+// [RoomedOf]) keeps numbers past its cells for rooms hung on it ([Room], [RoomWay]): a room of
+// a house standing anywhere over the cells is a cell of its own, entered by the house's door
+// from the lattice's cell before its threshold and by doorways from the house's other rooms.
 //
 // Nothing outside a grid spells its neighbours out: [Way] and [Link] name the neighbour one cell
 // is of another, [Nearest] the one a vector points to; on a lattice [Direction] names the
