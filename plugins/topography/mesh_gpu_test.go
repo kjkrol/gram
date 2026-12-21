@@ -145,7 +145,9 @@ func TestAMappedGroundIsGrainedByItsKindsDetailsAsAPixelLetsThem(t *testing.T) {
 	p := topography.NewPlugin(w, b, nil, topography.Config{})
 	tile := stripes()
 	for name, metres := range map[string]float32{"far": 256, "fine": 32, "wide": 8192} {
-		p.Style(name, painter.Style{Detail: painter.Detail{Image: tile, Metres: metres}})
+		p.Style(name, painter.Style{Detail: painter.Detail{
+			Middle: painter.Tier{Tiles: []painter.Tile{{Image: tile}}, Side: metres},
+		}})
 	}
 	a := b.NewAtlas(8)
 	for _, name := range names {

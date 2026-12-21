@@ -87,3 +87,67 @@ func TestWritePixels_ABigPartOverDrawnPixelsLeavesTheRest(t *testing.T) {
 		}
 	}
 }
+
+// the topography's sheet of 31 tiles, 71.9 MB staged: past wgpu's 64 MiB staging buffer
+func TestWritePixels_AnImagePastAStagingBufferLandsAndSoDoesTheNextBufferWrite(t *testing.T) {
+	needGPU(t)
+	const w, h = 5808, 3085
+	if alignUp(4*w, 256)*h <= 64<<20 {
+		t.Fatalf("%dx%d pixels fit one staging buffer; the test wants more", w, h)
+	}
+	tex := NewTexture(w, h)
+	defer tex.Release()
+	pix := make([]byte, 4*w*h)
+	for y := range h {
+		for x := range w {
+			i := 4 * (y*w + x)
+			pix[i], pix[i+1], pix[i+2], pix[i+3] = byte(y), byte(y>>8), byte(x), 255
+		}
+	}
+	tex.WritePixels(0, 0, w, h, pix)
+	tex.ReadPixels(pix)
+	for y := range h {
+		for x := range w {
+			want := [4]byte{byte(y), byte(y >> 8), byte(x), 255}
+			if p := pixel(pix, w, x, y); p != want {
+				t.Fatalf("pixel (%d, %d) is %v, want %v", x, y, p, want)
+			}
+		}
+	}
+	pix = nil
+	// a queue write of a batch of its own, after which wgpu frees the big write's staging: a
+	// Queue.WriteBuffer copying from what that write left behind crashed
+	small := NewTexture(4, 4)
+	Fill(Image{Texture: small}, 0, 1, 0, 1)
+	got := make([]byte, 64)
+	small.ReadPixels(got)
+	Fill(Image{Texture: small}, 0, 1, 0, 1)
+	Submit()
+	layout := NewLayout([]Uniform{{"Color", 4}})
+	p := NewMesh("test after a big write", layout.Fields, `
+struct Out { @builtin(position) clip: vec4<f32> }
+@vertex
+fn vs_main(@builtin(vertex_index) vid: u32) -> Out {
+    var corners = array<vec2<f32>, 4>(
+        vec2<f32>(-1.0, -1.0),
+        vec2<f32>(1.0, -1.0),
+        vec2<f32>(-1.0, 1.0),
+        vec2<f32>(1.0, 1.0),
+    );
+    var o: Out;
+    o.clip = vec4<f32>(corners[vid], 0.5, 1.0);
+    return o;
+}
+@fragment
+fn fs_main(o: Out) -> @location(0) vec4<f32> { return U.Color; }`)
+	u := make([]byte, layout.Size)
+	layout.Put(u, "Color", []float32{1, 0, 0, 1})
+	quad := NewIndices([]uint32{0, 1, 2, 1, 2, 3})
+	defer quad.Release()
+	Mesh(&MeshDraw{Target: Image{Texture: small}, Program: p, Uniforms: u, Indices: quad,
+		Blend: Copy})
+	small.ReadPixels(got)
+	if p := pixel(got, 4, 1, 1); p != [4]byte{255, 0, 0, 255} {
+		t.Errorf("a mesh drawn after the big write is %v, want red", p)
+	}
+}

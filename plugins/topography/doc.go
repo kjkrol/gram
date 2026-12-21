@@ -64,12 +64,20 @@
 // [Haze]): far off from an eye, over the ground from above, all clear by default. How a kind looks
 // beyond its sprite is its painter.Style ([Plugin.Style]): its shine, its flow, how it spreads, and
 // its painter.Detail, a texture laid over its cells seen near as a grain round the kind's own
-// colour, fading out as a cell shrinks on the screen (over a mapped grid laid every Detail.Metres,
-// and an eighth of that too where it is seen close, none where a pixel spans more than a texel of
-// the wider); what sways on a cell (cell.Kind.Sway) leans its grain with the weather's wind and
-// lightens under its gusts, bands going over the ground with it; the sea's waves run with the wind
-// and stand steeper under a gust. How the light is styled is a painter.Shading
-// ([Plugin.WithShading]): the sun's light in bands, the shade tinted, the sun warmed.
+// colour: its middle tier, a tile every Tier.Side world units, and over it at the close scale
+// its close tier, in relief at the finest level where the Tier asks, each tier's tiles laid in
+// patches so that none is seen repeating, drawn as finely as a pixel lets them and fading out as
+// they shrink on the screen (over a mapped grid one tile every Detail.Middle.Side and an eighth
+// of that too where it is seen close, none where a pixel spans more than a texel of the wider);
+// on a square board the grain is a feature on the ladder of levels ([GrainFeature]), yielding to
+// the frame budget. Far off the ground is its kinds' colours mottled by their tiers' patches,
+// steep ground in its kind's Steep colour and, where a game lays a photograph of the place
+// ([Plugin.WithPhotograph]), the photograph's colours as far as each kind takes them, all baked
+// once. What sways on a cell (cell.Kind.Sway) leans its grain with the weather's wind
+// and lightens under its gusts, bands going over the ground with it; the sea's waves run with the
+// wind and stand steeper under a gust.
+// How the light is styled is a painter.Shading ([Plugin.WithShading]): the sun's light in bands,
+// the shade tinted, the sun warmed.
 //
 // # Water
 //
@@ -126,5 +134,5 @@
 // Commands, a player's: [Raise], [Lower], [Level] (the shaping); [Haze]. Settings ([Settings],
 // saved with the game, in [Resources]): the haze. A game's looks: painter.Style and
 // painter.Detail by kind ([Plugin.Style]), painter.Shading ([Plugin.WithShading]),
-// painter.Lines ([Plugin.WithLines]).
+// painter.Lines ([Plugin.WithLines]). The grain's feature on the ladder: [GrainFeature].
 package topography

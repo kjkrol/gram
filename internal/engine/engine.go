@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/gogpu/gogpu"
+	"github.com/gogpu/wgpu"
 	"github.com/kjkrol/aabbworld"
 	"github.com/kjkrol/gram/control"
 	"github.com/kjkrol/gram/game"
@@ -218,11 +219,15 @@ func (e *Engine) Run() {
 
 func (e *Engine) frame(dc *gogpu.Context) {
 	start := time.Now()
-	p := e.app.DeviceProvider()
+	p := e.app.GPUContextProvider()
 	if p == nil {
 		return
 	}
-	if err := render.UseDevice(p.Device(), backendOf(dc.Backend())); err != nil {
+	dev := wgpu.DeviceFromHandle(p.Device())
+	if dev == nil {
+		return
+	}
+	if err := render.UseDevice(dev, backendOf(dc.Backend())); err != nil {
 		log.Fatal(err)
 	}
 	t := plugin.FrameTimes{Wait: time.Since(start)}

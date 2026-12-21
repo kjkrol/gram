@@ -227,6 +227,18 @@ What is left to do. Take an item out when it lands.
 
 ## Landscape
 
+- **The hex board's grain** — the hex ground (`topography/internal/hexes`) reads no
+  `painter.Detail`: a kind is its colour alone there.
+- **The far ground, sharper** — far off the ground is the albedo's colour, some 17 m a pixel
+  over a board 64 km wide (one image at most 4096 wide), a photograph of the place blurred to
+  it: a far tier of large tiles drawn at L3 and L4 over that colour would give it a grain, and
+  a photograph kept in a level's tiles (the mosaic ground, read as the camera moves) its 10 m.
+- **The close scale's ring** — a sector at L0 grades its neighbours to L1 and theirs to L2, so
+  entering L0 round a ridden unit draws and ticks its whole surroundings a level finer (the
+  island: 37 to 30 FPS behind) for the sake of the ground's relief under its feet.
+- **Tiles laid from above** — a tier's tiles are laid over the ground's plane, so on a steep
+  flank they are drawn out down it (a cliff's rock smeared); laying them from three sides costs
+  a tier's reads twice over.
 - **The surf follows the cells** — the line of breaking waves (`water.Shore`) runs along the
   cells' edges, not the rounded coast.
 - **The sea over its bed, what is left** (2026-11-16) — the sea's pixels are drawn twice, the
@@ -264,11 +276,6 @@ What is left to do. Take an item out when it lands.
   the rooms hung on a lattice are drawn by lines a frame (3 to 4.5 ms near houses), and a
   minimap's outline follows its camera alone, not the cage's changes.
 - **Roads in the isometric view** — dark and thin, covered by the routes: their colour and width.
-- **Mipmaps for the ground's details** — `gpu.Texture` holds one level, so a kind's
-  `painter.Detail` fades out below 40 px a cell instead of growing coarse, and sampled minified
-  it costs ~0.4 ms a frame on an Intel UHD 620; levels baked once (a blit a level) and
-  `textureSampleGrad` by the derivatives before `fract` would let it show at every distance and
-  under a low camera.
 - **Two mouths side by side** — two rivers reaching the sea next to each other look like a "U" at
   the water: the drainage joins them by the shore.
 - **The forest plugin, what is left** (2026-11-08) — `Slot.Upright` puts one sprite on the four

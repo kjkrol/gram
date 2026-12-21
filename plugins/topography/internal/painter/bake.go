@@ -25,6 +25,7 @@ type groundSheet struct {
 	cellsAt uint64
 	seen    uint64 // the cells' count of changes it was painted at; 0 never
 	styled  uint64
+	photo   uint64 // the photograph's version it was painted with
 }
 
 // Dressed marks a cell whose pixels hold more than one kind in CellDetails.
@@ -57,9 +58,10 @@ func (l *Painter) Surface(atlas render.AtlasSource) (albedo, water *render.Image
 	l.tables()
 	l.refresh(atlas)
 	g := &l.cells
-	if s.seen != g.at || s.styled != l.styleVersion {
-		l.bake(s, atlas, l.toPaint(s.seen != g.prev || s.styled != l.styleVersion))
-		s.seen, s.styled = g.at, l.styleVersion
+	if s.seen != g.at || s.styled != l.styleVersion || s.photo != l.photo.version {
+		l.bake(s, atlas, l.toPaint(s.seen != g.prev || s.styled != l.styleVersion ||
+			s.photo != l.photo.version))
+		s.seen, s.styled, s.photo = g.at, l.styleVersion, l.photo.version
 		l.noteCells(s)
 	}
 	return s.img, s.water, s.px, s.wpx

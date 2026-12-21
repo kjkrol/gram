@@ -1,8 +1,6 @@
 // What the topography's grounds share, the lattice's and the meshes': the light falling on the
-// ground as a painter.Shading styles it (U.Bands, U.ShadowTint, U.Warmth), where a detail's
-// tile lies in GroundDetail, the sheet Details bakes (U.DetailPx square tiles under a header
-// row, each bordered by a pixel of its far side, laid in as many a row as the sheet is wide),
-// and how near a detail is seen whole.
+// ground as a painter.Shading styles it (U.Bands, U.ShadowTint, U.Warmth), and how near a level's
+// meshes see a detail whole.
 
 // lightOn is the light falling at p on the ground facing n, lit of the sun (way sun) reaching
 // it, the lamps' too where lamps: the sky's tinted towards U.ShadowTint as much as the sun
@@ -32,8 +30,6 @@ fn banded(d: f32, bands: f32) -> f32 {
     return (k + smoothstep(0.42, 0.58, b - k)) / bands;
 }
 
-const detailPitch = 2.0;
-
 // pixels a cell spans on the screen below which the detail has faded out, and from which it is
 // whole: a tile's texels would shimmer with no mipmaps, so the ground falls back to its colour
 const detailFar = 14.0;
@@ -41,12 +37,3 @@ const detailNear = 40.0;
 // how many cells across a tile the two are meant for: a tile is seen whole from detailNear times
 // as many pixels and gone under detailFar times as many
 const detailWhole = 3.0;
-
-// detailTile is the tile k's pixels (its top-left, inside the border) in GroundDetail.
-fn detailTile(k: f32) -> vec2<f32> {
-    let pitch = U.DetailPx + detailPitch;
-    let cols = floor(f32(textureDimensions(GroundDetail).x) / pitch);
-    let col = k - floor(k / cols) * cols;
-    let row = floor(k / cols);
-    return vec2<f32>(col * pitch + 1.0, 1.0 + row * pitch + 1.0);
-}

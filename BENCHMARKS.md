@@ -1252,6 +1252,26 @@ before, alternately, 30 s a run, the medians past the first ten seconds:
 
 Nothing to tell apart; the yard stands at the frame budget's 60 in both.
 
+## The ground's grain (2026-12-20, `feat/ground-grain`, base `4e344974` v0.34.0)
+
+gram-madeira-square's relief (base: its v0.6.0 over v0.34.0; tree: its photographs in two
+tiers over this branch), full screen at 1920×1200 before a virtual compositor, unpaced, the
+adapters stilled and the grain held on whatever the budget (`world.FollowBudget`,
+`world.Coarsen`), the hero on grass; two rounds of 50 s a view, base and tree alternately, the
+medians of the seconds after the fifteenth. Intel UHD 620. This machine falls now and then into
+a state with its CPU capped (a tick of 14 ms for 9.5), which hides what the GPU adds: only pairs
+in one state are compared, by their frame and by "presenting" (the wait on the GPU).
+
+| | base | tree | |
+|---|---|---|---|
+| ridden behind (L1, 43 px a unit) | 44.0 FPS, presenting 13.3 ms | 36.8 FPS, 17.9 ms | +4.5 ms |
+| ridden inside | presenting 13.7 ms | presenting 16.0 ms | +2.3 ms |
+| the start view (L5) | 52.3, 50.9 | 52.8, 50.9 | none |
+
+Nearly all of it is the close tier, and not its pixels: compiled out of the close scale's
+shader, the rest costs some 1 ms behind. The grain yields to the frame budget, so on this
+machine a game that does not hold it loses the close tier first.
+
 ## What they say
 
 - **A tick is the plugins' RunPlan and nothing else.** The engine adds no work of its own per

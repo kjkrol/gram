@@ -38,12 +38,13 @@
 // # Details
 //
 // A kind with a Detail is textured where its cells are seen near: [Painter.Details] bakes every
-// detail into one sheet, a tile each, its tone scaled to a mean grey and its hue toned down, and
-// [Painter.Kinds] is the board painted as the albedo is but each pixel its kind's detail, edged
-// hard where the albedo fades; the ground's shader blends the details between the pixels and
-// multiplies the albedo by them, so the kind's colour stays and the detail gives the grain.
+// detail into one sheet, a tile each with its copies down to a pixel, its tone scaled to a mean
+// grey and its hue muted as much as the tile says, [Sheet] the WGSL constants it is laid out by,
+// and [Painter.Kinds] is the board painted as the albedo is but each pixel its kind's detail,
+// edged hard where the albedo fades; the ground's shader blends the details between the pixels
+// and multiplies the albedo by them, so the kind's colour stays and the detail gives the grain.
 // [Grounds] is the WGSL every ground the topography draws reads: the light as a Shading styles
-// it and where a detail's tile lies in the sheet.
+// it.
 //
 // # Painted once
 //

@@ -1,8 +1,10 @@
 // What the bake's passes share (painter's bake_gpu.go). A cell's block in the cells' image (image
 // 2, 4×2 pixels a cell, cells.go) says what the bake reads of it; the sprites are the sheet's
-// (image 0), found through their rectangles (image 1, two pixels a sprite, 256 a row: left and
-// top, then right and bottom, a coordinate in two bytes). The board is U.PaintCells.x cells
-// across and U.PaintCells.y down, running on along an axis U.PaintWrap says wraps.
+// (image 0), found through their rectangles (image 1, four pixels a sprite, 256 a row: left and
+// top, then right and bottom, a coordinate in two bytes, then its kind's steep colour, steepOf,
+// and how much of the photograph it takes, photographedOf).
+// The board is U.PaintCells.x cells across and U.PaintCells.y down, running on along an axis
+// U.PaintWrap says wraps.
 
 // a cell's flags (cells.go)
 const flagUnder: u32 = 1u;
@@ -128,11 +130,26 @@ fn land(top: Top) -> bool {
 
 // rectOf is the sheet's rectangle of sprite id: left, top, right, bottom.
 fn rectOf(id: u32) -> vec4<f32> {
-    let at = imageSrc1Origin() + vec2<f32>(f32((id % 256u) * 2u), f32(id / 256u)) + 0.5;
+    let at = imageSrc1Origin() + vec2<f32>(f32((id % 256u) * 4u), f32(id / 256u)) + 0.5;
     let a = imageSrc1At(at) * 255.0 + 0.5;
     let b = imageSrc1At(at + vec2<f32>(1.0, 0.0)) * 255.0 + 0.5;
     return vec4<f32>(floor(a.x) + floor(a.y) * 256.0, floor(a.z) + floor(a.w) * 256.0,
         floor(b.x) + floor(b.y) * 256.0, floor(b.z) + floor(b.w) * 256.0);
+}
+
+// steepOf is the colour the kind of sprite id takes where its ground is steep, and from how
+// many degrees (cells.go's steepOf); a negative angle where it takes none.
+fn steepOf(id: u32) -> vec4<f32> {
+    let at = imageSrc1Origin() + vec2<f32>(f32((id % 256u) * 4u + 2u), f32(id / 256u)) + 0.5;
+    let t = imageSrc1At(at);
+    return vec4<f32>(t.rgb, (floor(t.a * 255.0 + 0.5) - 1.0) * 0.5);
+}
+
+// photographedOf is how much of the photograph of the place the kind of sprite id takes, 0 to 1
+// (cells.go's lookOf).
+fn photographedOf(id: u32) -> f32 {
+    let at = imageSrc1Origin() + vec2<f32>(f32((id % 256u) * 4u + 3u), f32(id / 256u)) + 0.5;
+    return imageSrc1At(at).r;
 }
 
 // sampled is the texel of sprite id a quad laid over a sprite samples at uv across it: half a

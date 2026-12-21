@@ -185,12 +185,20 @@ func TestTerrain_CutsTheGroundRisingIntoARoomStandingOnIt(t *testing.T) {
 
 func TestTerrainShaders_Compile(t *testing.T) {
 	gputest.Need(t)
-	if want := int(lod.Omitted - lod.Standard); len(Shaders()) != want {
-		t.Fatalf("%d shaders, want one a level drawn from Standard, %d", len(Shaders()), want)
+	// Standard drawing the close levels' grain too: none, the middle tier, the close one flat
+	// and in relief; L3 none and the middle; L4 and L5 none
+	if len(Shaders()) != 8 {
+		t.Fatalf("%d shaders, want 8: each level drawn from Standard with each form of the "+
+			"grain it may draw", len(Shaders()))
 	}
-	for k, s := range Shaders() {
-		if err := s.Compile(); err != nil {
-			t.Errorf("L%d: %v", lod.Standard+lod.Level(k), err)
+	for l := lod.Standard; l < lod.Omitted; l++ {
+		for g, s := range byLevel[l] {
+			if s == nil {
+				continue
+			}
+			if err := s.Compile(); err != nil {
+				t.Errorf("L%d with the grain %d: %v", l, g, err)
+			}
 		}
 	}
 	for l := lod.Standard; l <= lod.Strategic; l++ {

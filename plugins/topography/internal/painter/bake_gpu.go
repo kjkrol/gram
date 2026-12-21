@@ -10,8 +10,9 @@ import (
 
 // the bake's passes over the cells to paint anew and the ways across them, an instance a cell
 var (
-	groundShader = render.NewMeshShaderWith("painter's ground", render.Files(shaders,
-		"shaders/paint_common.wgsl", "shaders/paint_ground.wgsl"), paintUniforms).Instanced(1)
+	groundShader = render.NewMeshShaderWith("painter's ground", append(render.Files(shaders,
+		"shaders/paint_common.wgsl", "shaders/paint_ground.wgsl"), Sheet()...),
+		paintUniforms).Instanced(1)
 	waysShader = render.NewMeshShaderWith("painter's ways", render.Files(shaders,
 		"shaders/paint_common.wgsl", "shaders/paint_ways.wgsl", "shaders/ways_bake.wgsl"),
 		paintUniforms).Instanced(1)
@@ -27,7 +28,7 @@ var paintUniforms = []render.Uniform{
 	{Name: "PaintSpan", Size: 1}, {Name: "PaintFine", Size: 1}, {Name: "PaintDetail", Size: 1},
 	{Name: "PaintHeights", Size: 1}, {Name: "PaintScale", Size: 1}, {Name: "PaintMasked", Size: 1},
 	{Name: "PaintFlowSpan", Size: 1}, {Name: "PaintCoast", Size: 1}, {Name: "LaneGlint", Size: 1},
-	{Name: "LaneStream", Size: 1},
+	{Name: "LaneStream", Size: 1}, {Name: "PaintPhoto", Size: 2},
 }
 
 // the layers the bake paints (paint_common.wgsl): the albedo, the kinds' details, then the
@@ -111,6 +112,7 @@ func (l *Painter) bake(s *groundSheet, atlas render.AtlasSource, at []float32) {
 		l.baking.paintMask(at, cols, rows)
 	}
 	l.wayCells(at, whole)
+	photo := l.photoOf(s)
 	layer := func(dst *render.Image, layer int, origin image.Point, px int) {
 		if whole {
 			dst.SubImage(image.Rect(origin.X, origin.Y, origin.X+cols*px,
@@ -124,9 +126,22 @@ func (l *Painter) bake(s *groundSheet, atlas render.AtlasSource, at []float32) {
 		l.paintSet(dst, layer, origin, float32(px), float32(px)/l.sq.Cell, 1, !whole)
 		b := &l.baking
 		b.opts.Images = [4]*render.Image{atlas.Atlas(), l.cells.rects, l.cells.img, b.mask}
+		// the tiers' patches mottling the albedo (detailPatchOf)
+		if sheet, _ := l.Details(); sheet != nil {
+			b.opts.Uniforms["GroundDetail"] = sheet
+		} else {
+			delete(b.opts.Uniforms, "GroundDetail")
+		}
 		if layer != layerWater+water.MouthLayer {
 			b.opts.Instances, b.opts.Vertices = at, 6
+			// the ground's pass reads the photograph where the ways' read the mask
+			b.set("PaintPhoto", 0, 0)
+			if photo != nil {
+				b.opts.Images[3] = photo
+				b.set("PaintPhoto", float32(photo.Bounds().Dx()), float32(photo.Bounds().Dy()))
+			}
 			dst.DrawMesh(nil, groundShader, &b.opts)
+			b.opts.Images[3] = b.mask
 		}
 		if len(b.ways) > 0 {
 			b.opts.Instances, b.opts.Vertices = b.ways, 6*b.most

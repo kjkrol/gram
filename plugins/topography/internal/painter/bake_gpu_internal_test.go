@@ -41,9 +41,9 @@ func bakedBoard(t *testing.T) (*Painter, *board.BoardWrite, render.AtlasSource, 
 	brd, brdW := newBoard(g)
 	grain := image.NewRGBA(image.Rect(0, 0, 8, 8))
 	grass := styled(st, cell.Kind{Name: cell.Named("b1"), Allows: cell.Land, SpriteID: 1},
-		Style{Spread: 0.3, Detail: Detail{Image: grain}})
+		Style{Spread: 0.3, Detail: detailed(grain, 32)})
 	sand := styled(st, cell.Kind{Name: cell.Named("b2"), Allows: cell.Land, SpriteID: 2},
-		Style{Spread: 0.2, Detail: Detail{Image: grain, Across: 2}})
+		Style{Spread: 0.2, Detail: detailed(grain, 64)})
 	brook := styled(st, cell.Kind{Name: cell.Named("b5"), Allows: cell.Water, SpriteID: 4},
 		Style{Shine: 0.7, Flow: 30})
 	rock := cell.Kind{Name: cell.Named("b3"), Allows: cell.Land, SpriteID: 3, Height: 10}
@@ -245,11 +245,11 @@ func wayBoard(t *testing.T, g grid.Lattice) (*Painter, *board.BoardWrite, render
 	brd, brdW := newBoard(g)
 	grain := image.NewRGBA(image.Rect(0, 0, 8, 8))
 	grass := styled(st, cell.Kind{Name: cell.Named("w1"), Allows: cell.Land, SpriteID: 1},
-		Style{Spread: 0.3, Detail: Detail{Image: grain}})
+		Style{Spread: 0.3, Detail: detailed(grain, 32)})
 	sea := styled(st, cell.Kind{Name: cell.Named("w2"), Allows: cell.Water, SpriteID: 2},
 		Style{Under: true, Shine: 0.8})
 	road := styled(st, cell.Kind{Name: cell.Named("w3"), Allows: cell.Land, SpriteID: 3},
-		Style{Detail: Detail{Image: grain, Across: 3}})
+		Style{Detail: detailed(grain, 96)})
 	river := styled(st, cell.Kind{Name: cell.Named("w4"), Allows: cell.Land | cell.Water,
 		SpriteID: 4}, Style{Shine: 0.9, Flow: 22, MixWith: "w2"})
 	brdW.SetAll(grass)

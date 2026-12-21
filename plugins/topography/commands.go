@@ -14,6 +14,11 @@ func (Haze) Command() {}
 
 var _ command.Command = Haze{}
 
+// GrainFeature is the name of the feature the grain of a square board's ground is on the LOD
+// ladder (world.Coarsen, world.FollowBudget): its kinds' close and middle tiers at the close
+// scale, the middle one at the standard scale, none past it.
+const GrainFeature = "Ground grain"
+
 // Settings is what the topography lets the players adjust, saved with the game.
 type Settings struct {
 	Haze bool

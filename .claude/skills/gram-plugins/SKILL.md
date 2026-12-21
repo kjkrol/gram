@@ -700,10 +700,31 @@ Madeira at 100 m a cell, gram's own examples till v0.22.0.
   regrounded; the plugin hands `relief.GroundAt` to `world.Write.SetGround` right after
   `SetLook`, for the world's previews.
 - The painter paints the cells within two of a changed one anew, all of them past an eighth.
-- A kind's detail (`painter.Style.Detail`): a uniform cell's detail comes from its flags; the
-  kinds sheet is read only where a cell is `painter.Dressed` (a way on it or beside it, a ground
-  running in), since reading it at every pixel cost too much on an Intel GPU. The details have no
-  mipmaps; mipmaps in `render/internal/gpu` are the next step, for the far look as much.
+- A kind's detail (`painter.Detail`): its tiers' tiles lie in one sheet (`internal/painter/
+  detail.go`: a cell a tile and its chain of halvings; a header row of texels, a tier's side as
+  f16, its first tile, its count and the hold's level in alpha; a noise tile in the first cell),
+  read by a pixel's footprint. A uniform cell's detail comes from its flags; the kinds sheet is
+  read only where a cell is `painter.Dressed`, since reading it at every pixel cost too much on
+  an Intel GPU. A lattice's tile texel holds the four numbers its colour is worked from linearly
+  (`grains`: A, t, d1, d2), so copies and blends stay linear and a grey pixel stays grey; scaling
+  each channel to the kind's colour turned grey stones lilac (2026-12-20). The mesh ground's
+  bake keeps the old tones (`Painter.ForMeshes`) till the mosaic takes the tiers. A tier's noise
+  is read by the point over cells one tile across, never the board's cell (a tile several cells
+  wide drew rings); its turns are quarter turns and a mirror (any angle turned a photograph's
+  light). Under a close tile the middle tier is held to its coarse copy only where its own texel
+  spans 3 to 10 pixels: held wherever the close tier showed, the view from behind went soft.
+  The relief (`ReliefGrain`, L0 alone) is the close tile's brightness as height by fine
+  derivatives: an embossing, dark stones pits, 2×2 blocks near the eye.
+- The grain's fades (its own, the hold, the relief's) go by a tile's span in shown pixels
+  (`PxShown`, the camera's resolution), the copy read by the layer's own: measured in a layer's
+  pixels, the relief stopped in a straight line at the inner layer's edge (2026-12-20).
+- The far ground's picture is baked into the albedo, never worked out in a frame (2026-12-20):
+  a tier's `Mottle` reads the very patches the lattice lays (the sheet's readers in
+  `painter/shaders/sheet.wgsl`, shared by the bake and the terrain), a kind's `Steep` the slope
+  at the cell's corners, and the photograph (`WithPhotograph`) is resampled once to the albedo's
+  size, sampled in the bake's own slot and let go on the CPU. The near tiers re-centre on the
+  albedo, so near and far agree. Before it, the far ground was each kind's colour alone: the
+  user saw the mountains as flat green and did not take it.
 - The wind's gust is worked out at the lattice's corners too (`gustAt(p, U.Cell)`: a band narrower
   than about two cells cannot show, so the cell widens it) and shows on the ground only where its
   grain does: near, in the picture's sharp layers.

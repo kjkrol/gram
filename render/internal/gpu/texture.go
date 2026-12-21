@@ -196,7 +196,20 @@ func quad(x, y, w, h int) []Vertex {
 	return []Vertex{one(0, 0), one(fw, 0), one(0, fh), one(fw, fh)}
 }
 
+// maxStaged is the most bytes one queue write of a texture stages: wgpu up to v0.35.13 splits a
+// larger staging write into 64 MiB buffers yet copies the texture from the first alone, and the
+// next Queue.WriteBuffer copies the rest instead of its own data, a SIGSEGV once they are freed
+// (gogpu/wgpu#528).
+const maxStaged = 32 << 20
+
 func (d *device) write(t *Texture, x, y, w, h int, pix []byte) {
+	band := max(maxStaged/int(alignUp(uint64(4*w), 256)), 1)
+	for at := 0; at < h; at += band {
+		d.writeRows(t, x, y+at, w, min(band, h-at), pix[4*at*w:])
+	}
+}
+
+func (d *device) writeRows(t *Texture, x, y, w, h int, pix []byte) {
 	row := int(alignUp(uint64(4*w), 256))
 	padded := make([]byte, row*h)
 	for r := range h {
