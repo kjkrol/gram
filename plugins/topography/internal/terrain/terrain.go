@@ -29,16 +29,49 @@ import (
 //go:embed shaders/*.wgsl
 var shaders embed.FS
 
-// the ground's shader for each level it draws, mesh.wgsl's LEVEL, the close levels drawn as
-// Standard
-var byLevel [lod.Omitted]*render.Shader
+// The forms the ground's grain is drawn in (GrainForms): the middle tier of the kinds' details
+// alone, their close tier over it, and the close tier in relief.
+const (
+	MiddleGrain uint8 = 1
+	CloseGrain  uint8 = 2
+	ReliefGrain uint8 = 3
+)
+
+// GrainForms is the form the ground's grain is drawn in at each level: the close tier over the
+// middle one at the close scale, in relief at its finest level, the middle one at the standard
+// scale, none past it.
+var GrainForms = lod.Shown(lod.UpTo(lod.L0, ReliefGrain), lod.UpTo(lod.L1, CloseGrain),
+	lod.UpTo(lod.L3, MiddleGrain))
+
+// the ground's shader for each level it draws and each form of the grain it draws there, at
+// most the finest GrainForms has at a level drawn so, mesh.wgsl's LEVEL and GRAIN; the close
+// levels drawn as Standard
+var byLevel [lod.Omitted][ReliefGrain + 1]*render.Shader
 
 func init() {
 	for l := lod.Standard; l < lod.Omitted; l++ {
-		byLevel[l] = leveled(l)
+		finest := GrainForms[l]
+		if l == lod.Standard {
+			for c := range lod.Standard {
+				finest = max(finest, GrainForms[c])
+			}
+		}
+		for g := range finest + 1 {
+			byLevel[l][g] = leveled(l, g)
+		}
 	}
 	for l := range lod.Standard {
 		byLevel[l] = byLevel[lod.Standard]
+	}
+}
+
+// shaderFor is the ground's shader for level with the grain in form, or in the finest form
+// coarser than it drawn there
+func shaderFor(level lod.Level, form uint8) *render.Shader {
+	for g := min(form, ReliefGrain); ; g-- {
+		if s := byLevel[level][g]; s != nil || g == 0 {
+			return s
+		}
 	}
 }
 
@@ -66,18 +99,20 @@ var uniforms = []render.Uniform{
 	{Name: "GridLine", Size: 4}, {Name: "GridWidth", Size: 1},
 	{Name: "Skirt", Size: 2}, {Name: "Perspective", Size: 1},
 	{Name: "HazeUp", Size: 1}, {Name: "HazeWay", Size: 3},
-	{Name: "Sight", Size: 4}, {Name: "DetailPx", Size: 1},
+	{Name: "Sight", Size: 4}, {Name: "DetailSide", Size: 1},
 	{Name: "Bands", Size: 1}, {Name: "ShadowTint", Size: 3}, {Name: "Warmth", Size: 1},
-	{Name: "Mouths", Size: 1},
+	{Name: "Mouths", Size: 1}, {Name: "PxShown", Size: 1},
 }
 
-func leveled(level lod.Level) *render.Shader {
+func leveled(level lod.Level, grain uint8) *render.Shader {
 	src := render.Files(shaders, "shaders/lattice.wgsl", "shaders/light.wgsl",
 		"shaders/surface.wgsl", "shaders/detail.wgsl", "shaders/sway.wgsl", "shaders/grid.wgsl",
 		"shaders/ground.wgsl", "shaders/mesh.wgsl")
-	src = append(append([]byte(fmt.Sprintf("const LEVEL: u32 = %du;\n", level)), src...),
-		ipainter.Grounds()...)
-	return render.NewMeshShaderWith(fmt.Sprintf("terrain-level%d", level), src, uniforms)
+	head := fmt.Sprintf("const LEVEL: u32 = %du;\nconst GRAIN: u32 = %du;\n", level, grain)
+	src = append(append([]byte(head), src...), ipainter.Grounds()...)
+	src = append(src, ipainter.Sheet()...)
+	return render.NewMeshShaderWith(fmt.Sprintf("terrain-level%d-grain%d", level, grain), src,
+		uniforms)
 }
 
 func sea(level lod.Level) *render.Shader {
@@ -121,10 +156,11 @@ type Painted struct {
 	// L5 read; nil, the Albedo
 	AlbedoHalf, AlbedoQuarter *render.Image
 	// Kinds is the detail each pixel's kind carries, Px pixels a cell as the Albedo; Details
-	// the kinds' details baked (painter.DetailPx pixels a tile), nil without one; CellDetails
-	// by cell the detail of its kind, or Dressed where Kinds must be read, CellDetailsAt
-	// counting its changes
+	// the kinds' details baked (painter.Details), nil without one, DetailSide the longest side
+	// of their tiles in world units; CellDetails by cell the detail of its kind, or Dressed
+	// where Kinds must be read, CellDetailsAt counting its changes
 	Kinds, Details *render.Image
+	DetailSide     float32
 	CellDetails    []byte
 	CellDetailsAt  uint64
 	// Shores is the way to the shore from every corner of the lattice as the lattice holds it
@@ -179,6 +215,9 @@ type Config struct {
 	// the version of the photograph of something standing in sector i its sheet holds, 0 for
 	// none (world's Read.Painted), the sheets drawn over those alone; nil, none
 	Painted func(i int) uint32
+	// the form the grain is drawn in at a level (world.Feature.Form of GrainForms); nil,
+	// GrainForms as it is
+	Grain func(lod.Level) uint8
 }
 
 // Renderer draws the ground as a mesh: a render.Direct source in the opaque pass.
@@ -249,9 +288,19 @@ func New(ground Ground, surface Surface, sky Sky, cfg Config) *Renderer {
 	return r
 }
 
-// Shaders are the ground's shaders by the level they draw at, Standard to L5, for a test to
-// compile.
-func Shaders() []*render.Shader { return byLevel[lod.Standard:] }
+// Shaders are the ground's shaders, by the level they draw at from Standard to L5 and the form
+// of the grain they draw, for a test to compile.
+func Shaders() []*render.Shader {
+	var all []*render.Shader
+	for _, forms := range byLevel[lod.Standard:] {
+		for _, s := range forms {
+			if s != nil {
+				all = append(all, s)
+			}
+		}
+	}
+	return all
+}
 
 // Levels is how many sectors the last frame drew at each level.
 func (r *Renderer) Levels() [lod.Levels]int { return r.counts }
@@ -292,7 +341,7 @@ func (r *Renderer) Draw(t render.Target, cam camera.Camera, u render.Uniforms) {
 		shrunk, apx := r.albedoAt(level, albedo)
 		r.opts.Images[1] = shrunk
 		r.set("AlbedoPx", apx)
-		t.Screen.DrawMesh(r.mesh, byLevel[level], &r.opts)
+		t.Screen.DrawMesh(r.mesh, shaderFor(level, r.grain(level)), &r.opts)
 	})
 	r.drawPhotos(t, cam)
 }
@@ -314,6 +363,14 @@ func (r *Renderer) drawSea(t render.Target, cam camera.Camera) {
 		r.set("AlbedoPx", apx)
 		t.Screen.DrawMesh(r.seaMesh, seaByLevel[level], &r.seaOpts)
 	})
+}
+
+// the form the grain is drawn in at level
+func (r *Renderer) grain(level lod.Level) uint8 {
+	if r.cfg.Grain == nil {
+		return GrainForms[level]
+	}
+	return r.cfg.Grain(level)
 }
 
 // the board painted flat, plain grey where the surface has none
@@ -383,6 +440,9 @@ func (r *Renderer) prepare(cam camera.Camera, u render.Uniforms) bool {
 	}
 	r.setUniforms(t, cam)
 	r.set("Perspective", flag(perspective(field)))
+	// the picture's pixels a shown pixel, a layer's of a picture drawn in layers: the grain's
+	// fades go by shown pixels, the same in every layer
+	r.set("PxShown", camera.ResolutionOf(cam))
 	return true
 }
 
@@ -732,9 +792,9 @@ func (r *Renderer) setUniforms(t camera.Transform, cam camera.Camera) {
 	r.set("HazeWay", way[:]...)
 	detail := float32(0)
 	if r.painted.Details != nil && r.painted.Kinds != nil {
-		detail = painter.DetailPx
+		detail = r.painted.DetailSide
 	}
-	r.set("DetailPx", detail)
+	r.set("DetailSide", detail)
 	r.set("Bands", float32(r.shading.Bands))
 	tint := [3]float32{1, 1, 1}
 	if c := r.shading.ShadowTint; c != (color.RGBA{}) {

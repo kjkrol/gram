@@ -172,6 +172,13 @@ Protokół i pułapki pomiaru: `gram-perf`; jak się rysuje: `gram-render`. Licz
   (1,2 ms przy 26 tys. drzew; warstwa nieruchoma nie zmienia się, ale `Z` ustawiany po spawnie i bez
   wersji nie daje bramki).
 
+- **Ziarno gruntu kosztuje szeregowymi odczytami, nie arytmetyką** (2026-12-20): nagłówek
+  warstwy, potem szum, potem kopie; przy SIMD8 i pełnych rejestrach karta Intela nie ukryje
+  oczekiwania. Szum czytany samym punktem świata, bez nagłówka, zszedł z łańcucha. Prawie cały
+  koszt bliskiej warstwy to jej obecność w wariancie bliskiej skali (rejestry), nie jej piksele:
+  zawężenie jej zasięgu nic nie daje. Barwa płytki jest wypieczona w teksel (cztery liczby),
+  nie liczona w shaderze.
+
 - **Żywa bryła (`model.Body`) kosztuje w pikselach kart swoich części, nie w wierzchołkach**
   (`BENCHMARKS.md`, „The bodies in view"): ok. 30% klatek wszędzie, gdzie bryły wypełniają obraz,
   niezależnie od zbliżenia (las pokrywa ekran w każdej skali: drzewo większe, ale ich mniej).
@@ -189,6 +196,10 @@ Protokół i pułapki pomiaru: `gram-perf`; jak się rysuje: `gram-render`. Licz
 
 ## Odrzucone
 
+- Skala szumu jako stała Stage'a: boki płytek Madery rozchodzą się 1:9, wspólna skala rysuje
+  pierścienie; szum w narożnikach siatki jako varying (bez zysku); nagłówek bliskiej warstwy
+  czytany wcześniej (+0,3 ms); barwa płytki liczona w shaderze (+0,7 ms zza pleców); szum z
+  haszy i dowolny kąt (+2 ms ponad bliską płytkę).
 - Drzewa jako żywe bryły wszędzie w skali standardowej (prototyp 2026-11-17): ok. −30% klatek
   w lesie; zostały karty z wypieku i zasięg brył jako ustawienie z dźwignią.
 - Własny renderer lasu z pamięcią instancji na sektor: oszczędzał 0,7 ms CPU na klatkę, ale

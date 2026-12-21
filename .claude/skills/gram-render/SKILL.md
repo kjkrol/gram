@@ -376,9 +376,10 @@ CLAUDE.md's; what a frame costs is `gram-perf-picture`.
 
 ## Traps
 
-- naga up to v0.22.6 leaves what a `bitcast<T>(...)` reads unresolved where it is declared later
-  in the module (gogpu/naga#261: its dependency order skips a bitcast's argument): `SourceWith`
-  declares the frame's images before the library. Re-check at a bump.
+- A texture's write staged past 64 MiB: wgpu (to v0.35.13) splits the staging into 64 MiB
+  buffers yet copies the texture from the first alone, and the next `Queue.WriteBuffer` copies
+  the rest into its own target (a SIGSEGV in `vkCmdCopyBuffer` once they are freed): `device.write`
+  sends bands of rows under `maxStaged` (32 MiB). It goes with gogpu/wgpu#528's fix.
 - **The world's y runs south**: its frame is left-handed seen with z up, so the way across a
   picture looking along `ahead` is `(-ahead.y, ahead.x)`, and a cross product written for a
   right-handed frame mirrors it (the bodies' first photographs were mirrors of what the camera
@@ -399,9 +400,9 @@ CLAUDE.md's; what a frame costs is `gram-perf-picture`.
 - A texture copy of a depth is wrong on GLES and Vulkan in gogpu: `Image.CopyDepth` is a draw.
 - A depth buffer is read at the size it was drawn at (`DrawMeshOptions.ReadDepth`); refit to each
   reader, it was a new texture a draw, its content lost.
-- The SPIR-V cache is Vulkan's alone: Metal takes no SPIR-V (every demo panicked on a Mac when
-  every backend got it, 2026-10-27); Metal, DX12 and GL get the WGSL. wgpu keeps the driver's
-  pipeline cache on disk itself.
+- The SPIR-V cache is Vulkan's alone: Metal, DX12 and GL get the WGSL (every demo panicked on a
+  Mac when every backend got SPIR-V under wgpu v0.34, 2026-10-27; v0.35.13 takes it there, the
+  cache untried). wgpu keeps the driver's pipeline cache on disk itself.
 - A fragment shader takes `@builtin(position)` once, in its input struct, never also as a
   parameter: naga and Vulkan let it by, Metal refuses (`wgsl_test.go`). On Metal gogpu ignores
   `@invariant`.
@@ -425,16 +426,14 @@ CLAUDE.md's; what a frame costs is `gram-perf-picture`.
   wgpu's Metal policies (`msl_test.go`), or clang on the output. A freeze there with the GPU
   idle is read on the Mac with `sample <name> 5` and Ctrl+\ in the game's terminal (the Go
   stacks).
-- On Metal a submission holds at most `metalPasses` render passes (`device.go`, the check in
-  `ensure`): wgpu records two command buffers a pass and its Metal queue gives out 64 before one
-  is committed (gogpu/wgpu#428), so a frame of more passes in one encoder froze. The stand-in
-  goes with the upstream fix; a pass begun without `ensure` (a clear) is why it stands well
-  under the limit.
+- A frame of many passes froze on Metal under wgpu v0.34 (gogpu/wgpu#428: a command buffer a
+  pass, 64 before one was committed); since v0.35.1 an encoder is one command buffer and a full
+  budget an error, and gram's stand-in cap is gone (2026-12-20), unchecked on a Mac yet.
 - At a bump `compile_test.go`, `msl_test.go` and `write_test.go` guard what gram leans on, and the
   island's frame is measured against the tree before (the image loads were the cost at naga
-  v0.22); gram's WGSL still tests a vector by its components. wgpu v0.35.0 takes `hal/*` out of
-  its public packages: the `allbackends` import in `device.go` goes with it, on a gogpu built for
-  that wgpu.
+  v0.22); gram's WGSL still tests a vector by its components. Since wgpu v0.35 the backends
+  register as `wgpu` is imported, and gogpu hands its device as a handle
+  (`wgpu.DeviceFromHandle`, `internal/engine`).
 
 ## Dropped
 

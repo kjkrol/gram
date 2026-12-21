@@ -105,11 +105,6 @@ func Layout(own []gpu.Uniform) *gpu.Layout {
 func SourceWith(fragment []byte) string {
 	sealed = true
 	var b strings.Builder
-	// before the library: naga leaves what a bitcast reads before its declaration unresolved
-	// (gogpu/naga#261)
-	for i, name := range images {
-		fmt.Fprintf(&b, "@group(3) @binding(%d) var %s: texture_2d<f32>;\n", i, name)
-	}
 	for _, n := range []string{"library.wgsl", "noise.wgsl", "light.wgsl"} {
 		src, err := library.ReadFile(n)
 		if err != nil {
@@ -117,6 +112,9 @@ func SourceWith(fragment []byte) string {
 		}
 		b.Write(src)
 		b.WriteString("\n")
+	}
+	for i, name := range images {
+		fmt.Fprintf(&b, "@group(3) @binding(%d) var %s: texture_2d<f32>;\n", i, name)
 	}
 	for _, src := range sources {
 		b.Write(src)

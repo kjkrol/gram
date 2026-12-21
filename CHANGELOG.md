@@ -1,5 +1,51 @@
 # Changelog
 
+## Unreleased
+
+The ground textured in tiers: a kind's photographs at a middle scale and a close one under a
+ridden unit's feet, several a kind laid with no repeat in their own colours, the grain a feature
+on the ladder of levels; far off the ground keeps a picture, its tiles' patches, its steep
+flanks and a photograph of the place.
+
+**Added**
+- **A close tier of a kind's ground** (`topography`): `painter.Detail.Close`, tiles some two
+  metres across laid over the middle tier at the close scale (L0, L1) alone; under them the
+  middle tier gives only what is larger than its tile where its texels would be magnified.
+- **Several tiles a tier** (`painter.Tier`, `painter.Tile`, `MaxVariants`): up to four pictures
+  a tier, laid in patches some eight tiles across, each shifted and turned by quarter turns where
+  it lies, so no tile is seen repeating, from above to the horizon or under the feet.
+- **The grain on the ladder** (`topography.GrainFeature`): on a square board the close tier at
+  L0 and L1, the middle tier to L3, the kind's colour alone from L4, yielding to the frame
+  budget (an entry on F10).
+- **A close tile in relief** (`painter.Tier.Relief`): at the finest level the close tile's
+  brightness tilts the ground's light, as deep as the game says.
+- **The ground far off keeps a picture** (`topography`): a tier's patches of variants stay as a
+  mosaic of their own colours (`painter.Tier.Mottle`), a kind's steep ground takes a colour of
+  its own (`painter.Style.Steep`, `SteepFrom`), and a photograph of the place colours the ground
+  as far as each kind takes it (`Plugin.WithPhotograph`, `painter.Style.Photographed`), all baked
+  once into the ground's colour, so they cost nothing a frame.
+- **A shader's Metal verdict for a plugin's tests** (`render/gputest.Metal`).
+- **Demo `look/fields`**: a valley at life size, its kinds of ground side by side in
+  photographs, from above to under a ridden hero's feet.
+
+**Changed**
+- Breaking: `painter.Detail` is two tiers, `Middle` and `Close` (`painter.Tier{Tiles, Side,
+  Relief, Mottle}`, `Side` in world units); `Detail.Image`, `Across` and `Metres` are gone, and
+  `MaxDetails` counts the tiles of every tier.
+- A tile keeps its own colours, its mean brought to the kind's colour and a grey pixel staying
+  grey under a kind of another hue (`Tile.Muted` turns its colours toward a grey).
+- gogpu v0.56.4, wgpu v0.35.13, naga v0.22.11; the cap on a Metal frame's passes is gone with
+  wgpu's fix, unchecked on a Mac yet.
+
+**Improved**
+- A kind's tiles are read from smaller copies by a pixel's footprint: sharp near, steady far,
+  no longer faded out below 40 pixels a cell.
+
+**Fixed**
+- An image over 32 MiB is written to the GPU in bands of rows: wgpu (up to v0.35.13, gogpu/wgpu
+  #528) copied a write over 64 MiB from its first staging buffer alone, and the next buffer's
+  write crashed (a sheet of more than 30 tiles).
+
 ## v0.34.0 — 2026-12-19
 
 Houses of models: their rooms laid out on the board's cells, their storeys on the cells' levels,

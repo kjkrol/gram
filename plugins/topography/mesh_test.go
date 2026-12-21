@@ -138,7 +138,7 @@ func TestAReliefOfPointsIsTheGroundTheLevelsMeshesTell(t *testing.T) {
 
 // TestAMappedGroundsKindsTellTheirDetailsSidesAndSways styles two kinds of a mapped level's
 // ground with details of their own and a third with one of no side: each kind's column tells
-// its detail's tile, the tile's side in tenths of a metre and how much it sways, none for a
+// its detail's tile, the tile's side in tenths of a world unit and how much it sways, none for a
 // kind of no detail, of no side or with the details off.
 func TestAMappedGroundsKindsTellTheirDetailsSidesAndSways(t *testing.T) {
 	g, err := grid.DefaultGrids{}.Mosaic(mappedLevel(t), 7)
@@ -158,9 +158,13 @@ func TestAMappedGroundsKindsTellTheirDetailsSidesAndSways(t *testing.T) {
 	brd.Res.Laid.Surfaces = map[uint8]string{0: "ground", 3: "lane", 7: "sea"}
 	topo := topography.NewPlugin(w, brd, nil, topography.Config{})
 	grain := func() image.Image { return image.NewRGBA(image.Rect(0, 0, 8, 8)) }
-	topo.Style("ground", painter.Style{Detail: painter.Detail{Image: grain(), Metres: 600}})
-	topo.Style("lane", painter.Style{Detail: painter.Detail{Image: grain(), Metres: 300.25}})
-	topo.Style("sea", painter.Style{Detail: painter.Detail{Image: grain(), Across: 6}})
+	detail := func(side float32) painter.Detail {
+		return painter.Detail{Middle: painter.Tier{Tiles: []painter.Tile{{Image: grain()}},
+			Side: side}}
+	}
+	topo.Style("ground", painter.Style{Detail: detail(600)})
+	topo.Style("lane", painter.Style{Detail: detail(300.25)})
+	topo.Style("sea", painter.Style{Detail: detail(0)})
 	// the sheet's tiles by name: ground, lane, sea
 	want := map[int][4]byte{
 		0: {1, 6000 & 255, 6000 >> 8, 153},

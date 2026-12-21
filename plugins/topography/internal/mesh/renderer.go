@@ -69,7 +69,7 @@ type Config struct {
 	// are in RippleStep steps of a world unit in red and green (0: as the lattice's) and how
 	// fast it runs at the least in blue and alpha, a share of water.FlowSpan in 65535ths, low
 	// bytes first. Copies is the kinds' details at their own size and smaller (the painter's
-	// DetailCopies), nil none.
+	// Details), nil none.
 	Kinds func() (kinds, copies *render.Image)
 	// Cells are the cells whose edges are drawn over the sectors seen at the standard scale's
 	// exact level or closer while Lines says so: in the line it gives, premultiplied, as many

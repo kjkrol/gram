@@ -327,6 +327,9 @@ func NewPlugin(worldPlugin *world.Plugin, boardPlugin *board.Plugin, lightPlugin
 	p.shaper = &shaper{relief: p.relief, cfg: shaping}
 	p.painter = ipainter.New(p.drawnBoard, p.drawnRelief, true, map[cell.Name]painter.Style{}).
 		WithKinds(boardPlugin.Read(0).CellKinds())
+	if ground != nil {
+		p.painter.ForMeshes()
+	}
 	boardPlugin.WithMap(p)
 	// the lattice's grounds lay the sheets of what stands from L4; a level's meshes lay none
 	if ground == nil {
@@ -346,12 +349,18 @@ func NewPlugin(worldPlugin *world.Plugin, boardPlugin *board.Plugin, lightPlugin
 			},
 		})
 	} else if _, _, _, _, square := p.relief.Lattice(); square {
+		grain := worldPlugin.Feature(lod.Feature{
+			Name:   GrainFeature,
+			Shows:  terrain.GrainForms,
+			Yields: 1,
+		})
 		p.ground = terrain.New(drawnGround{p}, boardSurface{p}, liveSky{p}, terrain.Config{
 			Scale:   worldPlugin.Read(0).Scale(),
 			Seen:    worldPlugin.Read(0).ViewFor,
 			Hazed:   func() bool { return p.drawnSettings().Haze },
 			Sheet:   worldPlugin.Read(0).Sheet,
 			Painted: worldPlugin.Read(0).Painted,
+			Grain:   grain.Form,
 		})
 	} else {
 		p.hexes = hexes.New(worldPlugin, boardPlugin, p.drawnBoard, drawnMap{p}, p.drawnRelief,
@@ -379,7 +388,7 @@ func under(s light.Shelter) light.Shelter {
 // surfaceKinds is how each kind of a mapped level's ground looks (mesh.Config.Kinds), its
 // kind of cell's: its look's middle pixel on the board's atlas, black for a kind of none, its
 // painter.Detail's tile and side and its kind's Sway, and its Style's Shine where its water is
-// still, else its Shine, Flow, Ripple and Least; and the painter's copies of the details at
+// still, else its Shine, Flow, Ripple and Least; and the painter's details with their copies at
 // their own size and smaller. Nil till the atlas is closed.
 func (p *Plugin) surfaceKinds() (kinds, copies *render.Image) {
 	b := p.boardPlugin.Read(0)
@@ -415,14 +424,13 @@ func (p *Plugin) surfaceKinds() (kinds, copies *render.Image) {
 		p.kindsAt = baked + 1
 		p.kinds.SubImage(image.Rect(0, 1, 256, 4)).WritePixels(p.surfaceLooks(details != nil))
 	}
-	return p.kinds, p.painter.DetailCopies()
+	return p.kinds, details
 }
 
 // surfaceLooks is the second, the third and the fourth row of surfaceKinds, a kind's detail
 // none where detailed is false
 func (p *Plugin) surfaceLooks(detailed bool) []byte {
 	b := p.boardPlugin.Read(0)
-	scale := p.worldPlugin.Read(0).Scale()
 	rows := make([]byte, 3*4*256)
 	for k := range 256 {
 		name, ok := b.Surface(uint8(k))
@@ -446,7 +454,7 @@ func (p *Plugin) surfaceLooks(detailed bool) []byte {
 		o := 4 * k
 		rows[o+3] = byte(min(max(kind.Kind().Sway, 0), 1)*255 + 0.5)
 		tile := p.painter.DetailOf(kind.SpriteID())
-		side := scale.Units(style.Detail.Metres) * mesh.SideStep
+		side := style.Detail.Middle.Side * mesh.SideStep
 		if !detailed || tile == 0 || side < 1 {
 			continue
 		}
@@ -468,6 +476,7 @@ func (s boardSurface) Surface() terrain.Painted {
 			out.Wet, out.Wetness = d.Wet()
 			out.Kinds = d.Kinds()
 			out.Details, _ = d.Details()
+			out.DetailSide = d.DetailSide()
 			out.CellDetails, out.CellDetailsAt = d.CellDetails()
 		}
 	}
@@ -547,6 +556,14 @@ func (p *Plugin) WithShading(s painter.Shading) *Plugin {
 	case p.meshes != nil:
 		p.meshes.SetShading(s)
 	}
+	return p
+}
+
+// WithPhotograph lays a photograph of the whole board seen from above, its top-left corner the
+// board's first cell's, under the ground's colour from afar; nil none. Each kind's ground takes as
+// much of the photograph's colour as its Style's Photographed says.
+func (p *Plugin) WithPhotograph(img image.Image) *Plugin {
+	p.painter.WithPhotograph(img)
 	return p
 }
 

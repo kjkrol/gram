@@ -1,6 +1,8 @@
 package painter
 
 import (
+	"fmt"
+
 	"github.com/kjkrol/gram/camera"
 	"github.com/kjkrol/gram/plugins/board/cell"
 	"github.com/kjkrol/gram/plugins/board/grid"
@@ -34,8 +36,10 @@ type Painter struct {
 	wetAt        uint64
 	albedo       *groundSheet
 	details      *detailSheet
+	tones        bool // the details baked as a level's meshes read them (ForMeshes)
 	detailsBaked uint64
 	styleVersion uint64
+	photo        photograph
 	scratch      box
 	bakeTile     tile
 	lanes        lanes
@@ -67,6 +71,13 @@ func New(b Board, ground func() *relief.Relief, heights bool,
 		square: square, sq: sq, cellW: w, cellH: h}
 }
 
+// ForMeshes has the painter bake its details as a level's meshes read them, tones round a half:
+// the lattice's ground reads them as the photographs have them.
+func (l *Painter) ForMeshes() *Painter {
+	l.tones = true
+	return l
+}
+
 // WithKinds has the painter find the kinds its Styles name in kinds.
 func (l *Painter) WithKinds(kinds cell.Kinds) *Painter {
 	l.kinds = kinds
@@ -75,6 +86,27 @@ func (l *Painter) WithKinds(kinds cell.Kinds) *Painter {
 
 // Style sets how the kind named name looks in relief beyond its sprite.
 func (l *Painter) Style(name string, s Style) {
+	for tier, t := range map[string]Tier{"middle": s.Detail.Middle, "close": s.Detail.Close} {
+		if len(t.Tiles) > MaxVariants {
+			panic(fmt.Sprintf("painter: the kind %s has %d tiles in its %s tier, %d at most",
+				name, len(t.Tiles), tier, MaxVariants))
+		}
+	}
+	if usable(s.Detail.Close) && !usable(s.Detail.Middle) {
+		panic(fmt.Sprintf("painter: the kind %s has a close tier and no middle one", name))
+	}
+	if s.Detail.Close.Mottle != 0 {
+		panic(fmt.Sprintf("painter: the kind %s has its close tier mottled, its middle one alone "+
+			"may be", name))
+	}
+	if s.Detail.Middle.Relief != 0 {
+		panic(fmt.Sprintf("painter: the kind %s has its middle tier in relief, its close one "+
+			"alone may be", name))
+	}
+	if r := s.Detail.Close.Relief; r < 0 || r > s.Detail.Close.Side/2 {
+		panic(fmt.Sprintf("painter: the kind %s has its close tier in a relief of %v, from 0 to "+
+			"half its side", name, r))
+	}
 	l.styles[cell.Named(name)] = s
 	l.styleVersion++
 }

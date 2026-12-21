@@ -24,25 +24,55 @@ type Style struct {
 	// Least is how fast its running water runs at the least over a level's meshes telling the way
 	// it runs, in world units a second; zero lets it stand where it lies level.
 	Least float32
+	// Steep is the colour its ground takes from afar where steeper than SteepFrom degrees, blended
+	// in over a few degrees past it (zero none): a mountain's flanks grey, its gentle slopes green.
+	Steep     color.RGBA
+	SteepFrom float32
+	// Photographed is how much of a photograph of the place its ground takes from afar against its
+	// own colour (0 to 1, after Mottle and Steep), where the topography has one.
+	Photographed float32
 }
 
 // DetailPx is the side a Detail's tile is baked at, in pixels; an Image of another size is
-// resampled to it. MaxDetails is how many Details of their own a board's kinds may have.
+// resampled to it. MaxDetails is how many tiles the board's kinds' Details may have in all, and
+// MaxVariants how many a Tier may have.
 // Dressed marks a cell whose pixels hold more than one kind, in the topography's own tables.
 const (
-	DetailPx   = 512
-	MaxDetails = 48
-	Dressed    = 255
+	DetailPx    = 512
+	MaxDetails  = 48
+	MaxVariants = 4
+	Dressed     = 255
 )
 
-// Detail is a texture laid over a kind's cells seen near, repeating every Across cells (1 where
-// 0) on a lattice and every Metres over a level's meshes (none where 0), seen close an eighth
-// of that too: its tone is taken as variation round the kind's own colour, so the colour stays
-// the kind's and the texture gives the grain. The zero Detail is none.
+// Detail is the texture of a kind's ground: Middle at the standard and close scales, Close laid
+// over it at the close scale alone, the zero Detail none. Its tones vary round the kind's own
+// colour, so the colour stays the kind's and the texture gives the grain.
 type Detail struct {
-	Image  image.Image
-	Across float32
-	Metres float32
+	Middle Tier
+	Close  Tier
+}
+
+// Tier is a texture laid at one scale: its tiles, up to MaxVariants, each Side world units
+// across (none where 0), lying in patches some eight tiles across, each shifted and turned where
+// it lies so that no tile is seen repeating. It grains the ground where a tile spans enough
+// pixels and fades into the kind's colour as the tiles shrink.
+type Tier struct {
+	Tiles []Tile
+	Side  float32
+	// Mottle is how much of each of a middle tier's tiles' own mean colour, against its tiles',
+	// the ground keeps from afar where its patch lies (0 to 1): a mosaic of drier and greener.
+	Mottle float32
+	// Relief stands a close tier's tiles in relief at the finest level, lit as the ground is:
+	// how high a pixel twice as bright as its tile's mean stands, a black one as deep, in world
+	// units up to half its Side (0 flat).
+	Relief float32
+}
+
+// Tile is one picture of a tier, DetailPx pixels square once baked, its colours kept round its
+// mean but for Muted (0 to 1) of them, which turns its tone that much toward a grey.
+type Tile struct {
+	Image image.Image
+	Muted float32
 }
 
 // Shading is how the relief's light is styled: Bands quantises the sun's light into that many

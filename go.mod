@@ -3,11 +3,11 @@ module github.com/kjkrol/gram
 go 1.27.5
 
 require (
-	github.com/gogpu/gogpu v0.54.1
-	github.com/gogpu/gpucontext v0.32.0
-	github.com/gogpu/gputypes v0.9.1
-	github.com/gogpu/naga v0.22.4
-	github.com/gogpu/wgpu v0.34.15
+	github.com/gogpu/gogpu v0.56.4
+	github.com/gogpu/gpucontext v0.32.3
+	github.com/gogpu/gputypes v0.9.3
+	github.com/gogpu/naga v0.22.11
+	github.com/gogpu/wgpu v0.35.13
 	github.com/kjkrol/aabbworld v1.22.0
 	github.com/kjkrol/ceremony v0.4.0
 	github.com/kjkrol/goke/v3 v3.10.0
@@ -19,8 +19,8 @@ require (
 )
 
 require (
-	github.com/go-webgpu/goffi v0.6.8 // indirect
-	github.com/go-webgpu/webgpu v0.5.5 // indirect
+	github.com/go-webgpu/goffi v0.6.10 // indirect
+	github.com/go-webgpu/webgpu v0.6.2 // indirect
 	golang.org/x/sys v0.48.0 // indirect
 	golang.org/x/text v0.42.0 // indirect
 )

@@ -39,7 +39,7 @@ fn vs_main(@builtin(vertex_index) vid: u32) -> Ground {
         g.cloud = cloudsShadeAt(p, U.Cell);
     }
     // the gust over what stands and over the water alike
-    if LEVEL <= 4u && (U.DetailPx > 0.0 || U.WaterPx > 0.0) && vid < lattice {
+    if LEVEL <= 4u && (U.DetailSide > 0.0 || U.WaterPx > 0.0) && vid < lattice {
         g.sway = vec2<f32>(swayAmountAt(i), gustAt(p.xy, U.Cell));
     }
     return g;
@@ -112,13 +112,13 @@ fn mouthed(p: vec3<f32>) -> bool {
 }
 
 // fs_main is the ground's colour at its point in the sun's light, turned to the Fog as far off
-// as it lies and before the sight's end at every level, drawn at the level LEVEL (lod.Level),
-// each dropping more, the close levels drawn as Standard:
+// as it lies and before the sight's end at every level, grained as GRAIN says, drawn at the
+// level LEVEL (lod.Level), each dropping more, the close levels drawn as Standard:
 //   2  everything
 //   3  the grid
 //   4  the baked shade and the lamps, every cell taking every shade; the albedo at half its size
-//   5  the clouds' shadow and the wind's sway (vs_main), the details' grain and the water, its
-//      waves, its surf and its running: a sheet of the albedo's flat colour, a quarter its size
+//   5  the clouds' shadow and the wind's sway (vs_main) and the water, its waves, its surf and
+//      its running: a sheet of the albedo's flat colour, a quarter its size
 // The water is alive at every level short of 5, what of it is finer than a pixel or two left
 // out (water's sea and stream).
 @fragment
@@ -159,13 +159,23 @@ fn fs_main(g: Ground) -> @location(0) vec4<f32> {
             lit = groundShadeOf(p.xy).r;
         }
     }
-    let light = lightOn(n, sun, p, lit, LEVEL <= 3u && takes(taken, takesLamps));
+    var light = vec3<f32>(0.0);
+    if GRAIN < 3u {
+        light = lightOn(n, sun, p, lit, LEVEL <= 3u && takes(taken, takesLamps));
+    }
     var ground = levelAlbedo(p.xy);
-    if LEVEL <= 4u && U.DetailPx > 0.0 && inside {
-        let show = detailShow(span);
-        if show > 0.0 {
-            ground *= mix(vec3<f32>(1.0), grain(p.xy, g.sway, cellDetailAt(flags), span), show);
+    if GRAIN >= 1u && U.DetailSide > 0.0 && inside {
+        // the world units a pixel spans along the ground, held to at most grainStretch times
+        // what it spans across
+        let foot = max(pixel / grainStretch, U.Cell / span);
+        if U.DetailSide / foot / U.PxShown > grainFar {
+            ground = grain(ground, p.xy, g.sway, cellDetailAt(flags), foot);
         }
+    }
+    // in relief, lit once the grain has stood it up
+    if GRAIN >= 3u {
+        light = lightOn(grainTilted(n, moveX, moveY), sun, p, lit,
+            LEVEL <= 3u && takes(taken, takesLamps));
     }
     var rgb = ground * light;
     var cover = g.cloud;
@@ -231,11 +241,12 @@ fn fs_main(g: Ground) -> @location(0) vec4<f32> {
     return vec4<f32>(rgb, 1.0);
 }
 
-// grain is what the details make of the ground's colour at p: their tone doubled, so a tile of
-// mean tone leaves the colour as it is; where what stands sways (sway: how much, how hard the
-// gust blows over it), the grain leans with the wind (swayShift of a cell at a full lean) and
-// lightens under the gust, in bands as the light is.
-fn grain(p: vec2<f32>, sway: vec2<f32>, own: f32, span: f32) -> vec3<f32> {
+// grain is what the details make of the ground's colour at p, where a pixel spans foot world
+// units: their offset from it, so a tile's mean leaves the colour as it is; where what stands
+// sways (sway: how much, how hard the gust blows over it), the grain leans with the wind
+// (swayShift of a cell at a full lean) and lightens under the gust as much as it shows, in bands
+// as the light is.
+fn grain(ground: vec3<f32>, p: vec2<f32>, sway: vec2<f32>, own: f32, foot: f32) -> vec3<f32> {
     var q = p;
     var sheen = 0.0;
     if sway.x > 0.0 {
@@ -245,7 +256,8 @@ fn grain(p: vec2<f32>, sway: vec2<f32>, own: f32, span: f32) -> vec3<f32> {
             sheen = step(swayBand, sway.y * windStrength()) * sway.x * swaySheen;
         }
     }
-    return detailAt(q, own, span) * 2.0 * (1.0 + sheen);
+    let d = detailAt(q, own, foot, ground);
+    return clamp(ground + d.rgb, vec3<f32>(0.0), vec3<f32>(1.0)) * (1.0 + sheen * d.a);
 }
 
 // how far a cell's grain shifts at a full lean, of the cell; how much lighter what sways wholly

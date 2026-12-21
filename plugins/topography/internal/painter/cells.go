@@ -2,6 +2,8 @@ package painter
 
 import (
 	"image"
+	"image/color"
+	"math"
 
 	"github.com/kjkrol/gram/plugins/board/cell"
 	"github.com/kjkrol/gram/render"
@@ -44,26 +46,33 @@ const (
 	flagMixes  = 8 // its way turns into the kind it mixes with
 )
 
-// sprites a row of the rectangles' image holds, two pixels each
-const rectsPerRow = 256
+// sprites a row of the rectangles' image holds, rectPx pixels each: left and top, right and
+// bottom, then the colour its kind takes where steep and from how steep, then how much of the
+// photograph it takes (lookOf)
+const (
+	rectsPerRow = 256
+	rectPx      = 4
+)
 
 // cells is what the bake's shaders read of the board, as the Painter reads it: a block of a
-// cell's (cellBytes), the sheet's rectangles of the sprites they name, two pixels a sprite; laid
-// anew where cells changed and whole when the styles, the relief or the sheet did
+// cell's (cellBytes), the sheet's rectangles of the sprites they name, rectPx pixels a sprite;
+// laid anew where cells changed and whole when the styles, the relief or the sheet did
 type cells struct {
-	img     *render.Image
-	rects   *render.Image
-	rected  []bool
-	atlas   render.AtlasSource
-	vers    []uint64 // one more than each cell's version the image holds, by ordinal
-	at      uint64   // one more than the board's count of changes it holds; 0 none
-	prev    uint64   // what at was before the last refresh that changed it
-	styled  uint64
-	low     float32 // the relief's lowest and its span the heights are held in
-	span    float32
-	block   [cellBytes]byte
-	buf     []byte
-	rect    [8]byte
+	img    *render.Image
+	rects  *render.Image
+	rected []bool
+	atlas  render.AtlasSource
+	vers   []uint64 // one more than each cell's version the image holds, by ordinal
+	at     uint64   // one more than the board's count of changes it holds; 0 none
+	prev   uint64   // what at was before the last refresh that changed it
+	styled uint64
+	low    float32 // the relief's lowest and its span the heights are held in
+	span   float32
+	block  [cellBytes]byte
+	buf    []byte
+	rect   [4 * rectPx]byte
+	// what lookOf gives a kind's sprite
+	looks   map[render.SpriteID][8]byte
 	changed []int // the cells written anew by the last refresh, by ordinal; nil for all
 }
 
@@ -78,8 +87,9 @@ func (l *Painter) refresh(atlas render.AtlasSource) bool {
 	low, high := l.ground().Extent()
 	all := g.at == 0 || g.styled != l.styleVersion || g.atlas != atlas || len(g.vers) != n ||
 		low != g.low || (high-low) != g.span
-	if g.atlas != atlas {
+	if g.atlas != atlas || g.styled != l.styleVersion {
 		g.atlas, g.rects, g.rected = atlas, nil, g.rected[:0]
+		g.looks = l.lookOf()
 	}
 	if g.img == nil || g.img.Bounds().Dx() != 4*cols || g.img.Bounds().Dy() != 2*rows {
 		g.img, all = render.NewImage(4*cols, 2*rows), true
@@ -188,7 +198,7 @@ func (g *cells) sprite(at int, id render.SpriteID) {
 	}
 	if rows := k/rectsPerRow + 1; g.rects == nil || g.rects.Bounds().Dy() < rows {
 		old := g.rects
-		g.rects = render.NewImage(2*rectsPerRow, max(rows, 2*heightOf(old)))
+		g.rects = render.NewImage(rectPx*rectsPerRow, max(rows, 2*heightOf(old)))
 		for j, done := range g.rected {
 			if done {
 				g.writeRect(j)
@@ -216,6 +226,33 @@ func (g *cells) writeRect(k int) {
 		u := uint16(v)
 		r[2*j], r[2*j+1] = byte(u), byte(u>>8)
 	}
-	x, y := 2*(k%rectsPerRow), k/rectsPerRow
-	g.rects.SubImage(image.Rect(x, y, x+2, y+1)).WritePixels(r[:])
+	look := g.looks[render.SpriteID(k)]
+	copy(r[8:], look[:])
+	x, y := rectPx*(k%rectsPerRow), k/rectsPerRow
+	g.rects.SubImage(image.Rect(x, y, x+rectPx, y+1)).WritePixels(r[:])
+}
+
+// lookOf is what each styled kind's sprite takes from afar beyond its colour
+// (paint_common.wgsl's steepOf, photographedOf): the colour it takes where steep and from how
+// steep, in halves of a degree past one, none without a Steep; then how much of the photograph,
+// in 255ths
+func (l *Painter) lookOf() map[render.SpriteID][8]byte {
+	out := map[render.SpriteID][8]byte{}
+	if l.kinds == nil {
+		return out
+	}
+	for name, s := range l.styles {
+		k, ok := l.kinds.Get(name.String())
+		if !ok {
+			continue
+		}
+		var b [8]byte
+		if s.Steep != (color.RGBA{}) {
+			from := byte(min(max(math.Round(float64(s.SteepFrom)*2), 0), 254)) + 1
+			b[0], b[1], b[2], b[3] = s.Steep.R, s.Steep.G, s.Steep.B, from
+		}
+		b[4] = unit255(s.Photographed)
+		out[k.SpriteID] = b
+	}
+	return out
 }

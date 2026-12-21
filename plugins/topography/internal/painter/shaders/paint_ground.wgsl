@@ -163,7 +163,14 @@ fn fs_main(in: Cell) -> @location(0) vec4<f32> {
     for (var j = 0; j < 9; j++) {
         near[j] = topIn(words[j]);
     }
-    var laid = baseOf(near[in.plan.x], uv, in.fx, in.fy);
+    // where the albedo's pixel lies in the world, and how steep its ground is, in degrees
+    var here = vec3<f32>((in.at + uv) * U.PaintCell, 0.0);
+    if layer() == layerAlbedo && U.PaintHeights > 0.5 && U.PaintHex < 0.5 {
+        let g = groundOf(in.at);
+        let slope = vec2<f32>(mix(g.y - g.x, g.w - g.z, uv.y), mix(g.z - g.x, g.w - g.y, uv.x));
+        here.z = degrees(atan(length(slope) / U.PaintCell));
+    }
+    var laid = baseOf(near[in.plan.x], uv, in.fx, in.fy, here);
     if (in.plan.w & planAlone) != 0u || in.plan.y > 8u {
         return laid;
     }
@@ -171,7 +178,7 @@ fn fs_main(in: Cell) -> @location(0) vec4<f32> {
     let s = uv * 2.0 - q;
     let t = near[in.plan.y];
     if (in.plan.w & planTop) != 0u {
-        laid = over(quarterOf(t, weighed(&near, q, t.sprite, true), s, t.spread), laid);
+        laid = over(quarterOf(t, weighed(&near, q, t.sprite, true), s, t.spread, here), laid);
     }
     for (var j = 0; j < 9; j++) {
         if ((in.plan.z >> u32(j)) & 1u) == 0u {
@@ -179,19 +186,20 @@ fn fs_main(in: Cell) -> @location(0) vec4<f32> {
         }
         let o = near[j];
         let w = weighed(&near, q, o.sprite, false);
-        laid = over(quarterOf(o, w, s, (t.spread + o.spread) / 2.0), laid);
+        laid = over(quarterOf(o, w, s, (t.spread + o.spread) / 2.0, here), laid);
     }
     return laid;
 }
 
-// baseOf is the layer's own of a cell whose top is drawn in base, at uv across it: the sprite,
-// its detail, or the water lying on it where base shines — running where its kind flows at fx,
-// fy at the cell's corners (vs_main: as fast as the slopes of the cells meeting there run down),
-// else still.
-fn baseOf(base: Top, uv: vec2<f32>, fx: vec4<f32>, fy: vec4<f32>) -> vec4<f32> {
+// baseOf is the layer's own of a cell whose top is drawn in base, at uv across it, here in the
+// world (coloured): the sprite, its detail, or the water lying on it where base shines — running
+// where its kind flows at fx, fy at the cell's corners (vs_main: as fast as the slopes of the
+// cells meeting there run down), else still.
+fn baseOf(base: Top, uv: vec2<f32>, fx: vec4<f32>, fy: vec4<f32>, here: vec3<f32>)
+    -> vec4<f32> {
     let l = layer();
     if l == layerAlbedo {
-        return sampled(base.sprite, uv);
+        return coloured(base, sampled(base.sprite, uv), here);
     }
     if l == layerKinds {
         return vec4<f32>(f32(base.detail) / 255.0, 0.0, 0.0, 1.0);
@@ -210,6 +218,30 @@ fn baseOf(base: Top, uv: vec2<f32>, fx: vec4<f32>, fy: vec4<f32>) -> vec4<f32> {
     }
     return vec4<f32>(blendAt(fx, uv), blendAt(fy, uv), 1.0, 1.0);
 }
+
+// coloured is a ground of top's colour c, premultiplied, at here (a point of the world and how
+// steep its ground is, in degrees): mottled by its middle tier's patches (detailPatchOf), turned
+// to its kind's steep colour as far past its steepness as steepBlend (steepOf), then to the
+// photograph's (image 3, U.PaintPhoto pixels over the board) as far as it takes it.
+fn coloured(top: Top, c: vec4<f32>, here: vec3<f32>) -> vec4<f32> {
+    var rgb = c.rgb;
+    if top.detail > 0u && U.PaintHex < 0.5 {
+        rgb *= detailPatchOf(f32(top.detail), here.xy);
+    }
+    let steep = steepOf(top.sprite);
+    if steep.a >= 0.0 {
+        rgb = mix(rgb, steep.rgb * c.a, smoothstep(steep.a, steep.a + steepBlend, here.z));
+    }
+    let photographed = photographedOf(top.sprite);
+    if photographed > 0.0 && U.PaintPhoto.x > 0.0 && U.PaintHex < 0.5 {
+        let t = here.xy / U.PaintCell / U.PaintCells * U.PaintPhoto;
+        rgb = mix(rgb, imageSrc3Linear(imageSrc3Origin() + t).rgb * c.a, photographed);
+    }
+    return vec4<f32>(rgb, c.a);
+}
+
+// the degrees past a kind's steepness over which its steep colour comes in
+const steepBlend = 5.0;
 
 // runOf is how fast water runs down a cell of ground g at its corners, flow fast down a slope
 // of 1 in 1: down the slope as the corners tilt it.
@@ -234,16 +266,17 @@ fn earlier(near: ptr<function, array<Top, 9>>, k: i32) -> bool {
     return false;
 }
 
-// quarterOf is the layer's own of the ground t over a quarter, at s across it, weighed w at its
-// corners and fading in over soft: its sprite, its detail edged hard, or the dark it lays over
-// the water; nothing where no corner comes within soft of a half, as no piece is laid there.
-fn quarterOf(t: Top, w: vec4<f32>, s: vec2<f32>, soft: f32) -> vec4<f32> {
+// quarterOf is the layer's own of the ground t over a quarter, at s across it, here in the world
+// (coloured), weighed w at its corners and fading in over soft: its sprite, its detail edged
+// hard, or the dark it lays over the water; nothing where no corner comes within soft of a half,
+// as no piece is laid there.
+fn quarterOf(t: Top, w: vec4<f32>, s: vec2<f32>, soft: f32, here: vec3<f32>) -> vec4<f32> {
     if max(max(w.x, w.y), max(w.z, w.w)) <= 0.5 - soft {
         return vec4<f32>(0.0);
     }
     let l = layer();
     if l == layerAlbedo {
-        return sampled(t.sprite, s) * shows(blendAt(w, s), soft);
+        return coloured(t, sampled(t.sprite, s), here) * shows(blendAt(w, s), soft);
     }
     if l == layerKinds {
         let a = shows(blendAt(w, s), 0.0);
