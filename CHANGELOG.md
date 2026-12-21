@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.35.0 — 2026-12-21
 
 The ground textured in tiers: a kind's photographs at a middle scale and a close one under a
 ridden unit's feet, several a kind laid with no repeat in their own colours, the grain a feature
