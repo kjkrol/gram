@@ -29,7 +29,7 @@ var labelsShader = gfx.NewMeshShaderWith("labels", []byte(labelsWGSL+"\n"),
 // five vec4s a glyph or a badge: its point, the height it is seen at and its depth's; its
 // top-left from the point and its size in shown pixels; its top-left on the sheet or a badge's
 // radius, then a badge's shape and the width of its rim; its colour, a badge's fill; a badge's
-// rim's colour
+// rim's colour, or the way of the world a glyph lies along and 1
 const labelFloats = 20
 
 // BadgeShape is the outline of a badge.
@@ -76,6 +76,23 @@ func (l *Labels) Wrap(w, h float32, x, y bool) {
 func (l *Labels) Text(font *Font, s string, x, y, z, deep, dx, dy float32, c color.RGBA) {
 	l.pieces = text.Glyphs(font, s, l.pieces[:0])
 	l.lay(font, x, y, z, deep, dx, dy, premultiplied(c))
+}
+
+// TextAlong adds s in font lying along the way (wayX, wayY) of the world as it shows by the
+// point (x, y) seen at height z, read from the left, its box's top-left dx and dy shown
+// pixels from where the point shows, as deep as height deep, in c.
+func (l *Labels) TextAlong(font *Font, s string, x, y, z, deep, wayX, wayY, dx, dy float32,
+	c color.RGBA) {
+	l.pieces = text.Glyphs(font, s, l.pieces[:0])
+	if len(l.pieces) == 0 {
+		return
+	}
+	l.run(font, len(l.pieces))
+	p := premultiplied(c)
+	for _, g := range l.pieces {
+		l.glyphs = append(l.glyphs, x, y, z, deep, dx+g.DstX, dy+g.DstY, g.W, g.H,
+			g.SrcX, g.SrcY, 0, 0, p[0], p[1], p[2], p[3], wayX, wayY, 1, 0)
+	}
 }
 
 // Badge adds a badge of shape width shown pixels across by the point (x, y) of the world seen at

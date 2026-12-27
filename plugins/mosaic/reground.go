@@ -20,8 +20,9 @@ import (
 const regroundRound = 32
 
 // Regrounding bakes anew in memory the ground of a level whose roads lie as bands as a game
-// builds and razes its roads, square by square: what of each window no road on the ground
-// changes is laid once and kept between its bakes.
+// builds and razes its roads, square by square, what of each window no road on the ground
+// near it changes laid once and kept between its bakes. Its terraces are laid anew from those the
+// level's bake kept, only near the roads changed, so they may differ from a whole bake's.
 type Regrounding struct {
 	b  Baking
 	mu sync.Mutex
@@ -33,6 +34,69 @@ type Regrounding struct {
 	// the ground's own cells as the level numbers them, before the roads' cells are their
 	// neighbours
 	ground []mapfile.Cell
+	// the terraces the level's bake worked out, read when first asked, and whether they were
+	kept *site.Terraced
+	read bool
+	// the boxes round the terraces and aprons ever laid otherwise than the bake laid them
+	moved map[geom.AABB]bool
+}
+
+// widened are the areas with every square reached by a terrace or an apron the roads moved,
+// now or before, that reaches one of theirs, and so on: no seam opens between a square baked
+// anew and one kept
+func (r *Regrounding) widened(k *baking, areas []geom.AABB) []geom.AABB {
+	if r.kept == nil {
+		return areas
+	}
+	if r.moved == nil {
+		r.moved = map[geom.AABB]bool{}
+	}
+	for _, b := range r.kept.Changed() {
+		r.moved[b] = true
+	}
+	in := map[geom.AABB]bool{}
+	for _, squares := range k.squaresOf(areas) {
+		for _, sq := range squares {
+			in[sq] = true
+		}
+	}
+	out := slices.Clone(areas)
+	used := map[geom.AABB]bool{}
+	for grew := true; grew; {
+		grew = false
+		for b := range r.moved {
+			if used[b] {
+				continue
+			}
+			var reached []geom.AABB
+			meets := false
+			for _, squares := range k.squaresOf([]geom.AABB{b}) {
+				for _, sq := range squares {
+					reached = append(reached, sq)
+					meets = meets || in[sq]
+				}
+			}
+			if !meets {
+				continue
+			}
+			used[b], grew = true, true
+			out = append(out, b)
+			for _, sq := range reached {
+				in[sq] = true
+			}
+		}
+	}
+	return out
+}
+
+// terraced is m with the terraces its level's bake kept, read once, to lay anew where its
+// roads changed
+func (r *Regrounding) terraced(m Map) Map {
+	if !r.read && m.level != nil {
+		r.kept, r.read = readTerraced(m.level), true
+	}
+	m.kept = r.kept
+	return m
 }
 
 // NewRegrounding bakes the ground of a level anew as b baked it.
@@ -42,8 +106,9 @@ func NewRegrounding(b Baking) *Regrounding {
 
 // Reground is the ground of the squares of a level's finest tier the areas reach, a sector's
 // side each, baked anew in memory over m's roads as a bake of the whole level over them would
-// keep it: by tile, each tile's meshes of those squares alone. m is as Retold tells it, n its
-// roads' network; only a level whose roads are laid as bands is baked so.
+// keep it, but for its terraces: by tile, each tile's meshes of those squares and of those near
+// them whose terraces the roads moved. m is as Retold tells it, n its roads' network; only a
+// level whose roads are laid as bands is baked so.
 func (r *Regrounding) Reground(m Map, n *roads.Network, areas ...geom.AABB) (
 	map[[2]int]*mapfile.Ground, error) {
 	l := m.level
@@ -57,13 +122,14 @@ func (r *Regrounding) Reground(m Map, n *roads.Network, areas ...geom.AABB) (
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	m = m.filled().held(n)
+	m = r.terraced(m.filled().held(n))
 	b := r.b.filled(m)
 	l.Hold(0)
 	defer l.Hold(heldTiles)
 	// the board of a level whose roads are bands is the ground's own cells alone, no road's
 	board := &site.Board{}
 	k := bakingOver(m, n, l.Width, l.Height, b, board)
+	areas = r.widened(k, areas)
 	byWindow := k.squaresOf(areas)
 	if len(byWindow) == 0 {
 		return nil, errors.New("mosaic: the areas baked anew lie off the level")
@@ -89,18 +155,31 @@ func (r *Regrounding) Reground(m Map, n *roads.Network, areas ...geom.AABB) (
 	})
 	out := map[[2]int]*mapfile.Ground{}
 	for _, w := range windows {
+		// a window's ground lies by the edges of the roads near it: laid anew as they change
+		var tied uint64
+		if m.tied {
+			lo, hi := k.laid(w[0], w[1])
+			tied = tiedBy(m.on, grown(geom.NewAABB(
+				geom.NewVec(float32(lo[0])*m.Tile, float32(lo[1])*m.Tile),
+				geom.NewVec(float32(hi[0])*m.Tile, float32(hi[1])*m.Tile)), tiedReach))
+		}
 		wg, ok := r.windows[w]
-		if !ok {
+		was := wg
+		if !ok || wg.tied != tied {
 			g := newGround(k.m, k.width, k.height)
 			g.over(board)
 			g.beds = k.beds
 			if wg, _, err = k.stood(g, w[0], w[1]); err != nil {
 				return nil, err
 			}
+			wg.tied = tied
 			r.windows[w] = wg
 			r.stood++
 		}
-		squares := byWindow[w]
+		squares := k.drawing(wg, areas, byWindow[w])
+		if ok && wg.tied != was.tied {
+			squares = k.drawing(was, areas, squares)
+		}
 		box := squares[0]
 		for _, sq := range squares[1:] {
 			box = geom.NewAABB(
@@ -191,7 +270,7 @@ func (r *Regrounding) Cells(m Map, n *roads.Network) ([]mapfile.Cell, error) {
 		}
 		r.ground = ground
 	}
-	m = m.filled().held(n)
+	m = r.terraced(m.filled().held(n))
 	l.Hold(0)
 	defer l.Hold(heldTiles)
 	k := bakingOver(m, n, l.Width, l.Height, r.b.filled(m), &site.Board{})
@@ -294,6 +373,92 @@ func (k *baking) squaresOf(areas []geom.AABB) map[[2]int][]geom.AABB {
 		})
 	}
 	return out
+}
+
+// drawing are squares with those of a window's core whose meshes draw a triangle of its ground
+// reaching an area, at any level baked: a triangle is drawn by every square it touches, a coarse
+// one's far from where its corners stand, so no seam opens between a square baked anew and one
+// kept
+func (k *baking) drawing(w windowGround, areas, squares []geom.AABB) []geom.AABB {
+	in := map[geom.AABB]bool{}
+	for _, sq := range squares {
+		in[sq] = true
+	}
+	all := k.sectors(w.core)
+	for _, s := range w.shown {
+		for t := range s.Triangles() {
+			p := s.Positions[9*t : 9*t+9]
+			a, b, c := geom.NewVec(p[0], p[1]), geom.NewVec(p[3], p[4]), geom.NewVec(p[6], p[7])
+			if !slices.ContainsFunc(areas, func(area geom.AABB) bool {
+				return touches(a, b, c, area)
+			}) {
+				continue
+			}
+			for _, sq := range all {
+				if !in[sq] && touches(a, b, c, grown(sq, meshBand)) {
+					in[sq] = true
+					squares = append(squares, sq)
+				}
+			}
+		}
+	}
+	slices.SortFunc(squares, func(a, b geom.AABB) int {
+		return cmp.Or(cmp.Compare(a.TopLeft.Y, b.TopLeft.Y), cmp.Compare(a.TopLeft.X, b.TopLeft.X))
+	})
+	return squares
+}
+
+// tiedReach is how far past a window's ground the roads whose edges it lies by are looked
+// for, metres
+const tiedReach = 16
+
+// tiedBy tells apart the roads' and the squares' edges the ground of a box lies by: those of
+// every bed and square reaching it
+func tiedBy(on *site.On, box geom.AABB) uint64 {
+	h := fnv.New64a()
+	var buf []byte
+	word := func(f float32) {
+		bits := math.Float32bits(f)
+		buf = append(buf, byte(bits), byte(bits>>8), byte(bits>>16), byte(bits>>24))
+	}
+	for i := range on.Beds {
+		b := &on.Beds[i]
+		in := false
+		for q := range b.Sections {
+			in = in || reaching(box, b.Sections[q].At...)
+		}
+		if !in || len(b.Bands) == 0 {
+			continue
+		}
+		for q := range b.Sections {
+			s := &b.Sections[q]
+			last := len(s.At) - 1
+			for _, j := range [2]int{0, last} {
+				word(s.At[j].X)
+				word(s.At[j].Y)
+				word(s.Tilt(j))
+			}
+			word(s.Height)
+			for _, lift := range s.Lifts {
+				word(lift)
+			}
+		}
+	}
+	for i := range on.Plazas {
+		p := &on.Plazas[i]
+		if p.Kind == site.Building || !reaching(box, p.Outline...) {
+			continue
+		}
+		for j, at := range p.Outline {
+			word(at.X)
+			word(at.Y)
+			if j < len(p.Heights) {
+				word(p.Heights[j])
+			}
+		}
+	}
+	h.Write(buf)
+	return h.Sum64()
 }
 
 // heldBy tells apart the roads off the ground that hold the ground's heights, what a window's

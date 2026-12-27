@@ -44,3 +44,25 @@ func (l *Painter) photoOf(s *groundSheet) *render.Image {
 	ph.img.WritePixels(px.Pix)
 	return ph.img
 }
+
+// most pixels a side a photograph is laid at under a level's meshes, as many as a GPU's images
+// are sure to hold
+const photoMost = 8192
+
+// Photo is the photograph on the GPU at its own pixels, no more than photoMost a side, for a
+// level's meshes, which bake no albedo; nil without one. The picture is let go once its pixels
+// are written.
+func (l *Painter) Photo() *render.Image {
+	ph := &l.photo
+	if ph.src == nil {
+		return ph.img
+	}
+	b := ph.src.Bounds()
+	f := min(1, float64(photoMost)/float64(max(b.Dx(), b.Dy())))
+	w, h := max(int(float64(b.Dx())*f), 1), max(int(float64(b.Dy())*f), 1)
+	px := image.NewRGBA(image.Rect(0, 0, w, h))
+	xdraw.CatmullRom.Scale(px, px.Bounds(), ph.src, b, xdraw.Src, nil)
+	ph.img, ph.src = render.NewImage(w, h), nil
+	ph.img.WritePixels(px.Pix)
+	return ph.img
+}

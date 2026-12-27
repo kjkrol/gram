@@ -110,6 +110,42 @@ func TestTheCornersOfASurfaceAreWelded(t *testing.T) {
 			}
 		}
 	})
+	t.Run("the face of a step evened away goes with the ground", func(t *testing.T) {
+		var s soup
+		// west of x = 10 at 1 m, east 3 cm lower at y = 0 and 15 cm lower at y = 10
+		s.tri([3]float32{5, 5, 1}, [3]float32{10, 0, 1}, [3]float32{10, 10, 1})
+		s.tri([3]float32{15, 5, 0.9}, [3]float32{10, 10, 0.85}, [3]float32{10, 0, 0.97})
+		s.step([2]float32{10, 0}, [2]float32{10, 10}, 1, 1, 0.97, 0.85)
+		for t := range s.Tags {
+			s.Tags[t] = uint64(laidOn) | uint64(Pavement)
+		}
+		cs := welded(s.Mesh, 0.01)
+		for k, c := range cs {
+			want := c.height
+			switch {
+			case c.at == geom.NewVec(10, 0):
+				want = 0.97
+			case c.at == geom.NewVec(10, 10) && k >= 6:
+				want = s.Positions[3*k+2]
+			}
+			if c.height != want {
+				t.Errorf("the corner %d at %v stands %g high, want %g", k, c.at, c.height, want)
+			}
+		}
+	})
+	t.Run("a painted line's corner at a corner of its road keeps its paint", func(t *testing.T) {
+		var s soup
+		s.tri([3]float32{0, 0, 1}, [3]float32{10, 0, 1}, [3]float32{10, 10, 1})
+		s.tri([3]float32{0, 0, 1.05}, [3]float32{10, 0, 1.05}, [3]float32{10, 1, 1.05})
+		s.Tags[0] = uint64(laidOn) | uint64(Carriageway)
+		s.Tags[1] = uint64(laidOn) | uint64(laidLine) | uint64(Crossing)
+		cs := welded(s.Mesh, 0.05)
+		for k := range 6 {
+			if want := float32(1) + 0.05*float32(k/3); cs[k].height != want {
+				t.Errorf("the corner %d stands %g high, laid %g high", k, cs[k].height, want)
+			}
+		}
+	})
 }
 
 func unit3(x, y, z float64) [3]float32 { return unit([3]float64{x, y, z}) }
@@ -358,7 +394,7 @@ func TestACornerMendedIntoAnEdgeWhereRoadsLieTakesTheEdgesWayUp(t *testing.T) {
 		}
 		return found
 	}
-	got := amid(mendedBy(tris, mendChainRoad))
+	got := amid(mendedBy(tris, mendChainRoad, 1))
 	if len(got) != 2 || got[0] != ups(a) || got[1] != ups(a) {
 		t.Fatalf("the corner mended into the edge told ways up %x, the edge's %x", got, ups(a))
 	}
@@ -386,7 +422,7 @@ func TestATriangleWithCornersOnTwoOfItsEdgesWhereRoadsLieTakesBothAtOnceEachPiec
 	n, e := flatWord(t, 7.5, 5), flatWord(t, 15, 5)
 	// the big triangle twice, as a sliver beside it cut alike would leave its pieces
 	tris := []packed{{a, b, c}, {a, b, c}, {a, d, m}, {m, d, b}, {b, e, n}, {n, e, c}}
-	got := mendedBy(tris, mendChainRoad)
+	got := mendedBy(tris, mendChainRoad, 1)
 	if len(got) != 7 {
 		t.Fatalf("%d triangles of a triangle cut at two corners and four beside it", len(got))
 	}
@@ -416,7 +452,7 @@ func TestACornerAWeldsMoveOffAnEdgeIsPutInItWhereRoadsLie(t *testing.T) {
 		}
 		return n
 	}
-	if n := holds(mendedBy(tris, mendChainRoad)); n != 2 {
+	if n := holds(mendedBy(tris, mendChainRoad, 1)); n != 2 {
 		t.Fatalf("%d pieces of the triangle over the edge hold the corner under it", n)
 	}
 	if n := holds(mended(tris)); n != 0 {

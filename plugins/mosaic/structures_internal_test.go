@@ -86,3 +86,50 @@ func TestABridgesPiersAndRailingAreBakedOfTheirModels(t *testing.T) {
 		t.Fatal("the level has no bridge")
 	}
 }
+
+// TestABridgesPiersStandAsFarApartAndOfTheSurfacesTheGameSays bakes the valley's bridge on the
+// box's piers and railing twice: as the game says nothing, the piers 24 m apart in Pavement, and
+// with them 12 m apart in a surface of its own, its deck's edges in that too, and the railing in
+// another
+func TestABridgesPiersStandAsFarApartAndOfTheSurfacesTheGameSays(t *testing.T) {
+	box := boxModel(t)
+	structure, railing := Kinds+1, Kinds+2
+	piers := func(b Baking, kind Kind) (int, int, int) {
+		worked, dir := bakedBandsBy(t, "testdata/valley", false, nil, b)
+		at := map[int]bool{}
+		rails, faces := 0, 0
+		for _, d := range worked.Off().Decks {
+			if d.Tube {
+				continue
+			}
+			for _, tr := range bakedTriangles(t, dir, lod.L3) {
+				along, _ := footOn(d.Path, tr.mid())
+				deck := d.Height(float32(along), 0)
+				if tr.kind == kind && math.Abs(float64(tr.z[0]-(deck-deckFace))) < 0.05 {
+					at[int(math.Round(along/4))] = true
+				}
+				if tr.kind == railing && tr.z[0] > deck+0.9 {
+					rails++
+				}
+				if tr.kind == kind && max(tr.z[0], tr.z[1], tr.z[2]) > deck-0.05 {
+					faces++
+				}
+			}
+		}
+		return len(at), rails, faces
+	}
+	plain, plainRails, _ := piers(Baking{Pier: box, Rail: box}, Pavement)
+	near, rails, faces := piers(Baking{Pier: box, Rail: box, Structure: structure,
+		Railing: railing, Span: func(string) float32 { return 12 }}, structure)
+	if faces == 0 {
+		t.Error("no edge of the bridge's deck is drawn in the structure's surface")
+	}
+	if plain == 0 || near <= plain {
+		t.Errorf("the bridge stands on piers at %d places 24 m apart and at %d 12 m apart",
+			plain, near)
+	}
+	if plainRails != 0 || rails == 0 {
+		t.Errorf("the railing's tops in a surface of the game's: %d as it says nothing, %d as "+
+			"it says one", plainRails, rails)
+	}
+}

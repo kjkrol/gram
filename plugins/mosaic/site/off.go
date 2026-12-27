@@ -91,8 +91,9 @@ type Off struct {
 }
 
 // Cut is a road of the ground lowered where it passes under a deck: the stretch, where it
-// passes, how long along its line it runs under the deck, how deep, the room it keeps under it, the steepest its lowering falls off
-// either way, and whether 12 % would not have brought it to nothing by a junction's end line.
+// passes, how long along its line it runs under the deck, how deep, the room it keeps under
+// it, the steepest its lowering falls off either way, and whether 12 % would not have brought
+// it to nothing by a junction's end line.
 // The lowering is nothing at the stretch's ends but where it ends dead, none at all where the
 // deck stands over the end.
 type Cut struct {
@@ -169,14 +170,25 @@ type Hub struct {
 	// Middle is its middle cut into triangles, its islands left out, and Isles its islands
 	Middle [][3]geom.Vec
 	Isles  [][3]geom.Vec
+	// Driven and Walked are its middle cut in two where a pedestrian street or a track ends in
+	// it, the carriageway and the rest, the ground of the kind As; nil, a carriageway all over.
+	Driven [][3]geom.Vec
+	Walked [][3]geom.Vec
+	As     Kind
+	walks  [][]xy
 	// the box round its outline grown by holdBeyond
 	lo, hi xy
+	// the plane it lies on; nil, between its arms' heights
+	plane *hubPlane
 }
 
-// Height is the hub's height at a place: its arms' heights, each the more the nearer its end
-// line, an end line's own on it.
+// Height is the hub's height at a place: its plane's where its arms end on one, else its arms'
+// heights, each the more the nearer its end line, an end line's own on it.
 func (h *Hub) Height(at geom.Vec) float32 {
 	p := xyOf(at)
+	if h.plane != nil {
+		return float32(h.plane.at(p))
+	}
 	var sum, w float64
 	for k, l := range h.Lines {
 		d := segDist(p, xyOf(l[0]), xyOf(l[1]))

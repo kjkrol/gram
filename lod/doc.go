@@ -35,7 +35,8 @@
 // the zero Ladder never reaches it; a system of its detail keeps to it by world.Plugin.Within at
 // [Exact], ticking only where someone looks so close, and a figure declares its look there with
 // world.Slot.At. A sector at the close scale is the finest seen, so the standard one beside it
-// goes two levels coarser in every system's Paces.
+// goes two levels coarser in every system's Paces; a world may take the close scale's two levels
+// as one rung for a weak machine (world.Settings.CloseAsOne), the standard one then a rung coarser.
 //
 // # Features
 //

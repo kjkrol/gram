@@ -29,6 +29,8 @@ type near struct {
 	// the stock's, and whether what gives way does so before it; the ranges drawn of the parts,
 	// the insides and the bared
 	sectors []seen
+	// the sectors seen as bodies alone a landmark stands in, as its model there too
+	afar    []seen
 	bared   []int
 	shut    []int
 	gives   bool
@@ -37,6 +39,7 @@ type near struct {
 	plain   []render.InstanceRange
 	insides []render.InstanceRange
 	floors  []render.InstanceRange
+	roofs   []render.InstanceRange
 	// the parts and the insides of the houses open, the parts of those shut, and the ranges drawn
 	// without them
 	open, openIn, whole []render.InstanceRange
@@ -45,6 +48,8 @@ type near struct {
 	stood, cutStood []render.InstanceRange
 	cutParts, cutIn []render.InstanceRange
 	cutPlain        []render.InstanceRange
+	// the walls of the bays drawn plainly
+	bayed []render.InstanceRange
 	// the rooms of the models an uncovered entity stands in, by their place among the stock's:
 	// open before cam, then shut before it; their models drawn apart, each once, where those of
 	// a kind lie among its models, and where the one drawn apart lies
@@ -73,10 +78,11 @@ func (n *near) Overlies() {}
 // rooms.
 func (n *near) Compose(f *render.Frame, cam camera.Camera) {
 	n.sectors, n.bared, n.shut = n.sectors[:0], n.bared[:0], n.shut[:0]
+	n.afar = n.afar[:0]
 	n.roomed, n.roomedShut = n.roomed[:0], n.roomedShut[:0]
 	s := n.s
 	st := s.shown
-	if st == nil || len(st.fine) == 0 && len(st.models) == 0 {
+	if st == nil || len(st.fine) == 0 && len(st.models) == 0 && st.roofs == nil {
 		return
 	}
 	view := s.p.worldPlugin.Read(0).ViewFor(cam)
@@ -88,19 +94,31 @@ func (n *near) Compose(f *render.Frame, cam camera.Camera) {
 				n.sectors = append(n.sectors, seen{low: st.spans[k][0], top: st.spans[k][1],
 					parts: st.fine[k], inner: st.inner[k], sector: k, form: form})
 			}
+			if form == bodyForm && st.afar[k] {
+				n.afar = append(n.afar, seen{low: st.spans[k][0], top: st.spans[k][1],
+					sector: k, form: form})
+			}
 		}
 	} else {
 		s.p.shown.Seen(view, func(at world.Showing) {
 			i := at.Sector
 			near := at.Form == wholeForm || at.Form == plainForm
-			if parts := st.fine[i]; near && (parts.Count > 0 || st.stands(i)) {
+			if parts := st.fine[i]; near && (parts.Count > 0 || st.stands(i) ||
+				st.roofAt[i].Count > 0) {
 				n.sectors = append(n.sectors, seen{box: at.Box, low: st.spans[i][0],
 					top: st.spans[i][1], parts: parts, inner: st.inner[i], sector: i,
 					form: at.Form})
 			}
+			if at.Form == bodyForm && st.afar[i] {
+				n.afar = append(n.afar, seen{box: at.Box, low: st.spans[i][0],
+					top: st.spans[i][1], sector: i, form: bodyForm})
+			}
 		})
 	}
 	if len(n.sectors) == 0 {
+		if len(n.afar) > 0 {
+			f.DrawCutout()
+		}
 		return
 	}
 	n.gives = s.p.worldPlugin.Read(0).GivesWayDrawn(cam)
@@ -147,7 +165,7 @@ func (n *near) formOf(sector int) uint8 {
 // to what is uncovered, a house open round its room its walls cut low by it and no roof, and the
 // rooms bared into the pass of the uncovered.
 func (n *near) Draw(t render.Target, cam camera.Camera, u render.Uniforms) {
-	if t.Screen == nil || t.Depth == nil || len(n.sectors) == 0 {
+	if t.Screen == nil || t.Depth == nil || len(n.sectors) == 0 && len(n.afar) == 0 {
 		return
 	}
 	tr, w, h, ok := transformOf(cam)
@@ -187,9 +205,11 @@ func (n *near) Draw(t render.Target, cam camera.Camera, u render.Uniforms) {
 	n.holes = append(append(n.holes[:0], n.open...), n.whole...)
 	n.cutParts = cut(n.cutParts, n.fine, n.holes)
 	n.cutPlain = cut(n.cutPlain, n.plain, n.holes)
+	n.bayed = st.plainly(n.bayed[:0], n.sectors, cam, &tr, w, h)
 	n.hang()
 	n.part(cam, &tr, w, h)
-	if len(n.cutParts) > 0 || len(n.cutPlain) > 0 || len(st.models) > 0 {
+	if len(n.cutParts) > 0 || len(n.cutPlain) > 0 || len(n.bayed) > 0 || len(st.models) > 0 ||
+		st.roofs != nil {
 		if (n.gives || len(n.bared) > 0 || len(n.roomed) > 0) && t.Uncovered != nil {
 			x0, y0, x1, y1 := within(t, w, h)
 			n.d.set("SolidUncovering", 1)
@@ -197,6 +217,16 @@ func (n *near) Draw(t render.Target, cam camera.Camera, u render.Uniforms) {
 			n.d.opts.ReadDepth = t.Uncovered
 		}
 		n.drawModels(t, cam, &tr, w, h)
+		if len(n.bayed) > 0 {
+			// before the roofs, which lie level with these walls' tops along their eaves
+			n.d.set("SolidPainted", 1)
+			n.d.opts.Kept, n.d.opts.Instances = st.kept, nil
+			n.d.opts.Vertices, n.d.opts.Spans = solidVertices, n.bayed
+			t.Screen.DrawMesh(nil, solidShader, &n.d.opts)
+			n.d.set("SolidPainted", 0)
+		}
+		n.roofs = st.roofed(n.roofs[:0], n.sectors, cam, &tr, w, h)
+		st.drawRoofs(t, &n.d, n.roofs)
 		n.d.opts.Kept, n.d.opts.Instances = st.kept, nil
 		if len(n.cutParts) > 0 {
 			n.d.opts.Vertices, n.d.opts.Spans = solidVertices, n.cutParts

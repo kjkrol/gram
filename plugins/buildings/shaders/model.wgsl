@@ -9,7 +9,9 @@
 // lamp hanging there (modelLamp, the rooms' lamps from the row U.SolidLamps); its door's leaf
 // so on the face it shows that room, the outside's light on the other the less the further it
 // swings in. Its panes (modelGlass) are dark by day and lit as its lamps burn: painted whole
-// where U.SolidPainted says, else every other pixel of them, the house seen into by the rest.
+// where U.SolidPainted says, else every other pixel of them, the house seen into by the rest;
+// seen from behind, gone before an eye among its rooms (U.SolidRoomsFrom to U.SolidRoomsTo in
+// the model's frame) and the day beyond them (beyondPane) before one outside.
 // Open round a room (U.SolidOpen, the room's box in the model's frame from U.SolidRoomFrom to
 // U.SolidRoomTo), it is cut away as a house open round its room is: nothing over the room,
 // what lies on or past a side of it showing the eye its outer face as low as U.SolidOpen.y of
@@ -68,12 +70,15 @@ struct Stood {
     // room with none, under 0 outside every room
     @location(8) @interpolate(flat) lamp: vec4<f32>,
     // where it lies in the model's own frame; of a model open round a room, the sides of that
-    // room showing the eye their outer faces, a bit each as wallOf numbers them; how much of
-    // its room's light it takes
+    // room showing the eye their outer faces, a bit each as wallOf numbers them, and past them
+    // (eyeWithin) whether the eye stands among its rooms; how much of its room's light it takes
     @location(9) local: vec3<f32>,
     @location(10) @interpolate(flat) near: u32,
     @location(11) indoor: f32,
 }
+
+// the bit of Stood.near telling that the eye stands in the box of the model's rooms
+const eyeWithin: u32 = 4u;
 
 // modelHangs reports whether the vertex of the last word last is of the leaf hung on a hinge.
 fn modelHangs(last: u32) -> bool {
@@ -96,7 +101,13 @@ fn vs_main(
     let along = way.xy;
     let side = vec2<f32>(-along.y, along.x);
     var s: Stood;
-    s.world = vec3<f32>(at.xy + along * posed.at.x + side * posed.at.y, at.z + posed.at.z);
+    // a bay of a wall is stretched along it to fill it
+    var wide = 1.0;
+    if way.w > 0.0 {
+        wide = way.w;
+    }
+    s.world = vec3<f32>(at.xy + along * posed.at.x * wide + side * posed.at.y,
+        at.z + posed.at.z);
     s.clip = clipOf(s.world);
     s.out = vec3<f32>(along * posed.out.x + side * posed.out.y, posed.out.z);
     s.uv = modelUV(b.xyz);
@@ -131,6 +142,11 @@ fn vs_main(
         }
     }
     s.near = 0u;
+    let eye = U.SolidEye - vec3<f32>(at.xy, at.z);
+    let stood = vec3<f32>(dot(eye.xy, along), dot(eye.xy, side), eye.z);
+    if all(stood > U.SolidRoomsFrom.xyz) && all(stood < U.SolidRoomsTo.xyz) {
+        s.near |= 1u << eyeWithin;
+    }
     if U.SolidOpen.x > 0.5 {
         let from = U.SolidRoomFrom.xy;
         let to = U.SolidRoomTo.xy;
@@ -183,11 +199,18 @@ fn fs_main(s: Stood) -> @location(0) vec4<f32> {
         section = !glass && dot(s.out, U.SolidEye - s.world) < 0.0;
     }
     // a pane seen into: every other pixel of it the glass, the room behind it in the rest;
-    // seen out by from within, none of it
+    // seen out by from within, none of it; from behind by an eye outside, the day beyond it
     let px = vec2<u32>(s.clip.xy);
-    if glass && U.SolidPainted < 0.5 && (((px.x + px.y) & 1u) == 0u
-        || dot(s.out, U.SolidEye - s.world) < 0.0) {
-        discard;
+    var beyond = false;
+    if glass && U.SolidPainted < 0.5 {
+        if dot(s.out, U.SolidEye - s.world) < 0.0 {
+            if ((s.near >> eyeWithin) & 1u) == 1u {
+                discard;
+            }
+            beyond = true;
+        } else if ((px.x + px.y) & 1u) == 0u {
+            discard;
+        }
     }
     if givenWay(s.clip.xy, s.clip.z) {
         discard;
@@ -232,6 +255,9 @@ fn fs_main(s: Stood) -> @location(0) vec4<f32> {
     }
     if glass {
         rgb = mix(rgb, U.SolidLamp * 1.15, dusk * s.wash.w);
+    }
+    if beyond {
+        rgb = beyondPane();
     }
     if U.SolidHaze.x > 0.0 {
         rgb = mix(rgb, U.Fog, 1.0 - exp(-hazeDepth(s.world) / U.SolidHaze.x));

@@ -69,6 +69,47 @@ func TestPerspCamera_PanSlidesTheFootAtItsHeightOverTheWorld(t *testing.T) {
 	}
 }
 
+func TestPerspCamera_PannedOverRisingGroundTheFootRisesWithItEased(t *testing.T) {
+	// a slope rising a unit in two east of x = 330, a wall 3 high along x = 330
+	ground := func(x, y float32) float32 {
+		if x < 330 {
+			return 0
+		}
+		return 3 + (x-330)/2
+	}
+	c := testPersp(ground, func() float32 { return 200 })
+	east := float32(40)
+	if c.Pan(east, 0); c.foot[0] < 320 {
+		east = -east
+	}
+	c.CenterOn(320, 320, 0)
+	for c.foot[0] < 330 {
+		c.Pan(east, 0)
+	}
+	if c.foot[2] != 0 {
+		t.Fatalf("panned over the wall the foot stands %v up at once, want where it was", c.foot[2])
+	}
+	c.settle(time.Second / 60)
+	if z := c.foot[2]; z <= 0 || z > 1 {
+		t.Errorf("a tick past the wall the foot stands %v up, want easing up to the ground at %v",
+			z, ground(c.foot[0], 320))
+	}
+	for range 4 {
+		c.Pan(east, 0)
+	}
+	c.settle(5 * time.Second)
+	if want := ground(c.foot[0], c.foot[1]); !near(c.foot[2], want) {
+		t.Errorf("panned up the slope and settled the foot stands %v up, want on the ground at %v",
+			c.foot[2], want)
+	}
+	c.CenterOn(320, 320, 7)
+	c.Pan(east, 0)
+	c.CenterOn(320, 320, 7)
+	if c.settle(time.Second); c.foot[2] != 7 {
+		t.Errorf("put at a height after a pan the foot stands %v up, want 7 as put", c.foot[2])
+	}
+}
+
 func TestPerspCamera_TurnAndTiltGoRoundTheFoot(t *testing.T) {
 	c := testPersp(nil, nil)
 	length := stickOf(c)

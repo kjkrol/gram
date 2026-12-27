@@ -110,7 +110,46 @@ func (g *ground) make(i int) *laying {
 		l.terrain[k].Drawn = l.terrain[k].Keep < g.within
 	}
 	g.m.heldKeep(g.parts[i].box, l.terrain, g.within)
+	if count, _ := g.m.estates.Count(); count > 0 {
+		for k := range l.terrain {
+			l.terrain[k].Height = g.m.estates.Level(l.terrain[k].At, l.terrain[k].Height)
+		}
+	}
 	g.flatten(i, l.terrain, b)
+	// a terrace's ground at its plane's heights, the open ground beside it banked to it, the
+	// points standing as its heights chose them
+	for k := range l.terrain {
+		if z, ok := g.m.terraces.at(l.terrain[k].At); ok {
+			l.terrain[k].Height = z
+		} else {
+			l.terrain[k].Height += g.m.terraces.banked(l.terrain[k].At)
+		}
+	}
+	// by a terrace's edge and on its bank every point of the ground stands, so no fan of long
+	// triangles meets a wall's foot or crosses a bank
+	if t := g.m.terraces; t != nil && (t.feet > 0 || t.bank != nil) {
+		finest := math.Nextafter32(g.within, 0)
+		for k := range l.terrain {
+			if p := &l.terrain[k]; !p.Drawn && (t.feet > 0 && t.nearEdge(p.At, t.feet) ||
+				t.banked(p.At) != 0 && t.on(p.At) < 0) {
+				p.Drawn, p.Keep = true, min(p.Keep, finest)
+			}
+		}
+	}
+	// a row of points just past every edge of a terrace or an apron standing apart from the
+	// ground or banked, and along every bank's foot, so the ground beside it stands at its own
+	// heights
+	choosing := g.m.choosing()
+	bankedAt := func(at geom.Vec) float32 { return choosing(at) + g.m.terraces.banked(at) }
+	rows := g.m.terraces.edgeRows(g.parts[i].box, bankedAt, math.Nextafter32(g.within, 0))
+	l.terrain = append(l.terrain, rows...)
+	// a row's point on a terrace or an apron keeps the height of the ground across the edge
+	paired := map[geom.Vec]float32{}
+	for _, p := range rows {
+		if g.m.terraces.on(p.At) >= 0 {
+			paired[p.At] = p.Height
+		}
+	}
 	// the ground's own points of the game's left standing in a stream's corridor, which lie on
 	// its bank once the sea has told their heights, but those holding a road's strip's edge
 	var sloped map[geom.Vec]bool
@@ -221,7 +260,12 @@ func (g *ground) make(i int) *laying {
 			if p.Drawn && (c.near(p.At, shoreMost/2) || !land && c.near(p.At, shoreRow)) {
 				continue
 			}
-			if p.Height = g.m.Ground(p.At); !land {
+			if z, ok := paired[p.At]; ok {
+				p.Height = z
+			} else {
+				p.Height = g.m.Ground(p.At)
+			}
+			if !land {
 				p.Step = seaStep
 			}
 			if !p.Drawn {

@@ -27,11 +27,23 @@ func TestFootprints_ARectangleIsABuildingItsEntranceItsDoor(t *testing.T) {
 			Shape: mapfile.Point, Path: []geom.Vec{v(16, 18.2)}},
 		{ID: "far", Tags: map[string]string{"entrance": "yes"}, Shape: mapfile.Point,
 			Path: []geom.Vec{v(30, 30)}},
+		{ID: "gate", Tags: map[string]string{"entrance": "yes"}, Shape: mapfile.Point,
+			Path: []geom.Vec{v(72, 9.8)}},
 	})
-	if len(got) != 2 {
-		t.Fatalf("%d buildings, want the house and the shed: %+v", len(got), got)
+	if len(got) != 3 {
+		t.Fatalf("%d buildings, want the house, the shed and the L: %+v", len(got), got)
 	}
-	house, shed := got[0], got[1]
+	house, shed, ell := got[0], got[1], got[2]
+	if len(ell.Ring) != 6 || ell.Mid != v(75, 15) || ell.Size != v(10, 10) || ell.Turn != 0 ||
+		len(ell.Outline()) != 6 || ell.Wide != 0 || len(ell.Doors) != 1 ||
+		ell.Doors[0] != v(72, 10) {
+		t.Errorf("the L is %+v, want its six corners in a box 10 by 10 round (75, 15) and "+
+			"the entrance on its north wall among its doors", ell)
+	}
+	if house.Ring != nil || len(house.Outline()) != 4 {
+		t.Errorf("the house keeps the outline %v, want its rectangle's corners alone",
+			house.Ring)
+	}
 	if house.ID != "house" || house.Tag != "house" || house.Levels != 2 ||
 		house.Mid != v(16, 14) || house.Size != v(12, 8) || house.Turn != 0 {
 		t.Errorf("the house is %+v", house)

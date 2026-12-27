@@ -9,6 +9,7 @@ import (
 	"github.com/kjkrol/aabbworld/geom"
 	"github.com/kjkrol/gram/internal/f32"
 	"github.com/kjkrol/gram/plugins/board/mapfile"
+	lib "github.com/kjkrol/mosaic"
 )
 
 // TestTheGroundOfSquaresBakedAnewIsTheLevelsOverItsOwnRoadsAndTheWholesOverMore bakes
@@ -120,8 +121,12 @@ func TestTheGroundOfSquaresBakedAnewIsTheLevelsOverItsOwnRoadsAndTheWholesOverMo
 	if got := unlike(own, levelsOwn); len(got) != 0 {
 		t.Errorf("over the level's own roads again the squares %v differ from the level's", got)
 	}
-	if r.stood != 4 {
-		t.Errorf("the windows laid %d times, want the four the area reaches once each", r.stood)
+	// the ground lies by the roads' edges, and the added road within reach of all four: each
+	// is laid as the roads change, over the level's own, with the road and without it again,
+	// and kept between the two bakes with it
+	if r.stood != 12 {
+		t.Errorf("the windows laid %d times, want the four the area reaches thrice each",
+			r.stood)
 	}
 }
 
@@ -231,5 +236,24 @@ func TestTheLinesFromAfarToldAnewAreTheLevelsOverItsOwnRoadsAndFollowThoseBuiltA
 	}
 	if along(lines(fewer, world), a, b) {
 		t.Error("a line along the road razed")
+	}
+}
+
+func TestASquareDrawingATriangleThatReachesAChangedAreaIsBakedAnew(t *testing.T) {
+	v := geom.NewVec
+	k := &baking{b: Baking{Sector: 128}, width: 512, height: 512}
+	// a coarse triangle from by a road in the north down into the square south of it
+	w := windowGround{core: geom.NewAABB(v(0, 0), v(512, 512)),
+		shown: []lib.Mesh{{Positions: []float32{84, 305, 0, 20, 420, 0, 100, 430, 0}}}}
+	road := geom.NewAABB(v(0, 232), v(512, 360))
+	north := geom.NewAABB(v(0, 256), v(128, 384))
+	south := geom.NewAABB(v(0, 384), v(128, 512))
+	got := k.drawing(w, []geom.AABB{road}, []geom.AABB{north})
+	if !slices.Equal(got, []geom.AABB{north, south}) {
+		t.Fatalf("baked anew %v, want the square the area reaches and the one south of it", got)
+	}
+	far := geom.NewAABB(v(0, 0), v(512, 100))
+	if got := k.drawing(w, []geom.AABB{far}, []geom.AABB{north}); len(got) != 1 {
+		t.Fatalf("baked anew %v for an area no triangle reaches, want the square alone", got)
 	}
 }

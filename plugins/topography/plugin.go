@@ -3,6 +3,8 @@ package topography
 import (
 	"fmt"
 	"image"
+	"image/color"
+	"math"
 	"strings"
 	"time"
 
@@ -98,6 +100,9 @@ type Plugin struct {
 	// details laid as the painter's sheet was last baked (one more than its count; 0 none)
 	kinds   *render.Image
 	kindsAt uint64
+	// whether one of those kinds takes a far picture (a mottle, a steep colour, the photograph)
+	// and whether one lays a close tier
+	far, close bool
 
 	hazing  command.Queue[Haze]
 	kept    *plugin.Kept[Settings]
@@ -327,9 +332,6 @@ func NewPlugin(worldPlugin *world.Plugin, boardPlugin *board.Plugin, lightPlugin
 	p.shaper = &shaper{relief: p.relief, cfg: shaping}
 	p.painter = ipainter.New(p.drawnBoard, p.drawnRelief, true, map[cell.Name]painter.Style{}).
 		WithKinds(boardPlugin.Read(0).CellKinds())
-	if ground != nil {
-		p.painter.ForMeshes()
-	}
 	boardPlugin.WithMap(p)
 	// the lattice's grounds lay the sheets of what stands from L4; a level's meshes lay none
 	if ground == nil {
@@ -341,6 +343,9 @@ func NewPlugin(worldPlugin *world.Plugin, boardPlugin *board.Plugin, lightPlugin
 			Air:   func() air.Weather { return p.sky.DrawnAir() },
 			Hazed: func() bool { return p.drawnSettings().Haze },
 			Kinds: p.surfaceKinds,
+			Photo: p.painter.Photo,
+			Far:   func() bool { return p.far },
+			Close: func() bool { return p.close },
 			Cells: brd.Grid.(grid.Mapped),
 			Under: under(cfg.Under),
 			Lines: func() ([4]float32, float32, bool) {
@@ -387,9 +392,10 @@ func under(s light.Shelter) light.Shelter {
 
 // surfaceKinds is how each kind of a mapped level's ground looks (mesh.Config.Kinds), its
 // kind of cell's: its look's middle pixel on the board's atlas, black for a kind of none, its
-// painter.Detail's tile and side and its kind's Sway, and its Style's Shine where its water is
-// still, else its Shine, Flow, Ripple and Least; and the painter's details with their copies at
-// their own size and smaller. Nil till the atlas is closed.
+// painter.Detail's tile and side and its kind's Sway, its Style's Shine where its water is
+// still, else its Shine, Flow, Ripple and Least, its Steep from SteepFrom and how much it is
+// Photographed; and the painter's details with their copies at their own size and smaller. Nil
+// till the atlas is closed.
 func (p *Plugin) surfaceKinds() (kinds, copies *render.Image) {
 	b := p.boardPlugin.Read(0)
 	atlas := b.Atlas()
@@ -397,7 +403,7 @@ func (p *Plugin) surfaceKinds() (kinds, copies *render.Image) {
 		return nil, nil
 	}
 	if p.kinds == nil {
-		p.kinds = render.NewImage(256, 4)
+		p.kinds = render.NewImage(256, 5)
 		// a kind of none opaque black, a kind's own as its look is, clear where it is clear
 		none := make([]byte, 4*256)
 		for k := range 256 {
@@ -422,16 +428,18 @@ func (p *Plugin) surfaceKinds() (kinds, copies *render.Image) {
 	details, baked := p.painter.Details()
 	if p.kindsAt != baked+1 {
 		p.kindsAt = baked + 1
-		p.kinds.SubImage(image.Rect(0, 1, 256, 4)).WritePixels(p.surfaceLooks(details != nil))
+		var rows []byte
+		rows, p.far, p.close = p.surfaceLooks(details != nil)
+		p.kinds.SubImage(image.Rect(0, 1, 256, 5)).WritePixels(rows)
 	}
 	return p.kinds, details
 }
 
-// surfaceLooks is the second, the third and the fourth row of surfaceKinds, a kind's detail
-// none where detailed is false
-func (p *Plugin) surfaceLooks(detailed bool) []byte {
+// surfaceLooks is the second to the fifth row of surfaceKinds, a kind's detail none where
+// detailed is false, whether a kind takes a far picture and whether one lays a close tier
+func (p *Plugin) surfaceLooks(detailed bool) (rows []byte, far, close bool) {
 	b := p.boardPlugin.Read(0)
-	rows := make([]byte, 3*4*256)
+	rows = make([]byte, 4*4*256)
 	for k := range 256 {
 		name, ok := b.Surface(uint8(k))
 		if !ok {
@@ -451,6 +459,16 @@ func (p *Plugin) surfaceLooks(detailed bool) []byte {
 			rows[o], rows[o+1] = byte(width), byte(width>>8)
 			rows[o+2], rows[o+3] = byte(least), byte(least>>8)
 		}
+		// the share of the photograph in 127ths, its top bit whether the steep row is read
+		told := byte(min(max(style.Photographed, 0), 1)*127 + 0.5)
+		if style.Steep != (color.RGBA{}) {
+			o := 4 * (768 + k)
+			rows[o], rows[o+1], rows[o+2] = style.Steep.R, style.Steep.G, style.Steep.B
+			rows[o+3] = byte(min(max(math.Round(float64(style.SteepFrom)*2), 0), 254)) + 1
+			told |= 128
+		}
+		rows[4*(256+k)+3] = told
+		far = far || told > 0
 		o := 4 * k
 		rows[o+3] = byte(min(max(kind.Kind().Sway, 0), 1)*255 + 0.5)
 		tile := p.painter.DetailOf(kind.SpriteID())
@@ -460,8 +478,14 @@ func (p *Plugin) surfaceLooks(detailed bool) []byte {
 		}
 		steps := uint16(min(side+0.5, 65535))
 		rows[o], rows[o+1], rows[o+2] = tile, byte(steps), byte(steps>>8)
+		if style.Detail.Middle.Mottle > 0 {
+			// the tile's top bit: its tier mottled
+			rows[o] |= 128
+			far = true
+		}
+		close = close || len(style.Detail.Close.Tiles) > 0
 	}
-	return rows
+	return rows, far, close
 }
 
 type boardSurface struct{ p *Plugin }
@@ -560,8 +584,9 @@ func (p *Plugin) WithShading(s painter.Shading) *Plugin {
 }
 
 // WithPhotograph lays a photograph of the whole board seen from above, its top-left corner the
-// board's first cell's, under the ground's colour from afar; nil none. Each kind's ground takes as
-// much of the photograph's colour as its Style's Photographed says.
+// board's north-west one, under the ground's colour from afar; nil none. Each kind's ground takes
+// as much of it as its Style's Photographed says, over a level's meshes where its pixels span
+// but a few shown pixels, so it is best given at its own resolution.
 func (p *Plugin) WithPhotograph(img image.Image) *Plugin {
 	p.painter.WithPhotograph(img)
 	return p

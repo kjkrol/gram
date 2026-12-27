@@ -2,6 +2,7 @@ package site
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -120,6 +121,27 @@ func (a Across) Beyond(side float32) float32 {
 		}
 	}
 	return w
+}
+
+// deckVerge is the widest a bridge's road keeps its verge, metres: a kerb under its railing
+const deckVerge = 0.5
+
+// decked is the cross-section as a bridge carries it: its lanes and its pavements whole, each
+// verge no wider than deckVerge, kept by its inner edge
+func (a Across) decked() Across {
+	out := Across{Strips: slices.Clone(a.Strips), Kerb: a.Kerb}
+	for i, s := range out.Strips {
+		if s.Kind != Verge || s.Width <= deckVerge {
+			continue
+		}
+		side := float32(1)
+		if s.Offset < 0 {
+			side = -1
+		}
+		out.Strips[i].Offset = s.Offset - side*(s.Width-deckVerge)/2
+		out.Strips[i].Width = deckVerge
+	}
+	return out
 }
 
 // Walk is how wide the pavement on a side is, none where it has none.

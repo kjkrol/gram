@@ -20,6 +20,17 @@ type On struct {
 	// Buildings, the buildings standing on it.
 	Plazas    []Plaza
 	Buildings []mapfile.Footprint
+	// Terraces are the platforms the ground round Buildings lies on and Aprons the narrow
+	// pockets of open ground between them and the roads, where Terrace laid them.
+	Terraces []Terrace
+	Aprons   []Apron
+	// what Terrace worked out, kept to lay the terraces anew where the roads change, and the open
+	// ground's banks to the platforms it laid
+	kept  *Terraced
+	banks *terraceBanks
+	foots *laying
+	// the surface the ground lies on by the roads
+	tied *span
 }
 
 // Bed is a strip of road as it is drawn: its bands across, from its right edge to its left,
@@ -45,6 +56,9 @@ type Bed struct {
 	Faced [2]bool
 	// Zebras are the pedestrian crossings on it, in the order it runs.
 	Zebras []Zebra
+	// alongside says at each section of a footway's bed which side of it, 0 its right, 1 its
+	// left, a street lies on whose cross-section it is a part of there; -1, nil, none
+	alongside []int
 }
 
 // Section is a bed's cross-section: where its bands' edges stand from its right to its left,
@@ -59,6 +73,10 @@ type Section struct {
 	// Tilts is how far over its height the section stands at each of its places, where it
 	// lies as the edge it stands on does; nil, level across.
 	Tilts []float32
+	// how much of it lies as a plaza's plane by the plaza, 0 to 1
+	flat float32
+	// whether a footway's lies whole on the surface the kerbs and the squares span
+	trodden bool
 }
 
 // Tilt is how far over its height the section stands at a place of it.
@@ -80,11 +98,14 @@ const (
 	bedGrade = 0.12
 	// how far along a corner's kerb its bands are led from the one arm's to the other's
 	cornerLead = 12.0
+	// how near the line across a road going on a corner's place lies to be on it
+	onwardWithin = 0.3
 )
 
 // OnGround is what of a network lies on the ground's level, over a ground: a stretch at the
-// ground's height evened along its line, level across, a junction's ground between its arms'
-// ends, and a road going on to another level at that level's height there.
+// ground's height evened along its line, level across, a junction's ground the plane nearest
+// its arms' ends, and a road going on to another level at that level's height there. A deck of
+// off leaving a junction of the ground is levelled across at that end.
 func OnGround(n *roads.Network, ground func(geom.Vec) float32, off *Off) *On {
 	o := &On{}
 	g := graded(ground)
@@ -98,8 +119,19 @@ func OnGround(n *roads.Network, ground func(geom.Vec) float32, off *Off) *On {
 	for i := range o.Beds {
 		r.road(&o.Beds[i])
 	}
-	o.plazas(n, g, r)
-	o.seated()
+	o.plazas(n, ground, r)
+	o.seated(n, ground, off, nil)
+	// the junctions' planes move their arms' ends, which the plazas beside them lie by
+	planes := o.planed(n, off)
+	if len(planes) > 0 && len(o.Plazas) > 0 {
+		r = &rims{by: map[[2]int32][]rim{}}
+		for i := range o.Beds {
+			r.road(&o.Beds[i])
+		}
+		o.Plazas = nil
+		o.plazas(n, ground, r)
+		o.seated(n, ground, off, planes)
+	}
 	for i := range o.Beds {
 		b := &o.Beds[i]
 		ends[roads.End{Stretch: b.Stretch, First: true}] = b.Sections[0].Height
@@ -130,9 +162,34 @@ func OnGround(n *roads.Network, ground func(geom.Vec) float32, off *Off) *On {
 			h.Lines = append(h.Lines, a.Line)
 			h.Heights = append(h.Heights, height)
 		}
+		// a road going on to another level leaves the junction's ground as high as it stands
+		// there, level across as every arm does
+		for _, pi := range j.Places {
+			for _, d := range deckEndsOf(n, off, pi) {
+				d.deck.Tilts[d.end] = 0
+				h.Lines = append(h.Lines, d.line)
+				h.Heights = append(h.Heights, d.deck.Ends[d.end])
+			}
+		}
+		if p, ok := planes[ji]; ok && p.holds(&h) {
+			h.plane = &p
+		}
 		h.lo, h.hi = box(xys(j.Outline), holdBeyond)
+		h.part(n, j, corners)
 		for ci := range j.Corners {
-			if b, ok := cornerOf(n, j, ci, corners[ci], &h); ok {
+			for _, b := range cornerOf(n, j, ci, corners[ci], &h) {
+				b.unfolded()
+				// round a junction on a plane a corner's bed lies on it across too
+				for i := range b.Sections {
+					s := &b.Sections[i]
+					if h.plane == nil {
+						break
+					}
+					s.Tilts = make([]float32, len(s.At))
+					for k, at := range s.At {
+						s.Tilts[k] = h.Height(at) - s.Height
+					}
+				}
 				o.Beds = append(o.Beds, b)
 			}
 		}
@@ -145,7 +202,23 @@ func OnGround(n *roads.Network, ground func(geom.Vec) float32, off *Off) *On {
 	for i := range o.Plazas {
 		r.plaza(&o.Plazas[i])
 	}
-	o.footways(n, g, r)
+	o.footways(n, g, r, o.streetsOf())
+	o.besideFootways()
+	o.eased(n)
+	o.flat(n, ground, off)
+	o.walk()
+	o.tied = o.tiedOf(ground)
+	// a footway laid after ends on the roads' edges as they stand eased
+	r = &rims{by: map[[2]int32][]rim{}}
+	for i := range o.Beds {
+		if o.Beds[i].Footway < 0 {
+			r.road(&o.Beds[i])
+		}
+	}
+	for i := range o.Plazas {
+		r.plaza(&o.Plazas[i])
+	}
+	o.foots = &laying{n: n, g: g, r: r}
 	return o
 }
 
@@ -433,16 +506,8 @@ func bandsOf(a roads.Across) ([]Band, []float64) {
 // or with nothing left between its end lines
 func bedOf(n *roads.Network, si int, g func(xy) float32, off *Off) (Bed, bool) {
 	s := &n.Stretches[si]
-	if s.Level != 0 || s.Inner >= 0 {
-		return Bed{}, false
-	}
-	laid := s.Laid()
-	if len(laid) < 2 {
-		return Bed{}, false
-	}
-	l := lineOf(xys(laid))
-	bands, edges := bandsOf(s.Across)
-	if l.total < bedLeast || len(l.pts) < 2 || len(bands) == 0 {
+	l, bands, edges, ok := bedLine(n, si)
+	if !ok {
 		return Bed{}, false
 	}
 	b := Bed{Stretch: si, Junction: -1, Footway: -1, Bands: bands, Banked: [2]bool{true, true}}
@@ -454,8 +519,27 @@ func bedOf(n *roads.Network, si int, g func(xy) float32, off *Off) (Bed, bool) {
 			along = append(along, l.at[k-1]+seg*float64(q)/float64(parts))
 		}
 	}
-	along = marked(append(along, l.total),
-		append(cutMarks(off, si, float64(s.Set[0])), zebraMarks(n, si)...))
+	// where it runs on into a road of another cross-section its bands are led to the joint's
+	var joints [2]*joint
+	var leads []float64
+	for e := range 2 {
+		j, ok := jointOf(n, si, e)
+		if !ok {
+			continue
+		}
+		j.lead = min(j.lead, jointShare*l.total)
+		joints[e] = &j
+		for q := 1; q <= 4; q++ {
+			d := j.lead * float64(q) / 4
+			if e == 1 {
+				d = l.total - d
+			}
+			leads = append(leads, d)
+		}
+	}
+	along = marked(append(along, l.total), slices.Concat(
+		cutMarks(off, si, float64(s.Set[0])), zebraMarks(n, si), leads,
+		foldMarks(l, edges[0], edges[len(edges)-1])))
 	ground := make([]float64, len(along))
 	for i, a := range along {
 		ground[i] = float64(g(l.point(a)))
@@ -476,10 +560,38 @@ func bedOf(n *roads.Network, si int, g func(xy) float32, off *Off) (Bed, bool) {
 	for i, a := range along {
 		at, dir := l.frame(a)
 		left := dir.left()
-		sec := Section{Height: float32(heights[i]),
+		across, lifts := edges, []float32(nil)
+		for e, j := range joints {
+			if j == nil {
+				continue
+			}
+			d := a
+			if e == 1 {
+				d = l.total - a
+			}
+			if i == e*(len(along)-1) {
+				d, at, left = 0, j.mid, j.left
+			}
+			w := j.led(d)
+			if w == 0 {
+				continue
+			}
+			across = make([]float64, len(edges))
+			for k, x := range edges {
+				across[k] = x + (j.edges[k]-x)*w
+			}
+			lifts = make([]float32, len(bands))
+			for k, band := range bands {
+				lifts[k] = band.Lift + float32((j.lifts[k]-float64(band.Lift))*w)
+			}
+		}
+		sec := Section{Height: float32(heights[i]), Lifts: lifts,
 			Out: [2]geom.Vec{left.mul(-1).vec(), left.vec()}}
-		for _, e := range edges {
-			sec.At = append(sec.At, at.add(left.mul(e)).placed())
+		// a bed stops short of another leg of its own line
+		in := [2]float64{l.held(a, at, left, across[0]),
+			l.held(a, at, left, across[len(across)-1])}
+		for _, e := range across {
+			sec.At = append(sec.At, at.add(left.mul(max(in[0], min(in[1], e)))).placed())
 		}
 		b.Sections = append(b.Sections, sec)
 	}
@@ -490,15 +602,20 @@ func bedOf(n *roads.Network, si int, g func(xy) float32, off *Off) (Bed, bool) {
 			line, b.Faced[e], ok = deckLineOf(n, off, s.Places[e])
 		}
 		if !ok {
-			b.Capped[e] = len(n.Places[s.Places[e]].Onward) == 0
+			b.Capped[e] = len(n.Places[s.Places[e]].Onward) == 0 && joints[e] == nil
 			continue
 		}
 		k := 0
 		if e == 1 {
 			k = len(b.Sections) - 1
 		}
-		b.Sections[k] = onLine(b.Sections[k], line, edges, float64(s.Across.Half()))
+		across, half := edges, float64(s.Across.Half())
+		if joints[e] != nil {
+			across, half = joints[e].kerbed(bands)
+		}
+		b.Sections[k] = onLine(b.Sections[k], line, across, half)
 	}
+	b.unfolded()
 	return b, true
 }
 
@@ -726,13 +843,21 @@ func armLineOf(n *roads.Network, e roads.End) ([2]geom.Vec, bool) {
 	return [2]geom.Vec{}, false
 }
 
-// deckLineOf is the line across the end of the deck or the tube a road of the ground goes on
-// to at a place, kerb to kerb, and whether it is a tube's; false for a place none leaves: the
-// road's bed ends on it, a bend at the place leaving no wedge between the two
-func deckLineOf(n *roads.Network, off *Off, pi int) ([2]geom.Vec, bool, bool) {
+// deckEnd is the end of a deck or a tube at a place: which end of which, and the line across
+// it there, kerb to kerb
+type deckEnd struct {
+	deck *Deck
+	end  int
+	line [2]geom.Vec
+}
+
+// deckEndsOf are the ends of the decks and the tubes the roads of the ground go on to at a
+// place
+func deckEndsOf(n *roads.Network, off *Off, pi int) []deckEnd {
 	if off == nil {
-		return [2]geom.Vec{}, false, false
+		return nil
 	}
+	var ends []deckEnd
 	at := xyOf(n.Places[pi].At)
 	for _, on := range n.Places[pi].Onward {
 		for _, e := range n.Places[on].Ends {
@@ -741,17 +866,29 @@ func deckLineOf(n *roads.Network, off *Off, pi int) ([2]geom.Vec, bool, bool) {
 				if d.Stretch != e.Stretch || d.line == nil {
 					continue
 				}
-				along := 0.0
+				along, end := 0.0, 0
 				if d.line.point(d.line.total).sub(at).len() < d.line.point(0).sub(at).len() {
-					along = d.line.total
+					along, end = d.line.total, 1
 				}
 				mid, dir := d.line.frame(along)
 				left := dir.left().mul(float64(d.Half))
-				return [2]geom.Vec{mid.sub(left).placed(), mid.add(left).placed()}, d.Tube, true
+				ends = append(ends, deckEnd{d, end,
+					[2]geom.Vec{mid.sub(left).placed(), mid.add(left).placed()}})
 			}
 		}
 	}
-	return [2]geom.Vec{}, false, false
+	return ends
+}
+
+// deckLineOf is the line across the end of the deck or the tube a road of the ground goes on
+// to at a place, kerb to kerb, and whether it is a tube's; false for a place none leaves: the
+// road's bed ends on it, a bend at the place leaving no wedge between the two
+func deckLineOf(n *roads.Network, off *Off, pi int) ([2]geom.Vec, bool, bool) {
+	ends := deckEndsOf(n, off, pi)
+	if len(ends) == 0 {
+		return [2]geom.Vec{}, false, false
+	}
+	return ends[0].line, ends[0].deck.Tube, true
 }
 
 // onLine is a section laid on an arm's end line, the carriageway's edges at the line's ends,
@@ -796,13 +933,14 @@ func pastKerb(a roads.Across, side float64) []Band {
 	return out
 }
 
-// cornerOf is the bed round a junction's corner: what its two arms keep past their kerbs led
-// from the one's end to the other's along the corner's kerb, false where neither keeps
-// anything there
-func cornerOf(n *roads.Network, j *roads.Junction, ci int, path []xy, h *Hub) (Bed, bool) {
+// cornerOf are the beds round a junction's corner: what its two arms keep past their kerbs led
+// from the one's end to the other's along the corner's kerb, none where neither keeps
+// anything there; a corner running across the end of a road going on to another level is two,
+// either arm's own kept as far as that road's edge, nothing laid across its end
+func cornerOf(n *roads.Network, j *roads.Junction, ci int, path []xy, h *Hub) []Bed {
 	c := j.Corners[ci]
 	if len(path) < 2 || c.From >= len(j.Arms) || c.To >= len(j.Arms) {
-		return Bed{}, false
+		return nil
 	}
 	var sides [2][]Band
 	var outs [2]xy
@@ -823,6 +961,72 @@ func cornerOf(n *roads.Network, j *roads.Junction, ci int, path []xy, h *Hub) (B
 		_, side := l.foot(at)
 		sides[e] = pastKerb(s.Across, math.Copysign(1, side))
 	}
+	head, tail, on, cut := acrossOnward(n, j, path)
+	if !cut {
+		return cornerBed(h, path, sides, outs)
+	}
+	// either part ends on the road going on, in what that road keeps past its kerb there
+	across := n.Stretches[on.Stretch].Across
+	l := lineOf(xys(n.Stretches[on.Stretch].Path))
+	past := func(at xy) []Band {
+		_, side := l.foot(at)
+		return pastKerb(across, math.Copysign(1, side))
+	}
+	var beds []Bed
+	if len(head) > 1 {
+		at := head[len(head)-1]
+		end := at.sub(head[len(head)-2]).unit().left().mul(-1)
+		beds = cornerBed(h, head, [2][]Band{sides[0], past(at)}, [2]xy{outs[0], end})
+	}
+	if len(tail) > 1 {
+		start := tail[1].sub(tail[0]).unit().left().mul(-1)
+		beds = append(beds,
+			cornerBed(h, tail, [2][]Band{past(tail[0]), sides[1]}, [2]xy{start, outs[1]})...)
+	}
+	return beds
+}
+
+// acrossOnward parts a corner's kerb where it runs across the end of a road going on to another
+// level from one of the junction's places: the kerb up to that road's one edge and from its
+// other on, and that road's end; false where it runs across none
+func acrossOnward(n *roads.Network, j *roads.Junction, path []xy,
+) (head, tail []xy, on roads.End, cut bool) {
+	for _, pi := range j.Places {
+		at := xyOf(n.Places[pi].At)
+		for _, o := range n.Places[pi].Onward {
+			for _, e := range n.Places[o].Ends {
+				s := &n.Stretches[e.Stretch]
+				if len(s.Path) < 2 {
+					continue
+				}
+				way := xyOf(s.Path[1]).sub(xyOf(s.Path[0]))
+				if !e.First {
+					way = xyOf(s.Path[len(s.Path)-2]).sub(xyOf(s.Path[len(s.Path)-1]))
+				}
+				way = way.unit()
+				half := float64(s.Across.Half()) + onwardWithin
+				first, last := -1, -1
+				for k, q := range path {
+					d := q.sub(at)
+					if math.Abs(d.dot(way)) < onwardWithin && math.Abs(d.cross(way)) < half {
+						if first < 0 {
+							first = k
+						}
+						last = k
+					}
+				}
+				if last > first {
+					return path[:first+1], path[last:], e, true
+				}
+			}
+		}
+	}
+	return nil, nil, roads.End{}, false
+}
+
+// cornerBed is a bed along a corner's kerb, the bands past the kerb at its start led to those
+// at its end, the ways out of the junction at its two ends given
+func cornerBed(h *Hub, path []xy, sides [2][]Band, outs [2]xy) []Bed {
 	// the two arms' bands by kind, outwards as a road lays them: the green behind a kerb, the
 	// pavement, the verge; one an arm lacks runs out to nothing at its end
 	rank := func(k Kind) int {
@@ -863,7 +1067,7 @@ func cornerOf(n *roads.Network, j *roads.Junction, ci int, path []xy, h *Hub) (B
 			b.Sections = append(b.Sections, Section{At: []geom.Vec{p.placed()},
 				Height: h.Height(p.placed()), Out: [2]geom.Vec{out.vec(), out.mul(-1).vec()}})
 		}
-		return b, true
+		return []Bed{b}
 	}
 	for k := count - 1; k >= 0; k-- {
 		b.Bands = append(b.Bands, Band{Kind: kinds[k].Kind, Lift: kinds[k].Lift})
@@ -895,7 +1099,7 @@ func cornerOf(n *roads.Network, j *roads.Junction, ci int, path []xy, h *Hub) (B
 	b.Kerbs[1] = float32(math.Max(liftFrom[0], liftTo[0]))
 	l := lineOf(path)
 	if len(l.pts) < 2 {
-		return Bed{}, false
+		return nil
 	}
 	from0, lead := leadOf(l)
 	for i, p := range l.pts {
@@ -929,7 +1133,7 @@ func cornerOf(n *roads.Network, j *roads.Junction, ci int, path []xy, h *Hub) (B
 		b.Sections = append(b.Sections, sec)
 	}
 	unfold(&b, l)
-	return b, true
+	return []Bed{b}
 }
 
 // turningAt is how far along a line the middle of its turning lies: each bend's place by how

@@ -166,6 +166,28 @@ func (homes) Define(p *buildings.Plugin) {
 			},
 		},
 	})
+	// assembled along its outline, whatever corners that has: its walls of bays made in
+	// Blender, a hip over it as far in as the outline lets
+	p.Types().Define(TenementKind, buildings.Spec{
+		Storey: m(3),
+		Floors: 2,
+		Walls:  limeColor,
+		Stone:  stoneColor,
+		Tiles:  tileColor,
+		Washes: []buildings.Wash{
+			{Colour: limeColor, Share: 50},
+			{Colour: creamColor, Share: 30},
+			{Colour: pinkColor, Share: 20},
+		},
+		Kit: buildings.Kit{
+			Bay:    m(3.2),
+			Wall:   mesh("bay-wall").Marked("lime").Glazed("glass"),
+			Ground: mesh("bay-ground").Marked("lime").Glazed("glass"),
+			Door:   mesh("bay-door").Marked("lime").Glazed("glass"),
+			Roof:   buildings.Hip,
+			Pitch:  0.55,
+		},
+	})
 	// what stands as a model made in Blender: in the way as high as a walker is tall
 	p.Types().Define(MillKind, buildings.Spec{
 		Mesh:  mesh(MillKind),

@@ -31,6 +31,9 @@ type Config struct {
 	Far FarLook
 	// Counts has the number of a kind's units in a sector drawn by them at the strategic scale.
 	Counts bool
+	// CloseAsOne starts the world with the close scale's two levels taken as one rung
+	// (Settings.CloseAsOne).
+	CloseAsOne bool
 	// Sheets is where the sheets of what stands are kept between runs; zero, they are made anew
 	// each run and live in memory alone.
 	Sheets SheetsCfg

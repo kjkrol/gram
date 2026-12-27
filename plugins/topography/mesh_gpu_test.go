@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"image"
 	"image/color"
+	"image/draw"
 	"image/png"
 	"math"
 	"os"
@@ -118,9 +119,9 @@ func stripes() image.Image {
 
 // TestAMappedGroundIsGrainedByItsKindsDetailsAsAPixelLetsThem draws three tiles of a mapped
 // level from above, a pixel a metre, each of a kind whose detail is the same stripes laid every
-// 256 m (its far octave whole, its near one of 32 px gone), every 32 m (a tile of 32 px: neither
-// octave seen) and every 8192 m (its near octave of 1024 m whole): stripes 32 and 128 px apart
-// grain the first and the third, the second is its kind's colour alone.
+// 256 m (a tile of 256 px, whole), every 32 m (a tile of 32 px, all but faded into its kind's
+// colour) and every 8192 m (laid at its own side, an edge of its stripes 512 px wide crossing the
+// row): the first and the third are grained, the second is its kind's colour alone.
 func TestAMappedGroundIsGrainedByItsKindsDetailsAsAPixelLetsThem(t *testing.T) {
 	gputest.Need(t)
 	const width, height = 768, 256
@@ -1013,5 +1014,69 @@ func TestAMappedStreamIsFleckedWhereItsFinerRipplesAreNotDrawn(t *testing.T) {
 		}, 1, 0)[0]
 	if d := spread(16, 240, pix); d < 10 {
 		t.Errorf("the water's tone spread %.1f, want it flecked", d)
+	}
+}
+
+// TestAMappedGroundTakesThePhotographWhereItsPixelsAreSharp draws a level of three tiles from
+// above, a pixel a metre, the second of a kind taking all of a red photograph and the third of
+// one taking none: with the photograph a metre a pixel the second is red, the third its own blue;
+// with it 32 m a pixel, a blur on the screen, the second keeps its blue too.
+func TestAMappedGroundTakesThePhotographWhereItsPixelsAreSharp(t *testing.T) {
+	gputest.Need(t)
+	const width, height = 768, 256
+	red := color.RGBA{R: 200, G: 40, B: 40, A: 255}
+	for _, c := range []struct {
+		metres int
+		red    bool
+	}{{1, true}, {32, false}} {
+		photo := image.NewRGBA(image.Rect(0, 0, width/c.metres, height/c.metres))
+		draw.Draw(photo, photo.Bounds(), image.NewUniform(red), image.Point{}, draw.Src)
+		cam := near{cameratest.NewFromSpace(width, height, 0)}
+		pix := meshPictures(t, tiledLevel(t), width, height, cam, 3, func(p *topography.Plugin) {
+			p.Style("land", painter.Style{Photographed: 1})
+			p.WithPhotograph(photo)
+		}, 1, 0)[0]
+		at := func(x int) (r, b int) {
+			o := 4 * (128*width + x)
+			return int(pix[o]), int(pix[o+2])
+		}
+		if r, b := at(384); (r > b) != c.red {
+			t.Errorf("a photograph %d m a pixel: the kind taking it red %d, blue %d, want red %v",
+				c.metres, r, b, c.red)
+		}
+		if r, b := at(640); r > b {
+			t.Errorf("a photograph %d m a pixel: the kind taking none red %d, blue %d, want blue",
+				c.metres, r, b)
+		}
+	}
+}
+
+// TestAMappedGroundLaysItsCloseTierWhereItShows draws a level of three tiles from above, a pixel
+// a metre, the second and the third of kinds whose middle tier is one even grey tile 1024 m
+// across, the second's with a close tier of stripes 128 m across over it: the second is striped,
+// the third even.
+func TestAMappedGroundLaysItsCloseTierWhereItShows(t *testing.T) {
+	gputest.Need(t)
+	const width, height = 768, 256
+	even := image.NewRGBA(image.Rect(0, 0, painter.DetailPx, painter.DetailPx))
+	grey := color.RGBA{R: 128, G: 128, B: 128, A: 255}
+	draw.Draw(even, even.Bounds(), image.NewUniform(grey), image.Point{}, draw.Src)
+	middle := painter.Tier{Tiles: []painter.Tile{{Image: even}}, Side: 1024}
+	cam := near{cameratest.NewFromSpace(width, height, 0)}
+	pix := meshPictures(t, tiledLevel(t), width, height, cam, 3, func(p *topography.Plugin) {
+		p.Style("land", painter.Style{Detail: painter.Detail{Middle: middle,
+			Close: painter.Tier{Tiles: []painter.Tile{{Image: stripes()}}, Side: 128}}})
+		p.Style("rock", painter.Style{Detail: painter.Detail{Middle: middle}})
+	}, 1, 0)[0]
+	for col, want := range map[int]bool{1: true, 2: false} {
+		low, high := 255, 0
+		for x := 256*col + 8; x < 256*col+248; x++ {
+			v := int(pix[4*(128*width+x)])
+			low, high = min(low, v), max(high, v)
+		}
+		if striped := high-low > 60; striped != want {
+			t.Errorf("the tile %d's ground from %d to %d along a row, striped %v, want %v",
+				col, low, high, striped, want)
+		}
 	}
 }

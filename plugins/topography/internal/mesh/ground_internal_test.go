@@ -192,10 +192,14 @@ func TestALevelKeepingNoGroundIsRefused(t *testing.T) {
 	}
 }
 
-func TestTheGroundsShaderCompiles(t *testing.T) {
+func TestTheGroundsShadersCompile(t *testing.T) {
 	gputest.Need(t)
-	if err := groundShader.Compile(); err != nil {
-		t.Error(err)
+	for _, two := range groundShaders {
+		for _, s := range two {
+			if err := s.Compile(); err != nil {
+				t.Error(err)
+			}
+		}
 	}
 }
 

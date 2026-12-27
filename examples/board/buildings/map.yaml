@@ -58,6 +58,17 @@ board:
     # a house of two rooms square on two cells, its door up the slope into its east room
     - {kind: lodge, mid: [896, 464], turn: 270}
     - {kind: cottage, mid: [176, 400], size: [32, 32], turn: 180, floors: 1, door: [176, 384]}
+    # tenements north of the street, assembled along their outlines: an L of three storeys,
+    # one of five corners askew, one in a rectangle
+    - kind: tenement
+      floors: 3
+      ring: [[100, 80], [172, 80], [172, 112], [140, 112], [140, 148], [100, 148]]
+      doors: [[120, 148], [156, 112]]
+    - kind: tenement
+      floors: 2
+      ring: [[220, 94], [280, 106], [288, 150], [246, 166], [216, 138]]
+      doors: [[267, 158]]
+    - {kind: tenement, mid: [580, 130], size: [56, 36], turn: 12, floors: 4}
     - {kind: townhouse, mid: [304, 400], size: [32, 32], turn: 0, floors: 2, door: [304, 384]}
     - {kind: townhouse, mid: [336, 400], size: [32, 32], turn: 0, floors: 3, door: [336, 384]}
     - {kind: hall, mid: [480, 400], size: [64, 32], turn: 0, floors: 1, door: [464, 384]}

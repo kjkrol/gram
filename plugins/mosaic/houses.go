@@ -340,7 +340,8 @@ const (
 )
 
 // raised is the map with the ground under each building standing as a model of rooms level with
-// the highest ground at its outline's corners, the model's foot as it stands, and the numbers of
+// its floor as site.On.Stand tells it, or with its terrace at its door where it stands
+// on one, the model's foot as it stands, and the numbers of
 // those buildings' plazas, laid with no bank: the model's footing stands round them down to the
 // ground as it lies
 func (m Map) raised(b Baking) (Map, map[int]bool) {
@@ -369,8 +370,14 @@ func (m Map) raised(b Baking) (Map, map[int]bool) {
 			continue
 		}
 		pad := f32.Inf(-1)
-		for _, c := range fp.Outline() {
-			pad = max(pad, relief(c))
+		door := fp.Mid
+		if fp.Wide > 0 {
+			door = fp.Door
+		}
+		if z, ok := m.terraces.at(door); ok {
+			pad = z
+		} else {
+			pad = p.Heights[0] + mapfile.FloorOver
 		}
 		p.Heights = slices.Repeat([]float32{pad}, len(p.Heights))
 		p.Highs = slices.Repeat([][3]float32{{pad, pad, pad}}, len(p.Highs))

@@ -4,9 +4,11 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"math"
 	"slices"
 
 	"github.com/kjkrol/aabbworld/geom"
+	"github.com/kjkrol/gram/internal/f32"
 	"github.com/kjkrol/gram/plugin/section"
 	"github.com/kjkrol/gram/plugins/board"
 	"github.com/kjkrol/gram/plugins/board/cell"
@@ -33,12 +35,20 @@ func (w *Write) Spawn(level *board.Level) error {
 		row      Row
 	}
 	var all []told
+	// the map's footprints, worked out once whatever number of kinds stand on them
+	var fps []mapfile.Footprint
 	if err := board.Each(level, func(name string, row Row, at string) error {
 		if row.Footprints == "" {
-			all = append(all, told{name, at, row})
+			all = append(all, told{name, at, boxed(row)})
 			return nil
 		}
-		rows, err := w.p.footprints(w.p.types.Named(name), row.Footprints)
+		if fps == nil {
+			var err error
+			if fps, err = w.p.mapFootprints(); err != nil {
+				return err
+			}
+		}
+		rows, err := w.p.footprints(w.p.types.Named(name), row.Footprints, fps)
 		for _, r := range rows {
 			all = append(all, told{name, at, r})
 		}
@@ -63,9 +73,8 @@ func (w *Write) Spawn(level *board.Level) error {
 	return nil
 }
 
-// footprints are the buildings the board's map tags building=tag, a row each, standing as spec:
-// a model turned to open its door at the map's entrance
-func (p *Plugin) footprints(spec Spec, tag string) ([]Row, error) {
+// mapFootprints are the buildings of the board's map, its own cells'
+func (p *Plugin) mapFootprints() ([]mapfile.Footprint, error) {
 	m, ok := grid.MappedOf(p.board.Read(0).Board().Grid)
 	if !ok || m.File() == nil {
 		return nil, errors.New("buildings: footprints of a board of no map's own cells")
@@ -76,8 +85,18 @@ func (p *Plugin) footprints(spec Spec, tag string) ([]Row, error) {
 	if err != nil {
 		return nil, err
 	}
+	return mapfile.Footprints(features), nil
+}
+
+// footprints are the buildings of fps the board's map tags building=tag, a row each, standing
+// as spec: a model turned to open its door at the map's entrance
+func (p *Plugin) footprints(spec Spec, tag string, fps []mapfile.Footprint) ([]Row, error) {
+	m, ok := grid.MappedOf(p.board.Read(0).Board().Grid)
+	if !ok {
+		return nil, errors.New("buildings: footprints of a board of no map's own cells")
+	}
 	var rows []Row
-	for _, f := range mapfile.Footprints(features) {
+	for _, f := range fps {
 		if f.Tag != tag {
 			continue
 		}
@@ -86,6 +105,19 @@ func (p *Plugin) footprints(spec Spec, tag string) ([]Row, error) {
 			Size:   [2]float32{f.Size.X, f.Size.Y},
 			Turn:   f.Turn,
 			Floors: f.Levels,
+		}
+		if spec.kitted() {
+			for _, c := range f.Ring {
+				row.Ring = append(row.Ring, [2]float32{c.X, c.Y})
+			}
+			for _, d := range f.Doors {
+				row.Doors = append(row.Doors, [2]float32{d.X, d.Y})
+			}
+			if f.Ring == nil && f.Wide > 0 {
+				row.Doors = [][2]float32{{f.Door.X, f.Door.Y}}
+			}
+			rows = append(rows, row)
+			continue
 		}
 		if spec.hung.leaf {
 			// its door is its plan's
@@ -122,6 +154,11 @@ func (w *Write) stand(name string, row Row, ground func(geom.Vec) float32,
 	outlined bool) error {
 	p := w.p
 	spec := p.types.Named(name)
+	if spec.kitted() {
+		// assembled, it is seen from outside
+		row.Door = [2]float32{}
+		row = boxed(row)
+	}
 	if row.Door != [2]float32{} {
 		if ground == nil {
 			return fmt.Errorf("a building with a door stands on the ground's heights, none yet")
@@ -164,6 +201,24 @@ func (w *Write) stand(name string, row Row, ground func(geom.Vec) float32,
 	}
 	p.solids.stale, p.cage.stale, p.fences.stale = true, true, true
 	return nil
+}
+
+// boxed is row with the box round its outline for its middle and its size, where it tells an
+// outline and no size
+func boxed(row Row) Row {
+	if len(row.Ring) < 3 || row.Size != [2]float32{} {
+		return row
+	}
+	sin, cos := f32.Sincos(row.Turn * math.Pi / 180)
+	lo, hi := [2]float32{f32.Inf(1), f32.Inf(1)}, [2]float32{f32.Inf(-1), f32.Inf(-1)}
+	for _, c := range row.Ring {
+		u, v := c[0]*cos+c[1]*sin, -c[0]*sin+c[1]*cos
+		lo, hi = [2]float32{min(lo[0], u), min(lo[1], v)}, [2]float32{max(hi[0], u), max(hi[1], v)}
+	}
+	u, v := (lo[0]+hi[0])/2, (lo[1]+hi[1])/2
+	row.Mid = [2]float32{u*cos - v*sin, u*sin + v*cos}
+	row.Size = [2]float32{hi[0] - lo[0], hi[1] - lo[1]}
+	return row
 }
 
 // hangRooms hangs the rooms of the ground floor of a building, a model of spec standing as row,
@@ -296,7 +351,7 @@ func (p *Plugin) hangPending() {
 func (p *Plugin) takeDown(name string, row Row) bool {
 	for _, k := range sortedKeys(p.built) {
 		for n, b := range p.built[k] {
-			if b.Kind != name || b.Row != row {
+			if b.Kind != name || !b.Row.same(row) {
 				continue
 			}
 			if p.Res.Laid[k] && len(b.hung) == 0 {

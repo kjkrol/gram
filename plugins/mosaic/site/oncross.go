@@ -9,12 +9,14 @@ import (
 
 // A crossing on a bed, metres: how far over its carriageway what stands past a kerb is lowered
 // to along it, how far along the bed either side of it that comes down from its own height,
-// and how wide a stripe of it is and from one stripe's edge to the next's.
+// how wide a stripe of it is, from one stripe's edge to the next's at the least, and how far in
+// from a kerb the outer stripes lie.
 const (
 	zebraKerb   = 0.02
 	zebraRamp   = 1.0
 	stripeWide  = 0.5
 	stripeEvery = 1.0
+	stripeInset = 0.15
 )
 
 // Zebra is a pedestrian crossing on a bed: the network's crossing it is, and the first and the
@@ -140,7 +142,7 @@ func (b *Bed) Carriageway() (first, last int) {
 }
 
 // Stripes are a zebra's stripes: how far across the carriageway from its first lane's edge
-// each begins and ends, as many as it holds where the zebra begins, amid it.
+// each begins and ends where the zebra begins, spread from kerb to kerb.
 func (b *Bed) Stripes(z Zebra) [][2]float32 {
 	c0, c1 := b.Carriageway()
 	if c0 < 0 {
@@ -152,11 +154,19 @@ func (b *Bed) Stripes(z Zebra) [][2]float32 {
 	if w < stripeWide {
 		return nil
 	}
-	count := int((w-stripeWide)/stripeEvery) + 1
-	in := (w - float32(count-1)*stripeEvery - stripeWide) / 2
+	room := w - 2*stripeInset - stripeWide
+	if room < 0 {
+		lo := (w - stripeWide) / 2
+		return [][2]float32{{lo, lo + stripeWide}}
+	}
+	count := int(room/stripeEvery) + 1
+	every := float32(0)
+	if count > 1 {
+		every = room / float32(count-1)
+	}
 	out := make([][2]float32, count)
 	for k := range out {
-		lo := in + float32(k)*stripeEvery
+		lo := stripeInset + float32(k)*every
 		out[k] = [2]float32{lo, lo + stripeWide}
 	}
 	return out

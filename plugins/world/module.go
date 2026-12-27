@@ -94,6 +94,7 @@ type module struct {
 	bodyAdapts   command.Queue[FollowBudget]
 	ways         command.Queue[GiveWay]
 	waysRiding   command.Queue[GiveWayRiding]
+	closeAsOnes  command.Queue[CloseAsOne]
 	// what is drawn of the sectors, switched by sectorSwitches
 	sectorsShown   SectorsShown
 	sectorSwitches command.Queue[SwitchSectors]
@@ -187,6 +188,7 @@ func (w *module) RunPlan(ctx goke.RunCtx, d time.Duration) {
 	w.waysRiding.Drain(func(i command.Issued[GiveWayRiding]) {
 		w.p.write.GiveWayRiding(i.Command.On)
 	})
+	w.closeAsOnes.Drain(func(i command.Issued[CloseAsOne]) { w.p.write.CloseAsOne(i.Command.On) })
 	w.switchSectors()
 	w.socketSwitches.Drain(func(i command.Issued[ShowSockets]) {
 		w.p.write.ShowSockets(i.Command.On)

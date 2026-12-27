@@ -117,18 +117,52 @@
 // along it, level across, climbing no steeper than a road may (over steeper ground as much
 // banked up over it as cut into it), lowered where it passes under a deck, no steeper either,
 // or goes on to a sunk mouth, ending on the line of the deck or the tube it goes on to, capped
-// where it ends at nothing; a junction a [Hub] as one off the ground is, its ground between
-// its arms' ends, and a bed round each of its corners, the two arms' bands past their kerbs
-// led by kind from the one's end to the other's, one an arm lacks running out to nothing, a
+// where it ends at nothing; a junction a [Hub] as one off the ground is, its ground one
+// plane its arms' beds are drawn onto, and a bed round each of its corners, the two arms'
+// bands past their kerbs led by kind from the one's end to the other's, one an arm lacks
+// running out to nothing, a
 // kerb stepping across where a wide arm runs on into a narrow one run straight on to the
 // other instead. What is walked is told so too: a footway and a flight of steps each a bed of
 // its own ([Bed.Footway]; a flight's steps its [Bed.Treads]), an end that meets a pavement, a
-// road's edge, another footway or a square standing on that edge at its height; a crossing a
-// [Zebra] on its stretch's bed, what stands past the kerbs either side of it down at the
-// carriageway's; a square and a car park each a [Plaza], its ground one plane but near what
-// is walked beside it, which its corners there stand as high as, a car park's bays lined.
+// road's edge, another footway or a square standing on that edge at its height, one leading to
+// a building's door laid up to its sill as a path, a flight of steps or both ([On.Stand]); a
+// crossing a [Zebra] on its stretch's bed, what stands past the kerbs either side of it down
+// at the carriageway's; a square and a car park each a [Plaza], its ground one plane no
+// steeper than 3 %, those no farther apart than 6 m on one, a car park's bays lined. A road
+// on a plaza or within 2 m of one stands at each of its places as the plaza's ground does,
+// its bend onto it dying away along it and adding no more than 4 % to its climb; a junction
+// an arm of which stands so lies on the plaza's plane, and a building with its door or a
+// wall within 3 m of one has its floor at the plaza's height there. Within 8 m of a plaza
+// whose plane the ground lies on, a road's bed, a footway's and a junction's corner lie flat
+// as that plane, across too, with no kerb between their bands, their kerbs back over 4 m more.
+// A footway within reach of a kerb or a plaza's edge lies on one surface spanned between
+// the kerbs' tops and the plazas' edges, with no kerb of its own there, and the ground by a
+// road's edge and a plaza's lies as high as the edge within 3 m of it, its own again 8 m off
+// ([On.Ground]).
+// Where a map's lines run nearer than their roads are wide the beds are laid to meet: a bed
+// stops halfway to another leg of its own line and its bands fan round the corner of a bend
+// tighter than they are wide, none turned over; a verge's outer edge is eased to the height of
+// another road's ground lying just past it, and a footway stands as high as the square, the
+// carriageway or the way laid before it that it lies on. What is left of such meetings
+// [On.Flaws] counts, and what stands off a plaza it is by: a road or a building's floor off
+// its ground, rules every map holds, a road coming to one steeper than a road climbs and a
+// road or a footway within 8 m of one standing off its plane.
 // [Profile] is how a road laid along a line climbs as its bed is laid: what a game building
 // one prices its earth by.
+//
+// [EstatesOf] gathers a level's buildings into [Estates]: those no farther apart than a street
+// is wide, the two whose ground lies nearest one plane first, while a plane no steeper than
+// 5° lies within 0.3 m of the ground under them and between them, so an estate ends where
+// the ground turns. Its squares and car parks it gathers into plateaus: those no farther
+// apart than 6 m, the junctions by them, and those within 28 m of each other the ground
+// would climb between steeper than a road does, on one plane no steeper than 3 %, the
+// nearest the ground under them.
+// [Estates.Level] is the ground levelled: on a plateau's plane on it and within 14 m of it,
+// its own again 38 m off, or farther by as much as it takes to come back no steeper than
+// 3 % more; elsewhere on the estate's plane within 12 m of what is of it, its own again
+// 28 m off, between two estates from the one's plane to the other's, moved a metre at the
+// most. A map maker lays its roads, squares and buildings over the ground levelled, which
+// stand on the plane with it.
 //
 // A [Board] is plain values: its [Point]s, its [Cell]s with their lines and its masks are
 // written and read back as they are, and kept in a level's tiles as board/mapfile keeps a

@@ -75,6 +75,8 @@ type sectors struct {
 	closes []int
 	// the levels switched off: every sector ticked at Standard
 	unbanded bool
+	// the close scale's two levels one rung of the grading and of the paces (Settings.CloseAsOne)
+	closeAsOne bool
 	// the level every sector is ticked at with no observer, the ladder's Unobserved
 	unobserved lod.Level
 	// the finest level any observer sees a sector at, a Keen entity's none, and by the level
@@ -103,7 +105,7 @@ type sectors struct {
 }
 
 func newSectors(w *module) *sectors {
-	s := &sectors{w: w}
+	s := &sectors{w: w, closeAsOne: w.config.CloseAsOne}
 	s.gather = func(cam camera.Camera) { s.cams = append(s.cams, cam) }
 	cfg := w.config
 	if cfg.Sectors.Buckets <= 0 {
@@ -155,6 +157,8 @@ type heldRow struct {
 	keyed  bool
 	lifts  int
 	finest lod.Level
+	// whether the close scale's two levels were one rung of the grading it gave
+	closeAsOne bool
 	// how far the viewpoint went since the row was held whole, and its sector then
 	travel float64
 	home   int
@@ -326,8 +330,12 @@ func (s *sectors) Update(cb *goke.CmdBuf, _ time.Duration) {
 			}
 		}
 	}
+	from := s.finest
+	if s.closeAsOne {
+		from = max(from, lod.L1)
+	}
 	for k := range lod.Omitted {
-		s.far[k] = uint8(max(k, s.finest) - s.finest)
+		s.far[k] = uint8(max(k, from) - from)
 	}
 	s.ids = s.ids[:0]
 	for _, i := range s.woke {
@@ -398,6 +406,10 @@ func (s *sectors) observe() {
 		s.take(j, cam)
 		key, keyed := keyOf(cam)
 		h := &s.held[j]
+		if h.closeAsOne != s.closeAsOne {
+			h.closeAsOne = s.closeAsOne
+			h.lifts, h.finest = s.grade(s.raw[j], s.graded[j])
+		}
 		switch {
 		case keyed && h.keyed && h.shown == key:
 			if len(s.regrounded) > 0 && !h.parallel && s.refloor(j, cam) {
@@ -408,7 +420,7 @@ func (s *sectors) observe() {
 				h.lifts, h.finest = s.grade(s.raw[j], s.graded[j])
 			}
 		default:
-			*h = heldRow{shown: key, keyed: keyed}
+			*h = heldRow{shown: key, keyed: keyed, closeAsOne: s.closeAsOne}
 			s.hold(j, cam)
 			h.lifts, h.finest = s.grade(s.raw[j], s.graded[j])
 		}
@@ -629,20 +641,24 @@ func (s *sectors) shown(cam camera.Camera, i int, margin float32) bool {
 	return cam.Visible(geom.NewAABB(box.TopLeft.Sub(m), box.BottomRight.Add(m)))
 }
 
-// has graded raw with no sector drawn more than a level coarser than one drawn beside it, each
-// level lifting the sectors round it in turn from the finest; one at Omitted stays so and lifts
-// none.
+// has graded raw with no sector drawn more than a level coarser than one drawn beside it, or with
+// closeAsOne a rung, the close scale's two levels one (L0 beside L2), each level lifting the
+// sectors round it in turn from the finest; one at Omitted stays so and lifts none.
 // It is how many were lifted and the finest level graded.
 func (s *sectors) grade(raw, graded []lod.Level) (lifts int, finest lod.Level) {
 	copy(graded, raw)
 	for k := lod.L0; k+1 < lod.Omitted; k++ {
+		to := k + 1
+		if s.closeAsOne {
+			to = max(to, lod.Standard)
+		}
 		for i, l := range graded {
 			if l != k {
 				continue
 			}
 			s.grid.Neighbours(i, func(j int) {
-				if l := graded[j]; l > k+1 && l < lod.Omitted {
-					graded[j] = k + 1
+				if l := graded[j]; l > to && l < lod.Omitted {
+					graded[j] = to
 				}
 			})
 		}

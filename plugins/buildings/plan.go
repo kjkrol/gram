@@ -586,7 +586,8 @@ func (t *Types) landingOf(name string, spec Spec) {
 // the lattice g, its steps steps, on the ground ground gives: a band of the rooms' storey as wide
 // as the steps from the middle of the cell before the door to the door, come onto by the steps
 // from the ground, straight out or along the wall; false where the steps lead nowhere off the
-// ground
+// ground, or the cell before the door lies as high as the threshold or higher (its ground rising
+// along the wall or past the steps): its door is come in at from that cell's own ground
 func (s Spec) landing(l layout, rooms []house, g grid.Grid, steps flight,
 	level func(cell.ID) float32) (landingRow, bool) {
 	c, ok := g.Toward(l.door, l.way)
@@ -594,6 +595,9 @@ func (s Spec) landing(l layout, rooms []house, g grid.Grid, steps flight,
 		return landingRow{}, false
 	}
 	h := rooms[l.front]
+	if h.floor <= level(c) {
+		return landingRow{}, false
+	}
 	d := s.hung
 	m := g.CellCenter(c)
 	return landingRow{

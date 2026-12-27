@@ -37,16 +37,17 @@ import (
 const (
 	cellSize = 32
 	// 4 by 2 sectors of 16 cells
-	cols, rows = 64, 32
-	width      = cols * cellSize
-	height     = rows * cellSize
-	frame      = time.Second / 60
-	foldAfter  = 500 * time.Millisecond
-	townKind   = "town"
-	townRole   = "town"
-	houseKind  = "house"
-	cabinKind  = "cabin"
-	lodgeKind  = "lodge"
+	cols, rows   = 64, 32
+	width        = cols * cellSize
+	height       = rows * cellSize
+	frame        = time.Second / 60
+	foldAfter    = 500 * time.Millisecond
+	townKind     = "town"
+	townRole     = "town"
+	houseKind    = "house"
+	tenementKind = "tenement"
+	cabinKind    = "cabin"
+	lodgeKind    = "lodge"
 )
 
 // oneStageGame is a game of stage alone, its work shared by as many goroutines as workers says,
@@ -85,6 +86,11 @@ func (houses) Define(p *buildings.Plugin) {
 		Storey: 10,
 		Floors: 2,
 		Parts:  []buildings.Part{{Roof: buildings.Gable, Pitch: 1}},
+	})
+	p.Types().Define(tenementKind, buildings.Spec{
+		Storey: 10,
+		Floors: 2,
+		Kit:    buildings.Kit{Bay: 10, Roof: buildings.Hip, Pitch: 0.5},
 	})
 	// the model of a house 3 by 4 m, a leaf a metre wide hung in the middle of its front
 	glb, err := os.ReadFile(filepath.Join(testdata, "house.glb"))
@@ -345,6 +351,51 @@ func TestResources_TheBuildingsStandingComeBackWithALoad(t *testing.T) {
 	}
 	if want := (buildings.Settings{ShutBehind: true}); again.p.Res.Settings != want {
 		t.Errorf("the settings loaded %+v, saved %+v", again.p.Res.Settings, want)
+	}
+}
+
+func TestResources_ABuildingOnAnOutlineOfItsOwnComesBackOnItWithALoad(t *testing.T) {
+	t.Chdir(t.TempDir())
+	ell := buildings.Row{
+		Ring:   [][2]float32{{280, 180}, {340, 180}, {340, 200}, {310, 200}, {310, 230}, {280, 230}},
+		Doors:  [][2]float32{{310, 180}},
+		Floors: 3,
+	}
+	stood := []built{
+		{kind: houseKind, row: buildings.Row{Mid: [2]float32{1500, 800}, Size: [2]float32{30, 30}}},
+		{kind: tenementKind, row: ell},
+	}
+	g, eng := townOf(stood...)
+	if err := eng.Init(); err != nil {
+		t.Fatalf("Init: %v", err)
+	}
+	g.run(frame)
+	saved := g.p.Standing()
+	if err := eng.Save(""); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+	again, loaded := townOf(stood...)
+	if err := loaded.Load("", ""); err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if err := loaded.Init(); err != nil {
+		t.Fatalf("Init from the save: %v", err)
+	}
+	if got := again.p.Standing(); !reflect.DeepEqual(got, saved) {
+		t.Errorf("loaded %v, saved %v", got, saved)
+	}
+	rings := again.p.Res.Rings
+	if len(rings) != 1 || !reflect.DeepEqual(rings[0], ell.Ring) ||
+		!reflect.DeepEqual(again.p.Res.Doors, [][][2]float32{ell.Doors}) {
+		t.Fatalf("loaded the outlines %v and the doors %v, want the L's alone", rings,
+			again.p.Res.Doors)
+	}
+	// the box round it, by which it lies in the world: 60 by 50 round (310, 205)
+	if n := again.lying(335, 225); n != 0 {
+		t.Errorf("%d buildings lie in the L's notch, want none: it lies by its outline", n)
+	}
+	if n := again.lying(295, 220); n != 1 {
+		t.Errorf("%d buildings lie in the L's wing, want it", n)
 	}
 }
 

@@ -50,15 +50,28 @@ func (m *offMesh) lay(k Kind, s *shape, at func(c [3]float32) (corner3, geom.Vec
 }
 
 // pier adds the pier's model s along a deck, from from to to across it: as long along the
-// deck as it was made, drawn out from low up to top
+// deck as it was made, drawn out from low up to top, but for its foot and its top as high as
+// ends keeps them where it is that tall
 func (m *offMesh) pier(d *site.Deck, s, from, to, low, top float32) {
 	p := m.piered
 	at, left := d.Along(s)
 	run := geom.NewVec(left.Y, -left.X)
 	mid := (p.lo[0] + p.hi[0]) / 2
-	m.lay(Pavement, p, func(c [3]float32) (corner3, geom.Vec) {
+	foot, cap := m.ends[0], m.ends[1]
+	kept := foot+cap > 0 && foot+cap < min(p.hi[2]-p.lo[2], top-low)
+	m.lay(m.structure, p, func(c [3]float32) (corner3, geom.Vec) {
 		across := from + (c[1]-p.lo[1])/(p.hi[1]-p.lo[1])*(to-from)
 		h := low + (c[2]-p.lo[2])/(p.hi[2]-p.lo[2])*(top-low)
+		if kept {
+			switch z := c[2] - p.lo[2]; {
+			case z <= foot:
+				h = low + z
+			case z >= p.hi[2]-p.lo[2]-cap:
+				h = top - (p.hi[2] - c[2])
+			default:
+				h = low + foot + (z-foot)/(p.hi[2]-p.lo[2]-foot-cap)*(top-low-foot-cap)
+			}
+		}
 		return cornerAt(at.Add(mul(left, across)).Add(mul(run, c[0]-mid)), h), run
 	})
 }
@@ -76,7 +89,7 @@ func (m *offMesh) rails(d *site.Deck) {
 	for i := range count {
 		s0, s1 := long*float32(i)/float32(count), long*float32(i+1)/float32(count)
 		for side := range 2 {
-			m.lay(Pavement, r, func(c [3]float32) (corner3, geom.Vec) {
+			m.lay(m.railing, r, func(c [3]float32) (corner3, geom.Vec) {
 				u := (c[0] - r.lo[0]) / (r.hi[0] - r.lo[0])
 				across, lift, turn := last.To-(r.hi[1]-c[1]), last.Lift, float32(1)
 				if side == 0 {

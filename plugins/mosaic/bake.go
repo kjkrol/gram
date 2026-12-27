@@ -78,12 +78,80 @@ type Baking struct {
 	// its x along the deck's edge, its foot on the deck, repeated end to end; of no triangles,
 	// no railing. Piers and railings stand nearer than the strategic scale.
 	Rail model.Mesh
+	// PierEnds is how much of the Pier's model at its foot and at its top keeps its own height,
+	// metres of the model, what lies between drawn out; zero, all of it drawn out.
+	PierEnds [2]float32
+	// Span is how far apart a bridge's piers stand along a road of a highway, metres, a
+	// viaduct's farther than a street bridge's; nil or zero, 24 m.
+	Span func(highway string) float32
+	// Structure and Railing are the surfaces a bridge's piers, its deck's edges and its railing
+	// are drawn as, of the game's past the level's own (a concrete, a steel); zero, Pavement and
+	// the deck's edges as its bands'.
+	Structure, Railing Kind
 	// Models are the models the level's buildings stand as, by what their building tag says
 	// they are: one whose plan has rooms is a walled cell a room of its ground floor, turned as
 	// it stands (mapfile.Footprint.Facing), the rooms either side of a door neighbours across it.
 	// The ground under it is laid level with its foot, and a porch before a door whose threshold
 	// stands over the ground is a cell of its own, for the steps a game lays there.
 	Models map[string]model.Mesh
+	// Terraces is how the ground round the buildings of a level whose roads lie as bands is
+	// laid on platforms; zero, none.
+	Terraces Terraces
+	// Paving is how the open ground of the level's built-up blocks is paved; zero, none.
+	Paving Paving
+	// BankWall is how high a bank of a road laid as a band stands at the most, metres: a higher
+	// one is a wall of the Structure's surface at the road's edge; zero, every bank as it is.
+	BankWall float32
+}
+
+// paint is how far over a surface a line is painted on it: paintOver, and no less than a step
+// of the level's heights, which would round it into the surface
+func (k *baking) paint() float32 { return max(paintOver, k.step) }
+
+// clippedTo is a triangle's part within a square, in triangles, its corners' heights and ways
+// up worked out along the edges it is cut at
+func clippedTo(tri [3]corner, sq geom.AABB) [][3]corner {
+	poly := tri[:]
+	lerp := func(a, b corner, t float32) corner {
+		c := corner{at: a.at.Add(mul(b.at.Sub(a.at), t)), height: a.height + (b.height-a.height)*t}
+		for i := range 3 {
+			c.up[i] = a.up[i] + (b.up[i]-a.up[i])*t
+		}
+		return c
+	}
+	for _, e := range [4]struct {
+		axis int
+		at   float32
+		keep float32
+	}{{0, sq.TopLeft.X, 1}, {0, sq.BottomRight.X, -1}, {1, sq.TopLeft.Y, 1},
+		{1, sq.BottomRight.Y, -1}} {
+		off := func(c corner) float32 {
+			v := c.at.X
+			if e.axis == 1 {
+				v = c.at.Y
+			}
+			return (v - e.at) * e.keep
+		}
+		var next []corner
+		for i, a := range poly {
+			b := poly[(i+1)%len(poly)]
+			fa, fb := off(a), off(b)
+			if fa >= 0 {
+				next = append(next, a)
+			}
+			if fa < 0 && fb > 0 || fa > 0 && fb < 0 {
+				next = append(next, lerp(a, b, fa/(fa-fb)))
+			}
+		}
+		if poly = next; len(poly) < 3 {
+			return nil
+		}
+	}
+	out := make([][3]corner, 0, len(poly)-2)
+	for q := 2; q < len(poly); q++ {
+		out = append(out, [3]corner{poly[0], poly[q-1], poly[q]})
+	}
+	return out
 }
 
 // MainRoad reports whether a highway is a main road's: a motorway, a trunk road, a primary,
@@ -150,18 +218,25 @@ var (
 // its finest tier the cells of the game's whose anchors lie in it and the ground's meshes a
 // sector and level at a time, the standard scale's only where they draw some of the board; in
 // each tile of its overview the ground told from afar (board/mapfile's README). n is the
-// network the board is of.
+// network the board is of; a level whose roads break a rule every map holds is refused, a
+// Flawed.
 func Bake(m Map, n *roads.Network, width, height float32, dir, name string, b Baking) error {
 	if m.level == nil {
 		return errors.New("mosaic: a level is baked once its tiles carry its board")
 	}
 	m = m.filled().held(n)
+	if err := m.flawed(n); err != nil {
+		return err
+	}
 	b = b.filled(m)
 	// the windows ask the heights all over the level at once
 	m.level.Hold(0)
 	defer m.level.Hold(heldTiles)
 	k, err := newBaking(m, n, width, height, b)
 	if err != nil {
+		return err
+	}
+	if err := keepTerraced(k.m, dir); err != nil {
 		return err
 	}
 	all, err := m.level.Within(geom.NewAABB(geom.NewVec(0, 0), geom.NewVec(width, height)), 0)
@@ -225,9 +300,11 @@ func KeepAfar(m Map, n *roads.Network, dir, name string, b Baking) error {
 	}
 	l.Hold(0)
 	defer l.Hold(heldTiles)
-	k := &baking{m: m, n: n, b: b, width: l.Width, height: l.Height, tiles: l,
+	b, paving := b.paved(m, n)
+	k := &baking{m: m, n: n, b: b, paving: paving, width: l.Width, height: l.Height, tiles: l,
 		cells: map[int][]baked{}}
 	k.pier, k.rail = shapeOf(b.Pier), shapeOf(b.Rail)
+	k.structure, k.railing = cmp.Or(b.Structure, Pavement), cmp.Or(b.Railing, Pavement)
 	if k.step = l.HeightStep(); k.step <= 0 {
 		k.step = 0.05
 	}
@@ -256,12 +333,15 @@ type baking struct {
 	m             Map
 	n             *roads.Network
 	b             Baking
+	paving        *paving
 	width, height float32
 	board         *site.Board
 	tiles         *mapfile.File
 	step          float32
 	// the models its bridges' piers and railings are laid of, nil a plain block and none
 	pier, rail *shape
+	// the surfaces a bridge's piers and its railing are laid as
+	structure, railing Kind
 	// the least of each board's group's points of the game's, the box round them, and whether
 	// it has any; and in each tile the least of each group's points lying there
 	least []geom.Vec
@@ -282,6 +362,12 @@ type baking struct {
 	boarded  map[[2]int32]bool
 	// the plazas under the buildings standing as models of rooms, raised to their feet, unbanked
 	raised map[int]bool
+	// freeFull counts the links between the pieces of the ground free of buildings and their
+	// neighbours left out for want of room
+	freeFull int
+	// the squares and the car parks found by place, once asked
+	pavedOnce  sync.Once
+	plazaIndex *terraceIndex
 }
 
 // baked is a cell of the game's as a window finds it, the board's group it is, 0 none, and its
@@ -318,12 +404,14 @@ func newBaking(m Map, n *roads.Network, width, height float32, b Baking) (*bakin
 // to be baked are laid with
 func bakingOver(m Map, n *roads.Network, width, height float32, b Baking,
 	board *site.Board) *baking {
-	m, raised := m.raised(b)
-	k := &baking{m: m, n: n, b: b, width: width, height: height, board: board, raised: raised,
-		tiles: m.level, least: make([]geom.Vec, len(board.Cells)),
+	m, raised := m.terraced(b.Terraces).raised(b)
+	b, paving := b.paved(m, n)
+	k := &baking{m: m, n: n, b: b, paving: paving, width: width, height: height, board: board,
+		raised: raised, tiles: m.level, least: make([]geom.Vec, len(board.Cells)),
 		box: make([]geom.AABB, len(board.Cells)), has: make([]bool, len(board.Cells)),
 		cells: map[int][]baked{}, wider: map[int][4]int{}}
 	k.pier, k.rail = shapeOf(b.Pier), shapeOf(b.Rail)
+	k.structure, k.railing = cmp.Or(b.Structure, Pavement), cmp.Or(b.Railing, Pavement)
 	if k.step = m.level.HeightStep(); k.step <= 0 {
 		k.step = 0.05
 	}
@@ -447,14 +535,16 @@ func (k *baking) window(g *ground, wx, wy int, keep keeper) error {
 	return nil
 }
 
-// windowGround is what of a window's ground no road on the ground changes: its core, the
-// surfaces shown at each level baked, the kinds their triangles are drawn as, nil those they
-// were laid as, and the squares a bank is drawn in as the land it cuts
+// windowGround is what of a window's ground no road on the ground near it changes: its core,
+// the surfaces shown at each level baked, the kinds their triangles are drawn as, nil those
+// they were laid as, the squares a bank is drawn in as the land it cuts, and what tells apart
+// the roads' edges its ground lies by
 type windowGround struct {
 	core   geom.AABB
 	shown  []lib.Mesh
 	kinds  [][]Kind
 	banked map[geom.AABB]bool
+	tied   uint64
 }
 
 // stood lays a window's core in full with its reach on a plane of its own and shows it at each
@@ -515,6 +605,12 @@ func (k *baking) stood(g *ground, wx, wy int) (windowGround, []baked, error) {
 				banked = k.banked(s, kinds[i], core)
 			}
 		}
+	} else {
+		for i, s := range shown {
+			if bakedLevels[i][0] == lod.L2 {
+				banked = k.banked(s, nil, core)
+			}
+		}
 	}
 	for i, s := range shown {
 		kinds[i] = k.stoned(s, kinds[i])
@@ -557,6 +653,10 @@ func (k *baking) over(w windowGround, core geom.AABB, squares []geom.AABB) (
 		}
 		s, ks = k.onGround(s, ks, over, lv)
 		s, ks = k.offGround(s, ks, over, lv)
+		if k.paving != nil && ks != nil {
+			// a front's pieces, a few metres each, show as far as the standard scale
+			s, ks = k.paving.over(s, ks, lv[0] < lod.L4)
+		}
 		var err error
 		meshes[i], err = k.meshes(s, squares, lv, ks)
 		return err
@@ -649,10 +749,32 @@ func (k *baking) sectors(core geom.AABB) []geom.AABB {
 // they were laid as
 func (k *baking) meshes(s lib.Mesh, squares []geom.AABB, lv [2]lod.Level,
 	kinds []Kind) ([]mapfile.GroundMesh, error) {
-	return meshesOver(s, squares, func(sq geom.AABB) geom.Vec {
+	ms, err := meshesOver(s, squares, func(sq geom.AABB) geom.Vec {
 		t := k.m.Tile
 		return geom.NewVec(float32(int(sq.TopLeft.X/t))*t, float32(int(sq.TopLeft.Y/t))*t)
-	}, k.step, k.b.Takes, lv, kinds, k.beds)
+	}, k.step, k.b.Takes, lv, kinds, k.beds, k.clipped(s))
+	return ms, err
+}
+
+// clipped reports of a surface's triangles those a square keeps its own part of alone, cut at
+// its edges: the level tops of the roads' squares and car parks, the terraces and the aprons,
+// which two windows lay over one place each its own way
+func (k *baking) clipped(s lib.Mesh) func(t int) bool {
+	t := k.b.Terraces
+	return func(i int) bool {
+		tag := plane.Origin(s.Tags[i])
+		if tag&laidOn == 0 || tag&laidLine != 0 || stepFace(s.Positions[9*i:9*i+9]) {
+			return false
+		}
+		switch kind := kindOf(s.Tags[i]); {
+		case kind == Square || kind == CarPark:
+			return true
+		case t == (Terraces{}):
+			return false
+		default:
+			return kind == t.Top || kind == cmp.Or(t.Apron, Pavement)
+		}
+	}
 }
 
 // meshesOver lays a surface's triangles out a square at a time, each square's those touching
@@ -662,7 +784,7 @@ func (k *baking) meshes(s lib.Mesh, squares []geom.AABB, lv [2]lod.Level,
 // runs there, nil none: none where a vertex is too far off to tell
 func meshesOver(s lib.Mesh, squares []geom.AABB, origin func(geom.AABB) geom.Vec, step float32,
 	takes [Kinds]render.Taking, lv [2]lod.Level, kinds []Kind,
-	ways *beds) ([]mapfile.GroundMesh, error) {
+	ways *beds, clip func(t int) bool) ([]mapfile.GroundMesh, error) {
 	corners := welded(s, step)
 	shore := shoreOf(s, corners, step)
 	roadsOn := false
@@ -704,25 +826,32 @@ func meshesOver(s lib.Mesh, squares []geom.AABB, origin func(geom.AABB) geom.Vec
 			if kinds != nil {
 				k = kinds[t]
 			}
-			var ws [3][mapfile.VertexWords]uint32
-			for v := range 3 {
-				c := corners[3*t+v]
-				w, ok := mapfile.PackVertex(mapfile.GroundVertex{
-					At: c.at, Height: c.height, Up: c.up, Kind: uint8(k),
-					Takes: uint8(taking(takes, k)), Shore: shore[c.at],
-					Under: plane.Origin(s.Tags[t])&laidUnder != 0,
-					Line:  plane.Origin(s.Tags[t])&laidLine != 0,
-				}, at, ms.Base, step)
-				if !ok {
-					return fmt.Errorf("mosaic: a vertex at %v, %g high, too far off the "+
-						"square %v to keep", c.at, c.height, sq)
-				}
-				ws[v] = w
+			pieces := [][3]corner{{corners[3*t], corners[3*t+1], corners[3*t+2]}}
+			if clip != nil && clip(t) {
+				pieces = clippedTo(pieces[0], sq)
 			}
-			if !coversNothing(ws) && plane.Origin(s.Tags[t])&laidOff != 0 {
-				laid = append(laid, ws)
-			} else if !coversNothing(ws) {
-				tris = append(tris, ws)
+			for _, piece := range pieces {
+				var ws [3][mapfile.VertexWords]uint32
+				for v, c := range piece {
+					w, ok := mapfile.PackVertex(mapfile.GroundVertex{
+						At: c.at, Height: c.height, Up: c.up, Kind: uint8(k),
+						Takes: uint8(taking(takes, k)), Shore: shore[c.at],
+						Under: plane.Origin(s.Tags[t])&laidUnder != 0,
+						Line:  plane.Origin(s.Tags[t])&laidLine != 0,
+					}, at, ms.Base, step)
+					if !ok {
+						return fmt.Errorf("mosaic: a vertex at %v, %g high, too far off the "+
+							"square %v to keep", c.at, c.height, sq)
+					}
+					ws[v] = w
+				}
+				// what lies off the ground and a line painted over it are mended into no
+				// edge of the ground's, nor it into theirs
+				if !coversNothing(ws) && plane.Origin(s.Tags[t])&(laidOff|laidLine) != 0 {
+					laid = append(laid, ws)
+				} else if !coversNothing(ws) {
+					tris = append(tris, ws)
+				}
 			}
 		}
 		// the ground cut away under a road meets its bank along more than one edge of a
@@ -733,7 +862,7 @@ func meshesOver(s lib.Mesh, squares []geom.AABB, origin func(geom.AABB) geom.Vec
 				tris = mended(tris)
 				break
 			}
-			if tris = mendedBy(tris, mendChainRoad); len(tris) == before {
+			if tris = mendedBy(tris, mendChainRoad, apartIn(step)); len(tris) == before {
 				break
 			}
 		}
@@ -1427,12 +1556,27 @@ func (k *baking) keepCells(dir string) error {
 	// middles lie in
 	roads := map[int][]mapfile.Cell{}
 	if k.m.bands {
+		// the ground a building stands on in pieces free of it, numbered before the roads'
+		pieces, full, err := freeing(k, all, next)
+		if err != nil {
+			return err
+		}
+		k.freeFull = full
+		all = append(all, pieces...)
+		next += uint32(len(pieces))
 		for _, b := range k.roadCells(all, next) {
 			t := k.tileOf(b.cell.Anchor)
 			if _, ok := k.cells[t]; !ok && len(roads[t]) == 0 {
 				tiles = append(tiles, t)
 			}
 			roads[t] = append(roads[t], b.cell)
+		}
+		for _, b := range pieces {
+			t := k.tileOf(b.cell.Anchor)
+			if _, ok := k.cells[t]; !ok && len(roads[t]) == 0 {
+				tiles = append(tiles, t)
+			}
+			k.cells[t] = append(k.cells[t], *b)
 		}
 		slices.Sort(tiles)
 	}
@@ -1600,7 +1744,7 @@ func (k *baking) afarWindow(dir string, s afarStep, col, row, cols, rows int, un
 			surface := fp.Surface(clip(grown(sq, margin), world), nil)
 			ms, err := meshesOver(surface, []geom.AABB{sq},
 				func(geom.AABB) geom.Vec { return sq.TopLeft }, k.step, k.b.Takes,
-				[2]lod.Level{lod.L5, lod.L5}, under.kinds(surface, k.step), nil)
+				[2]lod.Level{lod.L5, lod.L5}, under.kinds(surface, k.step), nil, nil)
 			if err != nil {
 				return err
 			}

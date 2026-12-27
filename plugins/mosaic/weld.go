@@ -13,6 +13,15 @@ import (
 // how near two places of a surface are one, in a level file's units of a place
 const weldReach = 2
 
+// weldApart is how far apart in height two corners of the ground at one place are one, and
+// how far off an edge a corner stands to be put in it, metres
+const weldApart = 0.05
+
+// apartIn is weldApart in steps of a level's heights, one at the least
+func apartIn(step float32) int64 {
+	return max(1, int64(math.Round(weldApart/float64(step))))
+}
+
 // corner is a vertex of a surface as a level keeps it: its place, its height and the way up
 // off the ground there
 type corner struct {
@@ -46,7 +55,14 @@ func welded(s lib.Mesh, step float32) []corner {
 		level[v] = s.Positions[3*v+2]
 	}
 	if roadsOn {
-		evenTwins(at, heights, level, walls)
+		// a painted line lies its paint over the ground, a step of the heights at the least
+		apart := slices.Clone(walls)
+		for t, tag := range s.Tags {
+			apart[t] = apart[t] || plane.Origin(tag)&laidLine != 0
+		}
+		was := slices.Clone(heights)
+		evenTwins(at, heights, level, apart, apartIn(step))
+		followed(at, was, heights, level, apart, walls)
 	}
 	ups := groundUps(s, at, heights, walls)
 	sides := stepSides(s, at, heights, walls)
@@ -66,12 +82,13 @@ func welded(s lib.Mesh, step float32) []corner {
 	return out
 }
 
-// evenTwins has the ground's corners at one place a step of the heights apart stand at one
-// height, the lowest: cut twice, a corner comes out either side of a step's half
-func evenTwins(at []place, heights []int64, level []float32, walls []bool) {
+// evenTwins has the ground's corners at one place no more than most steps of the heights
+// apart stand at one height, the lowest: cut twice, a corner comes out either side of a
+// step's half; apart are the triangles that take no part
+func evenTwins(at []place, heights []int64, level []float32, apart []bool, most int64) {
 	by := map[place][]int{}
 	for v := range at {
-		if !walls[v/3] {
+		if !apart[v/3] {
 			by[at[v]] = append(by[at[v]], v)
 		}
 	}
@@ -82,16 +99,40 @@ func evenTwins(at []place, heights []int64, level []float32, walls []bool) {
 		slices.SortFunc(vs, func(a, b int) int { return int(heights[a] - heights[b]) })
 		low := vs[0]
 		for k := 1; k < len(vs); k++ {
-			if v := vs[k]; heights[v]-heights[vs[k-1]] <= 1 {
+			if v := vs[k]; heights[v]-heights[vs[k-1]] <= most {
 				was := heights[v]
 				heights[v], level[v] = heights[low], level[low]
 				// the run goes on from the height this corner stood at
-				if k+1 < len(vs) && heights[vs[k+1]]-was <= 1 {
-					heights[vs[k+1]] = min(heights[vs[k+1]], was+1)
+				if k+1 < len(vs) && heights[vs[k+1]]-was <= most {
+					heights[vs[k+1]] = min(heights[vs[k+1]], was+most)
 				}
 			} else {
 				low = v
 			}
+		}
+	}
+}
+
+// followed has a step's face go with the ground it stands between: each of its corners takes
+// the height the ground's corner there, as high as it was, was evened to, so the face of a
+// step evened away stands no fin over the ground
+func followed(at []place, was, heights []int64, level []float32, apart, walls []bool) {
+	type stood struct {
+		at     place
+		height int64
+	}
+	to := map[stood]int{}
+	for v := range at {
+		if !apart[v/3] && heights[v] != was[v] {
+			to[stood{at[v], was[v]}] = v
+		}
+	}
+	for v := range at {
+		if !walls[v/3] {
+			continue
+		}
+		if e, ok := to[stood{at[v], was[v]}]; ok {
+			heights[v], level[v] = heights[e], level[e]
 		}
 	}
 }
@@ -426,7 +467,7 @@ type packed = [3][mapfile.VertexWords]uint32
 // mended are a mesh's triangles with every corner standing on an edge of others' put in it
 // there: a cell telling a corner where its neighbour's outline runs straight by (two sites at
 // one place cut a diagram so) leaves a crack along that edge otherwise
-func mended(tris []packed) []packed { return mendedBy(tris, mendChain) }
+func mended(tris []packed) []packed { return mendedBy(tris, mendChain, 1) }
 
 // how many corners at the most stand on one edge to be put in it, and where roads lie on the
 // ground, whose cuts stand along an edge of the ground's every few metres of a road
@@ -455,8 +496,9 @@ func leant(cs [][mapfile.VertexWords]uint32, a, b [mapfile.VertexWords]uint32,
 	return cs
 }
 
-// mendedBy is mended with as many corners on an edge as most
-func mendedBy(tris []packed, most int) []packed {
+// mendedBy is mended with as many corners on an edge as most, each no more than apart steps of
+// the heights off it
+func mendedBy(tris []packed, most int, apart int64) []packed {
 	type at [2]int32
 	place := func(w [mapfile.VertexWords]uint32) at {
 		return at{int32(w[0]<<8) >> 8, int32(w[1]<<8) >> 8}
@@ -545,7 +587,7 @@ func mendedBy(tris []packed, most int) []packed {
 					// standing over or under it is none of its own
 					t, ok := on(a, b, place(w))
 					if ok && place(w) != apex &&
-						math.Abs(ha+(hb-ha)*t-float64(w[2]&0xffff)) <= 1 {
+						math.Abs(ha+(hb-ha)*t-float64(w[2]&0xffff)) <= float64(apart) {
 						out = append(out, found{w, t})
 					}
 				}

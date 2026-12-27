@@ -1,6 +1,7 @@
 package mosaic
 
 import (
+	"cmp"
 	"math"
 	"slices"
 
@@ -54,19 +55,36 @@ const laidLine plane.Origin = 1 << 57
 // none hold to nil
 var offOf = site.OffGround
 
-// held is the map with its heights held under and over a network's roads off the ground, the
-// points of its ground chosen by its heights as they were: a structure moves no cell
+// held is the map with its estates' ground levelled and its heights held under and over a
+// network's roads off the ground, the points of its ground chosen by its heights as they were:
+// neither moves a cell
 func (m Map) held(n *roads.Network) Map {
 	if n == nil || m.off != nil {
 		return m
 	}
-	ground, far, heights := m.Ground, m.Far, m.choosing()
+	told := m.Ground != nil
+	ground, far := m.unheld()
+	heights := m.choosing()
 	if ground == nil {
 		ground = func(geom.Vec) float32 { return 0 }
 		heights = ground
 	}
 	if far == nil {
 		far = ground
+	}
+	if m.bands && m.estates == nil {
+		// an estate's ground lies on its plane for all that asks it, the land's alone
+		m.estates = site.EstatesOf(n, m.standing(), ground)
+		if count, _ := m.estates.Count(); count > 0 {
+			ground, far = m.levelled(ground), m.levelled(far)
+			m.Ground, m.Far, m.heights = ground, far, heights
+			// a tunnel's open stretches, found as the level was read, lie in the ground as
+			// it is levelled
+			if !m.opened && m.opens != nil && (m.level != nil || m.tiles != nil) {
+				m.opens = nil
+				m.opens, m.opened = m.openings(ground), true
+			}
+		}
 	}
 	// a tunnel's open stretches lie at the tube's floor, which its roads read for the ground
 	roads := openGround(ground, m.openings(ground))
@@ -75,13 +93,44 @@ func (m Map) held(n *roads.Network) Map {
 		m.on = site.OnGround(n, roads, off)
 		m.on.Stand(m.standing(), roads)
 	}
-	if off == nil {
+	// by the roads a ground told lies as their edges do
+	m.tied = told && m.on != nil
+	if off == nil && !m.tied {
 		return m
 	}
+	on := m.on
+	if !m.tied {
+		on = nil
+	}
+	lying := func(g func(geom.Vec) float32) func(geom.Vec) float32 {
+		switch {
+		case off == nil:
+			return func(at geom.Vec) float32 { return on.Ground(at, g(at)) }
+		case on == nil:
+			return func(at geom.Vec) float32 { return off.Held(at, g(at)) }
+		}
+		return func(at geom.Vec) float32 { return off.Held(at, on.Ground(at, g(at))) }
+	}
 	m.off, m.bare, m.bareFar, m.heights = off, ground, far, heights
-	m.Ground = func(at geom.Vec) float32 { return off.Held(at, ground(at)) }
-	m.Far = func(at geom.Vec) float32 { return off.Held(at, far(at)) }
+	m.Ground, m.Far = lying(ground), lying(far)
 	return m
+}
+
+// levelled is a ground with the map's estates' on their planes: the sea left as it lies, the
+// land never under the least its coasts let it stand
+func (m Map) levelled(ground func(geom.Vec) float32) func(geom.Vec) float32 {
+	e, c := m.estates, m.coast
+	return func(at geom.Vec) float32 {
+		h := ground(at)
+		z := e.Level(at, h)
+		if z == h || c == nil {
+			return z
+		}
+		if !c.land(at) {
+			return h
+		}
+		return max(z, c.least)
+	}
 }
 
 // standing are the map's buildings: those told with its roads, else the level's own
@@ -104,23 +153,33 @@ func (m Map) standing() []mapfile.Footprint {
 // none: its decks, tubes and hubs, and what became of each stretch and junction off it.
 func (m Map) Off() *site.Off { return m.off }
 
-// heldKeep has the picture's points of a part of the ground the roads off the ground hold
-// stand where the held heights ask for them too, each to the finer of the two tolerances under
-// the game's: the game's points stay as the map's own heights choose them
+// heldKeep has the picture's points of a part of the ground the roads hold or tie stand where
+// the heights so laid ask for them too, each to the finer of the two tolerances under the
+// game's: the game's points stay as the map's own heights choose them
 func (m Map) heldKeep(area geom.AABB, terrain []plane.Point, within float32) {
-	if m.off == nil || !m.off.Reaches(area) {
+	held := m.off != nil && m.off.Reaches(area)
+	if !held && !m.tied {
 		return
 	}
-	heights := m.choosing()
-	held := plane.Relief(area, m.Apart, m.Seed,
-		func(at geom.Vec) float32 { return m.off.Held(at, heights(at)) }, m.Rungs)
-	if len(held) != len(terrain) {
+	heights, off, on := m.choosing(), m.off, m.on
+	laid := func(at geom.Vec) float32 {
+		h := heights(at)
+		if m.tied {
+			h = on.Ground(at, h)
+		}
+		if held {
+			h = off.Held(at, h)
+		}
+		return h
+	}
+	kept := plane.Relief(area, m.Apart, m.Seed, laid, m.Rungs)
+	if len(kept) != len(terrain) {
 		return
 	}
 	finest := math.Nextafter32(within, 0)
 	for k := range terrain {
-		if p := &terrain[k]; p.Drawn && held[k].At == p.At && held[k].Keep > p.Keep {
-			p.Keep = min(held[k].Keep, finest)
+		if p := &terrain[k]; p.Drawn && kept[k].At == p.At && kept[k].Keep > p.Keep {
+			p.Keep = min(kept[k].Keep, finest)
 		}
 	}
 }
@@ -147,8 +206,9 @@ func (k *baking) offGround(s lib.Mesh, kinds []Kind, core geom.AABB,
 	s, kinds = clearTubes(o, s, kinds, box)
 	// where the roads of the ground are laid as bands a deck is a bridge's: its edges a kerb's
 	// stone, its piers under it
-	add := offMesh{bridged: k.m.on != nil, lined: lv[0] <= lod.L2, piered: k.pier,
-		railed: k.rail}
+	add := offMesh{bridged: k.m.on != nil, lined: lv[0] <= lod.L2, paint: k.paint(), piered: k.pier,
+		railed: k.rail, structure: k.structure, railing: k.railing, ends: k.b.PierEnds,
+		slab: k.b.Structure}
 	var under func(geom.Vec) (float32, bool)
 	for i := range o.Decks {
 		d := &o.Decks[i]
@@ -162,7 +222,7 @@ func (k *baking) offGround(s lib.Mesh, kinds []Kind, core geom.AABB,
 			}
 			add.deck(d, lv[0] < lod.L4, under)
 			if add.bridged && lv[0] < lod.L4 {
-				add.piers(d, k.m.on, under)
+				add.piers(d, k.m.on, under, k.span(d))
 				add.rails(d)
 			}
 		case add.bridged:
@@ -586,8 +646,18 @@ type offMesh struct {
 	// are painted on their lanes: at the scales a line is seen at
 	bridged bool
 	lined   bool
-	// the models a bridge's piers and its railing are laid of, nil a plain block and none
-	piered, railed *shape
+	// how far over its surface a line is painted: a step of the level's heights at the least,
+	// which a lower one would be rounded into
+	paint float32
+	// the models a bridge's piers and its railing are laid of, nil a plain block and none, the
+	// surfaces they are laid as, and how much of a pier's model keeps its height at its foot
+	// and its top
+	piered, railed     *shape
+	structure, railing Kind
+	ends               [2]float32
+	// the surface a deck's edges are drawn as, its verges and its faces down them, the game's
+	// structure's; zero, the kerb's stone and its edge band's
+	slab Kind
 }
 
 type corner3 [3]float32
@@ -764,7 +834,7 @@ func (m *offMesh) bands(d *site.Deck, edged bool) {
 	}
 	shown := func(k site.Kind) Kind {
 		if m.bridged && k == site.Verge {
-			return Pavement
+			return cmp.Or(m.slab, Pavement)
 		}
 		return shownAs(k)
 	}
@@ -793,7 +863,11 @@ func (m *offMesh) bands(d *site.Deck, edged bool) {
 				n = mul(n, -1)
 			}
 			up := [3]float32{n.X, n.Y, 0}
-			m.quad(shown(b.Kind), &up, h(i-1, j, b.Lift), h(i, j, b.Lift),
+			face := shown(b.Kind)
+			if m.slab != 0 {
+				face = m.slab
+			}
+			m.quad(face, &up, h(i-1, j, b.Lift), h(i, j, b.Lift),
 				h(i, j, b.Lift-deckFace), h(i-1, j, b.Lift-deckFace))
 		}
 	}
@@ -804,7 +878,7 @@ func (m *offMesh) bands(d *site.Deck, edged bool) {
 			bed.Sections = append(bed.Sections, site.Section{At: places[i],
 				Height: d.Height(s, 0)})
 		}
-		paintLines(&bed, m.line, func(k Kind, a, b, c, e corner3) { m.quad(k, nil, a, b, c, e) })
+		paintLines(&bed, m.paint, m.line)
 	}
 }
 

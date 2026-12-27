@@ -26,7 +26,7 @@ func TestTheIslandsCrossingsStepsAndCarParksAreLaid(t *testing.T) {
 		flights   int
 		parks     int
 	}{
-		{"crossings", geom.NewVec(39600, 30704), [3]int{0, 2, 8}, 1, 1},
+		{"crossings", geom.NewVec(39600, 30704), [3]int{0, 0, 8}, 1, 1},
 		{"steps", geom.NewVec(39776, 30896), [3]int{0, 0, 2}, 1, 3},
 		{"car-park", geom.NewVec(39952, 30864), [3]int{0, 0, 1}, 0, 1},
 	} {

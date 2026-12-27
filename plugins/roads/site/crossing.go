@@ -319,24 +319,31 @@ func (n *Network) walkCrossings(features []mapfile.Feature, t Table) {
 	// a crossing meeting nothing to walk on past a kerb joins nothing across its road, and one
 	// costing a board more than crossMost cells is too dear: none of either is laid; the rest are
 	// told their sides again, the crossings across them numbered anew
-	var kept []Crossing
-	for ci, c := range n.Crossings {
-		switch {
-		case c.Sides == [2]CrossSide{ToNothing, ToNothing}:
-			n.Crossed.Idle[1]++
-		case c.Sides[0] == ToNothing || c.Sides[1] == ToNothing:
-			n.Crossed.Idle[0]++
-		case n.cost(ci, g, t.Banded) > crossMost:
-			n.Crossed.Dear++
-		default:
-			kept = append(kept, c)
+	// and again while any goes: one led to the kerb across by a crossing gone leads nowhere
+	for {
+		var kept []Crossing
+		for ci, c := range n.Crossings {
+			switch {
+			case c.Sides == [2]CrossSide{ToNothing, ToNothing}:
+				n.Crossed.Idle[1]++
+			case c.Sides[0] == ToNothing || c.Sides[1] == ToNothing:
+				n.Crossed.Idle[0]++
+			case n.cost(ci, g, t.Banded) > crossMost:
+				n.Crossed.Dear++
+			default:
+				kept = append(kept, c)
+			}
 		}
-	}
-	n.Crossings = kept
-	for ci := range n.Crossings {
-		c := &n.Crossings[ci]
-		c.Sides, c.Footway, c.Across = [2]CrossSide{}, [2]int{-1, -1}, [2]int{-1, -1}
-		n.sides(ci)
+		gone := len(n.Crossings) - len(kept)
+		n.Crossings = kept
+		for ci := range n.Crossings {
+			c := &n.Crossings[ci]
+			c.Sides, c.Footway, c.Across = [2]CrossSide{}, [2]int{-1, -1}, [2]int{-1, -1}
+			n.sides(ci)
+		}
+		if gone == 0 {
+			return
+		}
 	}
 }
 
@@ -514,7 +521,8 @@ func (n *Network) reachEnds(ci int, g *groundOf) {
 // sides tells what each side of a crossing meets past its kerb, by what lies across the land
 // there amid the crossing: the road's pavement where it keeps one, else a link through a green
 // strip to the footway beyond, a refuge within the land between roads to the kerb across, the
-// crossing there its own, a square's edge, the carriageway across, or nothing to walk on
+// crossing there its own, a square's edge, the carriageway across, or nothing to walk on: a
+// kerb across with no crossing of its road there leads nowhere
 func (n *Network) sides(ci int) {
 	c := &n.Crossings[ci]
 	s := n.Stretches[c.Stretch]
@@ -538,9 +546,13 @@ func (n *Network) sides(ci int) {
 		case f.Footway >= 0:
 			c.Sides[k], c.Footway[k] = ToLink, f.Footway
 		case f.Line:
-			c.Sides[k], c.Across[k] = ToRoad, n.crossingAt(f.Kerb, f.Along)
+			if o := n.crossingAt(f.Kerb, f.Along); o >= 0 {
+				c.Sides[k], c.Across[k] = ToRoad, o
+			}
 		default:
-			c.Sides[k], c.Across[k] = ToRefuge, n.crossingAt(f.Kerb, f.Along)
+			if o := n.crossingAt(f.Kerb, f.Along); o >= 0 {
+				c.Sides[k], c.Across[k] = ToRefuge, o
+			}
 		}
 	}
 }

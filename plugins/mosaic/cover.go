@@ -392,13 +392,16 @@ func (w *covering) landOf(id uid.UID64) (uint8, error) {
 	return k, nil
 }
 
-// banked are the sectors of a core a surface's banks drawn as the land they cut touch, the
-// band round each counted: the board lies there all the same
+// banked are the sectors of a core a surface's banks drawn as the land they cut touch, and
+// those a terrace's top drawn as the ground's own touches, the band round each counted: the
+// board lies there all the same, which the ground told from afar does not draw
 func (k *baking) banked(s lib.Mesh, kinds []Kind, core geom.AABB) map[geom.AABB]bool {
 	out := map[geom.AABB]bool{}
 	squares := k.sectors(core)
 	for t := range s.Triangles() {
-		if kindOf(s.Tags[t]) != Roadside || kinds[t] == Roadside {
+		laid := plane.Origin(s.Tags[t])&laidOn != 0
+		bank := kinds != nil && kindOf(s.Tags[t]) == Roadside && kinds[t] != Roadside
+		if !bank && !(laid && kindOf(s.Tags[t]) == Ground) {
 			continue
 		}
 		p := s.Positions[9*t : 9*t+9]

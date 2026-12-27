@@ -111,7 +111,7 @@ func TestNetwork_FunchalAsItsMapDrawsIt(t *testing.T) {
 		}
 	}
 	got = []int{len(n.Squares), len(n.Lands), closed, islets, len(n.Reaches), beside, tips, lines}
-	want = []int{6, 34, 23, 1, 76, 1936, 77, 317}
+	want = []int{6, 34, 23, 1, 75, 1936, 77, 314}
 	for i := range want {
 		if got[i] != want[i] {
 			t.Errorf("squares, lands, closed round, islets, reaches, their places with land "+
@@ -131,7 +131,7 @@ func crossedOf(t *testing.T, n *site.Network) {
 	t.Helper()
 	c := n.Crossed
 	if c.Ways != 28 || c.Nodes != 38 || c.Marks != 38 || c.Merged != 1 || len(c.Refused) != 0 ||
-		c.Idle != [2]int{5, 15} || c.Dear != 5 || len(n.Crossings) != 12 {
+		c.Idle != [2]int{6, 15} || c.Dear != 5 || len(n.Crossings) != 11 {
 		t.Errorf("crossing ways %d, nodes %d, marks %d, merged %d, refused %v; idle %d, dear "+
 			"%d, crossings %d", c.Ways, c.Nodes, c.Marks, c.Merged, c.Refused, c.Idle, c.Dear,
 			len(n.Crossings))
@@ -148,7 +148,7 @@ func crossedOf(t *testing.T, n *site.Network) {
 			sides[s]++
 		}
 	}
-	want := map[site.CrossSide]int{site.ToPavement: 21, site.ToLink: 2, site.ToRefuge: 1,
+	want := map[site.CrossSide]int{site.ToPavement: 20, site.ToLink: 2,
 		site.ToNothing: 0}
 	for s, k := range want {
 		if sides[s] != k {

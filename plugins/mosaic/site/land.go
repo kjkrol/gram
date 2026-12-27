@@ -698,8 +698,10 @@ func (b *builder) beside(at xy, reach float64) bool {
 		for _, l := range b.cfg.Beside {
 			for i := 1; i < len(l); i++ {
 				a, c := xyOf(l[i-1]), xyOf(l[i])
-				lo := besideSquare(xy{math.Min(a.x, c.x) - besideSide, math.Min(a.y, c.y) - besideSide})
-				hi := besideSquare(xy{math.Max(a.x, c.x) + besideSide, math.Max(a.y, c.y) + besideSide})
+				lo := besideSquare(xy{math.Min(a.x, c.x) - besideSide,
+					math.Min(a.y, c.y) - besideSide})
+				hi := besideSquare(xy{math.Max(a.x, c.x) + besideSide,
+					math.Max(a.y, c.y) + besideSide})
 				for x := lo[0]; x <= hi[0]; x++ {
 					for y := lo[1]; y <= hi[1]; y++ {
 						b.besides[[2]int{x, y}] = append(b.besides[[2]int{x, y}], [2]xy{a, c})

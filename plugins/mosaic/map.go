@@ -37,7 +37,10 @@ type Map struct {
 	// ground's alone, and those roads as they are drawn
 	bands         bool
 	on            *site.On
+	estates       *site.Estates
 	bare, bareFar func(at geom.Vec) float32
+	// tied, the ground lies by the roads as their edges do
+	tied bool
 	// the stretches of its tunnels' lines the ground does not cover, laid as roads in cuttings,
 	// and whether they were told with the roads, not to be found in the level's own features
 	opens  []opening
@@ -46,6 +49,10 @@ type Map struct {
 	// bands, and whether they were told with the roads, not to be read of the level's own
 	buildings []mapfile.Footprint
 	built     bool
+	// the terraces the ground round its buildings lies on, nil none, and those a bake worked
+	// out, laid anew from where the roads changed
+	terraces *terraceIndex
+	kept     *site.Terraced
 }
 
 // Banded reports whether the map lays its roads of the ground as bands of their own over the
