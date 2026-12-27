@@ -23,6 +23,8 @@ type coast struct {
 	// the least height of the land within a coastline, metres: what the heights put at zero or
 	// under there is land all the same, a step over the sea
 	least float32
+	// the last place within the level, its edges' far corner a hair in
+	last geom.Vec
 }
 
 // coastTile is a tile's coasts: their outlines' edges, filed by square, the cuts the tile made
@@ -54,6 +56,7 @@ func coastOf(l *mapfile.File) (*coast, error) {
 	} else {
 		c.side = max(l.Width, l.Height)
 	}
+	c.last = geom.NewVec(math.Nextafter32(l.Width, 0), math.Nextafter32(l.Height, 0))
 	c.cols = int(math.Ceil(float64(l.Width / c.side)))
 	c.rows = int(math.Ceil(float64(l.Height / c.side)))
 	c.tiles = make([]*coastTile, c.cols*c.rows)
@@ -247,9 +250,11 @@ func (m Map) coasted(c *coast, least float32) Map {
 }
 
 // ground is a level's heights told by its coasts: within one never under the least, the sea
-// at zero outside every one
+// at zero outside every one, past the level's edge as at the edge: a level cut out of the land
+// meets its edge on the land, and a road ending there is graded by the ground round its end
 func (c *coast) ground(heights func(geom.Vec) float32) func(geom.Vec) float32 {
 	return func(at geom.Vec) float32 {
+		at = geom.NewVec(min(max(at.X, 0), c.last.X), min(max(at.Y, 0), c.last.Y))
 		if !c.land(at) {
 			return 0
 		}

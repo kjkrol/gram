@@ -110,15 +110,16 @@ func TestAJunctionOnTheGroundMeetsItsArmsBedsWithNoStep(t *testing.T) {
 			t.Fatalf("a bed with one end at a junction capped at neither: %v", b.Capped)
 		}
 		// its kerbs stand on the outline's corners, and the junction's ground along its end
-		// line at its own height
+		// line as high as it there
 		kerbs := 0
-		for _, at := range end.At {
+		for j, at := range end.At {
 			if near(at) < 0.02 {
 				kerbs++
 			}
-			if got := h.Height(at); near(at) < 0.02 && math.Abs(float64(got-end.Height)) > 1e-3 {
-				t.Fatalf("an arm ends %g high at %v, the junction's ground there %g", end.Height,
-					at, got)
+			high := end.Height + end.Tilt(j)
+			if got := h.Height(at); near(at) < 0.02 && math.Abs(float64(got-high)) > 1e-3 {
+				t.Fatalf("an arm ends %g high at %v, the junction's ground there %g", high, at,
+					got)
 			}
 		}
 		if kerbs != 2 {
@@ -440,5 +441,27 @@ func TestAFootwaysEndStandsAsHighAsTheEdgeItMeetsAtEachPlaceItsWayAloneThere(t *
 	last := &b.Sections[len(b.Sections)-1]
 	if last.Tilts != nil || last.At[0] == last.At[1] {
 		t.Fatalf("the footway's loose end tilts %v over places %v", last.Tilts, last.At)
+	}
+}
+
+func TestAJunctionOnTheGroundLiesOnOnePlane(t *testing.T) {
+	n := networkOf(t,
+		line{"residential", nil, []geom.Vec{geom.NewVec(100, 200), geom.NewVec(200, 200)}},
+		line{"residential", nil, []geom.Vec{geom.NewVec(200, 200), geom.NewVec(300, 200)}},
+		line{"residential", nil, []geom.Vec{geom.NewVec(200, 200), geom.NewVec(210, 320)}})
+	on := site.OnGround(n, sloping, nil)
+	if len(on.Hubs) != 1 {
+		t.Fatalf("%d junctions on the ground, one wanted", len(on.Hubs))
+	}
+	h := &on.Hubs[0]
+	for i, a := range h.Outline {
+		for _, b := range h.Outline[i+1:] {
+			mid := geom.NewVec((a.X+b.X)/2, (a.Y+b.Y)/2)
+			want := (h.Height(a) + h.Height(b)) / 2
+			if got := h.Height(mid); math.Abs(float64(got-want)) > 1e-3 {
+				t.Fatalf("halfway from %v to %v the junction stands %g high, %g on a plane",
+					a, b, got, want)
+			}
+		}
 	}
 }

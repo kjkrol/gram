@@ -89,6 +89,7 @@ func NewPlugin(cfg Config) *Plugin {
 		now:    time.Now,
 	}
 	p.roster = kind.NewRoster(p.fillRoster)
+	p.Res.Settings.CloseAsOne = cfg.CloseAsOne
 	p.kept = plugin.Keep(&p.Res.Settings)
 	m.p, m.kinds = p, p.kinds
 	p.newEffects()
@@ -281,6 +282,7 @@ func (p *Plugin) Restore() {
 	}
 	p.write.ShowSectors(p.Res.Settings.Sectors)
 	p.write.SetBanded(!p.Res.Settings.Unbanded)
+	p.write.CloseAsOne(p.Res.Settings.CloseAsOne)
 	p.module.sockets.again = true
 }
 

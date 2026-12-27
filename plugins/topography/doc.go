@@ -67,15 +67,15 @@
 // colour: its middle tier, a tile every Tier.Side world units, and over it at the close scale
 // its close tier, in relief at the finest level where the Tier asks, each tier's tiles laid in
 // patches so that none is seen repeating, drawn as finely as a pixel lets them and fading out as
-// they shrink on the screen (over a mapped grid one tile every Detail.Middle.Side and an eighth
-// of that too where it is seen close, none where a pixel spans more than a texel of the wider);
-// on a square board the grain is a feature on the ladder of levels ([GrainFeature]), yielding to
-// the frame budget. Far off the ground is its kinds' colours mottled by their tiers' patches,
-// steep ground in its kind's Steep colour and, where a game lays a photograph of the place
-// ([Plugin.WithPhotograph]), the photograph's colours as far as each kind takes them, all baked
-// once. What sways on a cell (cell.Kind.Sway) leans its grain with the weather's wind
-// and lightens under its gusts, bands going over the ground with it; the sea's waves run with the
-// wind and stand steeper under a gust.
+// they shrink on the screen (over a mapped grid a pixel lays one tier, the close one as often as
+// it shows, and no relief); on a square board the grain is a feature on the ladder of levels
+// ([GrainFeature]), yielding to the frame budget. Far off the ground is its kinds' colours
+// mottled by their tiers' patches, steep ground in its kind's Steep colour and, where a game lays
+// a photograph of the place ([Plugin.WithPhotograph]), the photograph's colours as far as each
+// kind takes them: baked once over a lattice, drawn with a mapped grid's meshes. What sways on a
+// cell (cell.Kind.Sway) leans its grain with the weather's wind and lightens under its gusts,
+// bands going over the ground with it; the sea's waves run with the wind and stand steeper under
+// a gust.
 // How the light is styled is a painter.Shading ([Plugin.WithShading]): the sun's light in bands,
 // the shade tinted, the sun warmed.
 //

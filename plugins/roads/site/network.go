@@ -19,6 +19,11 @@ const (
 	smoothStep  = 6 * math.Pi / 180
 	// two stretches end to end turning less than this are a joint, more a junction's place
 	jointTurn = 20 * math.Pi / 180
+	// the cosine of the least angle a road going on to another level leaves a place at from
+	// each of the place's own, to be an arm of their meeting
+	onwardApart = 0.7
+	// how far within an arm's carriageway a corner's point lies before it is put on its edge
+	clearSlack = 0.05
 	// what must be left of a stretch between two junctions, and of one on another level; what
 	// must be left of a stretch of the ground once its junctions are shaped, less and they
 	// take it in
@@ -271,6 +276,9 @@ func NewNetwork(features []mapfile.Feature, t Table) (*Network, error) {
 	levels(pieces)
 	var kept []piece
 	for _, p := range pieces {
+		if p.level > 0 {
+			p.across = p.across.decked()
+		}
 		if p.lines {
 			kept = append(kept, p)
 		}

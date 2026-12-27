@@ -2,7 +2,9 @@
 // the tile's corner U.MeshTile.xy in 1/128 m with its surface's kind, whose look is image0's column
 // of that kind (its colour, then its detail's tile, the tile's side and how much what stands on it
 // sways, then how much its still water shines, how much its running water does and how fast it
-// runs, then how wide that ripples and how slow it runs at the least: mesh.Config.Kinds), and the
+// runs and how much of the photograph of the place it takes, image2 over the level, then how wide
+// that ripples and how slow it runs at the least, then the colour it takes where steep and from
+// how steep: mesh.Config.Kinds), and the
 // shade it takes with whether it stands on the shore (meshShore) and on a painted line's edge
 // (meshLine), its height in steps U.MeshTile.z over the mesh's base U.MeshTile.w and the way up off
 // the ground, at a corner of running water the way it runs where it leans as far as meshToldWay
@@ -20,8 +22,9 @@ struct Piece {
     @location(1) normal: vec3<f32>,
     @location(2) @interpolate(flat) paint: vec3<f32>,
     @location(3) @interpolate(flat) taken: f32,
-    // its detail's tile in GroundDetail from 1 (0 none), the tile's side, how much sways
-    @location(4) @interpolate(flat) look: vec3<f32>,
+    // its detail's tile in GroundDetail from 1 (0 none), the tile's side, how much sways, how
+    // much of the photograph it takes
+    @location(4) @interpolate(flat) look: vec4<f32>,
     // the world units a shown pixel spans there square to the line of sight: the camera's scale
     @location(5) seen: f32,
     // how much its kind's still water shines, how much its running water does, 0 none, and
@@ -37,6 +40,12 @@ struct Piece {
     // at a corner of running water the level part of its way up, and 1; 0 elsewhere: over a
     // triangle, xy / z is its running corners' way
     @location(9) way: vec3<f32>,
+    // how hard the gust blows over what sways there, at its corners: worked out a pixel at a
+    // time, it cost the ground's shader Intel's SIMD16
+    @location(10) gust: f32,
+    // of the far picture (FAR): its kind, from 0, and whether it takes a steep colour and a
+    // mottle, 1 each
+    @location(11) @interpolate(flat) far: vec3<f32>,
 }
 
 // render.Shines: a surface that takes no shade at all
@@ -80,6 +89,13 @@ fn meshUpright(n: vec3<f32>) -> vec3<f32> {
 // how far meshUpright leans a level way up; the z under which a way up is a face's, leaned
 // wholly, and from which the land's, left as it is
 const meshWallLean: f32 = 0.5;
+
+// the degrees past a kind's steepness over which its steep colour comes in, as the lattice's
+const meshSteepBlend: f32 = 5.0;
+
+// the shown pixels a photograph's pixel spans where it is laid whole and where it is gone
+const meshPhotoSharp: f32 = 3.0;
+const meshPhotoBlurred: f32 = 10.0;
 const meshWallUnder: f32 = 0.01;
 const meshWallFrom: f32 = 0.03;
 
@@ -122,19 +138,20 @@ fn vs_main(@location(0) w: vec3<u32>) -> Piece {
     let kind = vec2<f32>(f32(w.x >> 24u), 0.0);
     let colour = textureLoad(image0, vec2<i32>(D.rect0.xy + kind), 0);
     s.paint = colour.rgb;
-    let look = round(textureLoad(image0, vec2<i32>(D.rect0.xy + kind + vec2<f32>(0.0, 1.0)), 0)
+    var look = round(textureLoad(image0, vec2<i32>(D.rect0.xy + kind + vec2<f32>(0.0, 1.0)), 0)
         * 255.0);
-    s.look = vec3<f32>(look.r, (look.g + 256.0 * look.b) / meshSideStep, look.a / 255.0);
-    // through an eye, where its tile is too small to see whole there, the tile is laid meshNear
-    // times wider, meshRungs times over at the most: its side told below zero then, and nothing
-    // swaying. From above the ground far off is its kinds' colours alone, as a map's.
-    let rung = clamp(ceil(log2(detailNear * detailWhole * max(s.seen, 1e-6)
-        / max(s.look.y, 1e-6)) / meshNearBits), 0.0, meshRungs);
-    if rung > 0.0 && U.MeshPerspective > 0.5 {
-        s.look = vec3<f32>(s.look.x, -s.look.y * exp2(meshNearBits * rung), 0.0);
-    }
+    // the tile's top bit: whether its tier is mottled
+    let mottled = look.r >= 128.0;
+    look.r = look.r % 128.0;
+    s.look = vec4<f32>(look.r, (look.g + 256.0 * look.b) / meshSideStep, look.a / 255.0, 0.0);
     let water = textureLoad(image0, vec2<i32>(D.rect0.xy + kind + vec2<f32>(0.0, 2.0)), 0);
     s.water = vec3<f32>(water.rg, water.b * meshFlowSpan);
+    // the share of the photograph in 127ths, its top bit whether the kind takes a steep colour
+    let shares = round(water.a * 255.0);
+    if FAR {
+        s.look.w = (shares % 128.0) / 127.0;
+        s.far = vec3<f32>(kind.x, select(0.0, 1.0, shares >= 128.0), select(0.0, 1.0, mottled));
+    }
     if water.g > 0.0 || water.b > 0.0 {
         let run = round(textureLoad(image0, vec2<i32>(D.rect0.xy + kind + vec2<f32>(0.0, 3.0)),
             0) * 255.0);
@@ -150,6 +167,10 @@ fn vs_main(@location(0) w: vec3<u32>) -> Piece {
         s.look.z = 0.0;
     }
     s.normal = meshUpright(s.normal);
+    // only where its grain shows: at every corner of the ground far off it cost the frame
+    if s.look.z > 0.0 && s.look.y >= grainFar * 0.5 * s.seen {
+        s.gust = gustAt(at.xy, s.seen);
+    }
     if (told & meshUnder) != 0u {
         s.water.x = -max(s.normal.z, 0.01);
     }
@@ -161,10 +182,12 @@ fn vs_main(@location(0) w: vec3<u32>) -> Piece {
     return s;
 }
 
-// fs_main is the ground's colour at its point, its kind's grained by its detail where seen
-// (meshGrain), a kind's still water turned to the shallows as the sea there is shallow
-// (water's SeaShallows, U.MeshShallows all but 1/e gone U.MeshShoal deep) where the level tells
-// it, in the sun's light as the frame's shade lets it reach and the lamps' where it takes
+// fs_main is the ground's colour at its point, its kind's mottled by its middle tier's patches
+// (detailPatchOf), turned to its steep colour as steep as it lies and to the photograph's as far
+// as it takes it where its pixels span but a few shown pixels, grained by its detail where seen
+// (meshGrain), a kind's still water turned to the shallows as the sea there is shallow (water's
+// SeaShallows, U.MeshShallows all but 1/e gone U.MeshShoal deep) where the level tells it, in
+// the sun's light as the frame's shade lets it reach and the lamps' where it takes
 // theirs (lightOn), running water lit as lying level, the sea's glint and waves over a kind's
 // still water and the ripples of a kind's running water as wide as its kind says carried the
 // way it runs (meshRunAt) while U.MeshWater says the water is alive (water's SeaGlintAt and
@@ -215,15 +238,30 @@ fn fs_main(s: Piece) -> @location(0) vec4<f32> {
             lit = groundShadeOf(s.world.xy).r;
         }
     }
-    var up = normalize(s.normal);
-    if s.water.y > 0.0 || s.water.z > 0.0 {
-        up = vec3<f32>(0.0, 0.0, 1.0);
-    }
-    var light = lightOn(up, sun, s.world, lit, takes(s.taken, takesLamps));
-    if below {
-        light += meshUnderLight(-s.water.x);
-    }
+    // the grain before the light: so its reads are not held through the lamps', in Intel's SIMD16
     var paint = s.paint;
+    if FAR && s.far.z > 0.5 && U.DetailPx > 0.0 {
+        // the tier's reads and its noise's, none waiting on another: the tile's side the kind's
+        let header = detailHeader(s.look.x);
+        let keep = detailMottleOf(s.look.x).a;
+        let tiles = max(floor(header.a * 255.0 + 0.5) % 8.0, 1.0);
+        paint *= detailPatchFrom(s.look.x, tiles, keep, s.look.y, s.world.xy);
+    }
+    if FAR && s.far.y > 0.5 {
+        // a pixel at a time: the corners far off outnumber the pixels; a step's face, its way up
+        // leaned, is steep still
+        let steep = textureLoad(image0, vec2<i32>(D.rect0.xy + vec2<f32>(s.far.x, 4.0)), 0);
+        let from = (floor(steep.a * 255.0 + 0.5) - 1.0) * 0.5;
+        let slope = degrees(acos(clamp(normalize(s.normal).z, -1.0, 1.0)));
+        paint = mix(paint, steep.rgb, smoothstep(from, from + meshSteepBlend, slope));
+    }
+    if FAR && s.look.w > 0.0 && U.MeshPhoto.x > 0.0 {
+        // from afar alone, where its pixels span but a few shown pixels: nearer, a blur
+        let px = 1.0 / (U.MeshPhoto.x * max(s.seen, 1e-6));
+        let afar = 1.0 - smoothstep(meshPhotoSharp, meshPhotoBlurred, px);
+        let photo = imageSrc2Linear(D.rect2.xy + s.world.xy * U.MeshPhoto).rgb;
+        paint = mix(paint, photo, s.look.w * afar);
+    }
     if s.look.x > 0.5 && U.DetailPx > 0.0 {
         var at = s.world.xy;
         if wall {
@@ -231,7 +269,18 @@ fn fs_main(s: Piece) -> @location(0) vec4<f32> {
             // out up it
             at = vec2<f32>(dot(s.world.xy, s.ripple), s.world.z);
         }
-        paint *= meshGrain(at, s.look, s.seen, pixel);
+        // interleaved gradient noise over the screen's pixels (Jimenez 2014)
+        let dither = fract(52.9829189 * fract(dot(floor(s.clip.xy),
+            vec2<f32>(0.06711056, 0.00583715))));
+        paint = meshGrain(at, s.look.xyz, s.seen, pixel, s.gust, dither, paint);
+    }
+    var up = normalize(s.normal);
+    if s.water.y > 0.0 || s.water.z > 0.0 {
+        up = vec3<f32>(0.0, 0.0, 1.0);
+    }
+    var light = lightOn(up, sun, s.world, lit, takes(s.taken, takesLamps));
+    if below {
+        light += meshUnderLight(-s.water.x);
     }
     if s.water.x > 0.0 && U.MeshSea.x > 0.0 {
         paint = SeaShallows(paint, U.MeshShallows, meshDepthAt(s.world.xy), U.MeshShoal);
@@ -350,97 +399,69 @@ const meshRippleStep: f32 = 100.0;
 // the steps a tile's side is told in, a kind's column (mesh.SideStep): a tenth of a world unit
 const meshSideStep: f32 = 10.0;
 
-// how many times finer a detail's near octave is than its far one (painter.Detail)
-const meshNear: f32 = 8.0;
-
-// meshNear's binary logarithm, and how many times over a tile is laid meshNear times wider
-// where it is too small to see whole
-const meshNearBits: f32 = 3.0;
-const meshRungs: f32 = 3.0;
-
-// of an octave's tile, how far its grain shifts at a full lean; how much lighter what sways
-// wholly is under a gust's middle in a full wind; the gust a band of the light begins at
+// of a tile, how far its grain shifts at a full lean; how much lighter what sways wholly is
+// under a gust's middle in a full wind; the gust a band of the light begins at
 const meshSwayShift: f32 = 0.05;
 const meshSwaySheen: f32 = 0.3;
 const meshSwayBand: f32 = 0.15;
 
-// meshGrain is what the detail look tells (its tile, the tile's side, how much sways) makes of
-// the ground's colour at p, where a shown pixel spans seen world units square to the line of
-// sight and a drawn one pixel over the ground at its widest: the tile's tone, doubled round a
-// half, in two octaves each seen as the lattice's detail is by how many shown pixels its tile
-// spans at the camera's scale (whole from detailNear·detailWhole, gone under
-// detailFar·detailWhole), so alike over every slope and every layer of the picture, and read as
-// finely as its span over the ground in drawn pixels lets it; the near one, a meshNear of the
-// far one's side, laid over the far one round its half, so the far one keeps the near one's
-// tile from repeating; where what stands sways, the grain leans with the wind and lightens under
-// its gusts, in bands as the light is. A side told below zero is of a tile laid wider than its
-// own, where its own is too small to see whole through an eye (vs_main): the pair is then the
-// wider and the one before it, the wider giving way as the finer comes whole, so a mountainside
-// far off before a walker is no flat colour. 1 where neither octave is seen.
-fn meshGrain(p: vec2<f32>, look: vec3<f32>, seen: f32, pixel: f32) -> vec3<f32> {
-    let side = abs(look.y);
-    let spans = side / max(seen, 1e-6);
-    let near = smoothstep(detailFar * detailWhole, detailNear * detailWhole, spans / meshNear);
-    // an octave wider than the tile's own gives way as the finer one comes whole
-    let far = smoothstep(detailFar * detailWhole, detailNear * detailWhole, spans)
-        * (1.0 - near * step(look.y, -1e-6));
-    if far + near <= 0.0 {
-        return vec3<f32>(1.0);
+// meshGrain is the colour the detail look tells (its middle tier's first tile, its side, how
+// much sways) lays over the ground's colour ground at p, where a shown pixel spans seen world
+// units square to the line of sight and a drawn one pixel over the ground at its widest: the
+// tier laid as the lattice lays it (painter's detailLaid), its tiles' variants in patches none
+// seen repeating, each a tile's own colours over the ground's, read from the copy its texels
+// span a drawn pixel in, whole while a tile spans grainNear shown pixels and gone under
+// grainFar, so alike over every slope and every layer of the picture; a tile blown up under a
+// close tier held as the lattice holds it. Where CLOSE has it, the close tier is laid in the
+// middle one's place as often as it shows, a pixel at a time by dither (0 to 1, the pixel's).
+// Where what stands sways, the grain leans with the wind and lightens under its gusts (gust,
+// how hard it blows there), in bands as the light is.
+fn meshGrain(p: vec2<f32>, look: vec3<f32>, seen: f32, pixel: f32, gust: f32, dither: f32,
+    ground: vec3<f32>) -> vec3<f32> {
+    // the side the kind's column tells, in tenths of a metre, before the sheet is read for it
+    if look.y < grainFar * seen {
+        return ground;
     }
-    let over = side / max(pixel, 1e-6);
+    var k = look.x;
+    var header = detailHeader(k);
+    var side = detailSideOf(header);
+    let shown = side / max(seen, 1e-6);
+    var show = smoothstep(grainFar, grainNear, shown);
+    var from = 0.0;
+    var held = header.b > 0.0;
+    if CLOSE && held {
+        let over = floor(header.b * 255.0 + 0.5);
+        let close = detailHeader(over);
+        let near = detailSideOf(close);
+        // one tier a pixel: the close one wholly, as often as the lattice would show it over the
+        // middle one, its noise another stretch of the noise tile
+        if smoothstep(grainFar, grainNear, near / max(seen, 1e-6)) > dither {
+            k = over;
+            header = close;
+            side = near;
+            show = 1.0;
+            from = 0.5 * noisePx;
+            held = false;
+        }
+    }
+    let tiles = max(floor(header.a * 255.0 + 0.5) % 8.0, 1.0);
+    var level = clamp(log2(detailPx * max(pixel, 1e-6) / side), 0.0, detailChainLevels - 1.0);
+    if held {
+        level = max(level, min(round(detailHoldOf(header)), detailChainLevels - 1.0)
+            * smoothstep(holdFrom, holdTo, shown / detailPx));
+    }
     var lean = vec2<f32>(0.0);
     var sheen = 0.0;
     if look.z > 0.0 {
-        let gust = gustAt(p, pixel);
         lean = windLeanUnder(look.z, gust) * meshSwayShift;
         sheen = gust * windStrength() * look.z * meshSwaySheen;
         if U.Bands > 0.5 {
             sheen = step(meshSwayBand, gust * windStrength()) * look.z * meshSwaySheen;
         }
     }
-    var tone = mix(vec3<f32>(1.0),
-        meshOctave(look.x - 1.0, (p + lean * side) / side, over) * 2.0 * (1.0 + sheen), far);
-    if near > 0.0 {
-        let small = side / meshNear;
-        let fine = meshOctave(look.x - 1.0, (p + lean * small) / small, over / meshNear) * 2.0;
-        tone *= mix(vec3<f32>(1.0), fine, near);
-    }
-    return tone;
-}
-
-// the cell of a tile's copies in image2 and the levels it holds (painter.CopiesWidth,
-// CopiesHeight, CopiesLevels)
-const meshCopiesWidth: f32 = 968.0;
-const meshCopiesHeight: f32 = 514.0;
-const meshCopiesTop: f32 = 3.0;
-
-// whether two copies a read are blended, the one under the pixel's span and the next
-const meshCopiesBlend: bool = false;
-
-// meshOctave is the tone at q, in tiles, of tile k (from 0) laid spans pixels a side, read
-// from image2's copy of it whose texels span a pixel to two (painter.DetailCopies), blended by
-// the sampler, the copy's border carrying it across the seam.
-fn meshOctave(k: f32, q: vec2<f32>, spans: f32) -> vec3<f32> {
-    // the image's width comes a hair under its pixels: by itself the last cell went uncounted
-    let cols = max(floor((D.rect2.z + 0.5) / meshCopiesWidth), 1.0);
-    let cell = vec2<f32>(k - floor(k / cols) * cols, floor(k / cols))
-        * vec2<f32>(meshCopiesWidth, meshCopiesHeight);
-    let level = log2(max(U.DetailPx / max(spans, 1e-3), 1.0));
-    let first = min(floor(level), meshCopiesTop);
-    var tone = meshCopy(cell, first, fract(q));
-    if meshCopiesBlend && first < meshCopiesTop {
-        tone = mix(tone, meshCopy(cell, first + 1.0, fract(q)), level - first);
-    }
-    return tone;
-}
-
-// meshCopy is the tone at uv of the copy at level of the tile whose cell begins at cell
-fn meshCopy(cell: vec2<f32>, level: f32, uv: vec2<f32>) -> vec3<f32> {
-    let side = U.DetailPx / exp2(level);
-    // painter.CopyX: each copy before it its side and two of border on
-    let x = 1.0 + (2.0 * U.DetailPx - 2.0 * side) + 2.0 * level;
-    let at = cell + vec2<f32>(x, 1.0) + 0.5 + uv * side;
-    return imageSrc2Linear(imageSrc2Origin() + at).rgb;
+    // one copy a read: the next blended in costs the shader Intel's SIMD16
+    let laid = detailLaid(k, tiles, side, p + lean * side, from, level, false, ground).rgb;
+    return mix(ground, laid * (1.0 + sheen), show);
 }
 
 // meshHazeDepth is how much air lies between the eye and the ground point p, world units: its

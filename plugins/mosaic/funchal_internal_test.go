@@ -44,9 +44,9 @@ func TestTheBoardOfFunchal(t *testing.T) {
 	if c.Unlaid != 0 {
 		t.Errorf("%d junctions of the ground not laid", c.Unlaid)
 	}
-	want := map[site.Kind]int{site.Lane: 129, site.Pavement: 46, site.Verge: 262,
-		site.Middle: 52, site.Sector: 6, site.Island: 1, site.Separator: 4, site.Islet: 2,
-		site.Square: 6, site.Pedestrian: 9, site.Footway: 22, site.Green: 22, site.Crossing: 12,
+	want := map[site.Kind]int{site.Lane: 130, site.Pavement: 46, site.Verge: 262,
+		site.Middle: 52, site.Sector: 6, site.Island: 1, site.Separator: 4, site.Islet: 1,
+		site.Square: 6, site.Pedestrian: 9, site.Footway: 22, site.Green: 22, site.Crossing: 11,
 		site.Steps: 2, site.CarPark: 5}
 	for k, n := range want {
 		if c.Kinds[k] != n {
@@ -85,9 +85,7 @@ func TestTheBoardOfFunchal(t *testing.T) {
 		t.Errorf("of %d flights' ends meeting something %d short, %d at a point", c.Flights,
 			c.FlightsShort, c.FlightsPointed)
 	}
-	// a crossing reaching a walkable cell on one side alone crosses a street with a pavement on
-	// one side
-	if c.Crossings != [3]int{0, 1, 11} || c.Cost > 15 || c.Costliest > 2 {
+	if c.Crossings != [3]int{0, 0, 11} || c.Cost > 15 || c.Costliest > 2 {
 		t.Errorf("crossings by the sides they reach a walkable cell on %v, costing %d cells, "+
 			"the most %d", c.Crossings, c.Cost, c.Costliest)
 	}

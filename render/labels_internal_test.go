@@ -78,6 +78,57 @@ func TestLabels_AreHiddenWhereWhatLiesNearerThanTheirDepthIs(t *testing.T) {
 	}
 }
 
+// "8888" in the default font lying along the way (wx, wy) of the world, its middle on the
+// point (32, 32)
+type alongSource struct {
+	labels Labels
+	wx, wy float32
+}
+
+func (s *alongSource) Compose(f *Frame, _ camera.Camera) {
+	s.labels.Reset()
+	font := DefaultFont()
+	w, h := font.Measure("8888")
+	s.labels.TextAlong(font, "8888", 32, 32, 0, 0, s.wx, s.wy, -w/2, -h/2, figureRed)
+	f.DrawAt(f.At(32, 32, 0))
+}
+
+func (s *alongSource) Draw(t Target, cam camera.Camera, u Uniforms) { s.labels.Draw(t, cam, u) }
+
+func TestLabels_TextAlong_LiesAlongItsWayAsItShows(t *testing.T) {
+	gputest.Need(t)
+	for _, tc := range []struct {
+		wx, wy  float32
+		upright bool
+	}{
+		{1, 0, false},
+		{-1, 0, false},
+		{0, 1, true},
+		{0, -1, true},
+	} {
+		at := shot(t, &alongSource{wx: tc.wx, wy: tc.wy})
+		x0, y0, x1, y1 := 64, 64, -1, -1
+		for y := range 64 {
+			for x := range 64 {
+				if p := at(x, y); p[0] > 100 && p[1] < 60 {
+					x0, y0, x1, y1 = min(x0, x), min(y0, y), max(x1, x), max(y1, y)
+				}
+			}
+		}
+		if x1 < 0 {
+			t.Fatalf("along (%v, %v) nothing is drawn", tc.wx, tc.wy)
+		}
+		if upright := y1-y0 > x1-x0; upright != tc.upright {
+			t.Errorf("along (%v, %v) the text spans %d by %d pixels, want it upright %v",
+				tc.wx, tc.wy, x1-x0+1, y1-y0+1, tc.upright)
+		}
+		if mx, my := (x0+x1)/2, (y0+y1)/2; mx < 29 || mx > 35 || my < 29 || my > 35 {
+			t.Errorf("along (%v, %v) the text's middle shows at (%d, %d), want its point's",
+				tc.wx, tc.wy, mx, my)
+		}
+	}
+}
+
 // a badge of shape width across in fill and rim, its middle (2, -2) from the point (30, 34), n
 // in it
 type badgeSource struct {

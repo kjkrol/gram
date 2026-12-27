@@ -454,3 +454,37 @@ func TestAWalkIntoARoadWhoseLineBeginsAtTheEdgeEndsPastIt(t *testing.T) {
 		t.Errorf("the walk into the road ends at %v in %d, want past its edge at y 20", end, c)
 	}
 }
+
+func TestAWalkAlongALineComeBackBesideItsStartGoesOnFromThere(t *testing.T) {
+	v := geom.NewVec
+	ring := func(pts ...geom.Vec) []mapfile.Corner {
+		r := make([]mapfile.Corner, len(pts))
+		for k, p := range pts {
+			r[k] = mapfile.Corner{At: p}
+		}
+		return r
+	}
+	// a strip round a hole, its line's end a quarter of a metre beside its start
+	cells := []mapfile.Cell{
+		{ID: 0, Kind: 1, Anchor: v(0, 0), Middle: v(4, 4), Box: geom.NewAABB(v(0, 0), v(20, 20)),
+			Rings: [][]mapfile.Corner{ring(v(0, 0), v(20, 0), v(20, 20), v(0, 20)),
+				ring(v(8, 8), v(8, 12), v(12, 12), v(12, 8))},
+			Way: []geom.Vec{v(7, 13), v(7, 7), v(13, 7), v(13, 13), v(6, 13.25)},
+			Neighbours: []mapfile.Neighbour{
+				{ID: 1, Portal: [2]geom.Vec{v(20, 20), v(0, 20)}, Width: 20},
+			}},
+		{ID: 1, Kind: 17, Anchor: v(0, 20), Middle: v(10, 22),
+			Box:   geom.NewAABB(v(0, 20), v(20, 25)),
+			Rings: [][]mapfile.Corner{ring(v(0, 20), v(20, 20), v(20, 25), v(0, 25))},
+			Neighbours: []mapfile.Neighbour{
+				{ID: 0, Portal: [2]geom.Vec{v(0, 20), v(20, 20)}, Width: 20},
+			}},
+	}
+	m := must(grids.NewMosaic(cells, 20, 25))
+	// by the line's start, on its end
+	from, to := v(7.3, 13.2), v(7, 22)
+	got := m.Through(0, from, 0, to, nil)
+	if l := lengthAlong(append([]geom.Vec{from}, got...)); l > 12 {
+		t.Fatalf("the walk %v is %.1f m long: round the loop again", got, l)
+	}
+}

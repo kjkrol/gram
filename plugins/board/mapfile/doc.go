@@ -11,7 +11,8 @@
 // picture alone ([Sea]), and the land within its coastlines ([Land]). [Footprints] are the
 // buildings among its features: the rectangle of each area tagged building, its storeys and
 // its door, a point tagged entrance on its outline, and how a model standing in one is turned
-// to open its own door there ([Footprint.Facing]).
+// to open its own door there ([Footprint.Facing]); an area of no rectangle keeps its outline
+// ([Footprint.Ring]) and every entrance on it ([Footprint.Doors]).
 //
 // # Tiles
 //

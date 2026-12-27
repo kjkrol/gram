@@ -1,6 +1,8 @@
 package grids
 
 import (
+	"slices"
+
 	"github.com/kjkrol/aabbworld/geom"
 	"github.com/kjkrol/gram/internal/f32"
 	"github.com/kjkrol/gram/plugins/board/cell"
@@ -14,31 +16,53 @@ const (
 	wallClear = 1
 	// wallSlack is how deep within a walled cell's outline a way may run and not be through it
 	wallSlack = 0.05
-	// wallsMost is how many walled cells one leg is led round at the most, a row of houses wall
-	// to wall, and wallRounds how many times those in the way of the way round are sought
+	// wallsMost is how many walls one leg is led round at the most, and wallRounds how many times
+	// those in the way of the way round are sought; wallRound how many corners of a wall a way
+	// round it goes by at the most
 	wallsMost  = 8
 	wallRounds = 6
+	wallRound  = 12
 )
 
-// wall is a walled cell as a walk goes round it: its outline's corners where it turns, the
-// cell on their left, and each moved wallClear out of it
+// wall is a block of walled cells as a walk goes round it, those joined by sides they share one
+// wall: its outline's corners where it turns, the block on their left, and its hull's corners
+// each moved wallClear out of it
 type wall struct {
 	corners []geom.Vec
 	round   []geom.Vec
 	box     geom.AABB
 }
 
-// wallsOf lists the walled cells, convex each, by the squares of the index their boxes grown by
-// wallClear meet
+// wallsOf lists the walls of the walled cells, a block of them sharing sides one, by the squares
+// of the index their boxes grown by wallClear meet
 func (m *tiling) wallsOf(all []*mapfile.Cell) {
 	m.walled = make([]bool, len(all))
+	var walled []*mapfile.Cell
 	for _, c := range all {
-		if !c.Walled || len(c.Rings) == 0 {
-			continue
+		if c.Walled && len(c.Rings) > 0 && len(c.Rings[0]) >= 3 {
+			walled = append(walled, c)
 		}
-		if w, ok := wallOf(c.Rings[0]); ok {
-			m.walls = append(m.walls, w)
-			m.walled[c.ID] = true
+	}
+	for _, block := range blocksOf(walled) {
+		var rings [][]geom.Vec
+		if len(block) > 1 {
+			if ring, ok := outlineOf(walled, block); ok {
+				rings = append(rings, ring)
+			}
+		}
+		if rings == nil {
+			// a block whose outline is told by no one ring is gone round cell by cell
+			for _, i := range block {
+				rings = append(rings, placesOf(walled[i].Rings[0]))
+			}
+		}
+		for _, ring := range rings {
+			if w, ok := wallOf(ring); ok {
+				m.walls = append(m.walls, w)
+			}
+		}
+		for _, i := range block {
+			m.walled[walled[i].ID] = true
 		}
 	}
 	if len(m.walls) == 0 {
@@ -68,16 +92,24 @@ func (m *tiling) wallsOf(all []*mapfile.Cell) {
 	})
 }
 
-func wallOf(ring []mapfile.Corner) (wall, bool) {
+func placesOf(ring []mapfile.Corner) []geom.Vec {
+	out := make([]geom.Vec, len(ring))
+	for i, c := range ring {
+		out[i] = c.At
+	}
+	return out
+}
+
+func wallOf(ring []geom.Vec) (wall, bool) {
 	var w wall
 	n := len(ring)
 	twice := float32(0)
 	for i, c := range ring {
-		a, b := ring[(i+n-1)%n].At, ring[(i+1)%n].At
-		twice += c.At.X*b.Y - b.X*c.At.Y
-		in, out := c.At.Sub(a), b.Sub(c.At)
+		a, b := ring[(i+n-1)%n], ring[(i+1)%n]
+		twice += c.X*b.Y - b.X*c.Y
+		in, out := c.Sub(a), b.Sub(c)
 		if f32.Abs(in.X*out.Y-in.Y*out.X) > 1e-3*f32.Hypot(in.X, in.Y)*f32.Hypot(out.X, out.Y) {
-			w.corners = append(w.corners, c.At)
+			w.corners = append(w.corners, c)
 		}
 	}
 	if len(w.corners) < 3 {
@@ -90,7 +122,8 @@ func wallOf(ring []mapfile.Corner) (wall, bool) {
 	}
 	n = len(w.corners)
 	lo, hi := w.corners[0], w.corners[0]
-	for i, c := range w.corners {
+	for _, i := range hullOf(w.corners) {
+		c := w.corners[i]
 		out := outOf(w.corners[(i+n-1)%n], c).Add(outOf(c, w.corners[(i+1)%n]))
 		r := geom.NewVec(c.X+out.X*wallClear, c.Y+out.Y*wallClear)
 		w.round = append(w.round, r)
@@ -112,21 +145,28 @@ func outOf(a, b geom.Vec) geom.Vec {
 }
 
 // deep is how far within the wall's outline p lies, under zero outside it, and the edge it
-// lies nearest within
+// lies nearest
 func (w *wall) deep(p geom.Vec) (float32, int) {
-	least, at := f32.Inf(1), 0
+	near, at := f32.Inf(1), 0
+	in := false
 	n := len(w.corners)
 	for i, a := range w.corners {
-		out := outOf(a, w.corners[(i+1)%n])
-		if d := (a.X-p.X)*out.X + (a.Y-p.Y)*out.Y; d < least {
-			least, at = d, i
+		b := w.corners[(i+1)%n]
+		if d := offWay(p, a, b); d < near {
+			near, at = d, i
+		}
+		if (a.Y > p.Y) != (b.Y > p.Y) && p.X < (b.X-a.X)*(p.Y-a.Y)/(b.Y-a.Y)+a.X {
+			in = !in
 		}
 	}
-	return least, at
+	if !in {
+		return -near, at
+	}
+	return near, at
 }
 
-// bars reports whether the way from p to q runs through the wall, or nearer it than wallClear
-// and than either of its ends stands: a way from a place by a wall may leave by it
+// bars reports whether the way from p to q runs through the wall, or passes a corner of it nearer
+// than wallClear where neither end stands by that corner
 func (w *wall) bars(p, q geom.Vec) bool {
 	if w.cuts(p, q) {
 		return true
@@ -138,9 +178,11 @@ func (w *wall) bars(p, q geom.Vec) bool {
 	if in, _ := w.deep(q); in > 0 {
 		return false
 	}
-	least := min(wallClear, w.off(p), w.off(q)) - wallSlack
+	// a corner the way passes nearer than wallClear bars it, but one an end stands by: a way
+	// leaves a place by a wall and comes to one, keeping its clearance from every other corner
 	for _, c := range w.corners {
-		if offWay(c, p, q) < least {
+		if offWay(c, p, q) < wallClear-wallSlack && apart(c, p) > wallClear &&
+			apart(c, q) > wallClear {
 			return true
 		}
 	}
@@ -168,24 +210,36 @@ func offWay(c, a, b geom.Vec) float32 {
 }
 
 // cuts reports whether the way from p to q runs through the wall: within it deeper than
-// wallSlack somewhere, and neither end within it, where one comes in by its door
+// wallSlack between two places it crosses the outline at, where neither end is, one within
+// coming in by its door
 func (w *wall) cuts(p, q geom.Vec) bool {
-	t0, t1 := float32(0), float32(1)
+	var buf [2 * wallRound]float32
+	at := buf[:0]
+	d := q.Sub(p)
 	n := len(w.corners)
 	for i, a := range w.corners {
-		out := outOf(a, w.corners[(i+1)%n])
-		dp := (a.X-p.X)*out.X + (a.Y-p.Y)*out.Y - wallSlack
-		dq := (a.X-q.X)*out.X + (a.Y-q.Y)*out.Y - wallSlack
-		switch {
-		case dp <= 0 && dq <= 0:
-			return false
-		case dp <= 0:
-			t0 = max(t0, dp/(dp-dq))
-		case dq <= 0:
-			t1 = min(t1, dp/(dp-dq))
+		e := w.corners[(i+1)%n].Sub(a)
+		den := d.X*e.Y - d.Y*e.X
+		if den == 0 {
+			continue
+		}
+		t := ((a.X-p.X)*e.Y - (a.Y-p.Y)*e.X) / den
+		u := ((a.X-p.X)*d.Y - (a.Y-p.Y)*d.X) / den
+		if t > 0 && t < 1 && u >= 0 && u < 1 {
+			at = append(at, t)
 		}
 	}
-	return t0 < t1 && t0 > 0 && t1 < 1
+	if len(at) < 2 {
+		return false
+	}
+	slices.Sort(at)
+	for k := 1; k < len(at); k++ {
+		t := (at[k-1] + at[k]) / 2
+		if in, _ := w.deep(geom.NewVec(p.X+d.X*t, p.Y+d.Y*t)); in > wallSlack {
+			return true
+		}
+	}
+	return false
 }
 
 // wallsBy calls fn with every walled cell whose box the way from p to q may meet, one more
@@ -206,6 +260,25 @@ func (m *tiling) wallsBy(p, q geom.Vec, fn func(w uint32)) {
 			}
 		}
 	}
+}
+
+// outside is p, or where it lies within a walled cell, wallClear out of the wall's edge it lies
+// nearest: a road's cell a building stands over is walked round the building, not into it
+func (m *tiling) outside(p geom.Vec) geom.Vec {
+	if len(m.walls) == 0 {
+		return p
+	}
+	out := p
+	m.wallsBy(p, p, func(i uint32) {
+		w := &m.walls[i]
+		d, e := w.deep(out)
+		if d <= wallSlack {
+			return
+		}
+		o := outOf(w.corners[e], w.corners[(e+1)%len(w.corners)])
+		out = geom.NewVec(out.X+o.X*(d+wallClear), out.Y+o.Y*(d+wallClear))
+	})
+	return out
 }
 
 // round appends to dst the places the way from p to q goes by to pass through no walled cell:
@@ -236,7 +309,7 @@ func (m *tiling) round(p, q geom.Vec, dst []geom.Vec) []geom.Vec {
 func (m *tiling) skirt(p, q geom.Vec, dst []geom.Vec) []geom.Vec {
 	var (
 		set  [wallsMost]uint32
-		path [2 + wallsMost*4]geom.Vec
+		path [2 + wallsMost*wallRound]geom.Vec
 	)
 	path[0], path[1] = p, q
 	n, legs := 0, 1
@@ -245,7 +318,9 @@ func (m *tiling) skirt(p, q geom.Vec, dst []geom.Vec) []geom.Vec {
 		for k := range legs {
 			a, b := path[k], path[k+1]
 			m.wallsBy(a, b, func(w uint32) {
-				if n < wallsMost && !contains(set[:n], w) && m.walls[w].bars(a, b) {
+				// a corner of the way round another wall lying within this one is no door
+				inner := k > 0 && deeper(&m.walls[w], a) || k+1 < legs && deeper(&m.walls[w], b)
+				if n < wallsMost && !contains(set[:n], w) && (inner || m.walls[w].bars(a, b)) {
 					set[n] = w
 					n++
 					grew = true
@@ -262,6 +337,12 @@ func (m *tiling) skirt(p, q geom.Vec, dst []geom.Vec) []geom.Vec {
 	return append(dst, path[1:legs]...)
 }
 
+// deeper reports whether p lies within the wall deeper than wallSlack
+func deeper(w *wall, p geom.Vec) bool {
+	d, _ := w.deep(p)
+	return d > wallSlack
+}
+
 func contains(set []uint32, w uint32) bool {
 	for _, s := range set {
 		if s == w {
@@ -274,12 +355,13 @@ func contains(set []uint32, w uint32) bool {
 // shortest lays in path the shortest way from p to q by the rounded corners of the walled
 // cells of set that runs through none of them, and says how many legs it has: none where the
 // corners lead no way
-func (m *tiling) shortest(p, q geom.Vec, set []uint32, path *[2 + wallsMost*4]geom.Vec) int {
+func (m *tiling) shortest(p, q geom.Vec, set []uint32,
+	path *[2 + wallsMost*wallRound]geom.Vec) int {
 	var (
-		at   [2 + wallsMost*4]geom.Vec
-		far  [2 + wallsMost*4]float32
-		from [2 + wallsMost*4]int8
-		done [2 + wallsMost*4]bool
+		at   [2 + wallsMost*wallRound]geom.Vec
+		far  [2 + wallsMost*wallRound]float32
+		from [2 + wallsMost*wallRound]int8
+		done [2 + wallsMost*wallRound]bool
 	)
 	at[0], at[1] = p, q
 	n := 2
@@ -346,7 +428,7 @@ func (m *tiling) span(p, q geom.Vec) float32 {
 	if len(m.walls) == 0 {
 		return apart(p, q)
 	}
-	var buf [3 + wallsMost*4]geom.Vec
+	var buf [3 + wallsMost*wallRound]geom.Vec
 	long := float32(0)
 	for _, x := range m.round(p, q, buf[:0]) {
 		long += apart(p, x)

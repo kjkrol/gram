@@ -1,9 +1,10 @@
 // A building's room an instance, seen from inside: its floor and the inner faces of its walls, a
 // wall's thickness in from the building's, those showing the eye no outer face and, where the
 // eye stands in it or the room is open round it (U.SolidOpen), the others, and its ceiling
-// where the eye stands in it; the reveals of its door and of the windows of its storey through
+// where the eye stands under it; the reveals of its door and of the windows of its storey through
 // the walls' thickness; open, the tops of its walls, those showing the eye their outer faces cut
-// low, and the ends of those standing over the low ones. Its openings left out, lit by the sun
+// low, and the ends of those standing over the low ones. Its openings left out, but the panes
+// across it from an eye outside, which are the day beyond them (beyondPane); lit by the sun
 // where it comes in by a window or the door (sunIn), by as much of the sky as gets in, by the
 // room's own lamp after dusk, a plafond in the middle of its ceiling, and by the frame's lamps
 // burning indoors.
@@ -112,7 +113,8 @@ fn vs_main(
             side * (v0 * 2.0 - 1.0) * (half.y - thick), a.w);
         n = vec3<f32>(0.0, 0.0, -1.0);
         colour = vec4<f32>(inner * ceilingShade, 4.0);
-        stands = !open && eyeIn(a.xy, half, along, a.z, a.w);
+        // seen from under it alone, by a window too: from above it would hide its room
+        stands = !open && U.SolidEye.z < a.w;
     } else if face < endFaces {
         // open, the top of a wall, low where it shows the eye its outer face, up to its door there
         let w = wallOf(face - topFaces, along, half);
@@ -322,16 +324,23 @@ fn fs_main(s: Inner) -> @location(0) vec4<f32> {
     let storey = max(s.d.x, 1e-3);
     // how many storeys a pixel spans, taken before anything is left out
     let span = length(fwidth(s.world)) / storey;
+    // a pane of a wall across the room from an eye outside it
+    var beyond = false;
     if s.colour.w > 0.5 && s.colour.w < 1.5 {
         // the openings of a wall's inner face: the door, the panes of the room's storey, laid out
         // on its outer face
         let way = -s.normal.xy;
         let door = doorIn(s.c, s.world.xy, s.at.x, way, vec2<f32>(way.y, -way.x), s.thick);
         let pane = paneOf(s.at.x, s.at.y, s.at.z, bayOn(s.d.y, way, s.b.zw), s.d.x, s.d.z, door);
-        if doorAt(s.world, way, s.c, s.a.z, s.thick) || (pane.z > 0.5 && pane.y < 0.5 &&
-            groundHeightAt(s.world.xy + way * (s.thick + 0.5)) <
-            s.a.z + U.SolidPane.y * s.d.x) {
+        if doorAt(s.world, way, s.c, s.a.z, s.thick) {
             discard;
+        }
+        if pane.z > 0.5 && pane.y < 0.5 && groundHeightAt(s.world.xy + way * (s.thick + 0.5)) <
+            s.a.z + U.SolidPane.y * s.d.x {
+            if U.SolidOpen.x > 0.5 || eyeIn(s.a.xy, s.b.xy, s.b.zw, s.a.z, s.a.w) {
+                discard;
+            }
+            beyond = true;
         }
     }
     let sun = lightWay();
@@ -372,6 +381,9 @@ fn fs_main(s: Inner) -> @location(0) vec4<f32> {
         } else if r < plafondRim {
             rgb = vec3<f32>(0.42, 0.33, 0.2) * (light + burns * 0.6);
         }
+    }
+    if beyond {
+        rgb = beyondPane();
     }
     if U.SolidHaze.x > 0.0 {
         rgb = mix(rgb, U.Fog, 1.0 - exp(-hazeDepth(s.world) / U.SolidHaze.x));

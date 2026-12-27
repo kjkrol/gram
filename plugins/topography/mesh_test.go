@@ -2,6 +2,7 @@ package topography_test
 
 import (
 	"image"
+	"image/color"
 	"math"
 	"os"
 	"path/filepath"
@@ -244,8 +245,8 @@ func TestAMappedGroundsRunningWaterTellsHowWideItRipplesAndHowSlowItRunsAtTheLea
 	// 0.32 m a second of 64: 327.68 65535ths
 	want := map[int][4]byte{2: {80, 0, 328 & 255, 328 >> 8}}
 	rows := topo.SurfaceLooks(false)
-	if len(rows) != 3*4*256 {
-		t.Fatalf("%d bytes of the kinds' looks under their colours, want three rows", len(rows))
+	if len(rows) != 4*4*256 {
+		t.Fatalf("%d bytes of the kinds' looks under their colours, want four rows", len(rows))
 	}
 	for k := range 256 {
 		if got := [4]byte(rows[4*(512+k) : 4*(512+k)+4]); got != want[k] {
@@ -254,5 +255,43 @@ func TestAMappedGroundsRunningWaterTellsHowWideItRipplesAndHowSlowItRunsAtTheLea
 	}
 	if got := [4]byte(rows[4*(256+2) : 4*(256+2)+4]); got != [4]byte{0, 230, 43, 0} {
 		t.Errorf("the stream's water %v, want its shine and flow as ever", got)
+	}
+}
+
+func TestAMappedGroundsKindTellsItsSteepColourAndItsShareOfThePhotograph(t *testing.T) {
+	g, err := grid.DefaultGrids{}.Mosaic(mappedLevel(t), 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := world.NewPlugin(world.Config{
+		Space:    world.SpaceCfg{Width: 512, Height: 256},
+		Entities: world.EntitiesCfg{MaxCount: 8, MinSize: 1, MaxSize: 16},
+		Heights:  true,
+	})
+	brd := board.NewPlugin(g, &cell.MultipleOccupancy{}, w)
+	kinds := brd.Read(0).CellKinds()
+	for _, name := range []string{"bank", "lane"} {
+		kinds.Define(name, cell.Kind{Pace: 1, Allows: cell.Land})
+	}
+	brd.Res.Laid.Surfaces = map[uint8]string{3: "bank", 6: "lane"}
+	topo := topography.NewPlugin(w, brd, nil, topography.Config{})
+	bare := color.RGBA{R: 104, G: 88, B: 72, A: 255}
+	topo.Style("bank", painter.Style{Steep: bare, SteepFrom: 32.25, Photographed: 0.35})
+	topo.Style("lane", painter.Style{Shine: 0.2})
+	rows := topo.SurfaceLooks(false)
+	// 32.25° in halves of a degree, rounded, past one
+	want := map[int][4]byte{3: {104, 88, 72, 66}}
+	for k := range 256 {
+		if got := [4]byte(rows[4*(768+k) : 4*(768+k)+4]); got != want[k] {
+			t.Errorf("the kind %d's steep %v, want %v", k, got, want[k])
+		}
+		// 0.35 in 127ths, the top bit telling a steep colour
+		told := byte(0)
+		if k == 3 {
+			told = 44 | 128
+		}
+		if got := rows[4*(256+k)+3]; got != told {
+			t.Errorf("the kind %d's share of the photograph and steep %d, want %d", k, got, told)
+		}
 	}
 }

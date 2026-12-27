@@ -207,3 +207,146 @@ func TestAMosaicsWalkComesToAWalledCellsDoorSquarelyFromBehindItToo(t *testing.T
 			out, round, x)
 	}
 }
+
+// a ground cell 300 m by 100 m with houses of 20 m by 10 m standing in it as walled cells,
+// their outlines cut every 5 m as a bake cuts them, and their boxes
+func rowed(t *testing.T, at ...geom.Vec) (*grids.Mosaic, []geom.AABB) {
+	t.Helper()
+	v := geom.NewVec
+	cells := []mapfile.Cell{{ID: 0, Kind: 18, Stretch: -1, Junction: -1, Anchor: v(0, 0),
+		Middle: v(150, 90), Box: geom.NewAABB(v(0, 0), v(300, 100)),
+		Rings: [][]mapfile.Corner{{{At: v(0, 0)}, {At: v(300, 0)}, {At: v(300, 100)},
+			{At: v(0, 100)}}}}}
+	var boxes []geom.AABB
+	for k, p := range at {
+		box := geom.NewAABB(p, p.Add(v(20, 10)))
+		var ring []mapfile.Corner
+		for _, side := range [][2]geom.Vec{{p, v(p.X+20, p.Y)}, {v(p.X+20, p.Y), v(p.X+20, p.Y+10)},
+			{v(p.X+20, p.Y+10), v(p.X, p.Y+10)}, {v(p.X, p.Y+10), p}} {
+			d := side[1].Sub(side[0])
+			n := int(f32.Hypot(d.X, d.Y) / 5)
+			for s := range n {
+				ring = append(ring, mapfile.Corner{At: side[0].Add(geom.NewVec(d.X*float32(s)/
+					float32(n), d.Y*float32(s)/float32(n)))})
+			}
+		}
+		cells = append(cells, mapfile.Cell{ID: uint32(1 + k), Kind: 17, Stretch: -1,
+			Junction: -1, Walled: true, Anchor: p, Middle: p.Add(v(10, 5)), Box: box,
+			Rings: [][]mapfile.Corner{ring}})
+		boxes = append(boxes, box)
+	}
+	m, err := grids.NewMosaic(cells, 300, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return m, boxes
+}
+
+// throughAny is where the walk from from runs through one of boxes, and whether it does
+func throughAny(from geom.Vec, places []geom.Vec, boxes []geom.AABB) (geom.Vec, bool) {
+	for k := 0; k < len(boxes); k += 2 {
+		pair := [2]geom.AABB{boxes[k], boxes[min(k+1, len(boxes)-1)]}
+		if x, in := through(from, places, pair, 0); in {
+			return x, true
+		}
+	}
+	return geom.Vec{}, false
+}
+
+// Houses sharing a side are one wall: a walk led between them along the side they share walked
+// into it (Funchal's rows of houses wall to wall).
+func TestAMosaicsWalkGoesRoundHousesSharingSidesAsOne(t *testing.T) {
+	v := geom.NewVec
+	for _, c := range []struct {
+		name string
+		at   []geom.Vec
+	}{
+		{"two", []geom.Vec{v(130, 40), v(150, 40)}},
+		// more than a leg is led round cell by cell
+		{"a row of ten", []geom.Vec{v(50, 40), v(70, 40), v(90, 40), v(110, 40), v(130, 40),
+			v(150, 40), v(170, 40), v(190, 40), v(210, 40), v(230, 40)}},
+	} {
+		m, boxes := rowed(t, c.at...)
+		from, to := v(10, 45), v(290, 45)
+		walk := m.Through(0, from, -1, to, nil)
+		if x, in := throughAny(from, walk, boxes); in {
+			t.Errorf("%s: the walk %v runs through the houses at %v", c.name, walk, x)
+			continue
+		}
+		// round the row's end, never between two of its houses
+		for _, p := range walk[:len(walk)-1] {
+			if p.X > c.at[0].X+1 && p.X < c.at[len(c.at)-1].X+19 && p.Y > 38 && p.Y < 52 {
+				t.Errorf("%s: the walk %v goes by %v, between the houses", c.name, walk, p)
+			}
+		}
+		if m.Through(0, v(10, 90), -1, v(290, 90), nil)[0] != v(290, 90) {
+			t.Errorf("%s: a walk past the houses is led round them", c.name)
+		}
+	}
+}
+
+// slitted is a ground's cell 100 m a side with two houses 20 m by 10 m a slit of 0.2 m apart,
+// and a pavement's cell over it 6 m wide that two more houses as close reach 3.5 m onto
+func slitted(t *testing.T) (*grids.Mosaic, []geom.AABB) {
+	t.Helper()
+	v := geom.NewVec
+	ring := func(b geom.AABB) [][]mapfile.Corner {
+		return [][]mapfile.Corner{{{At: b.TopLeft}, {At: v(b.BottomRight.X, b.TopLeft.Y)},
+			{At: b.BottomRight}, {At: v(b.TopLeft.X, b.BottomRight.Y)}}}
+	}
+	houses := []geom.AABB{geom.NewAABB(v(40, 40), v(60, 50)), geom.NewAABB(v(40, 50.2), v(60, 60)),
+		geom.NewAABB(v(70, 18), v(83.5, 22)), geom.NewAABB(v(70, 22.2), v(83.5, 26))}
+	ground := geom.NewAABB(v(0, 0), v(100, 100))
+	pavement := geom.NewAABB(v(80, 2), v(86, 38))
+	cells := []mapfile.Cell{
+		{ID: 0, Kind: 18, Stretch: -1, Junction: -1, Anchor: v(0, 0), Middle: v(20, 80),
+			Box: ground, Rings: ring(ground)},
+		{ID: 1, Kind: 1, Stretch: 0, Junction: -1, Anchor: v(80, 2), Middle: v(84.5, 30),
+			Box: pavement, Rings: ring(pavement)},
+	}
+	for i, h := range houses {
+		cells = append(cells, mapfile.Cell{ID: uint32(2 + i), Kind: 17, Stretch: -1,
+			Junction: -1, Walled: true, Anchor: h.TopLeft,
+			Middle: v((h.TopLeft.X+h.BottomRight.X)/2, (h.TopLeft.Y+h.BottomRight.Y)/2), Box: h,
+			Rings: ring(h)})
+	}
+	m, err := grids.NewMosaic(cells, 100, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return m, houses
+}
+
+func inAny(walk []geom.Vec, from geom.Vec, boxes []geom.AABB) (geom.Vec, bool) {
+	return throughAny(from, walk, boxes)
+}
+
+func TestAWalkStartingByAWallGoesRoundTheBlockNotThroughASlitNoWalkerFits(t *testing.T) {
+	m, houses := slitted(t)
+	v := geom.NewVec
+	from, to := v(60.05, 50.1), v(30, 50.1)
+	walk := m.Through(0, from, -1, to, nil)
+	if x, in := inAny(walk, from, houses); in {
+		t.Fatalf("the walk %v from by the slit runs through a house at %v", walk, x)
+	}
+	slit := []geom.AABB{geom.NewAABB(v(41, 49.5), v(59, 50.7))}
+	if x, in := inAny(walk, from, slit); in {
+		t.Errorf("the walk %v goes through the slit between the houses at %v", walk, x)
+	}
+}
+
+func TestARoadsCellAHouseReachesOntoIsWalkedThroughTheWayLeftBesideIt(t *testing.T) {
+	m, houses := slitted(t)
+	v := geom.NewVec
+	from, to := v(82, 4), v(82, 36)
+	walk := m.Through(1, from, -1, to, nil)
+	if x, in := inAny(walk, from, houses); in {
+		t.Fatalf("the walk %v along the pavement runs into the house on it at %v", walk, x)
+	}
+	for _, p := range walk {
+		if p.X > 86+0.01 || p.X < 80-0.01 {
+			t.Errorf("the walk %v leaves the pavement at %v, the way beside the house wide "+
+				"enough", walk, p)
+		}
+	}
+}

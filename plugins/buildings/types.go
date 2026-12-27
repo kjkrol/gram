@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"image/color"
 	"math"
+	"slices"
 	"time"
 
 	"github.com/kjkrol/aabbworld/geom"
@@ -113,10 +114,14 @@ type Spec struct {
 	Stone color.RGBA
 	// Mesh stands a building of the kind as that model (model.Read) in place of Parts, as large
 	// as it was made, its front the way its line turns it, on the highest ground under it over a
-	// footing: whole near, in its coarser mesh at L3, its boxes far off. Its door, its rooms,
+	// footing, or on its own walls where it was made with them carried on under its foot: whole
+	// near, in its coarser mesh at L3, its boxes far off. Its door, its rooms,
 	// their storeys and their stairs are its file's (model.Plan), its rooms standing on the
 	// board's cells where each lies on whole ones.
 	Mesh model.Mesh
+	// Landmark has a building of the kind stand as its model far off too, in its coarser mesh
+	// where it has one, in place of its boxes: a cathedral known by its shape from afar.
+	Landmark bool
 	// Stairs is how high the steps before a model's door, of its footing's stone, may climb from
 	// the ground to the landing before its threshold, world units; zero, none are laid.
 	Stairs float32
@@ -125,6 +130,9 @@ type Spec struct {
 	// Clear is how high over its foot a model stops being in the way, world units: what of it
 	// lies higher, a mill's sails, is out of its outline; zero, all of it is in.
 	Clear float32
+	// Kit has a building of the kind assembled along its outline, whatever corners that has, in
+	// place of Parts: its walls bay after bay, its roof worked out over the outline.
+	Kit Kit
 	// the colour a model washed in each of its Washes is far off
 	washed []color.RGBA
 	// a model's door, as its plan tells it
@@ -135,6 +143,29 @@ type Spec struct {
 	// why the rooms of its ground floor hang on no lattice as entities keep them (fitsHung)
 	unhung error
 }
+
+// Kit is what a building is assembled of along its outline, wall after wall: the bays of a
+// storey's wall, each a model as wide as Bay and as high as the kind's Storey, and the roof over
+// the outline. A bay's model lies along its x about its middle, its foot on the storey's floor,
+// the outside of the wall the way its y falls.
+type Kit struct {
+	// Bay is how wide a bay is as modelled, world units: a wall takes as many as lie nearest
+	// its length, each stretched to fill it. Zero, the kind is not assembled.
+	Bay float32
+	// Wall is the bay of a storey over the ground's, Ground the ground storey's and Door the
+	// one a door is in; a zero Ground is Wall, a zero Door Ground. With none the walls are
+	// painted with their windows, as they are plainly and far off.
+	Wall, Ground, Door model.Mesh
+	// Roof is the roof over the outline, Flat or Hip: a Hip's slopes rise Pitch a unit in from
+	// the eaves, as far in as the outline lets them, level over the rest. Parapet is how high
+	// the walls stand over a Flat one.
+	Roof    Roof
+	Pitch   float32
+	Parapet float32
+}
+
+// kitted reports whether a building of the kind is assembled of its Kit
+func (s Spec) kitted() bool { return s.Kit.Bay > 0 }
 
 // a model's door in the model's own frame: the middle of its threshold on the wall's outer
 // face with the way out, the jamb its leaf hangs on with the way the leaf runs shut, its floor
@@ -302,8 +333,23 @@ func modelled(name string, spec Spec) Spec {
 			Blind:  true,
 		})
 	}
-	spec.Parts = append(spec.Parts, footingOf(spec, hx, hy, mean))
+	if !spec.sunk() {
+		spec.Parts = append(spec.Parts, footingOf(spec, hx, hy, mean))
+	}
 	return spec
+}
+
+// sunk reports whether the kind's model was made with its walls carried on under its foot: it
+// stands on those where the ground falls away, no footing laid under it
+func (s Spec) sunk() bool {
+	_, tall := s.Mesh.Size()
+	corners := s.Mesh.Corners()
+	for i := 2; i < len(corners); i += 3 {
+		if corners[i] < -footingLeast*tall {
+			return true
+		}
+	}
+	return false
 }
 
 // how high over a model's foot its walls are read for its footing, a share of its height: its
@@ -351,6 +397,18 @@ type Row struct {
 	// Footprints, on a board of a map's own cells, stands every building of the map tagged
 	// building=<it> as the row's kind, each as the map tells it; the row tells nothing else.
 	Footprints string `yaml:"footprints"`
+	// Ring is the outline a building of a kind with a Kit is assembled along, corner after
+	// corner, world units, Mid, Size and Turn the box round it; none, its rectangle. Doors are
+	// the places on it a door's bay stands at.
+	Ring  [][2]float32 `yaml:"ring"`
+	Doors [][2]float32 `yaml:"doors"`
+}
+
+// same reports whether r and o are one line
+func (r Row) same(o Row) bool {
+	return r.Mid == o.Mid && r.Size == o.Size && r.Turn == o.Turn && r.Floors == o.Floors &&
+		r.Door == o.Door && r.Footprints == o.Footprints && slices.Equal(r.Ring, o.Ring) &&
+		slices.Equal(r.Doors, o.Doors)
 }
 
 // Types is the register of the kinds of buildings, defined on the Stage's kinds.
@@ -375,6 +433,9 @@ func (t *Types) Define(name string, spec Spec) {
 	}
 	if spec.Storey <= 0 {
 		panic(fmt.Sprintf("buildings: %q needs a Storey", name))
+	}
+	if spec.kitted() && (spec.meshed() || spec.Door.Width > 0) {
+		panic(fmt.Sprintf("buildings: %q is assembled of a Kit: no Mesh and no Door", name))
 	}
 	if _, ok := t.specs[name]; ok {
 		panic(fmt.Sprintf("buildings: %q is defined twice", name))
@@ -486,6 +547,8 @@ type standing struct {
 	// based: its foot lies at base, the level the map maker baked under it
 	based bool
 	base  float32
+	// where the doors of one assembled stand on its outline
+	doors []geom.Vec
 }
 
 func (s Spec) of(r Row) standing {
@@ -506,7 +569,31 @@ func (s Spec) of(r Row) standing {
 		b.size, floors, b.foot = s.Size, 1, s.ground()
 	}
 	b.walls = float32(floors) * s.Storey
+	if s.kitted() {
+		for _, c := range r.Ring {
+			q := b.local(geom.NewVec(c[0], c[1]))
+			b.foot = append(b.foot, [2]float32{q.X, q.Y})
+		}
+		for _, d := range r.Doors {
+			b.doors = append(b.doors, geom.NewVec(d[0], d[1]))
+		}
+	}
 	return b
+}
+
+// ring is the outline the building stands on in the world, corner after corner, the inside to
+// its right as the world's y runs
+func (b standing) ring() []geom.Vec {
+	ring := b.outline(0).Ring
+	var twice float32
+	for i, p := range ring {
+		q := ring[(i+1)%len(ring)]
+		twice += p.X*q.Y - q.X*p.Y
+	}
+	if twice < 0 {
+		slices.Reverse(ring)
+	}
+	return ring
 }
 
 // placed is where the point p of the building's own frame, off its middle, lies in the world

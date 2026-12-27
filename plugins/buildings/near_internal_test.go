@@ -132,6 +132,63 @@ func drawnAs(t *testing.T, cam camera.Camera, spec Spec, at standing,
 	return p, pix
 }
 
+func TestNear_AHouseSeenWholeFromOutsideIsSeenThroughNowhere(t *testing.T) {
+	gputest.Need(t)
+	spec := Spec{Storey: 12, Floors: 1, Walls: color.RGBA{R: 200, G: 200, B: 200, A: 255},
+		Tiles: blueTiles, Bay: 8, Door: cell.Gap{Width: 4, Height: 8},
+		Parts: []Part{{Roof: Hip, Pitch: 0.5}}}
+	at := spec.of(Row{Mid: [2]float32{128, 112}, Size: [2]float32{64, 32}})
+	h := house{spec: spec, at: at, floor: 10, doorAt: geom.NewVec(112, 128)}
+	level := func(geom.Vec) float32 { return 10 }
+	// its south wall's windows looked into from outside: down onto its floor, and up from under
+	// them, to its ceiling and the windows across the room
+	for _, up := range []float64{-0.3, 0.25} {
+		cam := slant(cameratest.NewFromSpace(64, 64, 0), [3]float32{136, 128, 16}, 0, -1, up)
+		_, whole := drawnAs(t, cam, spec, at, level, &h, false, Settings{Shut: true}, wholeForm)
+		_, plain := drawnAs(t, cam, spec, at, level, &h, false, Settings{Shut: true}, plainForm)
+		covered, holes := 0, 0
+		var tiles [2]int
+		for i := 3; i < len(plain); i += 4 {
+			for k, pix := range [2][]byte{whole, plain} {
+				if pix[i] > 0 && int(pix[i-1]) > 3*int(pix[i-3]) {
+					tiles[k]++
+				}
+			}
+			if plain[i] == 0 {
+				continue
+			}
+			covered++
+			if whole[i] == 0 {
+				holes++
+			}
+		}
+		if covered < 1000 || holes != 0 || tiles[0] > tiles[1] {
+			t.Errorf("looking %v up, %d of the %d pixels the house covers plainly show what lies "+
+				"past it whole, and %d its roof's tiles against %d plainly; want no window of "+
+				"it seen through, to the roof from under it either", up, holes, covered,
+				tiles[0], tiles[1])
+		}
+	}
+}
+
+func TestStock_PlainlyTheWallsOfTheBaysAreDrawnWhereTheBuildingsArePlain(t *testing.T) {
+	st := &stock{bayed: map[int]render.InstanceRange{
+		0: {First: 4, Count: 2},
+		1: {First: 9, Count: 3},
+	}}
+	cam := slant(cameratest.NewFromSpace(64, 64, 0), [3]float32{136, 128, 16}, 0, -1, -0.3)
+	tr, w, h, ok := transformOf(cam)
+	if !ok {
+		t.Fatal("no transform of the camera")
+	}
+	sectors := []seen{{sector: 0, form: plainForm}, {sector: 1, form: wholeForm},
+		{sector: 2, form: plainForm}}
+	got := st.plainly(nil, sectors, cam, &tr, w, h)
+	if !slices.Equal(got, []render.InstanceRange{{First: 4, Count: 2}}) {
+		t.Errorf("plainly the walls drawn are %v, want those of the plain sector alone", got)
+	}
+}
+
 func TestNear_AHouseSeenPlainlyHasItsWindowsPaintedAndNoRoomOrLeafDrawn(t *testing.T) {
 	gputest.Need(t)
 	spec := Spec{Storey: 12, Floors: 1, Walls: color.RGBA{R: 200, G: 200, B: 200, A: 255},
@@ -155,9 +212,10 @@ func TestNear_AHouseSeenPlainlyHasItsWindowsPaintedAndNoRoomOrLeafDrawn(t *testi
 	}
 	whole, open := glass(wholeForm, false)
 	plain, painted := glass(plainForm, false)
-	if painted < 100 || open > painted/4 {
+	if painted < 100 || open < 2*painted/5 || open > 3*painted/5 {
 		t.Errorf("the wall shows %d pixels of glass seen plainly and %d whole, want its "+
-			"windows painted plainly and the room through them whole", painted, open)
+			"windows painted plainly and whole every other pixel of them the glass, the room "+
+			"through the rest", painted, open)
 	}
 	if len(whole.near.cutIn) != 1 || len(plain.near.cutIn) != 0 || len(plain.near.leaves) != 0 ||
 		!slices.Equal(plain.near.cutPlain, []render.InstanceRange{{Count: 1}}) {

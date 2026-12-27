@@ -40,6 +40,8 @@ var solidUniforms = []render.Uniform{
 	{Name: "SolidLamps", Size: 1},
 	{Name: "SolidRoomFrom", Size: 4},
 	{Name: "SolidRoomTo", Size: 4},
+	{Name: "SolidRoomsFrom", Size: 4},
+	{Name: "SolidRoomsTo", Size: 4},
 }
 
 var (
@@ -55,6 +57,9 @@ var (
 	baredShader = render.NewMeshShaderWith("buildings rooms bared",
 		render.Files(shaders, "shaders/common.wgsl", "shaders/bared.wgsl"),
 		solidUniforms).Instanced(6)
+	roofShader = render.NewMeshShaderWith("buildings roofs",
+		render.Files(shaders, "shaders/common.wgsl", "shaders/roof.wgsl"),
+		solidUniforms).Instanced(4)
 )
 
 // a part's floats and its vertices: the two walls seen, two slopes and two ends, and far off
@@ -137,6 +142,7 @@ type solids struct {
 	// the sectors the camera composed last sees, and the ranges of those in the layer drawn
 	sectors []seen
 	ranges  []render.InstanceRange
+	roofs   []render.InstanceRange
 	d       drawer
 }
 
@@ -147,6 +153,8 @@ type stock struct {
 	kept   *render.Instances
 	fine   map[int]render.InstanceRange
 	coarse map[int]render.InstanceRange
+	// the walls the bays of models stand in, painted: drawn plainly in the bays' place
+	bayed  map[int]render.InstanceRange
 	spans  map[int][2]float32
 	inside *render.Instances
 	inner  map[int]render.InstanceRange
@@ -157,10 +165,15 @@ type stock struct {
 	bays int
 	// the buildings standing as models, a kind's after another's, and their doors; the rooms of
 	// those standing them on the board, and those rooms as the shader of the bared takes them
-	models   []modelStock
+	models []modelStock
+	// the sectors a landmark stands in, drawn as its model far off too
+	afar     map[int]bool
 	leaves   []laidLeaf
 	roomed   []stoodRoom
 	roomedIn *render.Instances
+	// the roofs of the buildings assembled, a triangle an instance, each sector's
+	roofs  *render.Instances
+	roofAt map[int]render.InstanceRange
 }
 
 // a room of a model standing on the board as laid: the sector it stands in, one of its cells and
@@ -189,6 +202,9 @@ func (s *stock) release() {
 	}
 	if s.roomedIn != nil {
 		s.roomedIn.Release()
+	}
+	if s.roofs != nil {
+		s.roofs.Release()
 	}
 	for i := range s.models {
 		s.models[i].kept.Release()
@@ -373,22 +389,52 @@ func (r *solids) lay() {
 	}
 	r.stale = false
 	fine, coarse, insides := map[int][]float32{}, map[int][]float32{}, map[int][]float32{}
+	bayed := map[int][]float32{}
 	spans := map[int][2]float32{}
 	var rooms []laidRoom
 	roomsIn := map[int]render.InstanceRange{}
 	bays := 1
 	models := map[string]map[int][]float32{}
+	afar := map[int]bool{}
 	var leaves []laidLeaf
 	var roomed []stoodRoom
 	roomInsides := map[int][]float32{}
+	roofs, tops := map[int][]float32{}, map[int]float32{}
 	for k, all := range r.p.built {
 		firstRoom := len(rooms)
 		for n, b := range all {
 			spec := r.p.types.specs[b.Kind]
+			if spec.kitted() {
+				at := r.p.stood(spec, spec.of(b.Row))
+				seed := float32((k*7919+n*104729)%1000) / 1000
+				a := r.p.assemble(spec, at, heights.At)
+				coarse[k] = a.slabs(coarse[k], spec, at, seed, true, false)
+				fine[k] = a.slabs(fine[k], spec, at, seed, false, false)
+				bayed[k] = a.slabs(bayed[k], spec, at, seed, true, true)
+				before := len(roofs[k])
+				roofs[k] = a.roof(roofs[k], spec, seed)
+				for i := before + 2; i < len(roofs[k]); i += 4 {
+					if i%roofFloats < 12 {
+						tops[k] = max(tops[k], roofs[k][i])
+					}
+				}
+				a.bays(spec, at, seed, func(which string, floats [modelFloats]float32) {
+					name := b.Kind + which
+					if models[name] == nil {
+						models[name] = map[int][]float32{}
+					}
+					models[name][k] = append(models[name][k], floats[:]...)
+				})
+				continue
+			}
 			if spec.meshed() {
 				at := r.p.stood(spec, spec.of(b.Row))
-				coarse[k] = lay(coarse[k], spec, at, heights.At, 0, false, nil, 0, false)
+				// far off a landmark is drawn itself too, its footing alone a part
+				coarse[k] = lay(coarse[k], spec, at, heights.At, 0, spec.Landmark, nil, 0, false)
 				fine[k] = lay(fine[k], spec, at, heights.At, 0, true, nil, 0, false)
+				if spec.Landmark && r.p.models[b.Kind] != nil {
+					afar[k] = true
+				}
 				foot := solidsOf(spec, at, heights.At, nil)[0].foot
 				var laid *layout
 				if l, ok := r.p.laidOut(spec, b.Row); ok {
@@ -494,15 +540,29 @@ func (r *solids) lay() {
 				span[0], span[1] = min(span[0], low), max(span[1], top)
 			}
 		}
+		if top, ok := tops[k]; ok {
+			if first {
+				span[0] = top
+			}
+			span[1] = max(span[1], top)
+		}
 		spans[k] = span
 	}
 	if r.next != nil {
 		r.next.release()
 	}
-	kept, at := render.PackInstances(solidFloats, fine, coarse)
-	r.next = &stock{kept: kept, fine: at[0], coarse: at[1], spans: spans, rooms: rooms,
-		roomsIn: roomsIn, bays: bays}
+	kept, at := render.PackInstances(solidFloats, fine, coarse, bayed)
+	r.next = &stock{kept: kept, fine: at[0], coarse: at[1], bayed: at[2], spans: spans,
+		rooms: rooms, roomsIn: roomsIn, bays: bays, afar: afar}
+	if len(roofs) > 0 {
+		kept, at := render.PackInstances(roofFloats, roofs)
+		r.next.roofs, r.next.roofAt = kept, at[0]
+	}
+	var names []string
 	for _, name := range r.p.types.names {
+		names = append(names, name, name+kitWall, name+kitGround, name+kitDoor)
+	}
+	for _, name := range names {
 		if models[name] == nil {
 			continue
 		}
@@ -517,8 +577,8 @@ func (r *solids) lay() {
 				s.stock, s.at = len(r.next.models), s.at+in[0][s.sector].First
 			}
 		}
-		r.next.models = append(r.next.models,
-			modelStock{of: r.p.models[name], kept: stood, at: in[0]})
+		r.next.models = append(r.next.models, modelStock{of: r.p.models[name], kept: stood,
+			at: in[0], bays: !slices.Contains(r.p.types.names, name)})
 	}
 	r.next.leaves = leaves
 	if len(roomed) > 0 {
@@ -880,7 +940,7 @@ func (r *solids) Compose(f *render.Frame, cam camera.Camera) {
 		i := at.Sector
 		if parts := st.coarse[i]; at.Form == bodyForm && parts.Count > 0 {
 			r.sectors = append(r.sectors, seen{box: at.Box, low: st.spans[i][0],
-				top: st.spans[i][1], parts: parts, far: true, form: bodyForm})
+				top: st.spans[i][1], parts: parts, far: true, form: bodyForm, sector: i})
 		}
 	})
 	if len(r.sectors) > 0 {
@@ -909,6 +969,52 @@ func (r *solids) Draw(t render.Target, cam camera.Camera, u render.Uniforms) {
 	r.d.opts.Depth, r.d.opts.WriteDepth = t.Depth, true
 	r.d.opts.Kept, r.d.opts.Vertices, r.d.opts.Spans = r.shown.kept, farVertices, r.ranges
 	t.Screen.DrawMesh(nil, solidShader, &r.d.opts)
+	r.roofs = r.shown.roofed(r.roofs[:0], r.sectors, cam, &tr, w, h)
+	r.shown.drawRoofs(t, &r.d, r.roofs)
+}
+
+// roofed appends to dst the roofs of the sectors tr shows, as shownOf their parts
+func (s *stock) roofed(dst []render.InstanceRange, sectors []seen, cam camera.Camera,
+	tr *camera.Transform, w, h float32) []render.InstanceRange {
+	if s.roofs == nil {
+		return dst
+	}
+	hole, holed := camera.Inner(cam)
+	for _, at := range sectors {
+		roofs := s.roofAt[at.sector]
+		if roofs.Count == 0 || at.box.BottomRight != at.box.TopLeft &&
+			!tr.Shows(at.box, overhang, at.low, at.top, w, h, hole, holed) {
+			continue
+		}
+		dst = render.JoinSpan(dst, roofs)
+	}
+	return dst
+}
+
+// plainly appends to dst the walls the bays of models stand in, painted, of the sectors tr shows
+// whose buildings are plain: there no bay is drawn
+func (s *stock) plainly(dst []render.InstanceRange, sectors []seen, cam camera.Camera,
+	tr *camera.Transform, w, h float32) []render.InstanceRange {
+	hole, holed := camera.Inner(cam)
+	for _, at := range sectors {
+		walls := s.bayed[at.sector]
+		if at.form != plainForm || walls.Count == 0 || at.box.BottomRight != at.box.TopLeft &&
+			!tr.Shows(at.box, overhang, at.low, at.top, w, h, hole, holed) {
+			continue
+		}
+		dst = render.JoinSpan(dst, walls)
+	}
+	return dst
+}
+
+// drawRoofs draws the roofs spans of the buildings assembled under the uniforms d has set
+func (s *stock) drawRoofs(t render.Target, d *drawer, spans []render.InstanceRange) {
+	if len(spans) == 0 {
+		return
+	}
+	d.opts.Kept, d.opts.Instances = s.roofs, nil
+	d.opts.Vertices, d.opts.Spans = roofVertices, spans
+	t.Screen.DrawMesh(nil, roofShader, &d.opts)
 }
 
 // transformOf is how cam lays the world on its viewport w by h

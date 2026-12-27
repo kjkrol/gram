@@ -45,8 +45,10 @@
 // crossing, steps or a car park, a stream's water or a channel's, the ground's own as the cover
 // of the cell its own point lies in, near and from afar, and near, over a board's cell and on a
 // road's bank, as the cover told its own outline, a face down a step of theirs as high as a man
-// as the cover a map maker tells a cliff's ([Baking]); a game's level names the kind of cell
-// each is drawn as, whose look colours it. The overview keeps the lines of the roads out of
+// as the cover a map maker tells a cliff's ([Baking]), the open ground of a built-up block and
+// round a square as the cover its paving tells ([Paving]), the ground's triangles and the
+// banks' cut along the paving's own edges; a game's level names the kind of cell each is
+// drawn as, whose look colours it. The overview keeps the lines of the roads out of
 // tunnels and of the open water, to be drawn from afar as a map draws them, each piece at the
 // ground's heights there with its half width and its rank ([LineRank], [Baking]): the bake's
 // last step, and alone over a level baked before ([KeepLines]).
@@ -68,24 +70,30 @@
 // A level whose manifest says so (mosaic: {roads: bands}) lays its roads of the ground as bands of
 // their own, no cell of the ground's moved by them: its board is the ground's alone, and the bake
 // lays each stretch's bed and each junction's ground (mosaic/site's [site.OnGround]) into the
-// surface in the ground's place, level across and their edges their lines', a bank from a road's
-// edge out to the ground, under it where it falls and a lip over it where it rises, a wall where it
-// meets none within 16 m; a deck is a bridge's then, on piers, lying on the road's bank run on
-// under it wherever the ground lies near under it, and a road passing under it keeps its banks
-// under its slab. The piers are plain blocks or the game's model ([Baking].Pier) and the deck is
-// edged by a railing where the game gives a stretch of one (Baking.Rail), each laid into the meshes
-// nearer than the strategic scale. A footway, a flight of steps, a square and a car park are laid
-// so too, a bank or a verge of a road giving way under one, and a crossing is painted across its
-// road's lanes; under all of them lies a floor a quarter of a metre down, shown where two surfaces
-// meet a hair apart. Such roads have cells of their own, numbered after the ground's and lying over
-// them: a bed's carriageway and each side's pavement cut along it, a junction's ground cut by its
-// arms, a footway's way, a flight of steps, a square's ground, a car park's and a crossing's
-// carriageway cells of their kinds, each a neighbour of those along and beside it and of the
-// ground's own cells beside it, a road's end and a bridge's head of the ground's past it. A tunnel
-// of such a level is one where it is covered alone, by ground standing as high over its floor as
-// its portal or by a road passing over it: what of its line runs before and after is a road in a
-// cutting at the tube's floor, its banks ending on a face either side of the portal. The lanes are
-// lined where a line is seen, at the close and standard scales, in the crossings' paint.
+// surface in the ground's place, level across and their edges their lines'. The ground lying
+// within 0.6 m over or under a road's edge is drawn to the edge, as high as it, torn along
+// none; where it lies farther off a wall of the pavement's stone stands at the edge, 0.6 m
+// high, and a bank past the wall takes the rest out to the ground, the ground drawn to it
+// where they meet, a wall where it meets none within 16 m; the ground under a building has
+// neither, the building's own walls standing down to the ground.
+// A face stands down a road's edge where another lies past it lower than the floor under it
+// (two drawn nearer than their widths); a deck is a bridge's then, on piers, lying
+// on the road's bank run on under it wherever the ground lies near under it, and a road passing
+// under it keeps its banks under its slab. The piers are plain blocks or the game's model
+// ([Baking].Pier) and the deck is edged by a railing where the game gives a stretch of one
+// (Baking.Rail), each laid into the meshes nearer than the strategic scale. A footway, a flight of
+// steps, a square and a car park are laid so too, a bank or a verge of a road giving way under one,
+// and a crossing is painted across its road's lanes; under all of them lies a floor a quarter of a
+// metre down, shown where two surfaces meet a hair apart. Such roads have cells of their own,
+// numbered after the ground's and lying over them: a bed's carriageway and each side's pavement cut
+// along it, a junction's ground cut by its arms, a footway's way, a flight of steps, a square's
+// ground, a car park's and a crossing's carriageway cells of their kinds, each a neighbour of those
+// along and beside it and of the ground's own cells beside it where no building stands across its
+// side, a road's end and a bridge's head of the ground's past it where none stands across them. A
+// tunnel of such a level is one where it is covered alone, by ground standing as high over its
+// floor as its portal or by a road passing over it: what of its line runs before and after is a
+// road in a cutting at the tube's floor, its banks ending on a face either side of the portal. The
+// lanes are lined where a line is seen, at the close and standard scales, in the crossings' paint.
 //
 // A building of such a level's map, an area tagged building with its door a point tagged
 // entrance on its outline, is baked as a cell of its own too, walled ([site.Building]): the
@@ -97,7 +105,11 @@
 // side of a door between them neighbours across it; the ground under it is laid level with the
 // highest at its outline's corners, the model's footing standing round it, and where the door's
 // threshold stands over the ground before it a porch is a cell of its own there, with room for
-// the steps a game lays before such a door.
+// the steps a game lays before such a door. Such a level's buildings standing near each other
+// on ground one plane lies along are an estate (mosaic/site's [site.Estates]), and the ground
+// under them, between them and by them lies on that plane for all that asks its height, its
+// roads, its squares and its floors among them, no cell moved; its squares and car parks lie
+// each on a plateau, the ground round one on its plane and back to its own gently beyond.
 //
 // A level baked before is baked anew an area at a time ([BakeArea]) where the rules have moved
 // its heights and nothing else: the board of the windows the area reaches is laid again with
@@ -123,5 +135,6 @@
 //
 // A level's coastlines end the ground on their line, the sea beyond lying at zero, no cell of
 // the game's moved, and tell the sea's surf how far off the shore it lies as far as 20 m out: a
-// scene asking a longer reach has it stop there.
+// scene asking a longer reach has it stop there. Past the level's edge the ground goes on as at
+// the edge, the land where a level cut out of an island meets its edge on the land.
 package mosaic

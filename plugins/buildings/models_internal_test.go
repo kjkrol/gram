@@ -86,6 +86,13 @@ func modelDrawn(t *testing.T, cam camera.Camera, form uint8) []byte {
 func washedDrawn(t *testing.T, cam camera.Camera, form uint8, box model.Mesh,
 	wash [3]float32) []byte {
 	t.Helper()
+	return stoodDrawn(t, cam, form, box, wash, false)
+}
+
+// stoodDrawn is washedDrawn of a kind that is a landmark or none
+func stoodDrawn(t *testing.T, cam camera.Camera, form uint8, box model.Mesh, wash [3]float32,
+	landmark bool) []byte {
+	t.Helper()
 	w := world.NewPlugin(world.Config{
 		Space:    world.SpaceCfg{Width: 256, Height: 256},
 		Entities: world.EntitiesCfg{MaxCount: 8, MinSize: 1, MaxSize: 64},
@@ -94,14 +101,14 @@ func washedDrawn(t *testing.T, cam camera.Camera, form uint8, box model.Mesh,
 	brd := board.NewPlugin(grid.DefaultGrids{}.Square(8, 8, 32), &cell.MultipleOccupancy{}, w)
 	p := NewPlugin(w, brd)
 	p.shown = w.Feature(lod.Feature{Name: "as", Shows: lod.Shown(lod.UpTo(lod.L3, form))})
-	spec := modelled("crate", Spec{Mesh: box})
+	spec := modelled("crate", Spec{Mesh: box, Landmark: landmark})
 	whole, coarse, err := w.NewAtlas().Mesh(spec.Mesh)
 	if err != nil {
 		t.Fatal(err)
 	}
 	level := func(geom.Vec) float32 { return 10 }
 	at := spec.of(Row{Mid: [2]float32{128, 128}})
-	far := map[int][]float32{0: lay(nil, spec, at, level, 0, false, nil, 0, false)}
+	far := map[int][]float32{0: lay(nil, spec, at, level, 0, landmark, nil, 0, false)}
 	kept, ranges := render.PackInstances(solidFloats, map[int][]float32{}, far)
 	stood, in := render.PackInstances(modelFloats, map[int][]float32{0: modelAt([]float32{
 		128, 128, 10, 24,
@@ -110,8 +117,9 @@ func washedDrawn(t *testing.T, cam camera.Camera, form uint8, box model.Mesh,
 	})})
 	p.solids.shown = &stock{kept: kept, fine: ranges[0], coarse: ranges[1],
 		spans: map[int][2]float32{0: {0, 60}}, bays: 1,
-		models: []modelStock{{of: &stoodModel{whole: whole, coarse: coarse}, kept: stood,
-			at: in[0]}}}
+		afar: map[int]bool{0: landmark},
+		models: []modelStock{{of: &stoodModel{whole: whole, coarse: coarse, far: landmark},
+			kept: stood, at: in[0]}}}
 	c := render.NewComposer(depthOnly{}, p.solids, p.near)
 	c.Light(func() *render.Lights {
 		return &render.Lights{Sun: render.Distant{Dir: [3]float32{0.3, 0.2, 1}, Strength: 1,
@@ -192,6 +200,23 @@ func TestNear_ABuildingOfAModelIsDrawnAsItWholeAndPlain(t *testing.T) {
 		if red(pix, 24, 32) || red(pix, 32, 40) {
 			t.Errorf("in the form %d the box is drawn past its sides", form)
 		}
+	}
+}
+
+func TestNear_ALandmarkIsDrawnAsItsModelFarOffToo(t *testing.T) {
+	gputest.Need(t)
+	cam := above{cameratest.NewFromSpace(64, 64, 0)}
+	at := 4 * (32*64 + 32)
+	wash := [3]float32{1, 1, 1}
+	plain := stoodDrawn(t, cam, plainForm, redBox(t, 24), wash, true)
+	far := stoodDrawn(t, cam, bodyForm, redBox(t, 24), wash, true)
+	if plain[at] < 200 || far[at] != plain[at] || far[at+1] != plain[at+1] {
+		t.Errorf("far off a landmark's middle is drawn %d red and %d green, want as plainly, "+
+			"%d and %d: its model", far[at], far[at+1], plain[at], plain[at+1])
+	}
+	if none := stoodDrawn(t, cam, bodyForm, redBox(t, 24), wash, false); none[at+3] != 0 {
+		t.Errorf("far off a model that is no landmark is drawn among the figures, %v",
+			none[at:at+4])
 	}
 }
 

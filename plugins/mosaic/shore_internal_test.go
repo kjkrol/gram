@@ -500,3 +500,27 @@ func TestTheShoreReadsTrueAcrossItsBand(t *testing.T) {
 			c.name, landOut, len(errs), mean, p99, worst, marked)
 	}
 }
+
+// A level cut out of the land meets its edge on the land: read past it as the sea, a road
+// ending there was graded a share of the way down to zero (Funchal's window's northern roads,
+// 120 m under the ground at its edge).
+func TestTheGroundPastALevelsEdgeIsTheGroundAtTheEdge(t *testing.T) {
+	m, err := Load(coastedFlatBy(t, quayCoast()), "level.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		past, edge geom.Vec
+		land       bool
+	}{
+		{geom.NewVec(-12, 1000), geom.NewVec(0, 1000), true},
+		{geom.NewVec(2060, 1000), geom.NewVec(2048, 1000), true},
+		{geom.NewVec(1000, -12), geom.NewVec(1000, 0), false},
+		{geom.NewVec(1000, 2060), geom.NewVec(1000, 2048), false},
+	} {
+		past, edge := m.Ground(c.past), m.Ground(c.edge)
+		if past != edge || (edge >= 0.5) != c.land {
+			t.Errorf("the ground %v past the edge at %v, %v there", past, c.past, edge)
+		}
+	}
+}

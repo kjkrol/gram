@@ -82,7 +82,8 @@ func opened(features []mapfile.Feature, ground func(geom.Vec) float32,
 			for _, s := range crossingsAlong(f.Path, o.Path) {
 				// a road going on from the tunnel's own end passes over nothing of it
 				if at := placeAlong(f.Path, s); (s < openEnd || s > long-openEnd) &&
-					(dist64(at, o.Path[0]) < openEnd || dist64(at, o.Path[len(o.Path)-1]) < openEnd) {
+					(dist64(at, o.Path[0]) < openEnd ||
+						dist64(at, o.Path[len(o.Path)-1]) < openEnd) {
 					continue
 				}
 				by := float64(half(o) + openBeside)

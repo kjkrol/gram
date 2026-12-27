@@ -164,7 +164,7 @@ func TestTheGroundIsHeldUnderADeckAndBehindATubesPortals(t *testing.T) {
 		// over the road under the deck, its room a road's, the road lowered along its own
 		// corridor, falling off at 12 % from the deck's edges; past the road a deck's
 		{v(200, 300), rising(v(200, 300)) - 5},
-		{v(220, 307), rising(v(220, 307)) - (5 - 0.12*14.5)},
+		{v(220, 307), rising(v(220, 307)) - (5 - 0.12*15)},
 		{v(220, 310), rising(v(220, 310))},
 		{v(250, 300), rising(v(250, 300))},
 		{v(204, 330), rising(v(204, 330)) - 2},
@@ -204,8 +204,8 @@ func TestATubeIsSunkUnderTheRoadOverItAndTheRoadsGoingOnAreLoweredToItsMouths(t 
 			tube.Sunk, tube.Short)
 	}
 	for e, at := range []geom.Vec{v(600, 240), v(600, 360)} {
-		if want := rising(at) - tube.Sunk[first(tube, at)]; f32.Abs(tube.Ends[first(tube, at)]-want) >
-			0.01 {
+		want := rising(at) - tube.Sunk[first(tube, at)]
+		if f32.Abs(tube.Ends[first(tube, at)]-want) > 0.01 {
 			t.Errorf("its end %d stands at %g, want %g", e, tube.Ends[first(tube, at)], want)
 		}
 	}
@@ -364,7 +364,7 @@ func TestARoadPassingUnderADeckRunsInACuttingOfItsOwnEvening(t *testing.T) {
 			continue
 		}
 		// a row stands at its station's height, on the road's line
-		past := max(0, f32.Abs(p.At.X-200)-5.5)
+		past := max(0, f32.Abs(p.At.X-200)-5)
 		want := rising(geom.NewVec(p.At.X, 300)) - max(0, 5-0.12*past)
 		if f32.Abs(p.Height-want) > 0.02 {
 			t.Errorf("the lane's row at %v stands at %g, want %g", p.At, p.Height, want)
@@ -428,8 +428,8 @@ func TestTheGroundBesideADeckInAHillSlopesUpFromItsHold(t *testing.T) {
 	}
 	o := site.OffGround(levels(t), hill)
 	v := geom.NewVec
-	// the tertiary's cross-section 5.5 m either side, held a metre past
-	edge := float32(5.5 + 1)
+	// the tertiary's cross-section on a bridge 5 m either side, held a metre past
+	edge := float32(5 + 1)
 	for _, c := range []struct {
 		at   geom.Vec
 		want float32
@@ -495,7 +495,8 @@ func TestABankUnderADeckEndsUnderItNotOnTheGroundAsItWas(t *testing.T) {
 		}
 		seen++
 		if top := d.Height(p.At.Y-from.Y, 0) - 2; p.Height > top+0.05 {
-			t.Errorf("the board's point at %v stands at %g under a deck at %g", p.At, p.Height, top+2)
+			t.Errorf("the board's point at %v stands at %g under a deck at %g", p.At, p.Height,
+				top+2)
 		}
 	}
 	if seen == 0 {

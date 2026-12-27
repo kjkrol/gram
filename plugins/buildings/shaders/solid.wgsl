@@ -291,7 +291,13 @@ fn fs_main(s: Solid) -> @location(0) vec4<f32> {
         let pane = paneOf(s.at.x, s.at.y, s.face.w, bay, storey, s.tiles.w, door);
         // painted, nothing opens: a door and the panes of its storey are painted as the rest
         if U.SolidPainted < 0.5 && opened(s.world, s.normal.xy, s.door, floor, pane, storey) {
-            discard;
+            // its door open; a pane seen into from outside: every other pixel of it the glass,
+            // the room behind it in the rest
+            let px = vec2<u32>(s.clip.xy);
+            if doorOf(s.world, way, s.door, floor, 0.0) || ((px.x + px.y) & 1u) == 0u ||
+                dot(way, U.SolidEye.xy - s.world.xy) < 0.0 {
+                discard;
+            }
         }
         // in storeys, one building and one wall apart from the next
         let q = s.at / storey;
@@ -317,8 +323,8 @@ fn fs_main(s: Solid) -> @location(0) vec4<f32> {
             let share = U.SolidPane.x * (U.SolidPane.z - U.SolidPane.y) * (1.0 - sharp);
             var glass = share;
             var lit = share * U.SolidPane.w;
-            // painted, the windows of its room's storey are lit as its lamp burns
-            let roomed = U.SolidPainted > 0.5 && s.door.z > 0.0 && pane.y < 0.5;
+            // the windows of its room's storey are lit as its lamp burns
+            let roomed = s.door.z > 0.0 && pane.y < 0.5;
             if roomed {
                 lit = share * s.lamp;
             }

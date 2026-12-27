@@ -106,10 +106,21 @@ func TestShaders_Compile(t *testing.T) {
 	for name, s := range map[string]*render.Shader{"solids": solidShader, "rooms": innerShader,
 		"leaves":      leafShader,
 		"rooms bared": baredShader,
-		"models":      modelShader} {
+		"models":      modelShader,
+		"roofs":       roofShader} {
 		if err := s.Compile(); err != nil {
 			t.Errorf("%s: %v", name, err)
 		}
+	}
+}
+
+func TestShaders_AreWrittenForMetal(t *testing.T) {
+	for name, s := range map[string]*render.Shader{"solids": solidShader, "rooms": innerShader,
+		"leaves":      leafShader,
+		"rooms bared": baredShader,
+		"models":      modelShader,
+		"roofs":       roofShader} {
+		t.Run(name, func(t *testing.T) { gputest.Metal(t, s.Source()) })
 	}
 }
 

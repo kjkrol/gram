@@ -31,6 +31,13 @@ const (
 	roadPiece float32 = 4
 	roadLeave float32 = 1.2
 	roadInset float32 = 1.5
+	// how finely a free side is told open or built along, how far either side of it and past it
+	// a building is looked for, and the least of it a building leaves open that the ground is met
+	// by: a walker of a metre, the least an entity is, with half a metre either side, inset
+	// leaving that metre
+	roadOpenStep  float32 = 0.25
+	roadOpenFront float32 = 0.1
+	roadOpenLeast         = 2.0
 )
 
 // roadCell is a cell of a road laid as bands as the bake links it: its rings, its two ends
@@ -74,12 +81,16 @@ type roading struct {
 	full int
 	// the models the buildings stand as by their tags, nil those whose plans have no rooms
 	plans map[string]*housed
+	// the buildings' outlines, by the squares they reach
+	built map[[2]int32][][]geom.Vec
 }
 
-// grounded is a road's cell and the ground's own beside a stretch of its edge
+// grounded is a road's cell and the ground's own beside a stretch of its edge; cut, a stretch
+// a building standing beside the edge left of it
 type grounded struct {
 	road, ground *baked
 	run          []geom.Vec
+	cut          bool
 }
 
 // roadCells are the cells of the level's roads laid as bands, numbered from next on: a strip
@@ -92,7 +103,8 @@ func (k *baking) roadCells(ground []*baked, next uint32) []*baked {
 		return nil
 	}
 	r := &roading{k: k, sign: 1, next: next, index: map[[2]int32][]*roadCell{},
-		ground: map[[2]int32][]*baked{}, rings: map[*baked][][]geom.Vec{}}
+		ground: map[[2]int32][]*baked{}, rings: map[*baked][][]geom.Vec{},
+		built: map[[2]int32][][]geom.Vec{}}
 	r.relief, _ = k.m.unheld()
 	for _, g := range ground {
 		rings := make([][]geom.Vec, len(g.cell.Rings))
@@ -111,6 +123,13 @@ func (k *baking) roadCells(ground []*baked, next uint32) []*baked {
 		r.hub(&on.Hubs[i])
 	}
 	var built []doorway
+	for i := range on.Plazas {
+		if p := &on.Plazas[i]; p.Building >= 0 {
+			for _, sq := range roadSquares(boxOf(p.Outline)) {
+				r.built[sq] = append(r.built[sq], p.Outline)
+			}
+		}
+	}
 	for i := range on.Plazas {
 		if p := &on.Plazas[i]; p.Building >= 0 {
 			built = append(built, r.building(p, i, &on.Buildings[p.Building]))
@@ -951,9 +970,38 @@ func (r *roading) meet() {
 			continue
 		}
 		if g := r.under(p); g != nil {
-			r.beside = append(r.beside, grounded{e.c.b, g, e.run})
+			r.beside = append(r.beside, r.openEnd(e.c.b, g, e.run, mul(on, 1/l))...)
 		}
 	}
+}
+
+// openEnd is what of a road's end along run, out the way past it, meets the ground beside it
+// with no building standing across: the end whole where none does
+func (r *roading) openEnd(road, ground *baked, run []geom.Vec, out geom.Vec) []grounded {
+	var open []grounded
+	cut := false
+	for k := 1; k < len(run); k++ {
+		a, b := run[k-1], run[k]
+		d := b.Sub(a)
+		l := f32.Hypot(d.X, d.Y)
+		if l == 0 {
+			continue
+		}
+		// square to the piece, past the end
+		across := geom.NewVec(d.Y/l, -d.X/l)
+		if across.X*out.X+across.Y*out.Y < 0 {
+			across = mul(across, -1)
+		}
+		runs, built := r.open(a, b, across)
+		cut = cut || built
+		for _, o := range runs {
+			open = append(open, grounded{road, ground, o, true})
+		}
+	}
+	if !cut {
+		return []grounded{{road, ground, run, false}}
+	}
+	return open
 }
 
 // grounds makes the roads' cells neighbours of the ground's own found beside them: a road's
@@ -971,6 +1019,10 @@ func (r *roading) grounds() {
 			// the stretch on along the same side: the other side's is another way round
 			if last := all[i].run[len(all[i].run)-1]; dist64(last, g.run[0]) < 0.01 {
 				all[i].run = append(all[i].run, g.run...)
+				all[i].cut = all[i].cut || g.cut
+			} else if narrow(all[i]) {
+				// past a building, the next open stretch where the one before lets nobody by
+				all[i].run, all[i].cut = slices.Clone(g.run), g.cut
 			}
 			continue
 		}
@@ -979,7 +1031,7 @@ func (r *roading) grounds() {
 			order = append(order, g.ground)
 		}
 		by[g.ground] = append(by[g.ground], len(all))
-		all = append(all, grounded{g.road, g.ground, slices.Clone(g.run)})
+		all = append(all, grounded{g.road, g.ground, slices.Clone(g.run), g.cut})
 	}
 	for _, ground := range order {
 		found := by[ground]
@@ -989,11 +1041,17 @@ func (r *roading) grounds() {
 			if len(found) > room {
 				g = all[found[q*len(found)/room]]
 			}
-			r.link(g.road, g.ground, inset(g.run))
+			if !narrow(g) {
+				r.link(g.road, g.ground, inset(g.run))
+			}
 		}
 		r.full += max(len(found)-room, 0)
 	}
 }
+
+// narrow reports whether what buildings leave of a stretch of a road's edge is too short for a
+// walker to cross it
+func narrow(g grounded) bool { return g.cut && lengthAlong(g.run) < roadOpenLeast }
 
 // inset is the stretch of a run of a road's edge meeting the ground its link crosses: within
 // its ends by roadInset, or its middle half on a short one, so a walker grazing the edge on its
@@ -1065,8 +1123,49 @@ func (r *roading) pastEdge(c *roadCell, a, b geom.Vec) {
 		return
 	}
 	if g := r.under(p); g != nil && r.meets(c, a, b) {
-		r.beside = append(r.beside, grounded{c.b, g, []geom.Vec{a, b}})
+		runs, cut := r.open(a, b, out)
+		for _, run := range runs {
+			r.beside = append(r.beside, grounded{c.b, g, run, cut})
+		}
 	}
+}
+
+// open are the stretches of the edge from a to b, out the way off it, no building stands
+// across, and whether one does anywhere along it
+func (r *roading) open(a, b, out geom.Vec) (runs [][]geom.Vec, cut bool) {
+	d := b.Sub(a)
+	steps := max(1, int(f32.Ceil(f32.Hypot(d.X, d.Y)/roadOpenStep)))
+	at := func(k int) geom.Vec { return a.Add(mul(d, float32(k)/float32(steps))) }
+	end := func(from, to int) {
+		if to > from {
+			runs = append(runs, []geom.Vec{at(from), at(to)})
+		}
+	}
+	from := 0
+	for k := 0; k <= steps; k++ {
+		p := at(k)
+		if r.builtAt(p.Add(mul(out, -roadOpenFront))) ||
+			r.builtAt(p.Add(mul(out, roadOpenFront))) || r.builtAt(p.Add(mul(out, roadBeside))) {
+			cut = true
+			end(from, k-1)
+			from = k + 1
+		}
+	}
+	if !cut {
+		return [][]geom.Vec{{a, b}}, false
+	}
+	end(from, steps)
+	return runs, true
+}
+
+// builtAt reports whether a place lies within a building's outline
+func (r *roading) builtAt(p geom.Vec) bool {
+	for _, outline := range r.built[squareAt(p)] {
+		if inRings([][]geom.Vec{outline}, p) {
+			return true
+		}
+	}
+	return false
 }
 
 // meets reports whether a road's cell meets the ground along the stretch of its edge from a to

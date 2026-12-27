@@ -48,6 +48,14 @@ type Stand struct {
 	// entity, but where its sector is seen at the close scale; none of its kinds stops a body.
 	// Such a tree casts its entity's baked shadow through the light of Plugin.WithLight.
 	Massed bool
+	// Within are the kinds of outlines its trees stand within, on its Cells: a road's
+	// (roads.Outline) for the trees of its pavements and verges, which keeps every other off.
+	Within []string
+	// Beside are the names of the kinds of cells its trees stand beside, on its Cells: a
+	// street's trees on the lawn along its pavement. Near is how far off such a cell one
+	// stands at the most.
+	Beside []string
+	Near   float32
 }
 
 // Share is a kind of tree in a Stand's Mix: its name on the Types, its Weight against the others
@@ -138,6 +146,11 @@ type planting struct {
 	// whether its trees within the forest stand as no entity, and how far apart its plots lie
 	massed  bool
 	spacing float32
+	// whether its trees stand within outlines of some kinds
+	within bool
+	// the kinds of cells its trees stand beside, and how far off one at the most
+	beside []cell.Name
+	near   float32
 }
 
 func (s *Stands) planting(name string, stand Stand) *planting {
@@ -171,8 +184,27 @@ func (s *Stands) planting(name string, stand Stand) *planting {
 			"a hectare: PerHectare", name))
 	}
 	pl := &planting{p: s.p, name: name, massed: stand.Massed}
+	pl.within = len(stand.Within) > 0
+	if len(stand.Within) > 0 && len(stand.Cells) == 0 {
+		panic(fmt.Sprintf("forest: stand %q plants within outlines and names no kind of cell",
+			name))
+	}
+	if (len(stand.Beside) > 0) != (stand.Near > 0) {
+		panic(fmt.Sprintf("forest: stand %q plants beside %d kinds of cells, %v off them at "+
+			"the most: Beside and Near go together", name, len(stand.Beside), stand.Near))
+	}
+	pl.near = stand.Near
+	for _, c := range stand.Beside {
+		pl.beside = append(pl.beside, cell.Named(c))
+	}
 	for _, c := range stand.Cells {
 		pl.cells = append(pl.cells, cell.Named(c))
+		if len(stand.Within) > 0 {
+			if s.p.within == nil {
+				s.p.within = map[cell.Name][]string{}
+			}
+			s.p.within[cell.Named(c)] = stand.Within
+		}
 	}
 	for _, sh := range stand.Mix {
 		if sh.Weight < 0 {
@@ -238,7 +270,9 @@ func (pl *planting) sows(k int, when cond.Cond) cond.Cond {
 func (pl *planting) plants(k int) act.Step {
 	spawn := func(sh Share) act.Step {
 		tree := kind.EntryOf(sh.Tree, treeRow{})
-		return act.Self.Do(world.SpawnPart{Entry: tree, At: pl.shaken[k]})
+		// a tree told how near what lies it stands is asked of the outlines by that alone
+		return act.Self.Do(world.SpawnPart{Entry: tree, At: pl.shaken[k],
+			Outlined: pl.within || pl.p.clear > 0})
 	}
 	if len(pl.mix) == 1 && !pl.banded {
 		return spawn(pl.mix[0])
@@ -318,7 +352,8 @@ func (pl *planting) seed(whole uid.UID64, sector, k int) uint64 {
 
 // grows reports whether a tree stands at at: on a cell of a kind the trees grow on, clear of the
 // ways running across that cell and its neighbours by half its crown and a quarter of the way's
-// width, and under no deck
+// width, under no deck, where its stand has it within outlines, off the edge of what such
+// stands grow on, and where it has it beside kinds of cells, near one
 func (pl *planting) grows(at geom.Vec) bool {
 	bd := pl.p.board.Read(0).Board()
 	c, ok := bd.Grid.CellAt(at)
@@ -326,6 +361,12 @@ func (pl *planting) grows(at geom.Vec) bool {
 		return false
 	}
 	if len(pl.cells) > 0 && !slices.Contains(pl.cells, bd.Bare(c).Name) {
+		return false
+	}
+	if pl.within && !pl.p.amid(bd, at) {
+		return false
+	}
+	if len(pl.beside) > 0 && !pl.nextTo(bd, at) {
 		return false
 	}
 	q := at.Sub(bd.Grid.CellCenter(c))
@@ -340,7 +381,20 @@ func (pl *planting) grows(at geom.Vec) bool {
 	}
 	decked := false
 	bd.DecksOver(at, func(cell.ID, cell.Floor) { decked = true })
-	return !decked && !pl.p.covered(at, pl.widest())
+	return !decked && !pl.p.crowded(at, pl.widest())
+}
+
+// nextTo reports whether a cell of a kind its trees stand beside lies within near of a place
+func (pl *planting) nextTo(bd *board.BoardRead, at geom.Vec) bool {
+	for _, far := range [2]float32{pl.near / 2, pl.near} {
+		for _, way := range round {
+			c, ok := bd.Grid.CellAt(at.Add(geom.NewVec(way.X*far, way.Y*far)))
+			if ok && slices.Contains(pl.beside, bd.Bare(c).Name) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // onWay reports whether q, seen from the middle of the cell c way runs across, lies within the

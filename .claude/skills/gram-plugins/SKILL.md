@@ -1,6 +1,6 @@
 ---
 name: gram-plugins
-description: Reference of gram's built-in plugins, one entry each — world (with entity, view, clock), motion (with steering), light, board (cells, units, standing entities, bridges, maps as files, gramap), topography, atmosphere, collision, navigation, selection, players and owner, dialog, cameras, driving, gravity, vision, bridges, underground, interiors, forest, buildings, roads, telemetry, minimap, bullet: how each is wired and in what order, what it rests on, its invariants, the user's decisions, the traps and the ideas dropped. Use when working in or with a specific plugin, before reading its code.
+description: Reference of gram's built-in plugins, one entry each — world (with entity, view, clock), motion (with steering), light, board (cells, units, standing entities, bridges, maps as files, gramap), topography, atmosphere, collision, navigation, selection, players and owner, dialog, cameras, driving, gravity, vision, bridges, underground, interiors, forest, buildings, roads, addresses, telemetry, minimap, bullet: how each is wired and in what order, what it rests on, its invariants, the user's decisions, the traps and the ideas dropped. Use when working in or with a specific plugin, before reading its code.
 ---
 
 # gram-plugins
@@ -1568,6 +1568,11 @@ Madeira at 100 m a cell, gram's own examples till v0.22.0.
 
 ## forest
 
+- The world refuses, without a word, a part standing for good whose box lies over another's
+  outline (`spawnSystem.taken`), and a tree's box is its crown: a tree asked of the outlines
+  by a measure of its own (`Config.Clear`, a stand's `Within`) is spawned
+  `SpawnPart{Outlined}`, or a town's trees by its kerbs and walls never stand, whatever the
+  stand's own test says.
 - A tree's `Side` is drawn on a square stretched to its crown across and its height down: a
   drawer must squash what it draws by the tree's height over its crown, or a round crown is a
   tall ellipse (the topography's `side` helper counts in crown widths); the sprite is
@@ -1857,6 +1862,18 @@ Madeira at 100 m a cell, gram's own examples till v0.22.0.
   eye in a room: `interior.wgsl` draws its four walls and its ceiling, `solid.wgsl` leaves the
   body out (`eyeIn`).
 
+- **A kind of a kit** (`Spec.Kit`, `assembled.go`, 2026-12-25): assembled along its line's
+  outline (`Row.Ring`, kept in `Res.Rings` by `Stood.Ring`, the row's box worked out round it),
+  the ring told with a positive shoelace area so a wall from a to b has its outside at
+  `(d.y, -d.x)`. A bay's model lies along x about its middle, **its outside the way its y
+  falls**; modelled in Blender with the wall in the YZ plane, its outside towards +X. Whole, a
+  bay is an instance of the models' shader stretched along the wall (`way.w`) under a stock
+  key of its own (`kind + "\x00wall"`); the walls are thin slabs of the solids' shader, all of
+  them plainly and far off with painted windows, whole only the party walls, those too short
+  for a bay and the footings; the roof is triangles of `roof.wgsl`, a hip the outline moved
+  in by halves till it holds (`moved`), level over what is left. No door of it is walked
+  through, no courtyard is cut, its shadow is its box's. A part past the world's
+  `Entities.MaxSize` is refused and still drawn: the lines draw, the entity is missing.
 ## mosaic
 
 The ground as a mosaic of cells round points (`github.com/kjkrol/mosaic`, joined by `go.work`),
@@ -2642,6 +2659,16 @@ a level's board (`Map.Lay`), counts it (`CensusOf`) and bakes its ground into th
   street in a square. Trap: a footway's end led on (`leadOn`) read every footway piece's line
   for every probe; the island's flights of steps took its network from 7 to 23 minutes, so the
   pieces are found by place (`piecesNear`), met in their order as before.
+
+## addresses
+
+- Made from a level's map's features whole (`mapfile.Feature`, their tags): a level's cut tiles
+  keep no tags, so a game hands the plugin the features it laid the level from.
+- A street's name is a mark along its line (`render.Labels.TextAlong`), tested against the
+  depth, so the ground hides it; a building does not, and a bridge's name lies on the ground
+  under it (open, 2026-12-25).
+- No name before a camera riding a unit (the user's word, 2026-12-25): there the scene places
+  `Plugin.Address(cam)`, the street the unit stands in and the door it stands before.
 
 ## telemetry
 

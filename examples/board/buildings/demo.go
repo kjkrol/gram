@@ -92,7 +92,10 @@ func main() {
 			"colour of each cabin's own, a house of two rooms, a doorway between them, and a " +
 			"farmhouse and a tower of two storeys, their stairs inside railed: straight in the " +
 			"farmhouse, winding round a corner in the tower, whose storey a straight flight " +
-			"would not fit. Cabins up the bank over the street are come up to by steps of " +
+			"would not fit. North of the street three tenements stand on outlines of their " +
+			"own, an L, one of five corners askew and a rectangle, their walls bays of " +
+			"models set along them under hipped roofs. " +
+			"Cabins up the bank over the street are come up to by steps of " +
 			"stone, straight out, along the wall or round a turn, railed where they climb " +
 			"high. The hero walks on WSAD, the camera over it (= and - " +
 			"or the wheel " +

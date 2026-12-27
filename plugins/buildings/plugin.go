@@ -103,6 +103,10 @@ type Resources struct {
 	Hanging  []uint32
 	Down     []cell.ID
 	Laid     map[int]bool
+	// Rings and Doors are the outlines and the doors of the buildings standing on an outline
+	// of their own, by Stood.Ring less one.
+	Rings [][][2]float32
+	Doors [][][2]float32
 }
 
 // Settings are the buildings' settings: whether a house a unit stands in stays whole before a
@@ -122,9 +126,12 @@ type Stood struct {
 	Turn   float32
 	Order  uint32
 	Kind   uint8
+	// Ring is one more than where its outline is kept among the Resources' Rings; zero, it
+	// stands on its rectangle.
+	Ring uint32
 }
 
-// Row is the line the building s stands as.
+// Row is the line the building s stands as, without the outline of one standing on its own.
 func (s Stood) Row() Row {
 	return Row{Mid: s.Mid, Size: s.Size, Turn: s.Turn, Floors: s.Floors, Door: s.Door}
 }

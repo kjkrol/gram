@@ -31,7 +31,8 @@ type SpawnPart struct {
 	Entry kind.Entry
 	// At is where the part's row's box is laid from, off that centre: zero at it.
 	At geom.Vec
-	// Outlined says the outline the part lies over is its own, laid by its giver: a building's.
+	// Outlined says the outline the part lies over is its own, laid by its giver, a building's,
+	// or one its giver asked about by a measure of its own: a town's tree by its trunk.
 	Outlined bool
 	in       uid.UID64
 	aimed    bool
@@ -115,6 +116,11 @@ type FollowBudget struct {
 	On      bool
 }
 
+// CloseAsOne has the close scale's two levels taken as one rung of the sectors' grading and of
+// the paces, or not (Settings.CloseAsOne): for a weak machine. The settings screen alone, under
+// Graphics, in a world whose ladder enters the close scale.
+type CloseAsOne struct{ On bool }
+
 func (Despawn) Command()       {}
 func (Spawn) Command()         {}
 func (SpawnPart) Command()     {}
@@ -132,6 +138,7 @@ func (Coarsen) Command()       {}
 func (GiveWay) Command()       {}
 func (GiveWayRiding) Command() {}
 func (FollowBudget) Command()  {}
+func (CloseAsOne) Command()    {}
 
 var (
 	_ command.Command = Despawn{}
@@ -152,6 +159,7 @@ var (
 	_ command.Command = FollowBudget{}
 	_ command.Command = GiveWay{}
 	_ command.Command = GiveWayRiding{}
+	_ command.Command = CloseAsOne{}
 )
 
 // Settings is what the world lets the players adjust, saved with the game: the looks of the
@@ -173,6 +181,10 @@ type Settings struct {
 	// Sockets has the ground before every entity's Socket outlined, green where it is joined
 	// and red where barred.
 	Sockets bool
+	// CloseAsOne has a sector at L0 lie beside one at L2 and L1 go at full pace where L0 is the
+	// finest seen: the close scale's two levels one rung of the grading and of the paces, which
+	// spares a weak machine the ring of L1 round the unit ridden.
+	CloseAsOne bool
 }
 
 // Shown is whether a setting has something drawn, or AsConfig.
@@ -189,7 +201,7 @@ func (p *Plugin) Queues() []command.CommandQueue {
 	m := p.module
 	return []command.CommandQueue{
 		&m.pauses, &m.fasters, &m.slowers, &m.tempos, &m.bandSwitches, &m.sectorSwitches,
-		&m.bodies, &m.bodyAdapts, &m.ways, &m.waysRiding, &m.socketSwitches,
+		&m.bodies, &m.bodyAdapts, &m.ways, &m.waysRiding, &m.closeAsOnes, &m.socketSwitches,
 		&m.farLooks, &m.counts, &m.spawns, &m.spawnParts, &m.spawnWholes, &m.despawns, &m.keens,
 		&m.calms, &m.effectCmds.queue, &m.effectCmds.triggers,
 	}
@@ -198,8 +210,9 @@ func (p *Plugin) Queues() []command.CommandQueue {
 // Settings are the tempo, with more than one to choose from, where a look gives way to one
 // uncovered whether it does in the tactical view and riding a unit (under Game), with kinds
 // that have bodies how far those stand whole and whether that follows the frame budget and, in
-// a world cut into sectors, what is drawn of them, whether their levels are ticked and how the
-// loose units are drawn far off (plugin.Tunable).
+// a world cut into sectors, what is drawn of them, whether their levels are ticked, how the
+// loose units are drawn far off and, where the ladder enters the close scale, whether its two
+// levels are one rung (plugin.Tunable).
 func (p *Plugin) Settings() []control.Setting {
 	var out []control.Setting
 	if p.read.GivingWay() {
@@ -266,6 +279,14 @@ func (p *Plugin) Settings() []control.Setting {
 	})
 	if p.module.sectors.grid == nil {
 		return out
+	}
+	if p.module.sectors.ladder.Scales[lod.L0] > 0 {
+		out = append(out, control.Switch{
+			Label:   "Close scale's two levels as one",
+			Section: control.Graphics,
+			Get:     func() bool { return p.Res.Settings.CloseAsOne },
+			Set:     func(on bool) command.Command { return CloseAsOne{On: on} },
+		})
 	}
 	return append(out,
 		control.Choice{

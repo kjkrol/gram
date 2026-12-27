@@ -94,7 +94,8 @@ type Mapped interface {
 	// as bands of their own.
 	Overlaid() bool
 	// Walled reports whether c is walled round, a building's: entered across the stretches it
-	// shares with its neighbours alone, and walked round by whoever crosses a cell under it.
+	// shares with its neighbours alone, and walked round, with those sharing its sides as one, by
+	// whoever crosses a cell under it.
 	Walled(c cell.ID) bool
 	// Barred reports whether a walled cell stands in the straight way from p to q, neither
 	// within it.

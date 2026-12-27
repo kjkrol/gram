@@ -20,14 +20,15 @@ func (m *tiling) Through(c cell.ID, from geom.Vec, i int, to geom.Vec,
 	at, ok := m.nearAt(c, i)
 	if !ok {
 		if line := m.line(c); len(line) >= 2 {
-			w.along(line, nearest(line, from, 0, f32.Inf(1)), nearest(line, to, 0, f32.Inf(1)))
+			x := nearest(line, to, 0, f32.Inf(1))
+			w.along(line, nearestToward(line, from, x.s), x)
 		}
 		return w.end(to)
 	}
 	if before, sill, past, door := m.door(c, i); door {
 		w.by(c, before)
-		w.put(sill)
-		w.put(past)
+		w.enter(sill)
+		w.enter(past)
 		if line := m.line(cell.ID(m.nears[at])); len(line) >= 2 {
 			w.along(line, nearest(line, past, 0, f32.Inf(1)), nearest(line, to, 0, f32.Inf(1)))
 		}
@@ -37,7 +38,7 @@ func (m *tiling) Through(c cell.ID, from geom.Vec, i int, to geom.Vec,
 	if line := m.line(c); len(line) >= 2 {
 		feet := m.feet[at]
 		x := nearest(line, to, feet[0], feet[1])
-		w.along(line, nearest(line, from, 0, f32.Inf(1)), x)
+		w.along(line, nearestToward(line, from, x.s), x)
 		out = x.at
 	}
 	n := cell.ID(m.nears[at])
@@ -63,7 +64,7 @@ func (m *tiling) Into(c cell.ID, from geom.Vec, i int, dst []geom.Vec) []geom.Ve
 	}
 	if before, sill, past, door := m.door(c, i); door {
 		w.by(c, before)
-		w.put(sill)
+		w.enter(sill)
 		return w.end(past)
 	}
 	n, s := cell.ID(m.nears[at]), m.stretchOf(c, at)
@@ -78,7 +79,7 @@ func (m *tiling) Into(c cell.ID, from geom.Vec, i int, dst []geom.Vec) []geom.Ve
 	// turn (a verge's end round a kerb) is circled by a walker following it
 	if len(line) >= 2 {
 		own := m.feet[at]
-		a := nearest(line, from, 0, f32.Inf(1))
+		a := nearestToward(line, from, (own[0]+own[1])/2)
 		if (a.s < own[0]-besideSlack || a.s > own[1]+besideSlack) &&
 			!m.clear(c, from, s.via(from, m.toward(next, from, feet, onto))) {
 			x := nearest(line, from, own[0], own[1])
@@ -257,7 +258,7 @@ func (m *tiling) runsOf(c cell.ID) {
 
 // walksMagic opens what WriteWalks writes, its last letter moving with how a walk is worked
 // out: walks a file keeps of another reckoning are refused
-var walksMagic = [4]byte{'G', 'W', 'K', '1'}
+var walksMagic = [4]byte{'G', 'W', 'K', '2'}
 
 func (m *tiling) WriteWalks(w io.Writer) error {
 	n := len(m.nears)
@@ -468,7 +469,11 @@ type walk struct {
 	last geom.Vec
 }
 
-func (w *walk) put(p geom.Vec) {
+func (w *walk) put(p geom.Vec) { w.enter(w.m.outside(p)) }
+
+// enter adds a place the walk goes by as it is, a door's sill or the room past it among them,
+// round the walls between
+func (w *walk) enter(p geom.Vec) {
 	if p != w.last {
 		w.dst = append(w.m.round(w.last, p, w.dst), p)
 		w.last = p
@@ -828,6 +833,32 @@ func nearest(line []geom.Vec, p geom.Vec, lo, hi float32) onLine {
 	}
 	if far == f32.Inf(1) {
 		return onLine{at: line[0]}
+	}
+	return best
+}
+
+// besideSelf is how near each other two parts of a line lie for a walker on one to stand on
+// the other too, metres
+const besideSelf = 1
+
+// nearestToward is the place of line nearest p or, where another part of the line lies within
+// besideSelf of that place, the nearer s along the line of the two: where a line comes back
+// beside itself, a loop's end by its start, a walk goes on from the part its way lies along,
+// no round more
+func nearestToward(line []geom.Vec, p geom.Vec, s float32) onLine {
+	near := nearest(line, p, 0, f32.Inf(1))
+	best, off := near, f32.Abs(near.s-s)
+	from := float32(0)
+	for k := 0; k+1 < len(line); k++ {
+		q := nearestOnPiece(near.at, line[k], line[k+1])
+		at := from + apart(line[k], q)
+		from += apart(line[k], line[k+1])
+		if f32.Abs(at-near.s) <= 3*besideSelf || apart(q, near.at) > besideSelf {
+			continue
+		}
+		if d := f32.Abs(at - s); d < off {
+			best, off = onLine{k: k, s: at, at: q}, d
+		}
 	}
 	return best
 }

@@ -41,29 +41,49 @@ const rimSquare = 16.0
 type rim struct {
 	a, b   xy
 	za, zb float64
+	// the footway whose bed's edge it is and one more, 0 another's
+	foot int
 }
 
-// rims are the edges laid so far a footway's end may stand on
+// rims are the edges laid so far a footway's end may stand on, a footway's bed's own told
+// apart by the footway
 type rims struct {
-	by map[[2]int32][]rim
+	by   map[[2]int32][]rim
+	feet map[int][][2]int32
 }
 
 func rimAt(p xy) [2]int32 {
 	return [2]int32{int32(math.Floor(p.x / rimSquare)), int32(math.Floor(p.y / rimSquare))}
 }
 
-func (r *rims) add(a, b geom.Vec, za, zb float32) {
+func (r *rims) add(a, b geom.Vec, za, zb float32) { r.put(a, b, za, zb, 0) }
+
+func (r *rims) put(a, b geom.Vec, za, zb float32, foot int) {
 	if a == b {
 		return
 	}
-	e := rim{xyOf(a), xyOf(b), float64(za), float64(zb)}
+	e := rim{xyOf(a), xyOf(b), float64(za), float64(zb), foot}
 	lo, hi := rimAt(xy{min(e.a.x, e.b.x), min(e.a.y, e.b.y)}),
 		rimAt(xy{max(e.a.x, e.b.x), max(e.a.y, e.b.y)})
 	for x := lo[0]; x <= hi[0]; x++ {
 		for y := lo[1]; y <= hi[1]; y++ {
 			r.by[[2]int32{x, y}] = append(r.by[[2]int32{x, y}], e)
+			if foot > 0 {
+				if r.feet == nil {
+					r.feet = map[int][][2]int32{}
+				}
+				r.feet[foot] = append(r.feet[foot], [2]int32{x, y})
+			}
 		}
 	}
+}
+
+// lift takes away the edges of a footway's bed, which is laid anew
+func (r *rims) lift(footway int) {
+	for _, at := range r.feet[footway+1] {
+		r.by[at] = slices.DeleteFunc(r.by[at], func(e rim) bool { return e.foot == footway+1 })
+	}
+	delete(r.feet, footway+1)
 }
 
 // by is the place of a rim nearest a place, and how high the rim stands there
@@ -138,11 +158,11 @@ func (r *rims) road(b *Bed) {
 	}
 	for i := 1; i < len(b.Sections); i++ {
 		a, c := &b.Sections[i-1], &b.Sections[i]
-		r.add(a.At[right], c.At[right], a.Height+lifted(b, i-1, right),
-			c.Height+lifted(b, i, right))
+		r.add(a.At[right], c.At[right], a.Height+a.Tilt(right)+lifted(b, i-1, right),
+			c.Height+c.Tilt(right)+lifted(b, i, right))
 		if b.Junction < 0 {
-			r.add(a.At[left+1], c.At[left+1], a.Height+lifted(b, i-1, left),
-				c.Height+lifted(b, i, left))
+			r.add(a.At[left+1], c.At[left+1], a.Height+a.Tilt(left+1)+lifted(b, i-1, left),
+				c.Height+c.Tilt(left+1)+lifted(b, i, left))
 		}
 	}
 }
@@ -164,13 +184,13 @@ func (r *rims) foot(b *Bed) {
 	for i := 1; i < n; i++ {
 		a, c := &b.Sections[i-1], &b.Sections[i]
 		za, zc := a.Height+lifted(b, i-1, w), c.Height+lifted(b, i, w)
-		r.add(a.At[w], c.At[w], za, zc)
-		r.add(a.At[w+1], c.At[w+1], za, zc)
+		r.put(a.At[w], c.At[w], za, zc, b.Footway+1)
+		r.put(a.At[w+1], c.At[w+1], za, zc, b.Footway+1)
 	}
 	for _, i := range [2]int{0, n - 1} {
 		s := &b.Sections[i]
 		z := s.Height + lifted(b, i, w)
-		r.add(s.At[w], s.At[w+1], z+s.Tilt(w), z+s.Tilt(w+1))
+		r.put(s.At[w], s.At[w+1], z+s.Tilt(w), z+s.Tilt(w+1), b.Footway+1)
 	}
 }
 
@@ -290,7 +310,7 @@ func mulVec(v geom.Vec, k float32) geom.Vec { return geom.NewVec(v.X*k, v.Y*k) }
 
 // footways lays the network's footways and flights of steps as beds, each end that meets
 // something walked standing on its edge at its height: those meeting a footway after it
-func (o *On) footways(n *roads.Network, g func(xy) float32, r *rims) {
+func (o *On) footways(n *roads.Network, g func(xy) float32, r *rims, st *streets) {
 	var left []int
 	for fi := range n.Footways {
 		if n.Footways[fi].Laid() {
@@ -315,7 +335,7 @@ func (o *On) footways(n *roads.Network, g func(xy) float32, r *rims) {
 				continue
 			}
 			laid[fi] = true
-			if b, ok := footBed(n, fi, g, r); ok {
+			if b, ok := footBed(n, fi, g, r, st); ok {
 				r.foot(&b)
 				o.Beds = append(o.Beds, b)
 			}
@@ -323,7 +343,7 @@ func (o *On) footways(n *roads.Network, g func(xy) float32, r *rims) {
 		if len(wait) == len(left) {
 			// each waits for another of them: the first is laid as it stands
 			laid[wait[0]] = true
-			if b, ok := footBed(n, wait[0], g, r); ok {
+			if b, ok := footBed(n, wait[0], g, r, st); ok {
 				r.foot(&b)
 				o.Beds = append(o.Beds, b)
 			}
@@ -333,15 +353,40 @@ func (o *On) footways(n *roads.Network, g func(xy) float32, r *rims) {
 	}
 }
 
+// footing is how a footway's bed is laid where it leads to a door: along a part of its line
+// where path is given, as a flight of steps, an end told standing on what on names, nothing
+// where nil and uncapped either way, its way level from it as far as flat where that is more
+// than any end's
+type footing struct {
+	path   []xy
+	flight bool
+	told   [2]bool
+	on     [2]*rim
+	flat   [2]float64
+}
+
 // footBed is a footway as a bed: along its line at the ground's height evened, an end that
 // meets something walked level with it on its edge
-func footBed(n *roads.Network, fi int, g func(xy) float32, r *rims) (Bed, bool) {
-	f := &n.Footways[fi]
-	l := lineOf(xys(f.Path))
+func footBed(n *roads.Network, fi int, g func(xy) float32, r *rims, st *streets) (Bed, bool) {
+	return footLaid(&n.Footways[fi], fi, footing{}, g, r, st)
+}
+
+// footLaid is footBed of a footway laid as ft says
+func footLaid(f *roads.Footway, fi int, ft footing, g func(xy) float32, r *rims,
+	st *streets) (Bed, bool) {
+	path := ft.path
+	if path == nil {
+		path = xys(f.Path)
+	}
+	l := lineOf(path)
 	bands, edges := bandsOf(f.Across)
 	w := walkOf(bands)
 	if l.total < bedLeast || len(l.pts) < 2 || w < 0 {
 		return Bed{}, false
+	}
+	if ft.flight {
+		bands = slices.Clone(bands)
+		bands[w].Kind = Steps
 	}
 	b := Bed{Stretch: -1, Junction: -1, Footway: fi, Bands: bands, Banked: [2]bool{true, true}}
 	grade, apart := footGrade, bedApart
@@ -362,32 +407,46 @@ func footBed(n *roads.Network, fi int, g func(xy) float32, r *rims) (Bed, bool) 
 	var on [2]rim
 	var high [2]float64
 	for e, p := range [2]xy{l.pts[0], l.pts[len(l.pts)-1]} {
-		if f.Ends[e].Joins() {
+		switch {
+		case ft.told[e]:
+			if ft.on[e] != nil {
+				on[e], met[e] = *ft.on[e], true
+				_, high[e] = on[e].by(p)
+			}
+		case f.Ends[e].Joins():
 			on[e], high[e], met[e] = r.near(p, footMeets)
+			b.Capped[e] = !met[e] && f.Ends[e].Meets == roads.Loose
+		default:
+			b.Capped[e] = f.Ends[e].Meets == roads.Loose
 		}
-		b.Capped[e] = !met[e] && f.Ends[e].Meets == roads.Loose
 	}
 	// how far from each met end the way alone lies: till both its edges are past the rim
 	flat := [2]float64{footFlat, footFlat}
-	if l.total >= footLeast {
-		var marks []float64
-		for e, from := range [2]float64{0, l.total} {
-			if !met[e] {
-				continue
-			}
-			way := 1 - 2*float64(e)
-			at, dir := l.frame(from)
-			for _, edge := range edges[w : w+2] {
-				q := at.add(dir.left().mul(edge))
-				if t, ok := toRim(q, dir.mul(way), on[e]); ok {
-					flat[e] = max(flat[e], min(math.Abs(t)+footPast, 2*footMeets))
-				}
-			}
-			flat[e] = min(flat[e], l.total/2-footSunk)
-			marks = append(marks, from+way*flat[e], from+way*(flat[e]+footSunk))
+	var marks []float64
+	for e, from := range [2]float64{0, l.total} {
+		if !met[e] {
+			continue
 		}
-		along = marked(along, marks)
+		way := 1 - 2*float64(e)
+		if l.total < footLeast {
+			// a short one's landing is told alone, a third of it at the most
+			if ft.told[e] {
+				flat[e] = min(max(flat[e], ft.flat[e]), l.total/3)
+				marks = append(marks, from+way*flat[e])
+			}
+			continue
+		}
+		at, dir := l.frame(from)
+		for _, edge := range edges[w : w+2] {
+			q := at.add(dir.left().mul(edge))
+			if t, ok := toRim(q, dir.mul(way), on[e]); ok {
+				flat[e] = max(flat[e], min(math.Abs(t)+footPast, 2*footMeets))
+			}
+		}
+		flat[e] = min(max(flat[e], ft.flat[e]), l.total/2-footSunk)
+		marks = append(marks, from+way*flat[e], from+way*(flat[e]+footSunk))
 	}
+	along = marked(along, append(marks, foldMarks(l, edges[0], edges[len(edges)-1])...))
 	heights := make([]float64, len(along))
 	for i, a := range along {
 		heights[i] = float64(g(l.point(a)))
@@ -409,10 +468,28 @@ func footBed(n *roads.Network, fi int, g func(xy) float32, r *rims) (Bed, bool) 
 		if met[1] {
 			hi = l.total - flat[1]
 		}
-		heights = flown(along, heights, lo, hi, grade)
+		if ft.flight && hi > lo {
+			// a door's flight climbs straight between its landings, whatever the ground
+			// under it: its ends stand where the floor and its foot do
+			foot, head := heights[0], heights[last]
+			for i, a := range along {
+				heights[i] = foot + (head-foot)*min(max((a-lo)/(hi-lo), 0), 1)
+			}
+		} else {
+			heights = flown(along, heights, lo, hi, grade)
+		}
 	} else {
 		evened(along, heights)
 		heights = sloped(along, heights, grade)
+	}
+	// beside a street, a part of its cross-section: no verge of its own toward it
+	var sides []int
+	var gaps []float64
+	if !b.Flight() {
+		sides, gaps = alongStreet(l, along, heights, edges, w, lift, st, func(i int) bool {
+			a := along[i]
+			return !(met[0] && a <= flat[0]+footSunk) && !(met[1] && a >= l.total-flat[1]-footSunk)
+		})
 	}
 	half := float64(f.Across.Half())
 	for i, a := range along {
@@ -434,12 +511,26 @@ func footBed(n *roads.Network, fi int, g func(xy) float32, r *rims) (Bed, bool) 
 			if alone {
 				edge = edges[min(max(j, w), w+1)]
 			}
-			q := at.add(side.mul(edge))
+			if sides != nil && sides[i] >= 0 && (j < w || j > w+1) {
+				// a sidewalk: its verges give way to what fronts it, its outer one toward the
+				// street reaching the street's edge, no gap left between them
+				edge = edges[min(max(j, w), w+1)]
+				switch {
+				case sides[i] == 0 && j == 0:
+					edge -= gaps[i]
+				case sides[i] == 1 && j == len(edges)-1:
+					edge += gaps[i]
+				}
+			}
+			// a footway stops short of another leg of its own line
+			q := at.add(side.mul(l.held(a, at, side, edge)))
 			if alone && i != 0 && i != last {
 				// past the edge it meets it lies as that edge does, climbing along it: on
 				// what stands past the edge, with no step down its side
 				z := high[by]
-				if _, h, ok := r.near(q, 2*footMeets+footOnto); ok {
+				if ft.told[by] {
+					_, z = on[by].by(q)
+				} else if _, h, ok := r.near(q, 2*footMeets+footOnto); ok {
 					z = h
 				}
 				sec.Tilts = append(sec.Tilts, float32(z+footOver)-sec.Height)
@@ -447,7 +538,11 @@ func footBed(n *roads.Network, fi int, g func(xy) float32, r *rims) (Bed, bool) 
 			if e := i / max(last, 1); (i == 0 || i == last) && met[e] {
 				// on the edge it meets, and as high as the edge stands there
 				q = ontoRim(q, dir.mul(1-2*float64(e)), on[e], half)
-				if under, _, ok := r.near(q, footOnto); ok {
+				under, _, ok := r.near(q, footOnto)
+				if ft.told[e] {
+					under, ok = on[e], true
+				}
+				if ok {
 					var z float64
 					q, z = under.by(q)
 					sec.Tilts = append(sec.Tilts, float32(z+footOver)-sec.Height)
@@ -462,6 +557,8 @@ func footBed(n *roads.Network, fi int, g func(xy) float32, r *rims) (Bed, bool) 
 		}
 		b.Sections = append(b.Sections, sec)
 	}
+	b.alongside = sides
+	b.unfolded()
 	return b, true
 }
 

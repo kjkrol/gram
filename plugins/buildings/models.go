@@ -29,6 +29,24 @@ const (
 type stoodModel struct {
 	whole, coarse *world.Meshed
 	clip          model.Posed
+	// far: it stands as itself at the strategic scale too
+	far bool
+	// the box of its plan's rooms in the model's frame, an eye in which stands in the house
+	from, to [4]float32
+}
+
+// among sets m the box of rooms, none leaving it with no eye in it
+func (m *stoodModel) among(rooms []model.Span) {
+	for i, r := range rooms {
+		for k := range 3 {
+			if i == 0 || r.Min[k] < m.from[k] {
+				m.from[k] = r.Min[k]
+			}
+			if i == 0 || r.Max[k] > m.to[k] {
+				m.to[k] = r.Max[k]
+			}
+		}
+	}
 }
 
 // row is the row of the model's poses it stands in at the game's time now
@@ -45,6 +63,9 @@ type modelStock struct {
 	of   *stoodModel
 	kept *render.Instances
 	at   map[int]render.InstanceRange
+	// bays: the bays of the walls of buildings assembled, drawn whole alone, their panes
+	// painted
+	bays bool
 }
 
 // a model's door as laid: its key among the doors (hinge.Key), which of the stock's models its
@@ -105,7 +126,8 @@ func (p *Plugin) ready(a *world.Atlas) {
 		if err != nil {
 			panic(fmt.Sprintf("buildings: the model of %q: %v", name, err))
 		}
-		m := &stoodModel{whole: whole, coarse: coarse}
+		m := &stoodModel{whole: whole, coarse: coarse, far: spec.Landmark}
+		m.among(spec.plan.Rooms)
 		if spec.Clip != "" {
 			clip, ok := whole.Clip(spec.Clip)
 			if !ok {
@@ -115,11 +137,21 @@ func (p *Plugin) ready(a *world.Atlas) {
 		}
 		p.models[name] = m
 	}
+	for _, name := range p.types.names {
+		for which, mesh := range kitMeshes(p.types.specs[name].Kit) {
+			whole, coarse, err := a.Mesh(mesh)
+			if err != nil {
+				panic(fmt.Sprintf("buildings: a bay of the kit of %q: %v", name, err))
+			}
+			p.models[name+which] = &stoodModel{whole: whole, coarse: coarse}
+		}
+	}
 	p.solids.stale = true
 }
 
 // drawModels draws the models of the sectors composed among the figures under the uniforms
-// set: whole where its sector's buildings are, in its coarser mesh where they are plain
+// set: whole where its sector's buildings are, in its coarser mesh where they are plain, and
+// a landmark's so where they are bodies alone
 func (n *near) drawModels(t render.Target, cam camera.Camera, tr *camera.Transform,
 	w, h float32) {
 	st := n.s.shown
@@ -132,21 +164,33 @@ func (n *near) drawModels(t render.Target, cam camera.Camera, tr *camera.Transfo
 		m := &st.models[i]
 		n.d.set("SolidPose", m.of.row(n.s.now))
 		n.d.set("SolidLamps", float32(m.of.whole.Lamps))
+		n.d.set("SolidRoomsFrom", m.of.from[:]...)
+		n.d.set("SolidRoomsTo", m.of.to[:]...)
 		n.parted = n.parted[:0]
 		for _, a := range n.apart {
 			if a.stock == i {
 				n.parted = append(n.parted, render.InstanceRange{First: a.at, Count: 1})
 			}
 		}
-		for _, form := range [2]uint8{wholeForm, plainForm} {
+		for _, form := range [3]uint8{wholeForm, plainForm, bodyForm} {
 			// plainly a model's panes are painted, whole it is seen into by them
 			painted := float32(0)
-			if form == plainForm {
+			if form != wholeForm || m.bays {
 				painted = 1
+			}
+			if form != wholeForm && m.bays {
+				continue
+			}
+			sectors := n.sectors
+			if form == bodyForm {
+				if !m.of.far {
+					continue
+				}
+				sectors = n.afar
 			}
 			n.d.set("SolidPainted", painted)
 			n.stood = n.stood[:0]
-			for _, s := range n.sectors {
+			for _, s := range sectors {
 				at := m.at[s.sector]
 				if s.form != form || at.Count == 0 {
 					continue
@@ -162,7 +206,7 @@ func (n *near) drawModels(t render.Target, cam camera.Camera, tr *camera.Transfo
 				continue
 			}
 			mesh := m.of.whole
-			if form == plainForm && m.of.coarse != nil {
+			if form != wholeForm && m.of.coarse != nil {
 				mesh = m.of.coarse
 			}
 			n.d.opts.Images = mesh.Images()
@@ -217,6 +261,8 @@ func (n *near) drawApart(t render.Target) {
 		m := &st.models[a.stock]
 		n.d.set("SolidPose", m.of.row(n.s.now))
 		n.d.set("SolidLamps", float32(m.of.whole.Lamps))
+		n.d.set("SolidRoomsFrom", m.of.from[:]...)
+		n.d.set("SolidRoomsTo", m.of.to[:]...)
 		if a.open {
 			r := &st.roomed[a.room]
 			n.d.set("SolidOpen", 1, openWalls, 0, 0)

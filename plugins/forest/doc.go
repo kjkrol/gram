@@ -61,7 +61,11 @@
 // A tree grows where nothing lies in the world by its outline (world.Read.Outlines) within half
 // its crown: a road, a square, a building, whatever plugin laid it, near and far off alike. A
 // tree standing where something comes to lie goes at the next step ([Plugin.RunPlan], run after
-// the board's).
+// the board's). A town's trees stand nearer: [Config].Clear is how far off an outline a trunk
+// stands, and a [Stand]'s Within the kinds of outlines its trees stand within on its cells, a
+// road's for the trees of its green, each as far off the edge of those cells: none on a
+// kerb. A Stand's Beside has its trees stand on its cells only Near cells of other kinds: a
+// street's trees on the lawn along its pavement.
 //
 // # Vocabulary
 //

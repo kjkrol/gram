@@ -19,13 +19,24 @@ type building struct {
 	Order uint32
 	id    uid.UID64
 	hung  []cell.ID
+	// one more than where its outline and its doors are kept (Resources.Rings), zero not yet
+	ring uint32
 }
 
 // entity is the building b as its entity carries it
 func (t *Types) entity(b building) Stood {
 	r := b.Row
 	return Stood{Floors: r.Floors, Mid: r.Mid, Size: r.Size, Door: r.Door, Turn: r.Turn,
-		Order: b.Order, Kind: t.numbers[b.Kind]}
+		Order: b.Order, Kind: t.numbers[b.Kind], Ring: b.ring}
+}
+
+// keptRing has the outline and the doors of a building standing on its own kept with the game
+func (p *Plugin) keptRing(b *building) {
+	if b.ring == 0 && (len(b.Row.Ring) > 0 || len(b.Row.Doors) > 0) {
+		p.Res.Rings = append(p.Res.Rings, b.Row.Ring)
+		p.Res.Doors = append(p.Res.Doors, b.Row.Doors)
+		b.ring = uint32(len(p.Res.Rings))
+	}
 }
 
 // the names of the kinds of buildings by the numbers a game saved carries them by (Stood.Kind),
@@ -48,6 +59,7 @@ func (p *Plugin) sectorOf(row Row) int {
 // is set up, else as it is
 func (p *Plugin) indexed(k int, b building) *building {
 	if s := p.made(); s != nil {
+		p.keptRing(&b)
 		b.id = s.makeStood(p.types.entity(b))
 	}
 	p.built[k] = append(p.built[k], b)
@@ -96,6 +108,7 @@ func (s *raiseSystem) unmade() {
 	for _, k := range sortedKeys(p.built) {
 		for n := range p.built[k] {
 			if b := &p.built[k][n]; b.id == 0 {
+				p.keptRing(b)
 				b.id = s.makeStood(p.types.entity(*b))
 			}
 		}
@@ -118,7 +131,10 @@ func (s *raiseSystem) reindex() {
 			// numbered as the game saved numbered its kinds, as this one does
 			st.Kind = p.types.renumbered(p.saved, st.Kind)
 			b := building{Kind: p.types.Name(st.Kind), Row: st.Row(), Order: st.Order,
-				id: cur.IDs[i]}
+				id: cur.IDs[i], ring: st.Ring}
+			if k := int(st.Ring); k > 0 && k <= len(p.Res.Rings) {
+				b.Row.Ring, b.Row.Doors = p.Res.Rings[k-1], p.Res.Doors[k-1]
+			}
 			k := p.sectorOf(b.Row)
 			p.built[k] = append(p.built[k], b)
 			p.order = max(p.order, st.Order+1)

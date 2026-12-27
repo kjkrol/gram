@@ -120,10 +120,43 @@ func (n *Network) meetings(j int, t Table, fit map[int]float64) met {
 		radius := bareRound + f*(float64(t.corner())-bareRound)
 		m.lead[pi] = bareLead + f*(leadWant-bareLead)
 		arms := n.armsAt(p)
-		mt := mosaic.Meet(geom.Vec{}, arms, float32(radius), float32(m.lead[pi]))
-		for k, e := range p.Ends {
-			m.corners[cornerOf{pi, k}] = moved(mt.Corners[k], xyOf(p.At))
-			m.reach[e] = float64(mt.Ends[k])
+		ends := n.through(p)
+		mt := mosaic.Meet(geom.Vec{}, n.armsOf(p, ends), float32(radius), float32(m.lead[pi]))
+		corners := make([][]xy, len(ends))
+		for i := range ends {
+			corners[i] = moved(mt.Corners[i], xyOf(p.At))
+		}
+		// a road going on ends at the place, on the line across it there
+		own := func(e End) bool { return slices.Contains(p.Ends, e) }
+		half := func(e End) float64 { return float64(n.Stretches[e.Stretch].Across.Half()) }
+		for i, e := range ends {
+			if !own(e) {
+				prev := (i + len(ends) - 1) % len(ends)
+				l := n.outward(e).onward()
+				corners[i], corners[prev] = capped(l, half(e), 0, corners[i], corners[prev])
+				corners[i] = short(corners[i], l, half(e))
+				corners[prev] = short(corners[prev], l, half(e))
+			}
+		}
+		for i := range corners {
+			for w, e := range ends {
+				if own(e) {
+					corners[i] = cleared(corners[i], n.outward(e).onward(), half(e),
+						float64(mt.Ends[w]))
+				}
+			}
+		}
+		for i, e := range ends {
+			k := slices.Index(p.Ends, e)
+			if k < 0 {
+				continue
+			}
+			c := corners[i]
+			for q := (i + 1) % len(ends); !own(ends[q]); q = (q + 1) % len(ends) {
+				c = slices.Concat(c, corners[q])
+			}
+			m.corners[cornerOf{pi, k}] = c
+			m.reach[e] = float64(mt.Ends[i])
 		}
 		if p.Level == 0 {
 			continue
@@ -138,12 +171,82 @@ func (n *Network) meetings(j int, t Table, fit map[int]float64) met {
 	return m
 }
 
+// short is a corner without its points on a road going on past the road's place
+func short(path []xy, l *line, half float64) []xy {
+	if len(l.pts) < 2 {
+		return path
+	}
+	from, way := l.pts[0], l.pts[1].sub(l.pts[0]).unit()
+	return slices.DeleteFunc(path, func(q xy) bool {
+		_, off := l.foot(q)
+		return q.sub(from).dot(way) > onEdge && math.Abs(off) < half+kerbSlack
+	})
+}
+
+// cleared is a corner kept out of an arm's carriageway, half wide along its line from its place
+// to its end: a point of the corner within it stands on the arm's edge beside it, so a narrow
+// road leaving a wide one within its width leaves the wide one's edge whole; one that would
+// turn the corner back on itself there is left out
+func cleared(path []xy, l *line, half, end float64) []xy {
+	if len(l.pts) < 2 {
+		return path
+	}
+	from, way := l.pts[0], l.pts[1].sub(l.pts[0]).unit()
+	var out []xy
+	moved := false
+	for i, q := range path {
+		s, off := l.foot(q)
+		if q.sub(from).dot(way) < 0 || s > end || half-math.Abs(off) < clearSlack {
+			out = append(out, q)
+			continue
+		}
+		q, moved = l.edge(math.Copysign(1, off), half, s), true
+		if len(out) > 0 && i+1 < len(path) && q.sub(out[len(out)-1]).dot(path[i+1].sub(q)) < 0 {
+			continue
+		}
+		out = append(out, q)
+	}
+	if !moved {
+		return path
+	}
+	return out
+}
+
+// through are the ends meeting at a place of several, round it: its own and, with them, those
+// of the roads going on from it on other levels by a side none of its own leaves it by
+func (n *Network) through(p Place) []End {
+	ends := slices.Clone(p.Ends)
+	if len(p.Ends) < 2 {
+		return ends
+	}
+	for _, o := range p.Onward {
+		for _, e := range n.Places[o].Ends {
+			away := n.outward(e).away()
+			if !slices.ContainsFunc(p.Ends, func(own End) bool {
+				return n.outward(own).away().dot(away) > onwardApart
+			}) {
+				ends = append(ends, e)
+			}
+		}
+	}
+	if len(ends) > len(p.Ends) {
+		sort.SliceStable(ends, func(i, j int) bool {
+			a, b := n.outward(ends[i]).away(), n.outward(ends[j]).away()
+			return math.Atan2(a.y, a.x) < math.Atan2(b.y, b.x)
+		})
+	}
+	return ends
+}
+
 // armsAt are a place's arms for the mosaic's meeting, in the place's own frame: the meeting
 // is the same wherever the map lies
-func (n *Network) armsAt(p Place) []mosaic.Arm {
+func (n *Network) armsAt(p Place) []mosaic.Arm { return n.armsOf(p, p.Ends) }
+
+// armsOf are ends at a place as the arms of the mosaic's meeting, in the place's own frame
+func (n *Network) armsOf(p Place, ends []End) []mosaic.Arm {
 	at := xyOf(p.At)
-	arms := make([]mosaic.Arm, len(p.Ends))
-	for k, e := range p.Ends {
+	arms := make([]mosaic.Arm, len(ends))
+	for k, e := range ends {
 		l := n.outward(e)
 		path := l.onward().pts
 		local := make([]geom.Vec, len(path))
@@ -289,6 +392,7 @@ func (n *Network) compose(j int, m met, either bool) {
 					kerb, pockets = []xy{p}, nil
 				}
 				loops = append(loops, pockets...)
+				kerb = unfolded(kerb)
 				jn.Corners = append(jn.Corners, Corner{From: k, To: (k + 1) % len(jn.Arms),
 					Path: vecs(kerb)})
 				outline = append(outline, kerb...)
@@ -650,6 +754,27 @@ func pocketed(p []xy) ([]xy, [][]xy) {
 		p = append(append(append([]xy(nil), p[:i+1]...), x), p[j+1:]...)
 	}
 	return p, pockets
+}
+
+// foldMost is how far a kerb steps back on itself at the most to be a fold of its points,
+// metres
+const foldMost = 0.25
+
+// unfolded is a kerb without the points it steps back on itself by, a fold of centimetres
+// where two of its pieces were joined
+func unfolded(p []xy) []xy {
+	out := p[:0:0]
+	for _, q := range p {
+		for len(out) > 1 {
+			was, back := out[len(out)-1].sub(out[len(out)-2]), q.sub(out[len(out)-1])
+			if was.dot(back) >= 0 || math.Min(was.len(), back.len()) > foldMost {
+				break
+			}
+			out = out[:len(out)-1]
+		}
+		out = append(out, q)
+	}
+	return out
 }
 
 // trimmed is a path without its points as near as a centimetre to the one before

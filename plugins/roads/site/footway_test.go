@@ -264,3 +264,45 @@ func TestCrossings_OneAcrossTwoLanesIsTooDearForCellsALaneAndLaidWhereRoadsAreBa
 		t.Fatalf("the crossing %+v, want 4 m at x 150 between two pavements", c)
 	}
 }
+
+func TestCrossings_OneLedToAnotherRoadsKerbWithNoCrossingThereIsNone(t *testing.T) {
+	table := footTable
+	table.Sections = maps.Clone(footTable.Sections)
+	table.Sections["crossing"] = mapfile.Section{Lane: 4}
+	table.Banded = true
+	cross := map[string]string{"highway": "footway", "footway": "crossing"}
+	// two streets a strip of land apart, each with a pavement on its outer side alone
+	features := []mapfile.Feature{
+		line("north", map[string]string{"sidewalk": "left"}, 0, 100, 300, 100),
+		line("south", map[string]string{"sidewalk": "right"}, 0, 110, 300, 110),
+		line("west", map[string]string{"sidewalk": "no"}, 0, 100, 0, 110),
+		line("east", map[string]string{"sidewalk": "no"}, 300, 100, 300, 110),
+		line("over north", cross, 150, 95, 150, 105)}
+	n, err := site.NewNetwork(features, table)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(n.Crossings) != 0 || n.Crossed.Idle != [2]int{1, 0} {
+		t.Fatalf("a crossing onto the strip alone: laid %d, idle %v", len(n.Crossings),
+			n.Crossed.Idle)
+	}
+	features = append(features, line("over south", cross, 150, 105, 150, 115))
+	if n, err = site.NewNetwork(features, table); err != nil {
+		t.Fatal(err)
+	}
+	if len(n.Crossings) != 2 {
+		t.Fatalf("a crossing over either street: laid %d, idle %v", len(n.Crossings),
+			n.Crossed.Idle)
+	}
+	for ci, c := range n.Crossings {
+		refuges := 0
+		for k, s := range c.Sides {
+			if s == site.ToRefuge && c.Across[k] == 1-ci {
+				refuges++
+			}
+		}
+		if refuges != 1 {
+			t.Errorf("the crossing %+v, want a refuge to the other's on one side", c)
+		}
+	}
+}

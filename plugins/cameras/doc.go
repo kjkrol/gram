@@ -58,20 +58,21 @@
 // Config reaches it, in perspective; [View] switches between the two keeping the foot, the turn,
 // the pitch and the scale. Orthographically the whole screen stays over the world at sea level: a
 // pan stops at the edge, and zooming out stops where the screen just fits the world. In perspective
-// the eye stands at the stick's end, the wheel drawing it and the foot towards the cursor; where
-// the cage puts something solid at the eye, it is lifted straight up and let down as the way
-// clears. Behind an entity the eye is held in the perspective, whatever view the camera stood in,
-// on the arm the settings say ([Arm], Config.Arm: its length in cells, its tilt in degrees, under
-// Config.MinPitch too, and the share of the entity's height it is aimed up at), shortened where the
-// cage puts something solid between and leaning flatter under a low roof over the entity, nothing
-// zooming it but the arm's own setting and [View] switching nothing; the view it came from, with
-// its scale and its stick, comes back on letting go, and a camera whose Config reaches no
-// perspective is fastened behind nothing. The mouse turns the camera round the entity and, where
-// the arm lets (Arm.Tilts), tilts it; the camera eases back behind the entity only as it goes on
-// and a second after the mouse. On a world with a scale the ground far off sinks under the eye's
-// level. Riding in an entity the eye is the entity's world.Eye, going with it and looking the way
-// it faces, held a margin under a roof the entity's top meets. A camera in relief saved before the
-// stick begins afresh, the log naming it.
+// the eye stands at the stick's end, the wheel drawing it and the foot towards the cursor, a pan
+// leaving it as high over the ground as it was, the foot rising and falling with the ground it is
+// slid over; where the cage puts something solid at the eye, it is lifted straight up and let down
+// as the way clears. Behind an entity the eye is held in the perspective, whatever view the camera
+// stood in, on the arm the settings say ([Arm], Config.Arm: its length in cells, its tilt in
+// degrees, under Config.MinPitch too, and the share of the entity's height it is aimed up at),
+// shortened where the cage puts something solid between and leaning flatter under a low roof over
+// the entity, nothing zooming it but the arm's own setting and [View] switching nothing; the view
+// it came from, with its scale and its stick, comes back on letting go, and a camera whose Config
+// reaches no perspective is fastened behind nothing. The mouse turns the camera round the entity
+// and, where the arm lets (Arm.Tilts), tilts it; the camera eases back behind the entity only as it
+// goes on and a second after the mouse. On a world with a scale the ground far off sinks under the
+// eye's level. Riding in an entity the eye is the entity's world.Eye, going with it and looking the
+// way it faces, held a margin under a roof the entity's top meets. A camera in relief saved before
+// the stick begins afresh, the log naming it.
 //
 // # Commands
 //

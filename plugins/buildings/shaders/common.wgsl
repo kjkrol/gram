@@ -18,6 +18,13 @@ fn facing(mid: vec2<f32>, out: vec2<f32>, run: vec2<f32>, foot: f32, top: f32) -
     return -1.0;
 }
 
+// beyondPane is a pane seen from behind by an eye outside its house: the day beyond it, so no
+// house is seen through from window to window
+fn beyondPane() -> vec3<f32> {
+    return vec3<f32>(0.6, 0.72, 0.88) * min(U.Ambience +
+        U.LightColor * U.LightStrength * max(lightWay().z, 0.0), vec3<f32>(1.0));
+}
+
 fn chance(p: vec3<f32>) -> f32 {
     return fract(sin(dot(p, vec3<f32>(12.9898, 78.233, 37.719))) * 43758.5453);
 }

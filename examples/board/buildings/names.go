@@ -19,6 +19,7 @@ const (
 	TowerKind     = "tower"
 	HutKind       = "hut"
 	FlatsKind     = "flats"
+	TenementKind  = "tenement"
 	VillageKind   = "village"
 	HeroKind      = "hero"
 	VillagerKind  = "villager"

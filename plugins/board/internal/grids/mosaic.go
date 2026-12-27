@@ -308,23 +308,32 @@ func newMosaic(all []*mapfile.Cell, width, height float32) (*tiling, error) {
 	return m, nil
 }
 
-// overlay marks the roads' cells lying over the ground's own: a level's whose first road's cell
-// has its middle within a cell of no road
+// overlay marks the roads' cells lying over the ground's own: a level's where a road's cell has
+// its middle within a cell of no road, the first such found; a building's cell, cut out of the
+// ground's own, lies over none
 func (m *tiling) overlay(all []*mapfile.Cell) {
 	road := roadCell
 	first := slices.IndexFunc(all, road)
 	if first < 0 {
 		return
 	}
-	p := all[first].Middle
-	if p.X < 0 || p.Y < 0 || p.X >= m.width || p.Y >= m.height {
-		return
-	}
-	x, y := int(p.X/IndexSide), int(p.Y/IndexSide)
-	i := min(y, m.rows-1)*m.cols + min(x, m.cols-1)
-	for _, c := range m.inSquare[m.squares[i]:m.squares[i+1]] {
-		if !road(all[c]) && holds(m.boxes[c], p) && m.within(cell.ID(c), p) {
-			m.overlaid = true
+	for _, rc := range all[first:] {
+		if !road(rc) {
+			continue
+		}
+		p := rc.Middle
+		if p.X < 0 || p.Y < 0 || p.X >= m.width || p.Y >= m.height {
+			continue
+		}
+		x, y := int(p.X/IndexSide), int(p.Y/IndexSide)
+		i := min(y, m.rows-1)*m.cols + min(x, m.cols-1)
+		for _, c := range m.inSquare[m.squares[i]:m.squares[i+1]] {
+			if !road(all[c]) && holds(m.boxes[c], p) && m.within(cell.ID(c), p) {
+				m.overlaid = true
+				break
+			}
+		}
+		if m.overlaid || !rc.Walled {
 			break
 		}
 	}

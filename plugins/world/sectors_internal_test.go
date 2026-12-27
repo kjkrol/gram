@@ -1254,6 +1254,146 @@ func TestWithin_KeepsAQueryToTheSectorsOfOneScale(t *testing.T) {
 	r.p.Within(lod.L1)
 }
 
+// a ladder entering the close scale from 4 shown pixels a world unit
+var closeLevels = lod.Ladder{Scales: [lod.Levels - 1]float32{4, 2, 1, 0.5, 0.25, 0.1}}
+
+// the rig's world of closeLevels seen by one camera from (100, 256) at 4 pixels a world unit
+// short of x 1000 and 0.6 past it, L0 there and L3 beyond, with an entity at x 100, 1200 and 2200
+func oneRungWorld(t *testing.T) *sectorRig {
+	t.Helper()
+	r := sectorWorld(t, closeLevels)
+	cam := &sloped{Camera: cameratest.NewFromSpace(4096, 512, 0), near: 4, fall: 0.6}
+	r.watch.cams = []camera.Camera{cam}
+	r.spawn(100, 1200, 2200)
+	r.run()
+	return r
+}
+
+func TestSectors_TakeTheCloseScaleAsOneRungOfTheGradingAndOfThePaces(t *testing.T) {
+	r := oneRungWorld(t)
+	s, cam := r.p.module.sectors, r.watch.cams[0]
+	put := func(c command.Command) {
+		t.Helper()
+		if !r.p.module.commands.Put(command.Nobody, c) {
+			t.Fatalf("no queue takes %T", c)
+		}
+		r.run()
+	}
+	says := func(when string, levels [8]lod.Level, far map[lod.Level][]float32) {
+		t.Helper()
+		if got := drawn(s, cam); got != levels {
+			t.Errorf("%s drawn at %v, want %v", when, got, levels)
+		}
+		if got := ticked(s); got != levels {
+			t.Errorf("%s ticked at %v, want %v", when, got, levels)
+		}
+		if got := r.byFar(); !sameLevels(got, far) {
+			t.Errorf("%s entities %v by their pace, want %v", when, got, far)
+		}
+	}
+	says("as the settings start", [8]lod.Level{0, 0, 1, 2, 3, 3, 3, 3},
+		map[lod.Level][]float32{0: {100}, 1: {1200}, 3: {2200}})
+	put(CloseAsOne{On: true})
+	if !r.p.Res.Settings.CloseAsOne {
+		t.Error("CloseAsOne on left the setting off")
+	}
+	says("one rung", [8]lod.Level{0, 0, 2, 3, 3, 3, 3, 3},
+		map[lod.Level][]float32{0: {100}, 1: {1200}, 2: {2200}})
+	// saved with the game, whole
+	r.p.Serializable().Persisted()
+	put(CloseAsOne{On: false})
+	says("two rungs again", [8]lod.Level{0, 0, 1, 2, 3, 3, 3, 3},
+		map[lod.Level][]float32{0: {100}, 1: {1200}, 3: {2200}})
+	r.p.Restore()
+	r.run()
+	if !r.p.Res.Settings.CloseAsOne {
+		t.Error("restored, the setting is off, want it on as saved")
+	}
+	says("restored", [8]lod.Level{0, 0, 2, 3, 3, 3, 3, 3},
+		map[lod.Level][]float32{0: {100}, 1: {1200}, 2: {2200}})
+}
+
+// a camera from above looking from (100, 256) whose scale halves every 500 past x 1000, from
+// sixLevels' L0 to 0.3, its L5, past x 3000
+type stepped struct{ sloped }
+
+var _ camera.Scaler = (*stepped)(nil)
+
+func (s *stepped) ScaleAt(x, _, _ float32) float32 {
+	if x >= 3000 {
+		return 0.3
+	}
+	return 8 / float32(int(1)<<max(int(x-500)/500, 0))
+}
+
+func TestSectors_PaceTheCloseScalesTwoLevelsAsOneRungWhereTheSettingSays(t *testing.T) {
+	r := sectorWorld(t, sixLevels)
+	r.p.write.CloseAsOne(true)
+	r.watch.cams = []camera.Camera{&stepped{sloped{Camera: cameratest.NewFromSpace(4096, 512, 0)}}}
+	r.spawn(100, 1100, 1600, 3100)
+	r.run()
+	levels := map[lod.Level][]float32{lod.L0: {100}, lod.L1: {1100}, lod.L2: {1600},
+		lod.L5: {3100}}
+	if got := r.byLevel(); !sameLevels(got, levels) {
+		t.Fatalf("by level %v, want %v", got, levels)
+	}
+	far := map[lod.Level][]float32{0: {100, 1100}, 1: {1600}, 4: {3100}}
+	if got := r.byFar(); !sameLevels(got, far) {
+		t.Errorf("by their pace %v, want %v", got, far)
+	}
+	const d = 10 * time.Millisecond
+	for range 8 {
+		r.run()
+		steps := r.p.read.Clock().Steps()
+		want := map[float32]time.Duration{100: d, 1100: d}
+		if steps%2 == 1 {
+			want[1600] = 2 * d
+		}
+		if steps%8 == 7 {
+			want[3100] = 8 * d
+		}
+		if got := r.going(3); !maps.Equal(got, want) {
+			t.Errorf("step %d, paces %v: going %v, want %v", steps, paced[3], got, want)
+		}
+	}
+}
+
+func TestSectors_CloseAsOneStartsAsTheConfigSaysAndIsASwitchUnderGraphicsAlone(t *testing.T) {
+	cfg := Config{
+		Space:      SpaceCfg{Width: 4096, Height: 512},
+		Entities:   EntitiesCfg{MaxCount: 8, MinSize: 5, MaxSize: 20},
+		Sectors:    SectorsCfg{Buckets: 2},
+		LOD:        closeLevels,
+		CloseAsOne: true,
+	}
+	p := NewPlugin(cfg)
+	if !p.Res.Settings.CloseAsOne || !p.module.sectors.closeAsOne {
+		t.Errorf("started on, the setting %v and the sectors' %v, want both on",
+			p.Res.Settings.CloseAsOne, p.module.sectors.closeAsOne)
+	}
+	oneRung := func(p *Plugin) (control.Switch, bool) {
+		for _, s := range p.Settings() {
+			if sw, ok := s.(control.Switch); ok && sw.Set(true) == (CloseAsOne{On: true}) {
+				return sw, true
+			}
+		}
+		return control.Switch{}, false
+	}
+	if sw, ok := oneRung(p); !ok || !sw.Get() || sw.Section != control.Graphics ||
+		sw.Set(false) != (CloseAsOne{On: false}) {
+		t.Errorf("the switch found %v (%+v), want it on under Graphics setting CloseAsOne", ok, sw)
+	}
+	for _, k := range p.DefaultBindings() {
+		if k.Type() == reflect.TypeFor[CloseAsOne]() {
+			t.Errorf("CloseAsOne is bound to %v, want the settings screen alone", k.Trigger)
+		}
+	}
+	cfg.LOD = twoLevels
+	if _, ok := oneRung(NewPlugin(cfg)); ok {
+		t.Error("a ladder short of the close scale has the switch")
+	}
+}
+
 func TestSectors_KeepEveryLevelsMarkThroughASave(t *testing.T) {
 	r := closeWorld(t)
 	levels, far := r.byLevel(), r.byFar()

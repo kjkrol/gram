@@ -269,17 +269,18 @@ func (l *layout) passagesOn(m walledGrid, spec Spec, owner []map[cell.ID]int,
 	}
 }
 
-// stood is b of spec as it stands on the board: a model's on a board of a map's own cells on
-// the level of the walled cells the map maker baked under it, its footing down to the ground
+// stood is b of spec as it stands on the board: a model's or one assembled on a board of a
+// map's own cells on the level of the walled cells the map maker baked under it, its footing
+// down to the ground
 func (p *Plugin) stood(spec Spec, b standing) standing {
-	if !spec.meshed() {
+	if !spec.meshed() && !spec.kitted() {
 		return b
 	}
 	m, ok := grid.MappedOf(p.board.Read(0).Board().Grid)
 	if !ok {
 		return b
 	}
-	c, ok := m.CellAt(b.mid)
+	c, ok := m.CellAt(b.inside())
 	if !ok || !m.Walled(c) {
 		return b
 	}

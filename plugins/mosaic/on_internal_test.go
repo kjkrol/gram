@@ -684,6 +684,116 @@ func TestARoadsCellMeetsTheGroundWhereItsBankIsLowAlone(t *testing.T) {
 	}
 }
 
+// A road's side a building stands along is no way onto the ground beside it: a walker sent
+// across it walked into the wall (Funchal's houses fronting their pavements).
+func TestARoadsSideMeetsTheGroundPastTheBuildingsAlongItAlone(t *testing.T) {
+	// a row 60 m long along the residential road's south verge, a few centimetres off it
+	const row = `{"type": "Feature", "id": "row", "properties": {"building": "house"},
+		"geometry": {"type": "Polygon", "coordinates":
+			[[[60, 279.5], [120, 279.5], [120, 289.45], [60, 289.45], [60, 279.5]]]}},
+	`
+	_, dir := bakedBandsWith(t, "testdata/decks", false, func(name string, data []byte) []byte {
+		if name != "features.geojson" {
+			return data
+		}
+		at := bytes.Index(data, []byte(`{"type":"Feature"`))
+		return slices.Concat(data[:at], []byte(row), data[at:])
+	})
+	cells := cellsKept(t, dir)
+	byID := map[uint32]*mapfile.Cell{}
+	for i := range cells {
+		byID[cells[i].ID] = &cells[i]
+	}
+	// the world's y runs south: the row stands from 302.55 to 312.5
+	const from, to, south = 60, 120, 296
+	past, along := 0, 0
+	for i := range cells {
+		c := &cells[i]
+		if c.Stretch < 0 || c.Middle.Y < south || c.Box.BottomRight.X < from-30 ||
+			c.Box.TopLeft.X > to+30 {
+			continue
+		}
+		for _, nb := range c.Neighbours {
+			if o := byID[nb.ID]; o == nil || roadsCell(o) || o.Walled {
+				continue
+			}
+			lo := min(nb.Portal[0].X, nb.Portal[1].X)
+			hi := max(nb.Portal[0].X, nb.Portal[1].X)
+			if hi > from && lo < to {
+				t.Errorf("the road's cell %d meets the ground's %d across the row, from %v to %v",
+					c.ID, nb.ID, nb.Portal[0], nb.Portal[1])
+			}
+			if lo >= to && lo < to+30 || hi <= from && hi > from-30 {
+				past++
+			}
+			along++
+		}
+	}
+	if past == 0 {
+		t.Errorf("no road's cell by the row meets the ground past its ends, %d links in all",
+			along)
+	}
+}
+
+// A road's end a building stands across is no way onto the ground past it: the walker sent on
+// past it walked into the wall (Funchal's house over a pavement's end).
+func TestARoadsEndMeetsTheGroundPastTheBuildingsAcrossItAlone(t *testing.T) {
+	// two spurs north off the residential road, a house across the whole of the first's end,
+	// another across the west half of the second's
+	const spurs = `{"type": "Feature", "id": "spur/1", "properties": {"highway": "residential"},
+		"geometry": {"type": "LineString", "coordinates": [[300, 296], [300, 400]]}},
+	{"type": "Feature", "id": "spur/2", "properties": {"highway": "residential"},
+		"geometry": {"type": "LineString", "coordinates": [[520, 296], [520, 400]]}},
+	{"type": "Feature", "id": "across", "properties": {"building": "house"},
+		"geometry": {"type": "Polygon", "coordinates":
+			[[[285, 400.3], [315, 400.3], [315, 412], [285, 412], [285, 400.3]]]}},
+	{"type": "Feature", "id": "half", "properties": {"building": "house"},
+		"geometry": {"type": "Polygon", "coordinates":
+			[[[505, 400.3], [520, 400.3], [520, 412], [505, 412], [505, 400.3]]]}},
+	`
+	_, dir := bakedBandsWith(t, "testdata/decks", false, func(name string, data []byte) []byte {
+		if name != "features.geojson" {
+			return data
+		}
+		at := bytes.Index(data, []byte(`{"type":"Feature"`))
+		return slices.Concat(data[:at], []byte(spurs), data[at:])
+	})
+	cells := cellsKept(t, dir)
+	byID := map[uint32]*mapfile.Cell{}
+	for i := range cells {
+		byID[cells[i].ID] = &cells[i]
+	}
+	// the world's y runs south: the spurs end at 192, the houses from 191.7 north
+	const end = 592 - 400
+	open := 0
+	for i := range cells {
+		c := &cells[i]
+		if c.Stretch < 0 || c.Box.TopLeft.Y > end+1 {
+			continue
+		}
+		for _, nb := range c.Neighbours {
+			if o := byID[nb.ID]; o == nil || roadsCell(o) || o.Walled {
+				continue
+			}
+			a, b := nb.Portal[0], nb.Portal[1]
+			if f32.Abs(a.Y-end) > 0.5 || f32.Abs(b.Y-end) > 0.5 {
+				continue
+			}
+			lo, hi := min(a.X, b.X), max(a.X, b.X)
+			if hi > 285 && lo < 315 || hi > 505 && lo < 520 {
+				t.Errorf("the road's cell %d meets the ground's %d across a house, from %v to %v",
+					c.ID, nb.ID, a, b)
+			}
+			if lo >= 520 {
+				open++
+			}
+		}
+	}
+	if open == 0 {
+		t.Error("the second spur's end meets the ground nowhere past the house across its half")
+	}
+}
+
 func TestABankGivesWayUnderAnothersSurfaceAndAVergeUnderAFootwaysAlone(t *testing.T) {
 	area := func(m *onMesh, k Kind) (sum float32) {
 		for t := range m.kinds {
@@ -721,6 +831,241 @@ func TestABankGivesWayUnderAnothersSurfaceAndAVergeUnderAFootwaysAlone(t *testin
 	m.yield([]laidBy{{tris: [2]int{0, 2}}, {tris: [2]int{2, 2}, taken: [2]int{0, 1}}})
 	if got := area(m, Roadside); got != 0 {
 		t.Fatalf("%g m² of a bank left as a sliver a centimetre wide", got)
+	}
+	// a strip a sliver itself is no sliver left of a cut: left out, it was a slit in its surface
+	m = &onMesh{}
+	m.band(Roadside, corner3{0, 0, 1}, corner3{8, 0, 1}, corner3{8, 0.03, 1},
+		corner3{0, 0.03, 1})
+	m.take(geom.NewVec(6, -1), geom.NewVec(9, -1), geom.NewVec(9, 1), geom.NewVec(6, 1))
+	m.yield([]laidBy{{tris: [2]int{0, 2}}, {tris: [2]int{2, 2}, taken: [2]int{0, 1}}})
+	if got := area(m, Roadside); f32.Abs(got-0.18) > 0.005 {
+		t.Fatalf("%g m² left of a strip 3 cm wide and 8 m long with another's surface over "+
+			"its last 2 m, want 0.18", got)
+	}
+}
+
+func TestAGroundGivesWayUnderAnotherRoadsFirmerGroundAndItsKerbWithIt(t *testing.T) {
+	at := func(x, y float32) geom.Vec { return geom.NewVec(x, y) }
+	area := func(m *onMesh, k Kind, from, to int) (sum float32) {
+		for t := from; t < to; t++ {
+			if p := m.pos[9*t : 9*t+9]; m.kinds[t] == k {
+				sum += f32.Abs((p[3]-p[0])*(p[7]-p[1])-(p[6]-p[0])*(p[4]-p[1])) / 2
+			}
+		}
+		return sum
+	}
+	faces := func(m *onMesh, x float32) (n int) {
+		for t := range m.kinds {
+			if p := m.pos[9*t : 9*t+9]; stepFace(p) && p[0] == x && p[3] == x && p[6] == x {
+				n++
+			}
+		}
+		return n
+	}
+	// one road's verge, square and pavement over the square from 0 to 4, a kerb's face along
+	// x = 1 and along x = 3, another's carriageway over its east half
+	m := &onMesh{}
+	for _, k := range [3]Kind{Verge, Square, Pavement} {
+		m.band(k, corner3{0, 0, 1}, corner3{4, 0, 1}, corner3{4, 4, 1}, corner3{0, 4, 1})
+	}
+	for _, x := range [2]float32{1, 3} {
+		m.kerb(at(x, 0), at(x, 4), [2]float32{1, 1}, [2]float32{1.1, 1.1}, true)
+	}
+	first := len(m.kinds)
+	m.band(Carriageway, corner3{2, -1, 1}, corner3{5, -1, 1}, corner3{5, 5, 1}, corner3{2, 5, 1})
+	by := []laidBy{{tris: [2]int{0, first}}, {tris: [2]int{first, len(m.kinds)}}}
+	m.yield(by)
+	for _, k := range [3]Kind{Verge, Square, Pavement} {
+		if got := area(m, k, by[0].tris[0], by[0].tris[1]); f32.Abs(got-8) > 0.01 {
+			t.Fatalf("%g m² of kind %d of 16 left under another's carriageway over half of it",
+				got, k)
+		}
+	}
+	if got := area(m, Carriageway, by[1].tris[0], by[1].tris[1]); f32.Abs(got-18) > 0.01 {
+		t.Fatalf("%g m² of a carriageway of 18 left over another road's pavement", got)
+	}
+	if faces(m, 1) != 2 || faces(m, 3) != 0 {
+		t.Fatalf("%d triangles of a kerb's face left clear of the carriageway, %d under it",
+			faces(m, 1), faces(m, 3))
+	}
+	// a verge left by a carriageway 0.4 m under it meets it at its height and is back at its
+	// own 1.6 m off, a pavement and a square's ground stand
+	for _, k := range [3]Kind{Verge, Pavement, Square} {
+		m = &onMesh{}
+		m.band(k, corner3{0, 0, 1}, corner3{4, 0, 1}, corner3{4, 4, 1}, corner3{0, 4, 1})
+		m.band(Carriageway, corner3{2, -1, 0.6}, corner3{5, -1, 0.6}, corner3{5, 5, 0.6},
+			corner3{2, 5, 0.6})
+		by = []laidBy{{tris: [2]int{0, 2}}, {tris: [2]int{2, 4}}}
+		m.yield(by)
+		back := 0
+		for tr := by[0].tris[0]; tr < by[0].tris[1]; tr++ {
+			for v := range 3 {
+				x, z := m.pos[9*tr+3*v], m.pos[9*tr+3*v+2]
+				want := float32(1)
+				if k == Verge && x > 0.4 {
+					want = 1 - 0.4*(x-0.4)/1.6
+				}
+				if x > 2.001 || f32.Abs(z-want) > 0.001 {
+					t.Fatalf("a corner of kind %d at x %g stands at %g", k, x, z)
+				}
+				if f32.Abs(x-0.4) < 0.001 {
+					back++
+				}
+			}
+		}
+		if (back > 0) != (k == Verge) {
+			t.Fatalf("kind %d sloping to a carriageway's edge is parted %d times 1.6 m off it",
+				k, back)
+		}
+	}
+	// of two roads' carriageways and of their verges the one laid later gives way
+	m = &onMesh{}
+	for _, k := range [2]Kind{Carriageway, Verge} {
+		m.band(k, corner3{0, 0, 1}, corner3{4, 0, 1}, corner3{4, 4, 1}, corner3{0, 4, 1})
+	}
+	for _, k := range [2]Kind{Carriageway, Verge} {
+		m.band(k, corner3{2, -1, 1}, corner3{5, -1, 1}, corner3{5, 5, 1}, corner3{2, 5, 1})
+	}
+	by = []laidBy{{tris: [2]int{0, 4}}, {tris: [2]int{4, 8}}}
+	m.yield(by)
+	for o, want := range [2][2]float32{{16, 8}, {10, 10}} {
+		lane := area(m, Carriageway, by[o].tris[0], by[o].tris[1])
+		verge := area(m, Verge, by[o].tris[0], by[o].tris[1])
+		if f32.Abs(lane-want[0]) > 0.01 || f32.Abs(verge-want[1]) > 0.01 {
+			t.Fatalf("road %d: %g m² of its carriageway and %g of its verge left, of %v", o,
+				lane, verge, want)
+		}
+	}
+}
+
+func TestAPaintedLineGoesWithTheGroundItIsPaintedOn(t *testing.T) {
+	const paint = 0.02
+	// a carriageway over the square from 0 to 4 at 1 m, a line across it along y = 2, and
+	// another's laid first over its east half, high over it: within a kerb's height the line
+	// goes on over the other's, higher it ends with its own
+	lay := func(high float32) (*onMesh, []laidBy) {
+		m := &onMesh{offMesh: offMesh{paint: paint}}
+		m.band(Carriageway, corner3{2, -1, high}, corner3{5, -1, high}, corner3{5, 5, high},
+			corner3{2, 5, high})
+		m.band(Carriageway, corner3{0, 0, 1}, corner3{4, 0, 1}, corner3{4, 4, 1}, corner3{0, 4, 1})
+		x := geom.NewVec(0, 1)
+		m.line(corner3{0, 1.9, 1 + paint}, corner3{4, 1.9, 1 + paint}, corner3{4, 2.1, 1 + paint},
+			corner3{0, 2.1, 1 + paint}, x, x)
+		by := []laidBy{{tris: [2]int{0, 2}}, {tris: [2]int{2, 6}}}
+		m.yield(by)
+		return m, by
+	}
+	for _, high := range [2]float32{1.2, 1.5} {
+		m, by := lay(high)
+		var area float32
+		for tr := by[1].tris[0]; tr < by[1].tris[1]; tr++ {
+			if !m.lines[tr] {
+				if m.kinds[tr] == Crossing {
+					t.Fatalf("a piece of a line cut is no line's, the other %g m up", high)
+				}
+				continue
+			}
+			p := m.pos[9*tr : 9*tr+9]
+			area += f32.Abs((p[3]-p[0])*(p[7]-p[1])-(p[6]-p[0])*(p[4]-p[1])) / 2
+			for v := range 3 {
+				at := geom.NewVec(p[3*v], p[3*v+1])
+				// the carriageway under it meets the other's 0.2 m up within 1 m of its edge
+				want := float32(1)
+				if high == 1.2 && at.X > 1 {
+					want += 0.2 * min(at.X-1, 1)
+				}
+				if high == 1.5 && at.X > 2.001 || f32.Abs(p[3*v+2]-want-paint) > 0.001 {
+					t.Fatalf("a line's corner at %v stands at %g, its ground at %g", at,
+						p[3*v+2], want)
+				}
+				up := m.up[9*tr+3*v : 9*tr+3*v+3]
+				out := f32.Abs(up[1])
+				if on := f32.Abs(at.Y-2) > 0.099; up[0] != 0 || up[2] != 0 || on != (out > 0.99) {
+					t.Fatalf("a line's corner at %v tells the way out %v", at, up)
+				}
+			}
+		}
+		want := float32(0.8)
+		if high == 1.5 {
+			want = 0.4
+		}
+		if f32.Abs(area-want) > 0.001 {
+			t.Fatalf("%g m² of a line of 0.8 left, the other carriageway %g m up", area, high)
+		}
+	}
+}
+
+// Two carriageways of a dual road drawn nearer than their widths (Funchal's VR1) overlap at
+// heights apart, the bank of neither standing between them: seen from the lower, the sky showed
+// under the higher one's edge.
+func TestTwoRoadsSideBySideAtHeightsApartHaveAFaceBetweenThem(t *testing.T) {
+	at := func(x, y float32) geom.Vec { return geom.NewVec(x, y) }
+	// along x, 8 m wide, the north one from -4 to 4 1.2 m over the south one from 3 to 11, the
+	// ground between them at their mean
+	bed := func(y, h float32) site.Bed {
+		out := [2]geom.Vec{at(0, -1), at(0, 1)}
+		return site.Bed{
+			Stretch: -1, Junction: -1, Footway: -1,
+			Bands:  []site.Band{{Kind: site.Lane}},
+			Banked: [2]bool{true, true},
+			Sections: []site.Section{
+				{At: []geom.Vec{at(0, y-4), at(0, y+4)}, Height: h, Out: out},
+				{At: []geom.Vec{at(20, y-4), at(20, y+4)}, Height: h, Out: out},
+			},
+		}
+	}
+	beds := []site.Bed{bed(0, 11.2), bed(7, 10)}
+	ground := func(geom.Vec) (float32, bool) { return 10.6, true }
+	m := &onMesh{}
+	var by []laidBy
+	for i := range beds {
+		l := laidBy{tris: [2]int{len(m.kinds)}, taken: [2]int{len(m.taken)}}
+		m.bed(&beds[i], ground)
+		l.tris[1], l.taken[1] = len(m.kinds), len(m.taken)
+		by = append(by, l)
+	}
+	m.yield(by)
+	m.steps(by)
+	// from an eye over the south one's middle, looking north at the north one as far as it
+	// is wide
+	eye := [3]float64{10, 7, 11.7}
+	type v3 = [3]float64
+	sub := func(a, b v3) v3 { return v3{a[0] - b[0], a[1] - b[1], a[2] - b[2]} }
+	cross := func(a, b v3) v3 {
+		return v3{a[1]*b[2] - a[2]*b[1], a[2]*b[0] - a[0]*b[2], a[0]*b[1] - a[1]*b[0]}
+	}
+	dot := func(a, b v3) float64 { return a[0]*b[0] + a[1]*b[1] + a[2]*b[2] }
+	hit := func(d v3) bool {
+		for k := range m.kinds {
+			var p [3]v3
+			for v := range 3 {
+				for c := range 3 {
+					p[v][c] = float64(m.pos[9*k+3*v+c])
+				}
+			}
+			e1, e2 := sub(p[1], p[0]), sub(p[2], p[0])
+			q := cross(d, e2)
+			det := dot(e1, q)
+			if math.Abs(det) < 1e-12 {
+				continue
+			}
+			s := sub(eye, p[0])
+			u, r := dot(s, q)/det, cross(s, e1)
+			v := dot(d, r) / det
+			if u >= 0 && v >= 0 && u+v <= 1 && dot(e2, r)/det > 0 {
+				return true
+			}
+		}
+		return false
+	}
+	for x := -0.4; x <= 0.4; x += 0.2 {
+		for pitch := 6.0; pitch <= 30; pitch += 1 {
+			down := math.Tan(pitch * math.Pi / 180)
+			if !hit(v3{x, -1, -down}) {
+				t.Fatalf("looking north from the lower road, %g degrees down, %g across, the "+
+					"eye sees under the higher one's edge", pitch, x)
+			}
+		}
 	}
 }
 
@@ -786,17 +1131,14 @@ func TestACrossingOnRoadsLaidAsBandsIsACellOfItsKindBetweenItsRoadsAndItsPavemen
 		within := func(p, q corner3) bool {
 			return min(p[0], q[0]) >= min(from, to)-0.01 && max(p[0], q[0]) <= max(from, to)+0.01
 		}
-		paintLines(b, func(p, q, _, _ corner3, x, _ geom.Vec) {
-			if within(p, q) {
-				t.Fatalf("a line from %v to %v between the crossing's lines", p, q)
-			}
+		paintLines(b, paintOver, func(p, q, _, s corner3, x, _ geom.Vec) {
 			if f32.Abs(f32.Hypot(x.X, x.Y)-1) > 1e-3 {
 				t.Fatalf("a line's way across it %v, no unit's", x)
 			}
-		}, func(_ Kind, p, q, _, s corner3) {
 			if !within(p, q) {
-				t.Fatalf("a stripe from %v to %v past the crossing's lines", p, q)
+				return
 			}
+			// a stripe of the crossing, painted as a line is
 			if wide := f32.Abs(s[1] - p[1]); f32.Abs(wide-0.5) > 0.01 {
 				t.Fatalf("a stripe %g m wide", wide)
 			}
@@ -811,7 +1153,30 @@ func TestACrossingOnRoadsLaidAsBandsIsACellOfItsKindBetweenItsRoadsAndItsPavemen
 	t.Fatal("no bed with a crossing on it")
 }
 
-func TestAFloorLiesUnderWhatStandsOnTheGroundUnderItsLowestBand(t *testing.T) {
+func TestTheGroundIsDrawnToABankWhereItIsCutShortOfItsFoot(t *testing.T) {
+	var m onMesh
+	a := bankEnd{rim: corner3{0, 0, 10}, foot: corner3{0, 3, 12}, cut: geom.NewVec(0, 1.5)}
+	c := bankEnd{rim: corner3{4, 0, 10}, foot: corner3{4, 3, 13}, cut: geom.NewVec(4, 2)}
+	m.footed(a, c)
+	if len(m.feet) != 1 {
+		t.Fatalf("%d lines the ground is drawn to along a bank's foot, want 1", len(m.feet))
+	}
+	for q, want := range [2]corner3{{0, 1.5, 11}, {4, 2, 12}} {
+		got := m.feet[0][q]
+		if got[0] != want[0] || got[1] != want[1] || f32.Abs(got[2]-want[2]) > 1e-4 {
+			t.Errorf("the ground cut at %v is drawn to %v, want the bank's own height there, %v",
+				want[:2], got, want)
+		}
+	}
+	// a wall stands at the edge itself: the ground cut there is the edge's to draw
+	m = onMesh{}
+	m.footed(a, bankEnd{rim: corner3{4, 0, 10}, foot: corner3{4, 0.1, 9}, cut: geom.NewVec(4, 0)})
+	if len(m.feet) != 0 {
+		t.Errorf("%d lines the ground is drawn to along a wall, want none", len(m.feet))
+	}
+}
+
+func TestAFloorLiesUnderWhatStandsOnTheGroundUnderItsLowestBandDrawnAsIt(t *testing.T) {
 	at := func(x, y float32) geom.Vec { return geom.NewVec(x, y) }
 	on := &site.On{
 		Beds: []site.Bed{{
@@ -822,16 +1187,21 @@ func TestAFloorLiesUnderWhatStandsOnTheGroundUnderItsLowestBand(t *testing.T) {
 			},
 		}},
 		Plazas: []site.Plaza{{
+			Kind:    site.Square,
 			Outline: []geom.Vec{at(20, 0), at(30, 0), at(30, 10)},
 			Middle:  [][3]geom.Vec{{at(20, 0), at(30, 0), at(30, 10)}},
 			Highs:   [][3]float32{{5, 5, 6}},
 		}},
 	}
 	box := geom.NewAABB(at(-10, -10), at(40, 40))
-	floor := floored(on, box)
+	floor, kinds := floored(on, box)
 	if len(floor) != 3*9 {
 		t.Fatalf("the floor has %d triangles, want two under the bed and the square's one",
 			len(floor)/9)
+	}
+	if want := []Kind{Carriageway, Carriageway, Square}; !slices.Equal(kinds, want) {
+		t.Errorf("the floor is drawn as %v, want %v: a bed's as its middle band, a square's "+
+			"as the square", kinds, want)
 	}
 	for v := range len(floor) / 3 {
 		x, y, z := floor[3*v], floor[3*v+1], floor[3*v+2]
@@ -844,7 +1214,7 @@ func TestAFloorLiesUnderWhatStandsOnTheGroundUnderItsLowestBand(t *testing.T) {
 				z, want)
 		}
 	}
-	if far := floored(on, geom.NewAABB(at(100, 100), at(200, 200))); len(far) != 0 {
+	if far, _ := floored(on, geom.NewAABB(at(100, 100), at(200, 200))); len(far) != 0 {
 		t.Errorf("a box nothing stands in is floored with %d triangles", len(far)/9)
 	}
 }
@@ -887,7 +1257,7 @@ func TestNoGroundOfASquaresMeshLiesOverACarriagewayOfTheSquareBesideIt(t *testin
 	}
 	type tri [3][3]float32
 	for _, want := range []uint8{uint8(lod.L3), uint8(lod.L4)} {
-		var roads [][3]float32
+		var roads, driven []tri
 		var ground []tri
 		for i := range 9 {
 			g, err := level.GroundOf(0, i%3, i/3)
@@ -906,9 +1276,12 @@ func TestNoGroundOfASquaresMeshLiesOverACarriagewayOfTheSquareBesideIt(t *testin
 					var x tri
 					var kind uint8
 					var mid [3]float32
+					// a triangle of the roads may end at a corner of the ground's own
+					own := true
 					for c := range 3 {
 						v := g.Vertex(m, int(m.Indices[at+c]))
 						x[c], kind = [3]float32{v.At.X, v.At.Y, v.Height}, v.Kind
+						own = own && Kind(v.Kind) == Ground
 						for d := range 3 {
 							mid[d] += x[c][d] / 3
 						}
@@ -916,9 +1289,12 @@ func TestNoGroundOfASquaresMeshLiesOverACarriagewayOfTheSquareBesideIt(t *testin
 					in := mid[0] >= m.Square.TopLeft.X && mid[0] < m.Square.BottomRight.X &&
 						mid[1] >= m.Square.TopLeft.Y && mid[1] < m.Square.BottomRight.Y
 					switch {
-					case Kind(kind) == Carriageway && in:
-						roads = append(roads, mid)
-					case Kind(kind) == Ground:
+					case Kind(kind) == Carriageway:
+						driven = append(driven, x)
+						if in {
+							roads = append(roads, x)
+						}
+					case own:
 						ground = append(ground, x)
 					}
 				}
@@ -927,8 +1303,35 @@ func TestNoGroundOfASquaresMeshLiesOverACarriagewayOfTheSquareBesideIt(t *testin
 		if len(roads) == 0 {
 			t.Fatalf("no carriageway at L%d", want)
 		}
+		middle := func(x tri) (mid [3]float32) {
+			for c := range 3 {
+				for d := range 3 {
+					mid[d] += x[c][d] / 3
+				}
+			}
+			return mid
+		}
+		// the floor under a road is drawn as its carriageway and is none: it lies under one
+		// somewhere, from side to side of the road
+		floor := func(x tri) bool {
+			mid := middle(x)
+			for c := range 3 {
+				at := [2]float32{x[c][0] + (mid[0]-x[c][0])/5, x[c][1] + (mid[1]-x[c][1])/5}
+				for _, d := range driven {
+					low, _ := heightOver(x, at[0], at[1])
+					if h, ok := heightOver(d, at[0], at[1]); ok && h > low+onUnder/2 {
+						return true
+					}
+				}
+			}
+			return false
+		}
 		under := 0
-		for _, r := range roads {
+		for _, x := range roads {
+			if floor(x) {
+				continue
+			}
+			r := middle(x)
 			for _, g := range ground {
 				if h, ok := heightOver(g, r[0], r[1]); ok && h > r[2]+0.05 {
 					under++
@@ -974,6 +1377,7 @@ func TestAPaintedLinesEdgesTellTheirWaysOutAcrossItOnTheGroundAndOnADeck(t *test
 			if err := g.Read(k); err != nil {
 				t.Fatal(err)
 			}
+			var painted, ground [][3]mapfile.GroundVertex
 			for at := 0; at+3 <= len(m.Indices); at += 3 {
 				var vs [3]mapfile.GroundVertex
 				var mid geom.Vec
@@ -985,8 +1389,12 @@ func TestAPaintedLinesEdgesTellTheirWaysOutAcrossItOnTheGroundAndOnADeck(t *test
 					if vs[1].Line || vs[2].Line {
 						t.Fatalf("a triangle at %v a line's in part", mid)
 					}
+					if k := Kind(vs[0].Kind); k == Carriageway || k == CarPark {
+						ground = append(ground, vs)
+					}
 					continue
 				}
+				painted = append(painted, vs)
 				if m.Finest > uint8(lod.L3) || Kind(vs[0].Kind) != Crossing {
 					t.Fatalf("a line of the kind %d in a mesh from L%d", vs[0].Kind, m.Finest)
 				}
@@ -1009,9 +1417,208 @@ func TestAPaintedLinesEdgesTellTheirWaysOutAcrossItOnTheGroundAndOnADeck(t *test
 					}
 				}
 			}
+			// no ground it is painted on stands over a line's middle
+			for _, l := range painted {
+				mid := mul(l[0].At.Add(l[1].At).Add(l[2].At), 1.0/3)
+				high := (l[0].Height + l[1].Height + l[2].Height) / 3
+				for _, vs := range ground {
+					h := holding{ring: [3]geom.Vec{vs[0].At, vs[1].At, vs[2].At},
+						high: [3]float32{vs[0].Height, vs[1].Height, vs[2].Height}}
+					wound := (h.ring[1].X-h.ring[0].X)*(h.ring[2].Y-h.ring[0].Y) -
+						(h.ring[1].Y-h.ring[0].Y)*(h.ring[2].X-h.ring[0].X)
+					if wound < 0 {
+						h.ring[1], h.ring[2] = h.ring[2], h.ring[1]
+						h.high[1], h.high[2] = h.high[2], h.high[1]
+					}
+					if f32.Abs(wound) < 0.01 || !ringHolds(h.ring[:], mid, 0) {
+						continue
+					}
+					if under := h.height(mid); under > high+0.001 && under < high+0.1 {
+						t.Fatalf("a line's middle at %v, %g high, lies under its ground, %g high",
+							mid, high, under)
+					}
+				}
+			}
 		}
 	}
 	if lines == 0 || over == 0 {
 		t.Fatalf("%d triangles of lines, %d of them on a deck", lines, over)
+	}
+}
+
+func TestTheGroundIsDrawnToARoadsEdgeItLiesNearAndAWallAndABankStandAtOneFarOff(t *testing.T) {
+	ground := func(geom.Vec) (float32, bool) { return 0, true }
+	end := func(x float32, z float32) bankEnd {
+		e := bankEnd{rim: corner3{x, 0, z}, out: geom.NewVec(0, 1)}
+		e.foot, e.cut = footOf(ground, geom.NewVec(x, 0), e.out, z)
+		return e
+	}
+	for _, c := range []struct {
+		name string
+		// how far over the ground the road's edge stands
+		over       float32
+		wall, bank bool
+		// whether the ground is drawn to the edge
+		met bool
+		// how high the wall's stone and the bank reach at the most
+		wallTop, bankTop float32
+	}{
+		{"the ground near the edge", 0.1, false, false, true, 0, 0},
+		{"the road a step over the ground", 0.4, false, false, true, 0, 0},
+		{"the ground a step over the road", -0.4, false, false, true, 0, 0},
+		{"the road high over the ground", 1.5, true, true, false, 1.5, 1.5 - edgeWallMost},
+		{"the ground high over the road", -1.5, true, true, false, edgeWallMost - 1.5, bankOver},
+	} {
+		m := onMesh{}
+		m.bank(ground, end(0, c.over), end(8, c.over))
+		tops := map[Kind]float32{}
+		for q, k := range m.kinds {
+			top, seen := tops[k]
+			for v := range 3 {
+				if z := m.pos[9*q+3*v+2]; !seen || z > top {
+					top, seen = z, true
+				}
+			}
+			tops[k] = top
+		}
+		wallTop, wall := tops[Pavement]
+		bankTop, bank := tops[Roadside]
+		if met := len(m.meets) > 0; met != c.met {
+			t.Errorf("%s: the ground drawn to the edge %v, want %v", c.name, met, c.met)
+		}
+		if wall != c.wall || bank != c.bank {
+			t.Errorf("%s: a wall %v, a bank %v, want %v and %v", c.name, wall, bank, c.wall,
+				c.bank)
+			continue
+		}
+		if wall && f32.Abs(wallTop-c.wallTop) > 1e-4 {
+			t.Errorf("%s: the wall's top %v, want %v", c.name, wallTop, c.wallTop)
+		}
+		if bank && f32.Abs(bankTop-c.bankTop) > 0.02 {
+			t.Errorf("%s: the bank's top %v, want %v", c.name, bankTop, c.bankTop)
+		}
+		if (len(m.taken) > 0) != c.bank {
+			t.Errorf("%s: %d pieces of the ground taken, want some under a bank alone", c.name,
+				len(m.taken))
+		}
+	}
+}
+
+func TestALowWallIsToldWhereTheGroundCrossesTheRoadsEdge(t *testing.T) {
+	// the ground falls along the edge from over it to under it
+	ground := func(at geom.Vec) (float32, bool) { return 1.2 - 0.3*at.X, true }
+	end := func(x float32) bankEnd {
+		e := bankEnd{rim: corner3{x, 0, 0}, out: geom.NewVec(0, 1)}
+		e.foot, e.cut = footOf(ground, geom.NewVec(x, 0), e.out, 0)
+		return e
+	}
+	m := onMesh{}
+	m.bank(ground, end(0), end(8))
+	if !slices.Contains(m.kinds, Pavement) {
+		t.Fatal("no wall stands at an edge the ground lies 1.2 m off")
+	}
+	for q, k := range m.kinds {
+		if k != Pavement {
+			continue
+		}
+		for v := range 3 {
+			x, z := m.pos[9*q+3*v], m.pos[9*q+3*v+2]
+			g, _ := ground(geom.NewVec(x, 0))
+			if z > max(g, 0)+wallOver+1e-3 {
+				t.Errorf("the wall stands %v high at %v, over the road and the ground at %v", z,
+					x, g)
+			}
+		}
+	}
+}
+
+func TestATriangleOfTheGroundTooThinToCutGoesWithTheGroundItLiesIn(t *testing.T) {
+	// two pieces taken side by side, a sliver of the ground standing on edge along their seam,
+	// one within the first and one as thin out in the open
+	ring := func(x0, x1 float32) taken {
+		return taken{ring: []geom.Vec{geom.NewVec(x0, 0), geom.NewVec(x1, 0), geom.NewVec(x1, 8),
+			geom.NewVec(x0, 8)}, order: []int{0, 1, 2, 3}}
+	}
+	s := lib.Mesh{
+		Positions: []float32{
+			4, 1, 0, 4, 1.2, 0, 4.001, 7, 1,
+			2, 1, 0, 2, 1.2, 0, 2.001, 7, 1,
+			20, 1, 0, 20, 1.2, 0, 20.001, 7, 1,
+		},
+		Tags: []uint64{0, 0, 0},
+	}
+	cut, _ := cutAway(s, nil, []taken{ring(0, 4), ring(4, 8)})
+	if cut.Triangles() != 1 || cut.Positions[0] != 20 {
+		t.Errorf("%d triangles left of a sliver along a seam of what is taken, one within it "+
+			"and one in the open, the first at %v, want the open one alone", cut.Triangles(),
+			cut.Positions[:3])
+	}
+}
+
+func TestTheGroundCutAlongAnEdgeItIsDrawnToLiesAsHighAsTheEdge(t *testing.T) {
+	// a triangle of the ground with a side on the edge from (0, 0) to (8, 0), and one off it
+	s := lib.Mesh{Positions: []float32{
+		0, 0, 1, 8, 0, 1.2, 4, 3, 1.1,
+		0, 2, 1, 8, 2, 1.2, 4, 5, 1.1,
+	}, Tags: []uint64{0, 0}}
+	s, _ = met(s, nil, [][2]corner3{{{0, 0, 2}, {8, 0, 4}}}, meetPasses)
+	want := []float32{2, 4, 1.1, 1, 1.2, 1.1}
+	for v, z := range want {
+		if got := s.Positions[3*v+2]; f32.Abs(got-z) > 1e-5 {
+			t.Errorf("the corner %d lies %v high, want %v", v, got, z)
+		}
+	}
+}
+
+func TestAGroundDrawnToAnEdgeIsTornAlongNoEdgeOfItsOwn(t *testing.T) {
+	// the edge from (0, 0) to (2, 0): two triangles of the ground end on it, one passes it
+	// whole with no corner on it, and one's edge from the edge's end holds another's corner
+	s := lib.Mesh{Positions: []float32{
+		0, 0, 1, 2, 0, 1, 1, 2, 1,
+		2, 0, 1, 4, 0, 1, 3, 2, 1,
+		2, 0, 1, 2.5, 1, 1, 1, 2, 1,
+		2.5, 1, 1, 3, 2, 1, 1, 2, 1,
+		-2, 0, 1, 2, -4, 1, 6, 0, 1,
+	}, Tags: []uint64{1, 2, 3, 4, 5}}
+	kinds := []Kind{Ground, Ground, Ground, Ground, Square}
+	s, kinds = met(s, kinds, [][2]corner3{{{0, 0, 1.3}, {2, 0, 1.3}}}, meetPasses)
+	if n := s.Triangles(); n != 9 || len(kinds) != 9 || len(s.Tags) != 9 {
+		t.Fatalf("%d triangles, %d kinds, %d tags, want 9 of each: the one passing the edge "+
+			"in four, the one holding another's corner in two", n, len(kinds), len(s.Tags))
+	}
+	squares := 0
+	for q, k := range kinds {
+		if k == Square {
+			squares++
+			if s.Tags[q] != 5 {
+				t.Errorf("a piece of the square's triangle is tagged %d, want 5", s.Tags[q])
+			}
+		}
+	}
+	if squares != 4 {
+		t.Errorf("%d pieces of the square's triangle, want 4", squares)
+	}
+	for v := range 3 * s.Triangles() {
+		p := s.Positions[3*v : 3*v+3]
+		if p[1] == 0 && p[0] >= 0 && p[0] <= 2 && f32.Abs(p[2]-1.3) > 1e-5 {
+			t.Errorf("a corner at %v on the edge lies %v high, want 1.3", p[:2], p[2])
+		}
+		for q := range s.Triangles() {
+			for e := range 3 {
+				a := s.Positions[9*q+3*e : 9*q+3*e+3]
+				b := s.Positions[9*q+3*((e+1)%3) : 9*q+3*((e+1)%3)+3]
+				dx, dy := b[0]-a[0], b[1]-a[1]
+				l := dx*dx + dy*dy
+				along := ((p[0]-a[0])*dx + (p[1]-a[1])*dy) / l
+				if along <= 0.001 || along >= 0.999 ||
+					f32.Abs((p[0]-a[0])*dy-(p[1]-a[1])*dx) > 0.001 {
+					continue
+				}
+				if h := a[2] + (b[2]-a[2])*along; f32.Abs(h-p[2]) > 1e-4 {
+					t.Errorf("a corner at %v, %v high, stands on the edge from %v to %v where "+
+						"that lies %v high", p[:2], p[2], a[:2], b[:2], h)
+				}
+			}
+		}
 	}
 }

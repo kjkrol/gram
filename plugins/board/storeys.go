@@ -32,8 +32,8 @@ type StoreyPiece struct {
 	Dir geom.Vec
 }
 
-// StoreyPieces are the pieces of the storeys a map's grid keeps, cell by cell; none on a
-// lattice.
+// StoreyPieces are the pieces of the storeys a map's grid keeps, cell by cell, but those
+// crossing into no neighbour, which nobody walks onto; none on a lattice.
 func StoreyPieces(g grid.Grid) []StoreyPiece {
 	m, ok := grid.MappedOf(g)
 	if !ok {
@@ -76,6 +76,12 @@ func StoreyPieces(g grid.Grid) []StoreyPiece {
 				if n.Kind == mapfile.NodeCrossing && n.Neighbour >= 0 {
 					p.Links |= 1 << n.Neighbour
 				}
+			}
+			// a storey whose ways all end in its own cell, landing or dead (a deck shorter than
+			// the ground's cell under it, its heads over another road), is a band running
+			// nowhere: the map maker's report tells it
+			if p.Links == 0 {
+				continue
 			}
 			p.Box = geom.NewAABB(lo, hi)
 			p.Under = under > over

@@ -2,6 +2,8 @@ package forest
 
 import (
 	"fmt"
+	"math"
+	"slices"
 	"time"
 
 	"github.com/kjkrol/aabbworld/geom"
@@ -14,6 +16,7 @@ import (
 	"github.com/kjkrol/gram/plugin"
 	"github.com/kjkrol/gram/plugins/atmosphere/air"
 	"github.com/kjkrol/gram/plugins/board"
+	"github.com/kjkrol/gram/plugins/board/cell"
 	"github.com/kjkrol/gram/plugins/light"
 	"github.com/kjkrol/gram/plugins/world"
 	"github.com/kjkrol/gram/plugins/world/outline"
@@ -40,6 +43,10 @@ type Plugin struct {
 	// its trees as the level shows them
 	shown  *world.Feature
 	module *module
+	// how far off an outline a tree's trunk stands, zero half a crown; and the kinds of
+	// outlines the trees on a kind of cell stand within
+	clear  float32
+	within map[cell.Name][]string
 	// the square round a tree's place asked of the board's outlines
 	reach  outline.Outline
 	sky    Sky
@@ -50,8 +57,15 @@ type Plugin struct {
 
 var _ plugin.Plugin = (*Plugin)(nil)
 
-// Config is how the forest plugin draws its trees: Far, those past its entities.
-type Config struct{ Far Far }
+// Config is how the forest plugin draws its trees past its entities, Far, and how near what
+// lies in the world they stand.
+type Config struct {
+	Far Far
+	// Clear is how far off what lies in the world by an outline a tree's trunk stands, and off
+	// the edge of its cells one standing within an outline, world units: a town's trees by its
+	// walls and kerbs. Zero, half the widest crown of its stand, a wood's.
+	Clear float32
+}
 
 // Far is how the trees of the forests are drawn past their entities, from the strategic scale
 // on, where no sheet of the world stands in for them: every one at its first level and, from the
@@ -84,7 +98,10 @@ func NewPluginWith(w *world.Plugin, brd *board.Plugin, cfg Config) *Plugin {
 		panic(fmt.Sprintf("forest: far trees thin from %v pixels a unit to %v of it",
 			cfg.Far.From, cfg.Far.Least))
 	}
-	p := &Plugin{worldPlugin: w, board: brd, far: cfg.Far}
+	if cfg.Clear < 0 {
+		panic(fmt.Sprintf("forest: trees stand %v clear of what lies in the world", cfg.Clear))
+	}
+	p := &Plugin{worldPlugin: w, board: brd, far: cfg.Far, clear: cfg.Clear}
 	p.shown = w.Feature(lod.Feature{
 		Name: "Trees",
 		Shows: lod.Shown(lod.UpTo(lod.L3, standingForm), lod.UpTo(lod.L4, farForm),
@@ -139,15 +156,61 @@ func (p *Plugin) RunPlan(ctx goke.RunCtx, d time.Duration) { p.module.RunPlan(ct
 // of a place: no tree grows there
 func (p *Plugin) covered(at geom.Vec, crown float32) bool { return p.covers(crownBox(at, crown)) }
 
-// covers reports whether anything lies in the world, by its outline, over the box b
-func (p *Plugin) covers(b geom.AABB) bool {
+// crowded reports whether a tree with a crown so wide may not stand at at for what lies in
+// the world there: within Clear of its trunk where that is told, else under its crown, the
+// outlines its cell's stand has it within left out
+func (p *Plugin) crowded(at geom.Vec, crown float32) bool {
+	var among []string
+	if len(p.within) > 0 {
+		bd := p.board.Read(0).Board()
+		if c, ok := bd.Grid.CellAt(at); ok {
+			among = p.within[bd.Bare(c).Name]
+		}
+	}
+	if p.clear > 0 {
+		crown = 2 * p.clear
+	}
+	return p.covers(crownBox(at, crown), among...)
+}
+
+// the ways round a trunk its ground is asked along
+var round = func() (ways [8]geom.Vec) {
+	for k := range ways {
+		sin, cos := math.Sincos(float64(k) * math.Pi / 4)
+		ways[k] = geom.NewVec(float32(cos), float32(sin))
+	}
+	return ways
+}()
+
+// amid reports whether a tree standing within outlines at a place stands Clear off the edge
+// of the cells such trees grow on: not on a kerb, nor on the edge of its road
+func (p *Plugin) amid(bd *board.BoardRead, at geom.Vec) bool {
+	if p.clear == 0 {
+		return true
+	}
+	for _, way := range round {
+		c, ok := bd.Grid.CellAt(at.Add(geom.NewVec(way.X*p.clear, way.Y*p.clear)))
+		if !ok {
+			return false
+		}
+		if _, grown := p.within[bd.Bare(c).Name]; !grown {
+			return false
+		}
+	}
+	return true
+}
+
+// covers reports whether anything lies in the world, by its outline, over the box b, but of
+// the kinds among
+func (p *Plugin) covers(b geom.AABB, among ...string) bool {
 	p.reach.Ring = append(p.reach.Ring[:0], b.TopLeft,
 		geom.NewVec(b.BottomRight.X, b.TopLeft.Y), b.BottomRight,
 		geom.NewVec(b.TopLeft.X, b.BottomRight.Y))
 	met := false
-	p.worldPlugin.Read(0).Outlines().Meeting(p.reach, func(outline.Laid) bool {
-		met = true
-		return false
+	outlines := p.worldPlugin.Read(0).Outlines()
+	outlines.Meeting(p.reach, func(l outline.Laid) bool {
+		met = !slices.Contains(among, outlines.Name(l.Kind))
+		return !met
 	})
 	return met
 }

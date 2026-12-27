@@ -10,14 +10,15 @@
 // world.Scale.
 //
 // A kind of [Spec.Mesh] stands as that model in place of parts (a mill, a well, a fountain, a
-// house): whole near, in its coarser mesh at L3, its boxes far off, as large as the model is, by
-// its line's middle and turn alone, on the highest ground under it, a footing of [Spec.Stone]
-// under it where the ground falls away. A clip of its file may go round ([Spec.Clip]: a mill's
-// sails). With a collision plugin given ([Plugin.WithCollision]) it stops bodies by its outline
-// seen from above, what lies over [Spec.Clear] left out of it, and with the light given
-// ([Plugin.WithLight]) its baked shadow is its own shape's. What its file glows with comes on at
-// dusk, and the materials the game marks in it (model.Mesh.Marked) take its kind's [Wash]es, each
-// building one of them: one model, houses of many colours.
+// house): whole near, in its coarser mesh at L3, its boxes far off or, a [Spec.Landmark], its
+// model there too, as large as the model is, by its line's middle and turn alone, on the
+// highest ground under it, a footing of [Spec.Stone] under it where the ground falls away. A
+// clip of its file may go round ([Spec.Clip]: a mill's sails). With a collision plugin given
+// ([Plugin.WithCollision]) it stops bodies by its outline seen from above, what lies over
+// [Spec.Clear] left out of it, and with the light given ([Plugin.WithLight]) its baked shadow
+// is its own shape's. What its file glows with comes on at dusk, and the materials the game
+// marks in it (model.Mesh.Marked) take its kind's [Wash]es, each building one of them: one
+// model, houses of many colours.
 //
 // What a model's file says of its inside (model.Plan) the plugin stands it by: what lies in one
 // of its rooms is lit as a room, by a share of the day and from dusk by the lamp hanging there;
@@ -28,6 +29,15 @@
 // [Spec.Stairs], the door joined at their foot: straight out, along its wall either way or, where
 // neither stands, winding round a quarter turn, the shape ending nearest what the door is joined
 // to on ground a step stands on, clear of what stands for good, and railed where they climb high.
+//
+// A kind of [Spec.Kit] is assembled along its line's outline, whatever corners that has
+// ([Row.Ring]; its rectangle without one): each wall as many bays of the kit's models as lie
+// nearest its length, a storey's, the ground's and a door's ([Row.Doors]), a wall another
+// building stands against and one too short for a bay rendered blind, and over the outline a
+// flat roof behind a parapet or a hipped one, its slopes running in from the eaves as far as
+// the outline lets them. Whole near it stands in its models; plainly at L3 and far off its
+// walls are painted with their windows under the same roof. It is closed: no door of it is
+// walked through.
 //
 // The walls are rendered in lime. A kind's buildings are washed in its [Wash]es by their shares,
 // each picked by where it stands, and a kind of [Spec.Stone] has its plinths under the storeys,
@@ -40,7 +50,8 @@
 // section and [Write.Stand] stands one from the game's code. Over a board of a map's own cells a
 // line `{kind: house, footprints: house}` stands every building the level's map tags
 // building=house as one of the kind, by the outline, the storeys and the entrance the map gives
-// it (mapfile.Footprints), a model turned to open its own door at the map's entrance.
+// it (mapfile.Footprints), a model turned to open its own door at the map's entrance, one
+// assembled of a kit on the map's outline as it is, its doors at the map's entrances.
 //
 // # A door and a room
 //
@@ -120,8 +131,9 @@
 // The plugin draws the buildings itself, from the file's lines, in the frame's light, the
 // relief's shade and the air's haze ([Plugin.WithAir]): whole where the camera sees their sector
 // at the close scale and at L2, among the figures, giving way to what is uncovered as the
-// world's settings say (world.Write.GivesWay), a room's door and the windows of its storey open
-// and its inside drawn, lit by the sun where it falls in; plainly at L3, the same solids with
+// world's settings say (world.Write.GivesWay), a room's door open, the windows of its storey
+// glass it is seen into by, and its inside drawn, lit by the sun where it falls in, a pane across
+// it from an eye outside the day beyond it; plainly at L3, the same solids with
 // that door and those windows painted, lit as the room's lamp burns, a house an uncovered entity
 // stands in still whole; their bodies alone, their windows painted flat, under a level lid with
 // the ground at the strategic scale. A wall another building stands against takes no windows.

@@ -2,6 +2,7 @@ package mesh
 
 import (
 	"embed"
+	"fmt"
 	"image"
 	"image/color"
 	"math"
@@ -23,29 +24,47 @@ import (
 //go:embed shaders
 var shaders embed.FS
 
-var groundShader = render.NewMeshShaderWith("topography mesh",
-	append(render.Files(shaders, "shaders/ground.wgsl"), ipainter.Grounds()...),
-	[]render.Uniform{
-		{Name: "MeshViewProj", Size: 16},
-		{Name: "MeshEye", Size: 3},
-		{Name: "MeshBend", Size: 1},
-		{Name: "MeshHazeWay", Size: 3},
-		{Name: "MeshHazeUp", Size: 1},
-		{Name: "MeshTile", Size: 4},
-		{Name: "MeshSectors", Size: 4},
-		{Name: "ShadowTint", Size: 3},
-		{Name: "Warmth", Size: 1},
-		{Name: "Bands", Size: 1},
-		{Name: "DetailPx", Size: 1},
-		{Name: "MeshPixel", Size: 1},
-		{Name: "MeshWater", Size: 1},
-		{Name: "MeshPerspective", Size: 1},
-		{Name: "MeshShoreReach", Size: 1},
-		{Name: "MeshShoal", Size: 1},
-		{Name: "MeshShallows", Size: 3},
-		{Name: "MeshSea", Size: 2},
-		{Name: "MeshUnder", Size: 4},
-	}).Vertexed(3)
+// the ground's shaders by whether a kind takes the far picture (ground.wgsl's FAR: its mottle,
+// its steep colour, the photograph) and whether one lays a close tier (CLOSE), so a level whose
+// kinds take neither pays for neither; groundShader takes both
+var (
+	groundShaders = [2][2]*render.Shader{
+		{groundVariant(false, false), groundVariant(false, true)},
+		{groundVariant(true, false), groundVariant(true, true)},
+	}
+	groundShader = groundShaders[1][1]
+)
+
+func groundVariant(far, close bool) *render.Shader {
+	head := fmt.Sprintf("const FAR: bool = %t;\nconst CLOSE: bool = %t;\n", far, close)
+	src := append([]byte(head), render.Files(shaders, "shaders/ground.wgsl")...)
+	src = append(append(src, ipainter.Grounds()...), ipainter.Sheet()...)
+	return render.NewMeshShaderWith(fmt.Sprintf("topography mesh far %t close %t", far, close),
+		src, groundUniforms).Vertexed(3)
+}
+
+var groundUniforms = []render.Uniform{
+	{Name: "MeshViewProj", Size: 16},
+	{Name: "MeshEye", Size: 3},
+	{Name: "MeshBend", Size: 1},
+	{Name: "MeshHazeWay", Size: 3},
+	{Name: "MeshHazeUp", Size: 1},
+	{Name: "MeshTile", Size: 4},
+	{Name: "MeshSectors", Size: 4},
+	{Name: "ShadowTint", Size: 3},
+	{Name: "Warmth", Size: 1},
+	{Name: "Bands", Size: 1},
+	{Name: "DetailPx", Size: 1},
+	{Name: "MeshPixel", Size: 1},
+	{Name: "MeshWater", Size: 1},
+	{Name: "MeshPerspective", Size: 1},
+	{Name: "MeshShoreReach", Size: 1},
+	{Name: "MeshShoal", Size: 1},
+	{Name: "MeshShallows", Size: 3},
+	{Name: "MeshSea", Size: 2},
+	{Name: "MeshUnder", Size: 4},
+	{Name: "MeshPhoto", Size: 2},
+}
 
 // SideStep is how many steps of a kind's column (Config.Kinds) a world unit of its detail's
 // tile's side is told in, RippleStep a world unit of its running water's ripples' width.
@@ -61,16 +80,26 @@ type Config struct {
 	Air   func() air.Weather
 	Hazed func() bool
 	// Kinds is how each kind of surface looks, a column a kind from the left, nil till there is
-	// one: its colour over its detail's tile in Copies from 1 (0 none) in red, the tile's side
-	// in SideStep steps of a world unit in green and blue, low byte first, and how much what
-	// stands on it sways in alpha, over how much its still water shines in red (0: none, the
-	// sea's waves where it does), its running water in green and how fast that runs at a fall
-	// of 1 in 1 in blue, a share of water.FlowSpan, over how wide its running water's ripples
-	// are in RippleStep steps of a world unit in red and green (0: as the lattice's) and how
-	// fast it runs at the least in blue and alpha, a share of water.FlowSpan in 65535ths, low
-	// bytes first. Copies is the kinds' details at their own size and smaller (the painter's
-	// Details), nil none.
+	// one: its colour over its detail's tile in Copies from 1 (0 none) in red, its top bit
+	// whether its tier is mottled, the tile's side in SideStep steps of a world unit in green
+	// and blue, low byte first, and how much what stands on it sways in alpha, over how much its
+	// still water shines in red (0: none, the sea's waves where it does), its running water in
+	// green and how fast that runs at a fall of 1 in 1 in blue, a share of water.FlowSpan, and
+	// how much of the photograph it takes in 127ths in alpha, its top bit whether it takes a
+	// steep colour, over how wide its running water's ripples are in RippleStep steps of a
+	// world unit in red and green (0: as the lattice's) and how fast it runs at the least in
+	// blue and alpha, a share of water.FlowSpan in 65535ths, low bytes first, over the colour
+	// its ground takes where steep in red, green and blue and from how steep in alpha, in halves
+	// of a degree past one (0: never). Copies is the kinds' details as the painter bakes them
+	// (its Details), read as the lattice reads them (its Sheet), nil none.
 	Kinds func() (kinds, copies *render.Image)
+	// Photo is a photograph of the place over the whole level, its top-left corner the level's
+	// north-west one, nil none.
+	Photo func() *render.Image
+	// Far tells whether a kind takes a far picture: a mottle, a steep colour or the photograph.
+	Far func() bool
+	// Close tells whether a kind lays a close tier over its middle one.
+	Close func() bool
 	// Cells are the cells whose edges are drawn over the sectors seen at the standard scale's
 	// exact level or closer while Lines says so: in the line it gives, premultiplied, as many
 	// pixels wide. Either nil, none.
@@ -131,6 +160,9 @@ type Renderer struct {
 	shallow  []float32
 	depths   []float32
 	under    []float32
+	photo    []float32
+	// the ground's shader this frame, of groundShaders
+	shader *render.Shader
 	// the level's sea's depths, made at the first draw; nil where it tells none
 	deep     *render.Image
 	deepMade bool
@@ -608,7 +640,30 @@ func (r *Renderer) Draw(t render.Target, cam camera.Camera, u render.Uniforms) {
 	if field.DDX != ([3]float32{}) || field.DDY != ([3]float32{}) {
 		r.persp[0] = 1
 	}
-	r.opts.Images = [4]*render.Image{kinds, nil, copies, r.depthsImage()}
+	var photo *render.Image
+	r.photo[0], r.photo[1] = 0, 0
+	if r.cfg.Photo != nil {
+		if photo = r.cfg.Photo(); photo != nil {
+			b := photo.Bounds()
+			r.photo[0] = float32(b.Dx()) / r.ground.level.Width
+			r.photo[1] = float32(b.Dy()) / r.ground.level.Height
+		}
+	}
+	r.opts.Images = [4]*render.Image{kinds, nil, photo, r.depthsImage()}
+	far, close := 0, 0
+	if r.cfg.Far != nil && r.cfg.Far() {
+		far = 1
+	}
+	if r.cfg.Close != nil && r.cfg.Close() {
+		close = 1
+	}
+	r.shader = groundShaders[far][close]
+	// the kinds' details as the lattice reads them (painter's Sheet)
+	if copies != nil {
+		r.opts.Uniforms["GroundDetail"] = copies
+	} else {
+		delete(r.opts.Uniforms, "GroundDetail")
+	}
 	r.depths[0], r.depths[1] = 0, 0
 	if sea := r.ground.level.Sea; sea != nil {
 		r.depths[0], r.depths[1] = sea.Pixel, sea.Step*255
@@ -685,7 +740,7 @@ func (r *Renderer) drawStep(t render.Target, tr camera.Transform, s *sight, k in
 	}
 	copy(r.tile, j.joined.tile[:])
 	r.opts.Mesh, r.opts.Ranges = j.joined.vertices, r.ranges
-	t.Screen.DrawMesh(j.joined.drawn, groundShader, &r.opts)
+	t.Screen.DrawMesh(j.joined.drawn, r.shader, &r.opts)
 	r.opts.Ranges = nil
 }
 
@@ -708,7 +763,7 @@ func (r *Renderer) drawJoined(t render.Target, tr camera.Transform, j *joined, w
 	}
 	copy(r.tile, j.tile[:])
 	r.opts.Mesh, r.opts.Ranges = j.vertices, r.ranges
-	t.Screen.DrawMesh(j.drawn, groundShader, &r.opts)
+	t.Screen.DrawMesh(j.drawn, r.shader, &r.opts)
 	r.opts.Ranges = nil
 }
 
@@ -720,7 +775,7 @@ func (r *Renderer) draw(t render.Target, tr camera.Transform, p *part, w, h floa
 	copy(r.tile, p.tile[:])
 	vertices, indices := p.gpu()
 	r.opts.Mesh = vertices
-	t.Screen.DrawMesh(indices, groundShader, &r.opts)
+	t.Screen.DrawMesh(indices, r.shader, &r.opts)
 }
 
 // write lays s's sectors' words in the image the ground from afar reads, each below the one
@@ -778,6 +833,7 @@ func (r *Renderer) uniforms(cam camera.Camera, tr camera.Transform, u render.Uni
 		r.pixel, r.water, r.persp = make([]float32, 1), make([]float32, 1), make([]float32, 1)
 		r.reach, r.shoal, r.shallow = make([]float32, 1), make([]float32, 1), make([]float32, 3)
 		r.depths, r.under = make([]float32, 2), make([]float32, 4)
+		r.photo = make([]float32, 2)
 		r.own = map[string]any{
 			"MeshViewProj":    r.proj,
 			"MeshEye":         r.eye,
@@ -799,6 +855,7 @@ func (r *Renderer) uniforms(cam camera.Camera, tr camera.Transform, u render.Uni
 			"MeshShallows":    r.shallow,
 			"MeshSea":         r.depths,
 			"MeshUnder":       r.under,
+			"MeshPhoto":       r.photo,
 		}
 		r.opts.Uniforms = map[string]any{}
 	}

@@ -53,8 +53,9 @@ func levelDir() (string, error) {
 }
 
 // bakedBy is how the level's ground is baked: its roads from afar too, its bridges on piers and
-// between parapets of the models made for them, its houses of models a cell a room. The roads
-// built and razed while the demo runs bake what they reach alike.
+// between parapets of the models made for them, its houses of models a cell a room, the ground
+// round its houses on terraces walled in the pavement's stone. The roads built and razed while
+// the demo runs bake what they reach alike.
 func bakedBy() mosaic.Baking {
 	return mosaic.Baking{
 		Far:  FarApart,
@@ -66,6 +67,7 @@ func bakedBy() mosaic.Baking {
 			FarmhouseTag: modelOf(FarmhouseModel),
 			TowerTag:     modelOf(TowerModel),
 		},
+		Terraces: mosaic.Terraces{Face: mosaic.Pavement},
 	}
 }
 

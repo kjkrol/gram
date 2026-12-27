@@ -23,6 +23,8 @@ type perspCamera struct {
 	heading float32
 	pitch   float32
 	lift    float32
+	// what the ground under the foot has risen as it was panned and the foot has yet to rise
+	climb float32
 	// inside a unit: the eye, x and y and its height, and how many times the field of view is
 	// narrowed, 1 up to narrowest
 	origin geom.Vec
@@ -255,20 +257,33 @@ func (c *perspCamera) need(e [3]float32) float32 {
 	return 0
 }
 
-// the spring easing the lifted eye back down as far as the cage lets it
+// the spring easing the foot up or down by what the ground rose under it, and the lifted eye
+// back down as far as the cage lets it
 func (c *perspCamera) settle(d time.Duration) {
-	if c.inside || c.held || c.lift == 0 {
+	if c.inside || c.held || c.lift == 0 && c.climb == 0 {
 		return
 	}
-	need := c.need(c.rest())
-	if need >= c.lift {
-		return
+	step := c.climb * eased(d)
+	if f32.Abs(c.climb-step) < c.cell/1024 {
+		step = c.climb
 	}
-	c.lift = need + (c.lift-need)*(1-eased(d))
-	if c.lift-need < c.cell/1024 {
-		c.lift = need
+	c.foot[2] += step
+	c.climb -= step
+	if need := c.need(c.rest()); need < c.lift {
+		c.lift = need + (c.lift-need)*(1-eased(d))
+		if c.lift-need < c.cell/1024 {
+			c.lift = need
+		}
 	}
 	c.look()
+}
+
+// the ground under the foot; sea level with none
+func (c *perspCamera) under() float32 {
+	if c.ground == nil {
+		return 0
+	}
+	return c.ground(c.foot[0], c.foot[1])
 }
 
 func (c *perspCamera) middle() ([3]float32, bool) {
@@ -302,6 +317,7 @@ func (c *perspCamera) plant() {
 	}
 	c.foot = vec.Add(c.foot, vec.Scale(o, k))
 	c.length -= k
+	c.climb = 0
 }
 
 // the foot kept over the world
@@ -357,7 +373,7 @@ func wrapAngle(a float32) float32 {
 
 // the eye put at (x, y, z), looking at the foot
 func (c *perspCamera) LookFrom(x, y, z float32) {
-	c.inside, c.narrow, c.held, c.lift = false, 1, false, 0
+	c.inside, c.narrow, c.held, c.lift, c.climb = false, 1, false, 0, 0
 	e := [3]float32{x, y, z}
 	if l := vec.Norm(vec.Sub(e, c.foot)); l > 1e-3 {
 		c.length = l
@@ -369,7 +385,7 @@ func (c *perspCamera) LookFrom(x, y, z float32) {
 // the eye where it is, the foot put at (x, y, z); below the pitch floor too, until the next Tilt
 func (c *perspCamera) LookAt(x, y, z float32) {
 	e := c.proj.eye
-	c.inside, c.narrow, c.held, c.lift = false, 1, false, 0
+	c.inside, c.narrow, c.held, c.lift, c.climb = false, 1, false, 0, 0
 	c.foot = [3]float32{x, y, z}
 	if l := vec.Norm(vec.Sub(e, c.foot)); l > 1e-3 {
 		c.length = l
@@ -389,7 +405,7 @@ func (c *perspCamera) enterInside(eye [3]float32, heading, across float32) {
 // hold puts the foot at foot and the eye length up the stick from it, held there without the
 // spring
 func (c *perspCamera) hold(foot [3]float32, length float32) {
-	c.held, c.lift = true, 0
+	c.held, c.lift, c.climb = true, 0, 0
 	c.foot, c.length = foot, length
 	c.look()
 }
@@ -413,7 +429,7 @@ func (c *perspCamera) pose() perspPose {
 }
 
 func (c *perspCamera) setPose(p perspPose) {
-	c.inside, c.narrow, c.held, c.lift = false, 1, false, 0
+	c.inside, c.narrow, c.held, c.lift, c.climb = false, 1, false, 0, 0
 	c.foot, c.length, c.heading, c.pitch = p.foot, p.length, p.heading, max(p.pitch, c.minPitch)
 	c.look()
 }
@@ -740,6 +756,7 @@ func (c *perspCamera) CenterOn(x, y, z float32) {
 		return
 	}
 	c.foot = [3]float32{x, y, z}
+	c.climb = 0
 	c.confine()
 	c.look()
 }
@@ -751,7 +768,8 @@ func (c *perspCamera) Translate(dx, dy float32) {
 	c.look()
 }
 
-// the foot slid at its height to what is drawn (dx, dy) off the middle of the screen
+// the foot slid at its height to what is drawn (dx, dy) off the middle of the screen, then
+// owing what the ground rose under it: the eye keeps its height over the ground
 func (c *perspCamera) Pan(dx, dy float32) {
 	if c.inside {
 		return
@@ -762,9 +780,11 @@ func (c *perspCamera) Pan(dx, dy float32) {
 	if !hit0 || !hit1 {
 		return
 	}
+	was := c.under()
 	c.foot[0] += x1 - x0
 	c.foot[1] += y1 - y0
 	c.confine()
+	c.climb += c.under() - was
 	c.look()
 }
 
@@ -839,7 +859,7 @@ func (c *perspCamera) Persisted() []any {
 }
 
 func (c *perspCamera) Restore() {
-	c.inside, c.narrow, c.held, c.lift = false, 1, false, 0
+	c.inside, c.narrow, c.held, c.lift, c.climb = false, 1, false, 0, 0
 	c.pitch = max(c.pitch, c.minPitch) // out of the unit until the camera system takes it back in
 	c.look()
 }

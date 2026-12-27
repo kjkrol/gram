@@ -1,5 +1,402 @@
 # Changelog
 
+## v0.36.0 — 2026-12-27
+
+**Added**
+- **A landmark known from afar** (`buildings.Spec.Landmark`): a kind of a model told so stands
+  as its model at the strategic scale too, in its coarser mesh where it has one, in place of
+  the boxes a model is told by there.
+- **A building assembled along its outline** (`buildings.Kit`, `Spec.Kit`, `Row.Ring`,
+  `Row.Doors`): a kind of a kit stands on its line's outline, whatever corners that has, each
+  wall as many bays of the kit's models as lie nearest its length (a storey's, the ground's, a
+  door's), stretched to fill it, a wall another building stands against rendered blind, under
+  a flat roof behind a parapet or a hipped one running in from the eaves as far as the outline
+  lets it; whole near in its models, plainly and far off its walls painted with their windows.
+  A level's map gives such a kind its buildings' own outlines and entrances
+  (`mapfile.Footprint.Ring`, `Doors`): an area tagged building of no rectangle is a building
+  now, where it was left out. The demo `board/buildings` stands three tenements so.
+- **A town's trees** (`forest.Config.Clear`, `forest.Stand.Within`): a forest told `Clear` has
+  a tree's trunk stand that far off what lies in the world by an outline, where a wood keeps
+  half a crown off it; a stand's `Within` names the kinds of outlines its trees stand within
+  on its cells, a road's for the trees of its pavements and verges.
+  Breaking: `mapfile.Footprint.Outline` returns a slice, the outline's corners however many.
+- **A level's addresses written over the world** (`plugins/addresses`): of a map's features,
+  a road's line tagged `name` is a street and a building tagged `addr:housenumber` with an
+  entrance a numbered house; the streets' names lie along them where they fit the stretch
+  shown, the greater streets first, none before a camera riding a unit, and the houses'
+  numbers stand over their doors from near, each a setting (`Streets`, `Numbers`;
+  `ShowStreets`, `ShowNumbers` at the start).
+- **A label lying along a way of the world** (`render.Labels.TextAlong`): text by a point,
+  turned as the way shows there and read from the left.
+- **A door held to what is walked** (`mosaic/site.On.Flaws`): a building's door with no road's
+  way or pavement on the ground, no footway, no flight of steps, no square and no car park
+  within 3 m before its sill is told, with how far off the nearest of them lies; a rule not yet
+  held, logged by the bake.
+- **A built-up block's ground paved** (`mosaic.Paving`, `Baking.Paving`): of a level told its
+  covers, the open ground of a block, the ground its roads' kerbs close round, lies under the
+  paving's cover all over where the block's buildings cover at least `Whole` of it, an old
+  town's from wall to wall; where they cover at least `Fronts` of it, a skirt of 2 m round
+  each building and the ground between a wall and the road's edge it faces within `Reach`; a
+  sparser block keeps the covers the map maker tells, and the ground under a building is paved
+  wherever it stands. The paved ground has edges of its own: the ground's triangles and the
+  banks' are cut along them, none drawn paved by the cell its point lies in (`BandsRules` 46).
+- **A junction on one plane, a plaza smooth within** (`mosaic/site.OnGround`): a junction's
+  ground on the ground lies on the plane nearest its arms' ends, each arm's bed drawn onto it
+  over 20 m, tilted across as the plane is, where it lay between its arms' heights, each the
+  more the nearer, in folds; one a road leaves for another level and one an arm comes to over a
+  plaza keep their arms' own heights. A square's and a car park's ground is cut into triangles
+  no longer than 8 m within, each corner of them as far off the plaza's plane as its outline's
+  corners near it are, where an ear from one side to the other lay as its three corners did
+  (`BandsRules` 48).
+- **A low wall at a road's edge** (`mosaic/site.OnGround`'s roads baked): where the ground
+  lies more than 0.15 m over or under the edge of a road, a footway, a square or a car park, a
+  wall of the pavement's stone stands at the edge, as high as the ground lies off it up to
+  0.6 m, and a bank past the wall takes the rest, where a bank ran from the edge itself and its
+  foot wandered with every fold of the ground. The ground under a building is laid with no
+  bank: a face of stone under its edge, the building's own walls standing down to the ground.
+  A sliver of the ground too thin to cut, left within a road's ground or in the seam of two
+  pieces of it, is dropped, where it stood on edge across the road (`BandsRules` 49).
+- **The address of the unit ridden** (`addresses.Plugin.Address`): a label for a scene to
+  place, saying before a camera behind a unit or inside it the street the unit stands in and
+  the number of the door it stands before, where no street's name is written along it.
+- **A door's approach** (`mosaic/site.On.Stand`): a footway whose loose end lies within a
+  metre of a building's door is laid anew as the building stands, its end on the sill level
+  with the floor: a path where it climbs no steeper than a footway, level for 1.2 m before
+  the door where it climbs more than 8 %; else a flight of steps down from that landing, half
+  a metre a metre, as far as the path laid from the street, the whole of it a flight where no
+  2 m of path are left. The floor of a building led to so comes towards the street its
+  approach leaves for, by 3 m at the most, till such a flight reaches it; a footway that
+  would still climb steeper than a flight is not laid. A bake refuses a level where a door's
+  sill stands more than a riser off the end of the footway leading to it (`BandsRules` 50).
+- **A town's estates on planes** (`mosaic/site.Estates`, `EstatesOf`, `Estates.Level`): of a
+  level whose roads lie as bands, the buildings no farther apart than a street is wide are
+  gathered, the two whose ground lies nearest one plane first, while a plane no steeper than
+  5° lies within 0.3 m of the ground under them and between them: an estate, which ends where
+  the ground turns. The ground lies on the estate's plane within 12 m of its buildings, its
+  own again 28 m off, between two estates from the one's plane to the other's, for all that
+  asks its height: the roads through it, its buildings' floors and the ground's own meshes
+  stand on one plane, no cell moved (`BandsRules` 51).
+- **A square's plateau** (`mosaic/site.Estates`): a level's squares and car parks are gathered
+  into plateaus, those no farther apart than 6 m, the junctions by them and those the ground
+  would climb between steeper than a road does, each on one plane no steeper than 3 %. The
+  ground lies on that plane on a plateau and within 14 m of it and comes back to its own
+  gently beyond, before a road or a building is laid on it: a road on a square stands place
+  by place as the square's ground, its bend onto it dying away along it, a junction by a
+  square lies on its plane, and a building by one has its floor at the square's height. A
+  bake refuses a level with a road or a building's floor off the square it is by, and counts
+  the roads that come to a square steeper than a road climbs (`BandsRules` 61).
+- **Flat by a square**: within 8 m of a square or a car park a road's bed, a footway's and a
+  junction's corner lie as the square's plane does, across too, with no kerb between
+  carriageway, pavement and footway, the kerbs back over 4 m more. The ground round a square
+  is paved as before a building (`mosaic.Paving`): a skirt, and as far as a wall or a road's
+  edge facing it within the paving's reach.
+- **One surface between the kerbs and the walls** (`BandsRules` 63): a footway within reach
+  of a kerb or a square's edge lies on one surface spanned between the kerbs' tops and the
+  squares' edges, with no kerb of its own there and drawn as the pavement; and the ground
+  lies by a road's edge and a square's as high as the edge within 3 m of it, its own again
+  8 m off (`mosaic/site.On.Ground`), its mesh keeping the points that tells, so no low wall
+  stands between a pavement and the yard or the lawn beside it. An edge more than 2 m off the
+  ground keeps its bank; a pedestrian street's verge is drawn as its stone's skirt. A
+  `Regrounding` lays a window's ground anew as the roads near it change.
+- **No step and no sliver of green on what is walked** (`BandsRules` 66): the ground lying
+  within 0.6 m over or under a road's edge is drawn to the edge, as high as it, where a low
+  wall stood from 0.15 m; a corner of the ground standing on an edge so drawn is put in it, so
+  the ground is torn along none, and the ground meets a bank where it is cut short of the
+  bank's foot. What lies between two hard edges nearer than 5 m (a carriageway's, a
+  pavement's, a square's, a building's, the kerb of a junction's corner) is paved, the verges
+  across it too; an outer verge and a footway lying on paved ground anywhere across them are
+  drawn as it, a path to a door no patch of its own on the pavement before it. The floor under
+  what stands on the ground is drawn as what lies over it, where it showed green in a seam; a
+  surface's own triangle too thin to be cut is kept past a cut, where it left a slit; a
+  mesh's corners weld within 5 cm whatever step a level keeps its heights by, and the face of
+  a step so evened away goes with the ground, where it stood a fin over it.
+- **Where roads' grounds meet wrongly** (`mosaic/site.On.Flaws`): a bake counts, as rules not
+  yet held, a band turned over in a bend tighter than it is wide, a road's bed lying on
+  itself, and two roads' grounds no junction joins meeting at two heights, each with its
+  worst place.
+- **Roads laid nearer than they are wide meet cleanly** (`BandsRules` 60): a bed stops halfway
+  to another leg of its own line and fans round a bend tighter than its bands, none turned
+  over; of two roads' grounds lying on one another the weaker is cut to the firmer's edge (a
+  carriageway over a pavement and a footway, those over a square's ground, that over a verge;
+  of two as firm the one laid first holds); what is cut meets the other at its height where
+  the two stand little apart (a verge within 1.5 m, two ways within 0.5 m, two carriageways
+  within a kerb's height; a square's ground keeps its plane), back at its own a metre off or
+  four times the difference, a kerb's face going where the grounds either side of it meet
+  so; a painted line goes with the ground it is painted on, cut and raised with it; a verge's
+  outer edge is eased to the ground just past it, and a footway stands as high as the square,
+  the carriageway or the way it lies on.
+- **A stand beside kinds of cells** (`forest.Stand.Beside`, `Near`): its trees stand on its
+  cells only where a cell of those kinds lies within `Near`, a street's trees on the lawn
+  along its pavement.
+- **A town's tree off the edge of its ground** (`forest.Config.Clear`): a tree of a stand
+  within outlines stands `Clear` off the edge of the cells such stands grow on, none on a kerb
+  or on the edge of its road.
+- **A level's roads held to their rules** (`roads/site.Flaw`, `Network.Flaws`,
+  `mosaic/site.On.Flaws`, `mosaic.Flawed`): the places where roads as they are drawn break a
+  rule are told, each with where and by how much: a junction's outline crossing itself, running
+  within an arm's carriageway or reaching onto a road that goes on to another level; a bridge or
+  a tunnel leaving the ground at another height than the ground's; two roads end to end at two
+  heights or not edge to edge; a road entering a junction at another height; a building on a
+  carriageway, a junction's ground or a bridge's deck, a rule every map holds. `mosaic.Bake`
+  refuses a level breaking a rule every map holds, a `Flawed`, and logs the flaws of the rules
+  still open (`Flaw.Open`).
+- **The ground round a level's buildings laid on terraces** (`mosaic.Baking.Terraces`,
+  `site.On.Terrace`; levels of roads laid as bands): each building's plot, the ground nearer it
+  than any other's as far as a reach from its walls (narrower where a step to the ground would
+  stand higher than a wall's cap) and never over a road, lies on one plane no steeper than a cap,
+  fitted to the ground and to the road it fronts; neighbours whose planes one plane fits share
+  it. A platform is drawn as a top of its own with a wall down every step, to a lower platform,
+  to a road and to the ground, and up the hill behind it; the heights on it are its plane's for
+  the cells and everything else that asks them, no cell moved. A game saying nothing bakes as
+  before; a level of roads laid as bands is baked anew (`BandsRules` 17).
+- **Aprons, footways along streets and kerbs on the mosaic ground** (`mosaic.Terraces.Apron`,
+  `site.On.Aprons`, `site.Apron`; levels of roads laid as bands): a narrow pocket of open ground
+  the roads, the terraces and the buildings enclose (its area over half its outline no more than
+  4 m) is laid as an apron at the heights of the roads along it, a kerb standing down to a
+  carriageway, where terraces are laid; a footway whose edge runs within 3 m of a street's is a
+  part of its cross-section, at the street's walking edge with its kerb and with no verge between
+  them on either side, its own heights coming back over 5 m where it leaves the street. Painted
+  lines and a crossing's stripes stand a step of the level's heights over their road, which
+  rounded them into it, the stripes painted as lines; a terrace's step under 0.3 m is drawn as its
+  top; a model house on a terrace stands at the terrace's height at its door; a stretch of the
+  terraces' edges under 5 mm is drawn into one corner, so no terrace is left out. `BandsRules`
+  18.
+- **Seams of the mosaic ground's flat surfaces** (levels of roads laid as bands): a square's, a
+  car park's, a terrace's and an apron's triangles are cut at the edges of the square of the
+  ground that keeps them, each square its own part, none drawn twice over a tile's seam; a gap
+  under half a metre between two roads no apron holds is laid as one; a footway along a
+  junction's corner joins it as one along a street does; a sector whose terrace is drawn in the
+  ground's own surface keeps its fine mesh. `BandsRules` 19.
+- **A road's high bank stands as a wall** (`mosaic.Baking.BankWall`): a bank of a road laid as
+  a band higher than BankWall is a wall of the Structure's surface at the road's edge, the
+  ground meeting its foot or its top; zero, every bank as it is. A bank is laid as a strip from
+  the road's edge to its feet, no fan of slivers from the two ends of a stretch of the edge
+  (Funchal's hillside held corners shared by up to 98 of them), the ground under it taken as
+  its triangles, so a square baked anew lies as the whole bake laid it. `BandsRules` 22.
+- **A street's surfaces meet with no step taller than a kerb** (levels of roads laid as bands): an
+  apron's corner between two roads stands at the higher where they are within a kerb of each
+  other and halfway where they are not, each read past its own edge, and a corner off its roads
+  rises or falls from the nearest corner on one by 1 in 6 at the most, a terrace or a ground it
+  does not reach standing over it or under it by a wall; a footway turning away from a street
+  keeps the street's height while its edge lies within 3 m of it; a footway along a street
+  reaches the street's walking edge, no strip of ground left between them. `BandsRules` 20.
+- **Terraces laid anew near a road built, not whole** (`site.Terraced`, `site.On.Terraced`,
+  `site.On.TerraceFrom`, `site.ReadTerraced`, `mapfile.File.Beside`): a bake keeps the terraces
+  it worked out beside the level (`terraces.gz`), and `Regrounding` reads them once and lays
+  anew only the plots a changed road reaches and the platforms they and their neighbours lie
+  on, every other plane kept, the aprons near them too, baking anew every square a terrace or
+  an apron laid anew reaches; the state is the kept one changed by the roads as they stand, so a
+  load lays what the game laid. A level baked without the file lays them whole as before.
+  Funchal's terraces under a road built in 0.2-0.7 s, from 29 s. `BandsRules` 21.
+- **A verge along paved ground paved** (levels of roads laid as bands, terraces laid): a road's
+  outer verge with a terrace's top, an apron, a square or a car park past it is drawn in the
+  aprons' surface, section by section; one along open ground stays green. `BandsRules` 23.
+- **A zebra's stripes from kerb to kerb**: spread over the carriageway's whole width, 0.15 m in
+  from either kerb, along a zebra whose carriageway widens too (9 of Funchal's 248 stopped up
+  to 0.5 m short). `BandsRules` 24.
+- **An apron's face as high as a wall in the walls' surface**: a face of an apron 0.3 m high
+  or more is drawn in `Terraces.Face`, as a platform's is; a kerb stays in the apron's own.
+  `BandsRules` 25.
+- **A verge between two roads paved, a kerb as high as a wall in the structure**: a road's
+  outer verge with another road's bed or a junction's ground past it is paved as one along a
+  terrace is; a kerb's face 0.3 m high or more between a bed's bands or at its edge is drawn in
+  the structure's surface. `BandsRules` 26.
+- **Plots left on the ground and straighter platforms** (`mosaic.Terraces.Natural`,
+  `Terraces.Straight`, `site.TerraceRule`): a building's plot whose plane lies within Natural of
+  the ground all over it gets no platform and is paved as an apron at the ground's heights; a
+  platform's outline away from the roads runs straight within Straight of its plots' edges,
+  never onto a band. Zero, as before. `site.On.Terrace` and `TerraceFrom` take a TerraceRule.
+- **A straight outline's short stretches drawn into their neighbours, the ground kept whole by
+  a terrace's edge** (`mosaic.Terraces.Stretch`, `Terraces.Feet`, `site.TerraceRule.Stretch`): a
+  platform's straightened outline has no stretch shorter than Stretch but at its ends; within
+  Feet of a terrace's edge the ground keeps every point its relief has, so the slope by a wall
+  keeps its shape, no fan of long triangles at its foot. Zero, as before. `BandsRules` 28.
+- **The open ground banked to the platforms** (`mosaic.Terraces.Bank`, `site.TerraceRule.Bank`,
+  `site.On.Bank`, `site.On.BankFeet`): the open ground beside a platform's edge runs from the
+  top's height to its own in one slope no steeper than Bank, up or down, and keeps its own
+  height along a road's edge; a wall stands at an edge only for what the slope cannot take and
+  for a step over 4 m, and where two edges leave a bank too little room, at the one alone whose
+  top lies farther from the ground; a plot left on the ground is paved on the banked heights,
+  its edges cut 2 m apart where a bank reaches them. The heights are the banked ones for the
+  cells and the picture alike, the ground's points kept on a bank, along its foot and in pairs
+  across a platform's edge, so its cells meet on the edge. Zero, no bank. `BandsRules` 37.
+- **Sidewalks in their street's paving** (levels of roads laid as bands): a footway's stretch
+  joined into a street's cross-section is drawn in the pavement's surface, its verge toward the
+  street too; a footway away from any street keeps its own.
+- **The mosaic ground's close tier under a walker's feet** (`topography` over a level's
+  meshes): a kind's `painter.Detail.Close` is laid on a mapped grid's ground too, its tiles at
+  their `Side` in patches, turned and mirrored as the lattice lays them, fading in by the shown
+  pixels as there, a pixel laying either tier as often as the lattice would show the close one
+  over the middle one, which is held coarse under it as there. A level whose kinds lay no close
+  tier draws by the shader it drew by.
+- **The mosaic ground mottled by its tiles and coloured by its steepness** (`topography` over a
+  level's meshes): a middle tier's `Mottle` lays its tiles' own colours over the kind's in the
+  patches its tiles lie in, and a style's `Steep` turns ground steeper than its `SteepFrom` to
+  its colour over five degrees, as the lattice's albedo does, at every level the meshes are
+  drawn at. A kind styled with neither draws as before.
+- **A photograph of the place on the mosaic ground** (`topography` over a level's meshes):
+  `WithPhotograph` and a style's `Photographed` colour a mapped grid's ground too, the
+  photograph over the whole level from its north-west corner, at every level the meshes are
+  drawn at, laid where its pixels span but a few shown pixels and nowhere nearer: a photograph
+  of 10 m pixels tints the ground from afar and leaves it its kinds' own near the eye.
+- **A bridge's structure as the game says** (`mosaic.Baking`): its piers as far apart as the
+  game says of its road's highway (`Span`, a viaduct's farther than a street bridge's), its
+  piers, its deck's edges and its railing in surfaces of the game's (`Structure`, `Railing`: a
+  concrete, a steel), and the foot and the cap of its pier's model kept at their height, the
+  rest drawn out to the ground (`PierEnds`). A game saying nothing bakes as before, to the
+  byte.
+- **The close scale's two levels as one, for a weak machine** (`world.CloseAsOne`,
+  `Settings.CloseAsOne`, `Config.CloseAsOne` its start, a switch under Graphics where the ladder
+  enters the close scale): a sector at L0 lies beside one at L2 and L1 goes at full pace where L0
+  is the finest seen, so the ground's relief under a ridden unit no longer draws and ticks the
+  ring round it a level finer (Madeira ridden behind: 31 and 34 FPS against 25 and 28, 28.9 k
+  entities awake against 41.0 k). Off, the ladder grades and paces as before.
+
+**Changed**
+- **A model made with its walls carried on under its foot takes no footing**
+  (`buildings.Spec.Mesh`): one whose file goes down under its floor stands on its own walls
+  where the ground falls away, no box of the kind's stone laid under it.
+- **A bridge carries no verge**: a road on a bridge keeps its lanes and its pavements whole
+  and a kerb of half a metre under its railing where the road has a verge on the ground, which
+  a deck drew in its slab's concrete as a walk leading nowhere.
+- **A building's floor by the street it fronts** (`mosaic/site.On.Stand`): a building whose door,
+  or a wall's middle of one with no door, lies within 3 m of a street's walk stands as high as
+  that walk; one fronting no street stands on the highest ground at its corners, its middle and
+  its door, where it stood on the ground at its door. A building standing as a model of rooms
+  takes the same floor.
+- **The ground a building stands on baked as cells free of buildings** (`mosaic` levels of
+  roads laid as bands): a ground's own cell a building's outline reaches is cut into convex
+  cells round it, each a neighbour of the others across the stretches they share, of the cell's
+  old neighbours along its outline, of the roads beside it and of the doors before it, so a
+  route leads round a house as it leads along a road and a walk within a cell goes straight. A
+  gap between two walls narrower than a walker is a link as wide as it is, which the finder
+  refuses. A level of roads laid as bands is baked anew (`BandsRules` 16).
+- **The mosaic ground's middle tier laid as the lattice's, no pattern magnified far off**
+  (`topography` over a level's meshes): a kind's middle tier, all its variants, laid in patches
+  none seen repeating, each tile's own colours over the kind's (the grains the painter bakes for
+  the lattice, the mapped board's tones gone), read from the copy its texels span a pixel in,
+  fading into the kind's colour as its tiles shrink, held where blown up under a close tier, in
+  place of the first tile's two octaves laid wider and wider with distance (a square's cobbles a
+  metre across read as stones metres across from 150 m). A tier's `Side` is its tile's on the
+  meshes as on the lattice: a game that set it eight times over for the two octaves sets the
+  tile's own. The ground's shader keeps Intel's SIMD16: the sway's gust is worked out at the
+  corners, and only where the grain shows.
+
+**Fixed**
+- **A house was seen through by its windows** (`buildings`): the windows of a house's room are
+  glass seen into from outside, as a model's are, where they were holes; a pane seen from
+  behind by an eye outside its house is the day beyond it, a model's too, where the house
+  showed what stood past it from window to window; and a room's ceiling stands before an eye
+  under it outside the house, where a window looked up to the sky.
+- **A building assembled lost its walls at L3** (`buildings`): the walls its bays stand in are
+  drawn painted there, as its doc says, where only its roof and blind walls stood.
+- **A crossing led nowhere** (`roads/site`): a crossing whose side reaches another road's kerb,
+  across a strip of land or with none between, where no crossing of that road stands, meets
+  nothing there and is none.
+- **No fold of centimetres in a junction's corner** (`roads/site`): a kerb put together of two
+  pieces no longer steps back on itself where they join, which crossed the outlines of three of
+  Funchal's junctions.
+- **Two roads of two cross-sections drawn as one where they run on** (levels of roads laid as
+  bands): a bed ended on its own line with its own widths at a joint, capped, so the kerbs
+  stepped and the lines broke where a street gained a lane or lost a pavement. Both beds now end
+  on one line across the joint, the carriageway's kerbs halfway between the two's, the bands
+  either has led to them over 4 to 24 m, a band the other lacks running out to nothing.
+  `BandsRules` 38.
+- **A junction ended square at a bridge's or a tunnel's foot** (`roads/site`): where several
+  roads met a road going on to another level the junction's outline ran to a point past the
+  place, onto the deck. The road going on is an arm of the meeting, ended on the line across it
+  at the place.
+- **A junction's ground and the bridge leaving it as high on the line they share**
+  (`mosaic/site`): the junction stood as its other arms' ends told, the deck at the ground's
+  height tilted as the ground lay, a step of metres between them. The junction's ground takes
+  the deck's end line at the deck's height, the deck level across there
+  (`site.OnGround` sets `Deck.Tilts` to nothing at such an end); a corner's kerb is laid up to
+  the deck's edges in the deck's own bands, none across its foot.
+- **A junction's kerb kept out of its arms' carriageways** (`roads/site`): a narrow road leaving
+  a wide one within its width cut a notch into the wide one's carriageway; the corner now
+  follows the wide one's edge there.
+- **The ground beside a terrace's wall at its own heights** (levels with terraces): a row of the
+  ground's points stands on the open ground just past every edge of a terrace or an apron that
+  stands apart from it there, so the ground between two platforms is no longer drawn at their
+  heights by the triangles reaching it from them, leaving an open step no wall closes.
+  `BandsRules` 33.
+- **A junction of pedestrian streets drawn in their paving** (`site.Hub.Driven`, `Walked`, `As`,
+  `Walks`; levels of roads laid as bands): a junction's middle was a carriageway whatever met in
+  it, so a pedestrian street or a track ran out in asphalt at every junction of its own. Where
+  fewer than two arms have lanes the junction is drawn as its pedestrian street's ground, a
+  track's with none; where a carriageway goes through, it keeps the ground between its arms'
+  edges, led to where they meet round a bend, and the others' mouths beside it are drawn as
+  theirs, an island in one paved with it. A junction whose cut does not cover it whole stays a
+  carriageway. `BandsRules` 27.
+- **A pan in the perspective keeps the eye as high over the ground as it was** (`cameras`): the
+  stick's foot slid at its own height whatever the ground did under it, so a camera panned
+  towards a slope came lower and lower over it; it rises and falls with the ground it is slid
+  over, eased, a wall or a step under it never moving the picture at once.
+- **A walk round a building's wall** (a map's cells): a way round one building no longer goes by
+  a corner lying within another (two houses a slit apart are gone round as one), a corner the
+  way passes nearer than a walker's clearance bars it wherever its ends stand, and a place a
+  walk goes by within a building is taken out of it, a door's sill and room aside: a walker on a
+  pavement a building reaches onto no longer presses on its wall for ever.
+- **A storey crossing into no neighbour brought a game down** (`board`): a map's deck shorter
+  than the ground's cell under it, both its heads lying there over another road (Funchal's, a
+  bridge of 7 m over a junction), made a piece whose floor ran nowhere, and the board panicked at
+  the first tick. Such a storey stands no piece now (`board.StoreyPieces`): nobody walks onto it,
+  and the map maker's report tells it where it lies.
+- **A model house's landing sunk under its porch brought a game down** (`buildings`): the
+  landing before a model's door was laid wherever its steps were, its height taken over the
+  cell before the door; where that cell's ground rises along the wall or past the steps (Funchal:
+  a venda, a quinta, a sobrado and a moradia on slopes, 2 to 13 cm), it lay under that ground
+  with no room over it, and the board panicked as the house's sector came near. No landing is
+  laid where the cell before the door lies as high as the threshold: the door is come in at from
+  that cell's own ground.
+- **The sky seen between two roads laid side by side at heights apart** (`mosaic`, roads laid as
+  bands): two roads a map draws nearer than their widths overlap, and each one's bank gives way
+  under the other's surface, so nothing stood between them; from the lower one the sky showed
+  under the higher one's edge (Funchal: the VR1's two carriageways 7.6 m apart and 1.2 m apart in
+  height, a square by the marina 2.2 m over the street beside it). A face of the kerbs' stone now
+  stands down every edge of the roads where another's surface lies past it lower than the floor
+  under the edge, running on under that surface. A level of such roads is baked anew
+  (`BandsRules` 12).
+- **Roads ending on a level's edge sunk far under the ground** (`mosaic`): past the edge of a
+  level with coastlines the ground was told as the sea at zero, and a road is graded by the
+  ground 12 m round it, so one ending on the edge was laid a share of the way down to zero and
+  climbed back at its steepest (Funchal's window: its northern roads 120 to 140 m under the
+  ground at the edge, those on its other edges 7 to 97 m). The ground past the edge is now the
+  ground at the edge, the land where the level meets its edge on the land; a level whose edge
+  lies in the sea is as before. A level of roads laid as bands is baked anew (`BandsRules` 13).
+- **A walker sent off a road walked into the houses along it** (`mosaic`, roads laid as bands):
+  a road's side was made a neighbour of the ground's own cell beside it along its whole length,
+  whatever stood across it, and a walker crossing abreast of itself met a wall and gave up
+  (Funchal: a pavement whose back is house fronts for 19 m of its 20, another whose end a house
+  stands over). A side or an end is linked now only along what no building's outline stands
+  across, by the first stretch of it two metres long or more, and one wholly built across not at
+  all. A level of roads laid as bands is baked anew (`BandsRules` 15).
+- **A walk in a map's cell led between two houses wall to wall** (`board` over a map's cells):
+  each walled cell was gone round alone, at most eight of them a leg, so a row of houses wall to
+  wall was gone round house by house and a longer one walked through. Walled cells sharing a side
+  are one wall now, gone round by the corners of their joint outline's hull, however many.
+
+- **A walker circled a strip whose line comes back beside its start** (`board` over a map's
+  cells): where two parts of a cell's line lie within a metre of each other, a loop's end by
+  its start, a walk goes on from the part its way lies along, where it took the nearest and
+  went round the loop again.
+- **A seam between a square baked anew and one kept** (`mosaic.Regrounding`): a square whose
+  mesh draws a triangle of the ground reaching an area that changed is baked anew with it, a
+  coarse triangle's far from where its corners stand.
+
+**Improved**
+- **The mosaic ground's far picture paid only where a kind asks for it** (`topography` over a
+  level's meshes): a level none of whose kinds is mottled, steep or photographed draws its ground
+  by a shader without them (`look/ground`: 108 FPS again where it fell to 102); where they are
+  asked, a steep colour is worked out a pixel at a time for its kinds alone and a mottle's reads
+  go side by side (Funchal's start view: its far picture 2.4 ms where it took 3.6 ms, a street
+  ridden behind as before it came).
+- **A level's buildings found in a moment** (`mapfile.Footprints`, `buildings`): a map's
+  entrances are matched to the outlines near them by an index, no longer every one against every
+  one, and the buildings plugin works a level's footprints out once whatever number of kinds
+  stand on them: Funchal's 8 461 buildings in 13 ms a call where they took 4.6 s, its start
+  under ten kinds of house a minute shorter, the same footprints to the byte.
+
 ## v0.35.0 — 2026-12-21
 
 The ground textured in tiers: a kind's photographs at a middle scale and a close one under a

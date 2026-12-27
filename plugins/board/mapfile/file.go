@@ -215,6 +215,15 @@ func (l *File) Within(box geom.AABB, tier int) ([]Feature, error) {
 	return l.tiles.within(box, tier, l.Width, l.Height)
 }
 
+// Beside opens a file of a reader's own form a level in tiles keeps beside its manifest; an
+// error matching fs.ErrNotExist where it keeps none.
+func (l *File) Beside(name string) (fs.File, error) {
+	if l.tiles == nil {
+		return nil, fs.ErrNotExist
+	}
+	return l.tiles.fsys.Open(path.Join(l.tiles.dir, name))
+}
+
 // Tiled is the side of a level's tiles at their finest, and whether it is in tiles at all.
 func (l *File) Tiled() (side float32, ok bool) {
 	if l.tiles == nil {

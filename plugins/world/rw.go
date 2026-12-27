@@ -592,3 +592,10 @@ func (w *Write) GiveWay(on bool) { w.p.Res.Settings.Covers = !on }
 // GiveWayRiding has what gives way do so before a camera riding a unit too, or stand whole
 // there (GiveWayRiding, Settings.GivesWayRiding).
 func (w *Write) GiveWayRiding(on bool) { w.p.Res.Settings.GivesWayRiding = on }
+
+// CloseAsOne has the close scale's two levels taken as one rung of the grading and of the paces,
+// or not (CloseAsOne, Settings.CloseAsOne), from the next step.
+func (w *Write) CloseAsOne(on bool) {
+	w.p.Res.Settings.CloseAsOne = on
+	w.p.module.sectors.closeAsOne = on
+}

@@ -196,7 +196,10 @@
 // [Read.Seen] lays the first camera's on the panel. [SwitchSectors] shows the sectors over the
 // ground by the level they are ticked at or by how the camera sees them ([Write.ShowSectors]);
 // [SwitchBands] switches the levels off, every sector ticked at Standard, to weigh what they spare
-// ([Write.SetBanded]); both are the settings screen's alone.
+// ([Write.SetBanded]); both are the settings screen's alone. A sector drawn lies a level at most
+// from those beside it, and the paces count from the finest level seen; [CloseAsOne]
+// (Config.CloseAsOne its start, a switch under Graphics) has a weak machine take the close scale's
+// two levels as one rung of both, an L0 sector beside an L2 one and L1 in full beside L0.
 //
 // # Features
 //
@@ -316,10 +319,11 @@
 // Commands: [Spawn] (a player's or an entity's own); [SpawnPart] (an aggregate's own, aimed at the
 // stretch of an Unfold); [SpawnWhole] (a handle and its pieces in one step, as [Spawn]); [Despawn],
 // [Keen], [Calm] (an entity's own); [Pause], [Faster], [Slower], [Tempo], [SwitchSectors],
-// [SwitchBands], [ShowFar], [ShowCounts], [Coarsen], [FollowBudget], [GiveWay], [GiveWayRiding]
-// (a player's). Settings ([Settings], saved with the game, in [Resources]): the sectors drawn,
-// their levels on, how the loose units are drawn far off and whether they are counted, how far
-// the bodies stand whole and whether that follows the frame budget, before which cameras what
-// gives way does. The clock's moment and the commands about effects (ceremony.Put, Take,
-// Toggle, Trigger) are carried here too.
+// [SwitchBands], [ShowFar], [ShowCounts], [Coarsen], [FollowBudget], [GiveWay], [GiveWayRiding],
+// [CloseAsOne] (a player's). Settings ([Settings], saved with the game, in [Resources]): the
+// sectors drawn, their levels on, how the loose units are drawn far off and whether they are
+// counted, how far the bodies stand whole and whether that follows the frame budget, before which
+// cameras what gives way does, whether the close scale's two levels are one rung. The clock's
+// moment and the commands about effects (ceremony.Put, Take, Toggle, Trigger) are carried here
+// too.
 package world

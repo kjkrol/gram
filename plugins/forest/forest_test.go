@@ -99,6 +99,8 @@ type woods struct {
 	walked bool
 	// a light the trees within the massed stands cast their shadows through
 	lit bool
+	// how the plugin is made
+	cfg forest.Config
 }
 
 var (
@@ -229,7 +231,7 @@ func groveOf(t *testing.T, f woods, lay func(b *board.Plugin), ladder lod.Ladder
 			if lay != nil {
 				lay(g.board)
 			}
-			g.p = forest.NewPlugin(w, g.board)
+			g.p = forest.NewPluginWith(w, g.board, f.cfg)
 			if g.light != nil {
 				g.p.WithLight(g.light)
 			}
@@ -943,6 +945,133 @@ func TestTypes_ATreeGivesWayToWhatIsUncovered(t *testing.T) {
 	if gave, laid := look.gave[oaks]; !laid || !gave {
 		t.Errorf("an oak was laid %v, told to give way %v; want it giving way to what the "+
 			"game's looks uncover", laid, gave)
+	}
+}
+
+func TestOutlines_ATownsTreeStandsClearOfWhatLiesByItsTrunkAndARoadsGreenWithinItsOutline(
+	t *testing.T) {
+	lot := geom.NewAABB(geom.NewVec(600, 300), geom.NewVec(900, 500))
+	// how many oaks stand on the lot and off it nearer than half a crown, the nearest how far
+	stood := func(f woods, lay func(b *board.Plugin)) (on, beside int, nearest float32) {
+		g := newGrove(t, f, lay)
+		outlines := g.w.Write().Outlines()
+		outlines.Kind("square")
+		outlines.Lay(outline.Outline{Kind: outlines.Named("square"), Ring: []geom.Vec{
+			lot.TopLeft, geom.NewVec(lot.BottomRight.X, lot.TopLeft.Y), lot.BottomRight,
+			geom.NewVec(lot.TopLeft.X, lot.BottomRight.Y)}})
+		g.run(4)
+		nearest = f32.Inf(1)
+		for _, p := range g.planted()["oak"] {
+			off := max(lot.TopLeft.X-p.X, p.X-lot.BottomRight.X, lot.TopLeft.Y-p.Y,
+				p.Y-lot.BottomRight.Y)
+			switch {
+			case off <= 0:
+				on++
+			case off < oak.Crown/2:
+				beside++
+				nearest = min(nearest, off)
+			}
+		}
+		return on, beside, nearest
+	}
+	stand := forest.Stand{Density: 3, Jitter: 0.25, Mix: []forest.Share{{Tree: "oak"}}}
+	if on, beside, _ := stood(planting(stand, tree{"oak", oak}), nil); on != 0 || beside != 0 {
+		t.Fatalf("a wood: %d oaks on the square and %d within half a crown of it, want none", on,
+			beside)
+	}
+	town := planting(stand, tree{"oak", oak})
+	town.cfg = forest.Config{Clear: 2}
+	if on, beside, nearest := stood(town, nil); on != 0 || beside == 0 || nearest < 2 {
+		t.Errorf("a town's trees 2 clear of what lies: %d oaks on the square, %d within half a "+
+			"crown of it, the nearest %v off, want none on it and some beside it, 2 off or more",
+			on, beside, nearest)
+	}
+	verge := cell.Kind{Name: cell.Named(groveCell), Pace: 1, Allows: cell.Land}
+	stand.Cells, stand.Within = []string{groveCell}, []string{"square"}
+	on, _, _ := stood(planting(stand, tree{"oak", oak}), func(b *board.Plugin) {
+		b.Write().Board().SetAll(verge)
+	})
+	if on == 0 {
+		t.Errorf("a stand within squares: no oak within the one laid over it, want them " +
+			"standing")
+	}
+}
+
+func TestOutlines_ATownsTreeWithinAnOutlineStandsClearOfTheEdgeOfItsCells(t *testing.T) {
+	const clear = 6
+	// a road's green: four columns of cells down the board, an outline over all of it
+	from, to := float32(20*cellSize), float32(24*cellSize)
+	verge := cell.Kind{Name: cell.Named(groveCell), Pace: 1, Allows: cell.Land}
+	stood := func(clear float32) (trees int, nearest float32) {
+		town := planting(forest.Stand{
+			Cells:   []string{groveCell},
+			Within:  []string{"road"},
+			Density: 3,
+			Jitter:  0.5,
+			Mix:     []forest.Share{{Tree: "oak"}},
+		}, tree{"oak", oak})
+		town.cfg = forest.Config{Clear: clear}
+		g := newGrove(t, town, func(b *board.Plugin) {
+			for y := range uint32(rows) {
+				for x := uint32(20); x < 24; x++ {
+					b.Write().Board().Set(b.Read(0).Board().Grid.(grid.Lattice).At(x, y), verge)
+				}
+			}
+		})
+		outlines := g.w.Write().Outlines()
+		outlines.Kind("road")
+		outlines.Lay(outline.Outline{Kind: outlines.Named("road"), Ring: []geom.Vec{
+			{}, geom.NewVec(width, 0), geom.NewVec(width, height), geom.NewVec(0, height)}})
+		g.run(4)
+		nearest = f32.Inf(1)
+		for _, p := range g.planted()["oak"] {
+			trees++
+			nearest = min(nearest, p.X-from, to-p.X)
+		}
+		return trees, nearest
+	}
+	if trees, nearest := stood(0); trees == 0 || nearest >= clear {
+		t.Fatalf("a stand within a road, told no clearance: %d oaks, the nearest its cells' "+
+			"edge %v off, want some nearer than %v", trees, nearest, float32(clear))
+	}
+	if trees, nearest := stood(clear); trees == 0 || nearest < clear {
+		t.Errorf("a town's stand within a road, %v clear: %d oaks, the nearest its cells' edge "+
+			"%v off, want some and none nearer", float32(clear), trees, nearest)
+	}
+}
+
+func TestStands_AStandBesideAKindOfCellPlantsNearItAloneAndNeverOnIt(t *testing.T) {
+	const near = 48
+	// a pavement: one column of cells down the board, the lawn everywhere else
+	from, to := float32(20*cellSize), float32(21*cellSize)
+	lawn := cell.Kind{Name: cell.Named(groveCell), Pace: 1, Allows: cell.Land}
+	paved := cell.Kind{Name: cell.Named("pavement"), Pace: 1, Allows: cell.Land}
+	g := newGrove(t, planting(forest.Stand{
+		Cells:   []string{groveCell},
+		Beside:  []string{"pavement"},
+		Near:    near,
+		Density: 3,
+		Jitter:  0.5,
+		Mix:     []forest.Share{{Tree: "oak"}},
+	}, tree{"oak", oak}), func(b *board.Plugin) {
+		b.Write().Board().SetAll(lawn)
+		for y := range uint32(rows) {
+			b.Write().Board().Set(b.Read(0).Board().Grid.(grid.Lattice).At(20, y), paved)
+		}
+	})
+	g.run(4)
+	oaks := g.planted()["oak"]
+	if len(oaks) == 0 {
+		t.Fatal("no oak beside the pavement")
+	}
+	for _, p := range oaks {
+		if p.X >= from && p.X < to {
+			t.Fatalf("an oak at %v on the pavement", p)
+		}
+		if off := max(from-p.X, p.X-to); off > near {
+			t.Fatalf("an oak at %v, %v off the pavement, want %v at the most", p, off,
+				float32(near))
+		}
 	}
 }
 

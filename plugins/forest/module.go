@@ -92,7 +92,7 @@ func (s *fellSystem) Update(cb *goke.CmdBuf, _ time.Duration) {
 				continue
 			}
 			s.asked++
-			if s.p.covered(at, wide) {
+			if s.p.crowded(at, wide) {
 				s.p.worldPlugin.Write().Despawn(cb, id)
 			}
 		}

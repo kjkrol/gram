@@ -55,17 +55,17 @@
 // lays a road as cells knowing no road. A network is the same wherever its map lies: a place
 // it works out is kept on a grid of 1/256 m, and each place is met in its own frame.
 //
-// A road on a bridge over another road runs on a level of its own, one in a tunnel below,
-// each level's junctions its own: such a road is no arm of a junction on the ground, its ends
-// there are portals to the level it goes on on. A junction's ground ends at a portal on the line
-// across its road there, never rounded on past it over what the other level passes over or
-// under; an arm of a junction on another level ends where its carriageway begins to lie over
-// (under) a road of the ground it crosses, no nearer than its corners need. A stretch between a
-// junction and a joint where its road changes its cross-section keeps a body as long as its
-// carriageway is wide, or the junction takes it whole. A level whose table has a section for
-// pedestrian streets lays them, each one strip as wide as the street, and its [Square]s; a
-// piece of pedestrian street across a square's own ground is the square's. What its table has
-// no section for, the network leaves [Aside] and counts.
+// A road on a bridge over another road runs on a level of its own, one in a tunnel below, each
+// level's junctions its own, a bridge's road keeping of a verge a kerb's width alone: such a road
+// is no arm of a junction on the ground, its ends there are portals to the level it goes on on. A
+// junction's ground ends at a portal on the line across its road there, never rounded on past it
+// over what the other level passes over or under; an arm of a junction on another level ends where
+// its carriageway begins to lie over (under) a road of the ground it crosses, no nearer than its
+// corners need. A stretch between a junction and a joint where its road changes its cross-section
+// keeps a body as long as its carriageway is wide, or the junction takes it whole. A level whose
+// table has a section for pedestrian streets lays them, each one strip as wide as the street, and
+// its [Square]s; a piece of pedestrian street across a square's own ground is the square's. What
+// its table has no section for, the network leaves [Aside] and counts.
 //
 // A level whose table has a section for footways lays the map's pavement lines as [Footway]s, each
 // along its line and as wide as the map or the section says, and tells [Walked] what became of
@@ -92,7 +92,8 @@
 // either side; two of a stretch near each other are one. Each side is told what it meets past
 // its kerb ([CrossSide]): the road's pavement, a link through a green strip to the footway
 // beyond, a refuge through the land between roads to the kerb across, a square, the carriageway
-// across, or nothing; a crossing meeting nothing on a side joins nothing and is none, and so is
+// across, or nothing, a refuge and a carriageway across with no crossing of their road there
+// nothing too; a crossing meeting nothing on a side joins nothing and is none, and so is
 // one that would cost a board more than two cells, its own, a lane cut in two either side of it
 // and a link's or a refuge's strip; [Crossed] tells what became of every crossing the map draws.
 //
